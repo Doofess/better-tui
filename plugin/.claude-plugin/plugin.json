@@ -1,7 +1,7 @@
 {
-  "name": "session-cards",
-  "version": "0.1.0",
-  "description": "Draws your prompts as an accent card headed with the time you handed them over.",
+  "name": "better-tui",
+  "version": "1.0.0",
+  "description": "Draws a status bar and prompt and agent cards that make a long Claude Code session easier to scan.",
   "author": { "name": "Doofess" },
   "types": "./types/index.d.ts"
 }
