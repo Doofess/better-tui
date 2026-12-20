@@ -780,24 +780,33 @@ const barLayout = derive([barAtom, backgroundAtom], (data, background): LayoutAt
   }
 })
 
-/** Tries for `tell`'s write while a draw is still running (refused then), before the next status line draw asks again. */
-const TELL_TRIES = 40
-const TELL_RETRY_MS = 50
+/** Tries for a timer's write while a draw is still running (refused then), and the wait between them. */
+const WRITE_TRIES = 40
+const WRITE_RETRY_MS = 50
 
-/** Writes what the status line's draw saw, once no draw runs; the readers draw again on the write. */
-async function tell($: EngineInterface, seen: { columns: number; aside: boolean }, tries = 1): Promise<void> {
+/**
+ * Runs `write` now, and while a draw still runs, which refuses a write (2.1.346 observed: `drawing is pure`), again
+ * each WRITE_RETRY_MS, WRITE_TRIES tries in all; one still refused then is dropped, till the next draw asks again.
+ */
+async function written($: EngineInterface, write: () => Promise<void>, tries = 1): Promise<void> {
   try {
+    await write()
+  } catch {
+    if (tries < WRITE_TRIES) {
+      $.clock.after(WRITE_RETRY_MS, () => void written($, write, tries + 1))
+    }
+  }
+}
+
+/** Writes what the status line's draw saw, once no draw runs (`written`); the readers draw again on the write. */
+const tell = ($: EngineInterface, seen: { columns: number; aside: boolean }): Promise<void> =>
+  written($, async () => {
     const now = await read($, footerAtom)
 
     if (now?.columns !== seen.columns || now.aside !== seen.aside) {
       await update($, footerAtom, () => seen)
     }
-  } catch {
-    if (tries < TELL_TRIES) {
-      $.clock.after(TELL_RETRY_MS, () => void tell($, seen, tries + 1))
-    }
-  }
-}
+  })
 
 /** Cells of the mode label the engine draws before the hint, by the live permission mode (measured on 2.1.310). */
 const LABEL_CELLS: Record<string, number> = { default: 0, acceptEdits: 21, auto: 18, bypassPermissions: 27, dontAsk: 18, plan: 17 }
@@ -1281,19 +1290,14 @@ async function hintTheme($: EngineInterface, roots: ReadonlyMap<string, string>,
 
 /**
  * Takes the theme hint off once its time is up, unless a later session's start set another. Tried again while a draw
- * runs, which refuses a write (2.1.346 observed: `drawing is pure`), as `tell` is.
+ * runs (`written`), as `tell` is.
  */
-async function endHint($: EngineInterface, until: number, tries = 1): Promise<void> {
-  try {
+const endHint = ($: EngineInterface, until: number): Promise<void> =>
+  written($, async () => {
     if ((await read($, themeHintAtom))?.until === until) {
       await update($, themeHintAtom, () => null)
     }
-  } catch {
-    if (tries < TELL_TRIES) {
-      $.clock.after(TELL_RETRY_MS, () => void endHint($, until, tries + 1))
-    }
-  }
-}
+  })
 
 /** Draws the mod on `background`: its colours built first, so the draws the change sets off only read them. */
 async function useBackground($: EngineInterface, background: string | undefined): Promise<void> {
@@ -1399,10 +1403,10 @@ async function gatherNow($: EngineInterface, sources: Sources, effort?: string |
 /**
  * Gathers the bar with the effort the welcome logo's `model` line named (`level`, null where it named none), when that
  * is news and no request or `/effort` has said one. A timer runs it once the logo's draw has ended, as a draw cannot
- * write (`tell`), and again while a draw still runs.
+ * write (`tell`), and again while a draw still runs (`written`).
  */
-async function heardWelcome($: EngineInterface, sources: Sources, level: string | null, tries = 1): Promise<void> {
-  try {
+const heardWelcome = ($: EngineInterface, sources: Sources, level: string | null): Promise<void> =>
+  written($, async () => {
     const shown = await read($, barAtom)
 
     if (shown?.stepped === true) {
@@ -1414,12 +1418,7 @@ async function heardWelcome($: EngineInterface, sources: Sources, level: string 
     if (shown?.welcome?.model !== id || (shown.welcome.effort ?? null) !== level) {
       await gather($, sources, undefined, level)
     }
-  } catch {
-    if (tries < TELL_TRIES) {
-      $.clock.after(TELL_RETRY_MS, () => void heardWelcome($, sources, level, tries + 1))
-    }
-  }
-}
+  })
 
 /**
  * The welcome logo's mascot, its three rows as Claude Code 2.1.353 holds them (one string joined by newlines, UTF-16 at
