@@ -385,8 +385,9 @@ export function rowText(d: Described, state: RowState, width: number): string {
  */
 const icon = (none: boolean | undefined, glyph: string, gap = ' ') => (none ? '' : `${glyph}${gap}`)
 // An agent row's max: yellow and green in turn, after the bolt's red, or in words after the dot in the text colour
-// (#389). The row draws every effort colour apart from every model's (palette.test.tsx), so its rainbow leaves out the
-// bar's orange (Opus's).
+// (#389). The row draws every effort colour apart from every model's but Fable's (palette.test.tsx), so its rainbow
+// leaves out the bar's orange (Opus's). Fable's name is the bar's gold gradient (#467), the owner's gold kept, whose
+// second stop, #ffc400, is all but medium's `warning`, #ffc107, as on the bar.
 const RAINBOW: Role[] = ['warning', 'success']
 
 /** The palette role for a model name or id, undefined when unknown. */
