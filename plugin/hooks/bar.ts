@@ -90,6 +90,13 @@ const SYMBOLS = {
   time: '\u25F4', // ◴, not the 5-hour window's ◷
 } as const
 
+/**
+ * The icons the bar draws: `nerd`, the Nerd Font icons; `symbols`, where no Nerd Font is recognised, the Symbol icons
+ * (#414); `words`, where the font cannot draw the repo's ⚷ and the branch's ⑂ either, the Symbol icons but for those
+ * two, whose pieces read after word labels instead: `Repo → owner/name │ Branch → main` (#466).
+ */
+export type IconSet = 'nerd' | 'symbols' | 'words'
+
 /** The plan meters' names, after their icons. */
 const WINDOWS = { '5h': '5H', '7d': '7D' } as const
 
@@ -229,8 +236,9 @@ export function shortRepo(repo: string, room: number): string {
 /** `text` in at most `room` cells, cut with an ellipsis (one letter at least). */
 const cutEnd = (text: string, room: number) => (cellsOf(text) <= room ? text : `${[...text].slice(0, Math.max(room - 1, 1)).join('')}…`)
 
-function segments(data: BarData, ink: BarInk, icons: boolean, shrink: number, repoSymbol: boolean): Segment[] {
+function segments(data: BarData, ink: BarInk, set: IconSet, shrink: number): Segment[] {
   const out: Segment[] = []
+  const icons = set === 'nerd'
   const span = (text: string, colour: string | undefined, bold = false): Span => ({ text, colour: colour ?? null, bold })
   // An icon in front of a piece, and the space after it, in `colour`, the text colour by default.
   const mark = (icon: string, colour?: string): Span[] => [span(`${icon} `, colour ?? ink.text)]
@@ -254,7 +262,7 @@ function segments(data: BarData, ink: BarInk, icons: boolean, shrink: number, re
     return undefined
   }
   // With no icons at all both pieces read after word labels; the repo's gives up its cells before the branch's.
-  const words = !icons && !repoSymbol
+  const words = set === 'words'
   const repoWord = words && data.repo !== undefined ? word('Repo') : undefined
   const branchWord = words && data.branch !== undefined ? word('Branch') : undefined
 
@@ -264,7 +272,7 @@ function segments(data: BarData, ink: BarInk, icons: boolean, shrink: number, re
     const repo = left > 0 ? shortRepo(data.repo.path, cellsOf(data.repo.path) - left) : data.repo.path
     left -= cellsOf(data.repo.path) - cellsOf(repo)
     // The Nerd Font icon in the repo's colour; else ⚷ in the text colour, or `Repo →` where ⚷ cannot be drawn.
-    const marker = icons ? mark(icon, colour) : repoSymbol ? mark(SYMBOLS.repo) : repoWord === undefined ? [] : label(repoWord, ink.text)
+    const marker = icons ? mark(icon, colour) : set === 'symbols' ? mark(SYMBOLS.repo) : repoWord === undefined ? [] : label(repoWord, ink.text)
     out.push({ spans: [...marker, span(repo, colour)], priority: 0, group: G_REPO, role: 'repo' })
   }
 
@@ -276,7 +284,7 @@ function segments(data: BarData, ink: BarInk, icons: boolean, shrink: number, re
     // in the meters' yellow; the name in the text colour.
     const marker = icons
       ? mark(ICONS.branch, ink.meterMid)
-      : repoSymbol
+      : set === 'symbols'
         ? mark(SYMBOLS.branch, ink.meterMid)
         : branchWord === undefined
           ? []
@@ -495,10 +503,10 @@ const MOVES: readonly (readonly PieceRole[])[] = [[], ['effort'], ['effort', 'mo
  * requests apart), so the model, its effort and the context stay whole where they can. Past that, so the engine never
  * cuts a figure at the row's edge (the owner's Q40), the effort, then the model, then the branch move whole to the hint
  * line, the branch taking back the room each leaves; the context alone stays, cut by the engine only where even it is
- * too wide. `icons`: the Nerd Font icons, else the Symbol icons (#414), with `Repo →` and `Branch →` for the repo's
- * ⚷ and the branch's ⑂ where `repoSymbol` is false, the font unable to draw them: `Repo → owner/name │ Branch → main`.
+ * too wide. `set`: the icons drawn (IconSet), the Nerd Font icons, the Symbol icons, or the Symbol icons with word
+ * labels for the repo and the branch: `Repo → owner/name │ Branch → main`.
  */
-export function layout(data: BarData, ink: BarInk, icons: boolean, room: number, repoSymbol = true): Layout {
+export function layout(data: BarData, ink: BarInk, set: IconSet, room: number): Layout {
   const separator: Span = { text: SEPARATOR, colour: ink.text ?? null, bold: false }
   // The pieces of `rowOf`'s row fitted to the room, those whose role `moved` holds left out (to the hint line), and
   // with them every piece that drops sooner, so none comes back to the bar in their room.
@@ -515,8 +523,8 @@ export function layout(data: BarData, ink: BarInk, icons: boolean, room: number,
 
     return { row, kept, fits: width(join(kept, separator)) <= room }
   }
-  const noRepo = (shrink: number) => segments({ ...data, repo: undefined }, ink, icons, shrink, repoSymbol)
-  let laid = fitted(shrink => segments(data, ink, icons, shrink, repoSymbol))
+  const noRepo = (shrink: number) => segments({ ...data, repo: undefined }, ink, set, shrink)
+  let laid = fitted(shrink => segments(data, ink, set, shrink))
 
   for (const moved of MOVES) {
     if (laid.fits) {

@@ -11,6 +11,7 @@ import {
   modelRole,
   ROBOT,
   type BarInk,
+  type IconSet,
   layout,
   type Layout,
   MARGIN,
@@ -744,10 +745,17 @@ const themeHintAtom = atom({ plugin: 'better-tui', key: 'themeHint' } as const, 
 const HINT_MS = 15_000
 
 /**
- * The bar's layout at a footer width, drawn in colour or not, with the Nerd Font icons or the Symbol icons, and with
- * the repo's ⚷ and the branch's ⑂ or `Repo →` and `Branch →` (#466).
+ * The bar's layout at a footer width, drawn in colour or not, in an icon set: the Nerd Font icons, the Symbol icons, or
+ * those with `Repo →` and `Branch →` for the repo's ⚷ and the branch's ⑂ (#466).
  */
-type LayoutAt = (columns: number, colourless: boolean, icons: boolean, repoSymbol: boolean) => Layout
+type LayoutAt = (columns: number, colourless: boolean, set: IconSet) => Layout
+
+/**
+ * The icon set a bar draw takes, from whether the font lacks the Nerd Font glyphs (`none`) and whether it draws ⚷
+ * and ⑂ (`repoSymbol`): the Nerd Font icons where it has them, else the Symbol icons, with word labels where it lacks
+ * those two.
+ */
+const iconSet = (none: boolean, repoSymbol: boolean): IconSet => (!none ? 'nerd' : repoSymbol ? 'symbols' : 'words')
 
 /**
  * The bar laid out from the figures and the background, the one layout the status line and the hint line both draw:
@@ -762,8 +770,8 @@ const barLayout = derive([barAtom, backgroundAtom], (data, background): LayoutAt
 
   const made = new Map<string, Layout>()
 
-  return (columns, colourless, icons, repoSymbol) => {
-    const key = `${columns} ${colourless} ${icons} ${repoSymbol}`
+  return (columns, colourless, set) => {
+    const key = `${columns} ${colourless} ${set}`
     let out = made.get(key)
 
     if (out === undefined) {
@@ -772,7 +780,7 @@ const barLayout = derive([barAtom, backgroundAtom], (data, background): LayoutAt
         made.clear()
       }
 
-      out = layout(data, colourless ? NO_BAR_INK : inkFor(background).bar, icons, columns, repoSymbol)
+      out = layout(data, colourless ? NO_BAR_INK : inkFor(background).bar, set, columns)
       made.set(key, out)
     }
 
@@ -2604,7 +2612,7 @@ export const register: Register = on => {
     }
 
     colouring.none ??= await noColourIn($)
-    const { line } = at(e.props.columns, colouring.none, !(await drawnGlyphs($, glyphs, waiting)), await drawnRepoSymbol($, glyphs, waiting))
+    const { line } = at(e.props.columns, colouring.none, iconSet(await drawnGlyphs($, glyphs, waiting), await drawnRepoSymbol($, glyphs, waiting)))
     const { Box, Text } = $.ui.resolve(e)
 
     // One Text, so a row narrower than the layout cuts its end instead of wrapping onto a second line.
@@ -2666,7 +2674,7 @@ export const register: Register = on => {
     colouring.none ??= await noColourIn($)
     // The status line's own width, as its last draw found it; before that draw, the footer's as the engine keeps it.
     const repoSymbol = await drawnRepoSymbol($, glyphs, waiting)
-    const record: Overflow = { ...laidAt(footer?.columns ?? columns - MARGIN, colouring.none, !none, repoSymbol).overflow, label }
+    const record: Overflow = { ...laidAt(footer?.columns ?? columns - MARGIN, colouring.none, iconSet(none, repoSymbol)).overflow, label }
     const cells = [...shown].length
 
     const overflow: Overflow = record // for the closures below
