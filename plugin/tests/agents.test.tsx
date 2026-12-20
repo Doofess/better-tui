@@ -1380,8 +1380,9 @@ for (const [after, drawn, taskRow] of STOPPED) {
   })
 }
 
-// A plugin loaded beside the mod: the kit raises `plugin.register` for it as the engine does for a plugin loaded after
-// the mod (d.ts PluginRegisterInput, 2.1.346 at 11670: `name`, and its `root` folder, absolute, which the kit makes).
+// A plugin loaded beside the mod: the kit raises `plugin.register` for it as the engine does for every plugin but one
+// with a hooks module ordered before the mod (d.ts PluginRegisterInput, 2.1.346 at 11670: `name`, and its `root`
+// folder, absolute, which the kit makes; agent-wiki shared/notes/claude-code/2026-12-14-plugin-register-roots.md).
 test("a plugin's agent is found under the plugin's root, which plugin.register names", { plugins: [{ name: 'designer', register: () => {} }] }, async ($, on) => {
   mock.clock(on)
   engine(on)
@@ -1527,7 +1528,7 @@ for (const background of [REFERENCE, '#f6f5f3']) {
     // Running, it wears its chip too.
     const running = await $.ui.mount(TASK(agentId as string, { type: 'blue-agent' }))
     // `Subagent →` in the text colour, white on dark and dark on light (#369), running and finished alike.
-    expect(await line(running)).toMatch(/^Subagent →  blue-agent  · \u{F06A9} Sonnet \u{F0E7} high {2}Implement Task 1 +48s · 72k$/u)
+    expect(await line(running)).toMatch(/^Subagent → {2}blue-agent {2}· \u{F06A9} Sonnet \u{F0E7} high {2}Implement Task 1 +48s · 72k$/u)
     expect((await looks(running)).slice(0, 3)).toEqual([
       ['Subagent', ink.text, undefined, true],
       [' → ', ink.text, undefined, false],
@@ -1544,7 +1545,7 @@ for (const background of [REFERENCE, '#f6f5f3']) {
     const ui = await $.ui.mount(TASK(agentId as string, { type: 'blue-agent', status: 'completed', taskStatus: 'completed' }))
     expect(reads).toEqual([])
     const text = await line(ui)
-    expect(text).toMatch(/^Subagent →  blue-agent  · \u{F06A9} Sonnet \u{F0E7} high {2}done +48s · 72k$/u)
+    expect(text).toMatch(/^Subagent → {2}blue-agent {2}· \u{F06A9} Sonnet \u{F0E7} high {2}done +48s · 72k$/u)
     expect(cells(text)).toBe(100)
     expect((await looks(ui)).slice(0, 4)).toEqual([
       ['Subagent', ink.text, undefined, true],

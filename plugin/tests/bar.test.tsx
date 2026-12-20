@@ -1391,7 +1391,7 @@ const STATUS_X = 2
 /** The widest room, from 200 cells down, whose fitted line passes `test`, with its line and record. */
 const recordWhere = (test: (line: string) => boolean) => {
   for (let room = 200; room > 56; room--) {
-    const { line, overflow } = layout(DEMO, BAR_INK, true, room)
+    const { line, overflow } = layout(DEMO, BAR_INK, 'nerd', room)
 
     if (test(textOf(line))) {
       return { room, line: textOf(line), overflow }
@@ -1408,7 +1408,7 @@ const blockAt = (text: string, from = 0) => [...text.slice(0, text.indexOf('█'
 // no ⚷ or ⑂, as on Linux's standard font) the repo and the branch each read after their word label, the bar's
 // separator between them in the text colour.
 test('with no icons at all the repo and the branch each have their word label, the separator between them', () => {
-  const { line } = layout(DEMO, BAR_INK, false, 200, false)
+  const { line } = layout(DEMO, BAR_INK, 'words', 200)
 
   expect(textOf(line)).toStartWith('Repo → Doofess/claude-setup │ Branch → main │ ✻ Opus ↯ high │ ')
   expect(line.slice(0, 7)).toEqual([
@@ -1423,16 +1423,16 @@ test('with no icons at all the repo and the branch each have their word label, t
 })
 
 // The separator only where both pieces are on the bar (a detached commit, through the harness above).
-for (const [name, data, icons, repoSymbol, place] of [
+for (const [name, data, set, place] of [
   // `textOf` reads the Nerd Font's GitHub and branch icons as spaces.
-  ['with the Nerd Font icons', DEMO, true, true, '  Doofess/claude-setup │   main'],
-  ['with the Symbol icons', DEMO, false, true, '⚷ Doofess/claude-setup │ ⑂ main'],
-  ['with no repo (no origin remote) and no icons', { ...DEMO, repo: undefined }, false, false, 'Branch → main'],
-  ['with no repo (no origin remote) and the Symbol icons', { ...DEMO, repo: undefined }, false, true, '⑂ main'],
-  ['with no branch and the Nerd Font icons', { ...DEMO, branch: undefined }, true, true, '  Doofess/claude-setup'],
+  ['with the Nerd Font icons', DEMO, 'nerd', '  Doofess/claude-setup │   main'],
+  ['with the Symbol icons', DEMO, 'symbols', '⚷ Doofess/claude-setup │ ⑂ main'],
+  ['with no repo (no origin remote) and no icons', { ...DEMO, repo: undefined }, 'words', 'Branch → main'],
+  ['with no repo (no origin remote) and the Symbol icons', { ...DEMO, repo: undefined }, 'symbols', '⑂ main'],
+  ['with no branch and the Nerd Font icons', { ...DEMO, branch: undefined }, 'nerd', '  Doofess/claude-setup'],
 ] as const) {
   test(`${name} the place reads \`${place}\`, then the model`, () => {
-    expect(textOf(layout(data, BAR_INK, icons, 200, repoSymbol).line)).toStartWith(`${place} │ ${icons ? ' ' : '✻'} Opus`)
+    expect(textOf(layout(data, BAR_INK, set, 200).line)).toStartWith(`${place} │ ${set === 'nerd' ? ' ' : '✻'} Opus`)
   })
 }
 
@@ -1457,7 +1457,7 @@ test('with no icons at all, narrower, the labels shorten and go first, then the 
   // 3, `Branch → ` 9 and the branch 32: 118 in all.
   const rest = ' │ ✻ Opus 5.5 ↯ high │ ≡ ████████ 10%  37k/367k'
   const branch = 'worktree-agent-ae6698831d44487a6'
-  const at = (room: number) => textOf(layout(NARROW, BAR_INK, false, room, false).line)
+  const at = (room: number) => textOf(layout(NARROW, BAR_INK, 'words', room).line)
 
   expect(at(118)).toBe(`Repo → Doofess/claude-setup │ Branch → ${branch}${rest}`)
   // The repo's word is cut, then its label goes, the cells it frees left over.
@@ -1485,13 +1485,13 @@ test('with no icons at all, narrower, the labels shorten and go first, then the 
 test('below the repo\'s last width the repo goes and the branch, alone, gives up its label before its name', () => {
   // At 53 cells the repo and the branch at one letter each are a cell too wide: the repo goes, and the branch takes
   // its room, its label gone as it cannot fit beside one letter of the name.
-  expect(textOf(layout(NARROW, BAR_INK, false, 53, false).line)).toBe('workt… │ ✻ Opus 5.5 ↯ high │ ≡ ████████ 10%  37k/367k')
+  expect(textOf(layout(NARROW, BAR_INK, 'words', 53).line)).toBe('workt… │ ✻ Opus 5.5 ↯ high │ ≡ ████████ 10%  37k/367k')
 })
 
 test('with no repo and no icons, narrower, `Branch` is cut first, then the label goes, and only then the name', () => {
   // `Branch → main` and the 47 cells of the rest: 60.
   const rest = ' │ ✻ Opus 5.5 ↯ high │ ≡ ████████ 10%  37k/367k'
-  const at = (room: number) => textOf(layout({ ...NARROW, repo: undefined, branch: 'main' }, BAR_INK, false, room, false).line)
+  const at = (room: number) => textOf(layout({ ...NARROW, repo: undefined, branch: 'main' }, BAR_INK, 'words', room).line)
 
   expect(at(60)).toBe(`Branch → main${rest}`)
   expect(at(59)).toBe(`Bran… → main${rest}`)
@@ -1505,7 +1505,7 @@ test('with no repo and no icons, narrower, `Branch` is cut first, then the label
 test('with icons the names alone give up cells: the icons stay, the repo shortens first, then the branch\'s end', () => {
   // The Symbol icons: ⚷ and ⑂ and a space each, the separator, the repo 20 and the branch 32, and the rest's 47: 106.
   const rest = ' │ ✻ Opus 5.5 ↯ high │ ≡ ████████ 10%  37k/367k'
-  const at = (room: number) => textOf(layout(NARROW, BAR_INK, false, room, true).line)
+  const at = (room: number) => textOf(layout(NARROW, BAR_INK, 'symbols', room).line)
 
   expect(at(106)).toBe(`⚷ Doofess/claude-setup │ ⑂ worktree-agent-ae6698831d44487a6${rest}`)
   expect(at(105)).toBe(`⚷ claude-setup │ ⑂ worktree-agent-ae6698831d44487a6${rest}`)

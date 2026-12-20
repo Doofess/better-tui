@@ -11,6 +11,7 @@ import {
   modelRole,
   ROBOT,
   type BarInk,
+  type IconSet,
   layout,
   type Layout,
   MARGIN,
@@ -23,7 +24,7 @@ import {
 } from './bar'
 import { envBackground, fragmentFolders, isSettingsText, readBackground, resolveBackground, terminalBackground, terminalSettings, themeBackground, themeFile, themeKind } from './background'
 import { nerdFont, terminalFont, vscodeFont, vscodeSettings } from './font'
-import { type AgentColour, chipFill, chipOf, conversions, correct, diffInk, kindOf, PILL_COLOUR, palette, REFERENCE, REFERENCE_COLOURS, tracks, type Palette, type Role } from './colour'
+import { type AgentColour, chipFill, chipOf, conversions, correct, type DiffInk, diffInk, kindOf, PILL_COLOUR, palette, REFERENCE, REFERENCE_COLOURS, tracks, type Palette, type Role } from './colour'
 import { addPlugin, colourOf, type Definitions, definitions, keptColour, lookedUpBefore } from './definitions'
 import { diffTree, patchOf } from './diff'
 import { callRow, fetchTree, field, groupTree, noticeTree, readTree, SHELL_TOOLS, searchTree, shellTree } from './results'
@@ -43,18 +44,17 @@ export { LIGHT_REFERENCE } from './background'
 const backgroundAtom = atom({ plugin: 'better-tui', key: 'background' } as const, REFERENCE)
 
 /**
- * The colours of the last background asked for: the palette and the status bar's (the palette and the meter tracks),
- * and a diff's (colour.ts `diffInk`, which keeps its own). Built when the background is found, before the draws that read it, so a draw only reads them (after a hot reload,
- * which empties the module, the first draw builds them again).
+ * The colours of the last background asked for: the palette, the status bar's (the palette and the meter tracks), and
+ * a diff's (colour.ts `diffInk`, #416), the one cache of all three. Built when the background is found, before the
+ * draws that read it, so a draw only reads them (after a hot reload, which empties the module, the first draw builds
+ * them again).
  */
-let inks: { background: string; ink: Palette; bar: BarInk } | undefined
+let inks: { background: string; ink: Palette; bar: BarInk; diff: DiffInk } | undefined
 
-function inkFor(background: string): { ink: Palette; bar: BarInk } {
+function inkFor(background: string): { ink: Palette; bar: BarInk; diff: DiffInk } {
   if (inks?.background !== background) {
     const ink = palette(background)
-    inks = { background, ink, bar: barInk(ink, tracks(background)) }
-    // A diff's colours (#416), built with the palette, so a diff's draw only reads them.
-    diffInk(background)
+    inks = { background, ink, bar: barInk(ink, tracks(background)), diff: diffInk(background) }
   }
 
   return inks
@@ -745,10 +745,17 @@ const themeHintAtom = atom({ plugin: 'better-tui', key: 'themeHint' } as const, 
 const HINT_MS = 15_000
 
 /**
- * The bar's layout at a footer width, drawn in colour or not, with the Nerd Font icons or the Symbol icons, and with
- * the repo's ⚷ and the branch's ⑂ or `Repo →` and `Branch →` (#466).
+ * The bar's layout at a footer width, drawn in colour or not, in an icon set: the Nerd Font icons, the Symbol icons, or
+ * those with `Repo →` and `Branch →` for the repo's ⚷ and the branch's ⑂ (#466).
  */
-type LayoutAt = (columns: number, colourless: boolean, icons: boolean, repoSymbol: boolean) => Layout
+type LayoutAt = (columns: number, colourless: boolean, set: IconSet) => Layout
+
+/**
+ * The icon set a bar draw takes, from whether the font lacks the Nerd Font glyphs (`none`) and whether it draws ⚷
+ * and ⑂ (`repoSymbol`): the Nerd Font icons where it has them, else the Symbol icons, with word labels where it lacks
+ * those two.
+ */
+const iconSet = (none: boolean, repoSymbol: boolean): IconSet => (!none ? 'nerd' : repoSymbol ? 'symbols' : 'words')
 
 /**
  * The bar laid out from the figures and the background, the one layout the status line and the hint line both draw:
@@ -763,8 +770,8 @@ const barLayout = derive([barAtom, backgroundAtom], (data, background): LayoutAt
 
   const made = new Map<string, Layout>()
 
-  return (columns, colourless, icons, repoSymbol) => {
-    const key = `${columns} ${colourless} ${icons} ${repoSymbol}`
+  return (columns, colourless, set) => {
+    const key = `${columns} ${colourless} ${set}`
     let out = made.get(key)
 
     if (out === undefined) {
@@ -773,7 +780,7 @@ const barLayout = derive([barAtom, backgroundAtom], (data, background): LayoutAt
         made.clear()
       }
 
-      out = layout(data, colourless ? NO_BAR_INK : inkFor(background).bar, icons, columns, repoSymbol)
+      out = layout(data, colourless ? NO_BAR_INK : inkFor(background).bar, set, columns)
       made.set(key, out)
     }
 
@@ -781,24 +788,33 @@ const barLayout = derive([barAtom, backgroundAtom], (data, background): LayoutAt
   }
 })
 
-/** Tries for `tell`'s write while a draw is still running (refused then), before the next status line draw asks again. */
-const TELL_TRIES = 40
-const TELL_RETRY_MS = 50
+/** Tries for a timer's write while a draw is still running (refused then), and the wait between them. */
+const WRITE_TRIES = 40
+const WRITE_RETRY_MS = 50
 
-/** Writes what the status line's draw saw, once no draw runs; the readers draw again on the write. */
-async function tell($: EngineInterface, seen: { columns: number; aside: boolean }, tries = 1): Promise<void> {
+/**
+ * Runs `write` now, and while a draw still runs, which refuses a write (2.1.346 observed: `drawing is pure`), again
+ * each WRITE_RETRY_MS, WRITE_TRIES tries in all; one still refused then is dropped, till the next draw asks again.
+ */
+async function written($: EngineInterface, write: () => Promise<void>, tries = 1): Promise<void> {
   try {
+    await write()
+  } catch {
+    if (tries < WRITE_TRIES) {
+      $.clock.after(WRITE_RETRY_MS, () => void written($, write, tries + 1))
+    }
+  }
+}
+
+/** Writes what the status line's draw saw, once no draw runs (`written`); the readers draw again on the write. */
+const tell = ($: EngineInterface, seen: { columns: number; aside: boolean }): Promise<void> =>
+  written($, async () => {
     const now = await read($, footerAtom)
 
     if (now?.columns !== seen.columns || now.aside !== seen.aside) {
       await update($, footerAtom, () => seen)
     }
-  } catch {
-    if (tries < TELL_TRIES) {
-      $.clock.after(TELL_RETRY_MS, () => void tell($, seen, tries + 1))
-    }
-  }
-}
+  })
 
 /** Cells of the mode label the engine draws before the hint, by the live permission mode (measured on 2.1.310). */
 const LABEL_CELLS: Record<string, number> = { default: 0, acceptEdits: 21, auto: 18, bypassPermissions: 27, dontAsk: 18, plan: 17 }
@@ -841,7 +857,7 @@ const PILL = new RegExp(
       String.raw`\d+ shells?(?:, \d+ monitors?)?`,
       String.raw`\d+ (?:(?:Artifact comment )?monitors?|teams?|(?:local|background) agents?|background dynamic workflows?|MCP tasks?|(?:background|scheduled) tasks?)`,
       String.raw`◇ \d+ cloud (?:sessions?|dynamic workflows?)`,
-      String.raw`◇ ultraplan(?: needs your input)?|◆ ultraplan ready`,
+      '◇ ultraplan(?: needs your input)?|◆ ultraplan ready',
       'dreaming|auto-mode scan|saving memories',
     ].join('|') +
     ')$',
@@ -1282,19 +1298,14 @@ async function hintTheme($: EngineInterface, roots: ReadonlyMap<string, string>,
 
 /**
  * Takes the theme hint off once its time is up, unless a later session's start set another. Tried again while a draw
- * runs, which refuses a write (2.1.346 observed: `drawing is pure`), as `tell` is.
+ * runs (`written`), as `tell` is.
  */
-async function endHint($: EngineInterface, until: number, tries = 1): Promise<void> {
-  try {
+const endHint = ($: EngineInterface, until: number): Promise<void> =>
+  written($, async () => {
     if ((await read($, themeHintAtom))?.until === until) {
       await update($, themeHintAtom, () => null)
     }
-  } catch {
-    if (tries < TELL_TRIES) {
-      $.clock.after(TELL_RETRY_MS, () => void endHint($, until, tries + 1))
-    }
-  }
-}
+  })
 
 /** Draws the mod on `background`: its colours built first, so the draws the change sets off only read them. */
 async function useBackground($: EngineInterface, background: string | undefined): Promise<void> {
@@ -1400,10 +1411,10 @@ async function gatherNow($: EngineInterface, sources: Sources, effort?: string |
 /**
  * Gathers the bar with the effort the welcome logo's `model` line named (`level`, null where it named none), when that
  * is news and no request or `/effort` has said one. A timer runs it once the logo's draw has ended, as a draw cannot
- * write (`tell`), and again while a draw still runs.
+ * write (`tell`), and again while a draw still runs (`written`).
  */
-async function heardWelcome($: EngineInterface, sources: Sources, level: string | null, tries = 1): Promise<void> {
-  try {
+const heardWelcome = ($: EngineInterface, sources: Sources, level: string | null): Promise<void> =>
+  written($, async () => {
     const shown = await read($, barAtom)
 
     if (shown?.stepped === true) {
@@ -1415,12 +1426,7 @@ async function heardWelcome($: EngineInterface, sources: Sources, level: string 
     if (shown?.welcome?.model !== id || (shown.welcome.effort ?? null) !== level) {
       await gather($, sources, undefined, level)
     }
-  } catch {
-    if (tries < TELL_TRIES) {
-      $.clock.after(TELL_RETRY_MS, () => void heardWelcome($, sources, level, tries + 1))
-    }
-  }
-}
+  })
 
 /**
  * The welcome logo's mascot, its three rows as Claude Code 2.1.353 holds them (one string joined by newlines, UTF-16 at
@@ -1591,9 +1597,12 @@ export const register: Register = on => {
     return result
   })
 
-  // A plugin the engine loads: its agents' definitions are under its root (`<plugin>:<agent>` types). The engine raises
-  // this for each plugin loaded after this mod, and its judges are the plugins admitted before it (d.ts 2.1.346,
-  // 'plugin.register'); a bundled plugin's root is `builtin`, no folder.
+  // A plugin the engine loads: its agents' definitions are under its root (`<plugin>:<agent>` types). The mod hears
+  // this for every plugin with no hooks module of its own (an agents-only one among them), whatever its order, and for
+  // one with a hooks module ordered after the mod, but not for one with a hooks module ordered before it, and the
+  // engine replays none (2.1.346 and 2.1.353, observed: agent-wiki shared/notes/claude-code/
+  // 2026-12-14-plugin-register-roots.md, section 1, and 2026-12-20-plugin-register-themes-only-2.1.353.md, sections 1
+  // and 2); a bundled plugin's root is `builtin`, no folder.
   on('plugin.register', async ($, e, next) => {
     const result = await next(e)
 
@@ -1928,7 +1937,7 @@ export const register: Register = on => {
     // say so (#424). A list another mod's hook refuses, or one that throws, says nothing: no agent ends.
     const background = [...byAgentId].filter(([, id]) => {
       const a = agents.get(id)
-      return a !== undefined && a.background && runs(a)
+      return a?.background && runs(a)
     })
     const listed = background.length === 0 ? undefined : await $.agent.list().catch(() => undefined)
 
@@ -2413,7 +2422,7 @@ export const register: Register = on => {
     const hunks = patchOf(tool, output)
 
     if (hunks !== undefined) {
-      const diff = diffInk(await read($, backgroundAtom))
+      const { diff } = inkFor(await read($, backgroundAtom))
 
       return diffTree($.ui.resolve(e), hunks, { ...diff, gutter: dim, connector: dim }, columns)
     }
@@ -2606,7 +2615,7 @@ export const register: Register = on => {
     }
 
     colouring.none ??= await noColourIn($)
-    const { line } = at(e.props.columns, colouring.none, !(await drawnGlyphs($, glyphs, waiting)), await drawnRepoSymbol($, glyphs, waiting))
+    const { line } = at(e.props.columns, colouring.none, iconSet(await drawnGlyphs($, glyphs, waiting), await drawnRepoSymbol($, glyphs, waiting)))
     const { Box, Text } = $.ui.resolve(e)
 
     // One Text, so a row narrower than the layout cuts its end instead of wrapping onto a second line.
@@ -2668,7 +2677,7 @@ export const register: Register = on => {
     colouring.none ??= await noColourIn($)
     // The status line's own width, as its last draw found it; before that draw, the footer's as the engine keeps it.
     const repoSymbol = await drawnRepoSymbol($, glyphs, waiting)
-    const record: Overflow = { ...laidAt(footer?.columns ?? columns - MARGIN, colouring.none, !none, repoSymbol).overflow, label }
+    const record: Overflow = { ...laidAt(footer?.columns ?? columns - MARGIN, colouring.none, iconSet(none, repoSymbol)).overflow, label }
     const cells = [...shown].length
 
     const overflow: Overflow = record // for the closures below
