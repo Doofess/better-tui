@@ -1527,7 +1527,7 @@ for (const background of [REFERENCE, '#f6f5f3']) {
     // Running, it wears its chip too.
     const running = await $.ui.mount(TASK(agentId as string, { type: 'blue-agent' }))
     // `Subagent →` in the text colour, white on dark and dark on light (#369), running and finished alike.
-    expect(await line(running)).toMatch(/^Subagent →  blue-agent  · \u{F06A9} Sonnet \u{F0E7} high {2}Implement Task 1 +48s · 72k$/u)
+    expect(await line(running)).toMatch(/^Subagent → {2}blue-agent {2}· \u{F06A9} Sonnet \u{F0E7} high {2}Implement Task 1 +48s · 72k$/u)
     expect((await looks(running)).slice(0, 3)).toEqual([
       ['Subagent', ink.text, undefined, true],
       [' → ', ink.text, undefined, false],
@@ -1544,7 +1544,7 @@ for (const background of [REFERENCE, '#f6f5f3']) {
     const ui = await $.ui.mount(TASK(agentId as string, { type: 'blue-agent', status: 'completed', taskStatus: 'completed' }))
     expect(reads).toEqual([])
     const text = await line(ui)
-    expect(text).toMatch(/^Subagent →  blue-agent  · \u{F06A9} Sonnet \u{F0E7} high {2}done +48s · 72k$/u)
+    expect(text).toMatch(/^Subagent → {2}blue-agent {2}· \u{F06A9} Sonnet \u{F0E7} high {2}done +48s · 72k$/u)
     expect(cells(text)).toBe(100)
     expect((await looks(ui)).slice(0, 4)).toEqual([
       ['Subagent', ink.text, undefined, true],

@@ -841,7 +841,7 @@ const PILL = new RegExp(
       String.raw`\d+ shells?(?:, \d+ monitors?)?`,
       String.raw`\d+ (?:(?:Artifact comment )?monitors?|teams?|(?:local|background) agents?|background dynamic workflows?|MCP tasks?|(?:background|scheduled) tasks?)`,
       String.raw`◇ \d+ cloud (?:sessions?|dynamic workflows?)`,
-      String.raw`◇ ultraplan(?: needs your input)?|◆ ultraplan ready`,
+      '◇ ultraplan(?: needs your input)?|◆ ultraplan ready',
       'dreaming|auto-mode scan|saving memories',
     ].join('|') +
     ')$',
@@ -1928,7 +1928,7 @@ export const register: Register = on => {
     // say so (#424). A list another mod's hook refuses, or one that throws, says nothing: no agent ends.
     const background = [...byAgentId].filter(([, id]) => {
       const a = agents.get(id)
-      return a !== undefined && a.background && runs(a)
+      return a?.background && runs(a)
     })
     const listed = background.length === 0 ? undefined : await $.agent.list().catch(() => undefined)
 
