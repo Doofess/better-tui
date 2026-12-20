@@ -879,6 +879,25 @@ test('the logo\'s level stays through later gathers, and goes with a model switc
   expect(plain((await drawn($, 200)).line)).toContain('Opus 5.5   high │')
 })
 
+test('a switch away and back before any request, the logo\'s line unchanged meanwhile, shows the level it named again', async ($, on) => {
+  let model = 'claude-fable-5-2'
+  const time = engine(on, { model: () => model, label: () => (model === 'claude-fable-5-2' ? 'Fable 5.2' : 'Opus 5.5') })
+  on('classic.PostModelSwitch', () => ({}))
+  await opened($, time, 'Fable 5.2 with medium effort')
+
+  // The switches as the engine raises them (d.ts 2.1.353 PostModelSwitchHookInput at 12590); no logo line between.
+  const to = async (next: string) => {
+    const from = model
+    model = next
+    await $.classic.PostModelSwitch({ hook_event_name: 'PostModelSwitch', from_model: from, to_model: next, requested_model: null, source: 'picker' } as never)
+  }
+  await to('claude-opus-5-5')
+  expect(plain((await drawn($, 200)).line)).toContain('  Opus 5.5 │')
+  await to('claude-fable-5-2')
+  await welcome($, time, 'Fable 5.2 with medium effort')
+  expect(plain((await drawn($, 200)).line)).toContain('Fable 5.2   medium │')
+})
+
 test('a logo\'s level whose write is refused while a draw still runs is written a moment later', async ($, on) => {
   const time = FABLE(on)
   // The engine refuses a state write made while a draw is being dispatched (2.1.346 observed: agent-wiki

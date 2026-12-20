@@ -1368,11 +1368,11 @@ async function gatherNow($: EngineInterface, sources: Sources, effort?: string |
 
   // Before a request or `/effort` says it, the effort is the welcome logo's, the one the engine will use (#472: the
   // settings files do not say it, as the user file's top-level effortLevel does not reach Fable or Sonnet), and only
-  // for the model the logo said it for: after a `/model` the bar shows none until the logo names the new one's.
+  // for the model the logo said it for: after a `/model` the bar shows none until the logo names the new one's, or the
+  // session is back on the model it named it for.
   const stepped = effort !== undefined || before?.stepped === true
-  const heard = welcome === undefined ? before?.welcome : { model: id, ...(welcome === null ? {} : { effort: welcome }) }
-  const told = stepped || heard?.model !== id ? undefined : heard
-  const level = effort !== undefined ? (effort ?? undefined) : stepped ? before?.effort : told?.effort
+  const heard = stepped ? undefined : welcome === undefined ? before?.welcome : { model: id, ...(welcome === null ? {} : { effort: welcome }) }
+  const level = effort !== undefined ? (effort ?? undefined) : stepped ? before?.effort : heard?.model === id ? heard.effort : undefined
   const repo = copy?.remote ? remoteRepo(copy.remote) : undefined
   const branch = copy?.branch ?? copy?.revision?.slice(0, 7) ?? undefined
   const data: BarData = {
@@ -1381,7 +1381,7 @@ async function gatherNow($: EngineInterface, sources: Sources, effort?: string |
     ...(id === '' ? {} : { model: sources.labelled }),
     ...(level === undefined ? {} : { effort: level }),
     ...(stepped ? { stepped } : {}),
-    ...(told === undefined ? {} : { welcome: told }),
+    ...(heard === undefined ? {} : { welcome: heard }),
     tokens: figures?.context.tokens ?? 0,
     window,
     compact: compactWindow(id, window, await $.env.get('CLAUDE_CODE_AUTO_COMPACT_WINDOW').catch(() => undefined), files),
