@@ -18,7 +18,6 @@ import {
   type Placed,
   type Ranked,
   remoteRepo,
-  settingEffort,
   settingsFiles,
   type Span,
 } from './bar'
@@ -1125,10 +1124,11 @@ async function inkOf($: EngineInterface, colouring: Colouring): Promise<Ink> {
 
 /**
  * What a gather does not ask the engine for each time: the settings files as last read (at the session's start and
- * each minute), the model whose display name was last asked for, whether anything draws the session, the minute, and
- * the last gather asked for (`queue`), which the next waits for.
+ * each minute), the model whose display name was last asked for, whether anything draws the session, the minute, the
+ * last gather asked for (`queue`), which the next waits for, and the live welcome logo's model line last heard (`logo`,
+ * `heardWelcome`).
  */
-type Sources = { settings?: unknown[]; labelled?: { id: string; label: string }; interactive?: boolean; minute: Ticker; queue?: Promise<void> }
+type Sources = { settings?: unknown[]; labelled?: { id: string; label: string }; interactive?: boolean; minute: Ticker; queue?: Promise<void>; logo?: string }
 
 /** Reads the settings files again: user, project, local and managed, lowest precedence first (an unreadable one: none). */
 async function readSettings($: EngineInterface, sources: Sources): Promise<void> {
@@ -1313,20 +1313,21 @@ async function useBackground($: EngineInterface, background: string | undefined)
 /**
  * Gathers the bar's figures and writes them to `barAtom` when they changed: usage, the model and its display name,
  * the working copy, the auto-compact window, and the effort (`effort` given: a request or `/effort` said it, null for
- * none; not given, the last one, or before any said it the settings'). A plan window keeps its last report. While the
- * session is drawn it keeps one timer going, each minute: the session time and the reset times move with the clock.
+ * none; not given, the last one, or before any said it the welcome logo's, `welcome` given when the logo said one, null
+ * for none). A plan window keeps its last report. While the session is drawn it keeps one timer going, each minute:
+ * the session time and the reset times move with the clock.
  *
  * One gather at a time, in the order they are asked for: each reads the bar, waits on the engine, then writes the bar
  * from what it read, so one running beside another (usage moved as `/effort` ran) would undo the other's write.
  */
-function gather($: EngineInterface, sources: Sources, effort?: string | null): Promise<void> {
-  const run = (sources.queue ?? Promise.resolve()).then(() => gatherNow($, sources, effort))
+function gather($: EngineInterface, sources: Sources, effort?: string | null, welcome?: string | null): Promise<void> {
+  const run = (sources.queue ?? Promise.resolve()).then(() => gatherNow($, sources, effort, welcome))
   sources.queue = run.catch(() => undefined)
 
   return run
 }
 
-async function gatherNow($: EngineInterface, sources: Sources, effort?: string | null): Promise<void> {
+async function gatherNow($: EngineInterface, sources: Sources, effort?: string | null, welcome?: string | null): Promise<void> {
   // After a hot reload no session.start says whether anything draws the session: the session's surfaces do ("Empty
   // in a plain -p run", d.ts `$.session.surfaces`); a call another mod's hook refuses counts as none.
   sources.interactive ??= (await $.session.surfaces().catch(() => [])).length > 0
@@ -1365,13 +1366,13 @@ async function gatherNow($: EngineInterface, sources: Sources, effort?: string |
     }
   }
 
+  // Before a request or `/effort` says it, the effort is the welcome logo's, the one the engine will use (#472: the
+  // settings files do not say it, as the user file's top-level effortLevel does not reach Fable or Sonnet), and only
+  // for the model the logo said it for: after a `/model` the bar shows none until the logo names the new one's.
   const stepped = effort !== undefined || before?.stepped === true
-  const level =
-    effort !== undefined
-      ? (effort ?? undefined)
-      : stepped
-        ? before?.effort
-        : settingEffort(id, await $.env.get('CLAUDE_CODE_EFFORT_LEVEL').catch(() => undefined), files)
+  const heard = welcome === undefined ? before?.welcome : { model: id, ...(welcome === null ? {} : { effort: welcome }) }
+  const told = stepped || heard?.model !== id ? undefined : heard
+  const level = effort !== undefined ? (effort ?? undefined) : stepped ? before?.effort : told?.effort
   const repo = copy?.remote ? remoteRepo(copy.remote) : undefined
   const branch = copy?.branch ?? copy?.revision?.slice(0, 7) ?? undefined
   const data: BarData = {
@@ -1380,6 +1381,7 @@ async function gatherNow($: EngineInterface, sources: Sources, effort?: string |
     ...(id === '' ? {} : { model: sources.labelled }),
     ...(level === undefined ? {} : { effort: level }),
     ...(stepped ? { stepped } : {}),
+    ...(told === undefined ? {} : { welcome: told }),
     tokens: figures?.context.tokens ?? 0,
     window,
     compact: compactWindow(id, window, await $.env.get('CLAUDE_CODE_AUTO_COMPACT_WINDOW').catch(() => undefined), files),
@@ -1392,6 +1394,31 @@ async function gatherNow($: EngineInterface, sources: Sources, effort?: string |
 
   if (JSON.stringify(data) !== JSON.stringify(before)) {
     await update($, barAtom, () => data)
+  }
+}
+
+/**
+ * Gathers the bar with the effort the welcome logo's `model` line named (`level`, null where it named none), when that
+ * is news and no request or `/effort` has said one. A timer runs it once the logo's draw has ended, as a draw cannot
+ * write (`tell`), and again while a draw still runs.
+ */
+async function heardWelcome($: EngineInterface, sources: Sources, level: string | null, tries = 1): Promise<void> {
+  try {
+    const shown = await read($, barAtom)
+
+    if (shown?.stepped === true) {
+      return
+    }
+
+    const id = await $.session.model().catch(() => '')
+
+    if (shown?.welcome?.model !== id || (shown.welcome.effort ?? null) !== level) {
+      await gather($, sources, undefined, level)
+    }
+  } catch {
+    if (tries < TELL_TRIES) {
+      $.clock.after(TELL_RETRY_MS, () => void heardWelcome($, sources, level, tries + 1))
+    }
   }
 }
 
@@ -2015,7 +2042,17 @@ export const register: Register = on => {
   // 2.89:1. The props carry every line the logo shows (d.ts 2.1.352, `Welcome`, 15707); the engine draws its own dim
   // line after the tree for what the person must see (an expired trial, Remote Control's status).
   on('ui.render', { component: 'Welcome' }, async ($, e, next) => {
-    const { version, model, plan, cwd, agent } = e.props
+    const { version, model, plan, cwd, agent, isLive } = e.props
+
+    // Before any request the bar shows the effort the logo names (#472): the engine's own, "with its effort where the
+    // logo names one" (d.ts 2.1.353 `Welcome.model`, 15776), as `Fable 5.2 with medium effort` (agent-wiki
+    // shared/notes/claude-code/2026-12-20-fable-effort-welcome-vs-bar-2.1.353.md). Only the session's own header: a
+    // copy (`isLive` false: the `/resume` preview, an export) is another's; and not once a request or `/effort` said it.
+    // The draw reads no state, which would draw the logo again at each of the bar's writes.
+    if (isLive && model !== '' && sources.logo !== model) {
+      sources.logo = model
+      $.clock.after(0, () => void heardWelcome($, sources, / with (\S+) effort$/.exec(model)?.[1] ?? null))
+    }
 
     if (e.surface !== 'terminal') {
       return next(e)

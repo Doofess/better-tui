@@ -16,7 +16,7 @@ import {
   shortRepo,
   tracks,
 } from '../hooks/register'
-import { CWD, copy, engine, HINT_ROW, measure, NOW, plain, type Raise, STATUS, start, themeHint, themeSetting, USER_SETTINGS, usage } from './engine'
+import { CWD, copy, engine, HINT_ROW, measure, NOW, opened, plain, type Raise, STATUS, start, themeHint, themeSetting, USER_SETTINGS, usage, welcome } from './engine'
 
 /** The palette on the dark reference background, which a session that finds no other draws on. */
 const INK = palette(REFERENCE)
@@ -27,8 +27,8 @@ type Drawn = { findAll: (q: { type: 'Text' }) => Promise<{ text: string; props: 
 const bar = async (ui: Drawn) => (await ui.findAll({ type: 'Text' }))[0]?.text
 
 test('the bar draws the demo figures in the status line', async ($, on) => {
-  engine(on)
-  await start($)
+  const time = engine(on)
+  await opened($, time)
 
   const ui = await $.ui.mount(STATUS(200))
   expect(plain(await bar(ui))).toBe(DEMO_ROW)
@@ -65,8 +65,8 @@ const ICON = {
 test('with BETTER_TUI_NERD_FONT at 0, Symbol icons replace the Nerd Font icons and the rest of the line is the same', async ($, on) => {
   // #414 (spec #409): repo ⚷, model ✻, effort ↯, context ≡, 5-hour ◷, 7-day ▦, session time ◴, each and a space;
   // #466: branch ⑂, after the bar's separator.
-  engine(on, { env: { BETTER_TUI_NERD_FONT: '0' } })
-  await start($)
+  const time = engine(on, { env: { BETTER_TUI_NERD_FONT: '0' } })
+  await opened($, time)
 
   const { line } = await drawn($, 200)
   expect(line).toBe('⚷ Doofess/claude-setup │ ⑂ main │ ✻ Opus ↯ high │ ≡ ████████ 42%  112k/267k │ ◷ 5H ████████ 23%  → 2h10m │ ▦ 7D ████████ 41%  → 3d4h │ $ 1.23 │ ◴ 1h33m')
@@ -88,8 +88,8 @@ test('leftover room is filled again with smaller pieces', async ($, on) => {
   // At 123 cells the 7-day reset drops before the 5-hour one, but once the 5-hour reset (one cell wider) has gone
   // too, the 7-day reset fits again and comes back (129 with #414's `Branch →`; #466's separator and branch icon are
   // 6 cells narrower).
-  engine(on)
-  await start($)
+  const time = engine(on)
+  await opened($, time)
 
   const { line } = await drawn($, 123)
   expect([...line].length).toBe(123)
@@ -101,8 +101,8 @@ test('leftover room is filled again with smaller pieces', async ($, on) => {
 })
 
 test('the model and its effort stay together', async ($, on) => {
-  engine(on)
-  await start($)
+  const time = engine(on)
+  await opened($, time)
 
   const { line } = await drawn($, 110)
   expect(line).toContain('Opus')
@@ -112,8 +112,8 @@ test('the model and its effort stay together', async ($, on) => {
 // With the Nerd Font icons and the Symbol icons alike (BETTER_TUI_NERD_FONT at 1, then 0), each icon one cell.
 for (const font of ['1', '0']) {
   test(`the pieces drop by importance, the repo giving up its cells first, and the context always stays whole (BETTER_TUI_NERD_FONT=${font})`, async ($, on) => {
-    engine(on, { env: { BETTER_TUI_NERD_FONT: font } })
-    await start($)
+    const time = engine(on, { env: { BETTER_TUI_NERD_FONT: font } })
+    await opened($, time)
     // In the order they go: the session time first, the branch last (the owner's Q40, #414: the effort, the model and
     // the branch move whole to the hint line once all else has, so the engine cuts no figure).
     const markers = {
@@ -178,8 +178,8 @@ test('a 117-cell footer keeps the repo whole', async ($, on) => {
 
 test('a 57-cell footer keeps the context and the model, and the repo gives up its owner, then most letters', async ($, on) => {
   // statusbar.py at COLUMNS=60, less its margin of 4, and the cell #466's separator adds.
-  engine(on)
-  await start($)
+  const time = engine(on)
+  await opened($, time)
 
   const line = plain((await drawn($, 57)).line)
   expect([...line].length).toBeLessThanOrEqual(57)
@@ -200,8 +200,8 @@ test('absent figures leave their pieces out', async ($, on) => {
 })
 
 test('the cost, the model and the effort are coloured', async ($, on) => {
-  engine(on)
-  await start($)
+  const time = engine(on)
+  await opened($, time)
 
   const { spans } = await drawn($, 200)
   // The dollar sign is the cost's icon, green with a space after it; the amount is in the text colour.
@@ -236,8 +236,8 @@ const SYMBOLS = [
 
 for (const background of [REFERENCE, '#f6f5f3']) {
   test(`on ${background} with no Nerd Font each Symbol icon is drawn in its colour, followed by one space`, async ($, on) => {
-    engine(on, { env: { BETTER_TUI_NERD_FONT: '0', TERMINAL_BACKGROUND: background } })
-    await start($)
+    const time = engine(on, { env: { BETTER_TUI_NERD_FONT: '0', TERMINAL_BACKGROUND: background } })
+    await opened($, time)
     const ink = palette(background)
 
     const { spans } = await drawn($, 200)
@@ -401,7 +401,7 @@ test('each model family its own colour, as the agent rows draw it', async ($, on
 
 test('the effort has a bolt in its colour, each level its own; the words keep a dot', async ($, on) => {
   let level = 'low'
-  engine(on, { env: { CLAUDE_CODE_EFFORT_LEVEL: 'low' } })
+  engine(on)
   on('turn.step', async function* () {
     return { turnId: 't', index: 0, answer: '', toolUses: [], stopReason: 'end_turn', usage: null } as never
   })
@@ -424,8 +424,8 @@ const after = (spans: { text: string; color: unknown; bold: unknown }[], icon: s
 
 // The three effects stay still (the owner's Q83, #322): each is drawn the same a minute on.
 test('xhigh is a still shimmer: the violet word with its middle letter in the lighter violet', async ($, on) => {
-  const time = engine(on, { env: { CLAUDE_CODE_EFFORT_LEVEL: 'xhigh' } })
-  await start($)
+  const time = engine(on)
+  await opened($, time, 'Opus 5.5 with xhigh effort')
   const still = [...'xhigh'].map((c, i) => [c, i === 2 ? INK.autoAcceptShimmer : INK.autoAccept, false])
 
   for (const at of ['now', 'a minute on']) {
@@ -436,8 +436,8 @@ test('xhigh is a still shimmer: the violet word with its middle letter in the li
 })
 
 test('max is a still rainbow: a red bolt, then orange, yellow and green', async ($, on) => {
-  const time = engine(on, { env: { CLAUDE_CODE_EFFORT_LEVEL: 'max' } })
-  await start($)
+  const time = engine(on)
+  await opened($, time, 'Opus 5.5 with max effort')
 
   for (const at of ['now', 'a minute on']) {
     const { icon, letters } = after((await drawn($, 200)).spans, ICON.bolt, 3)
@@ -646,8 +646,8 @@ test('every colour the bar draws is one of the palette or a meter track', async 
 })
 
 test('with NO_COLOR set, the bar draws no colour', async ($, on) => {
-  engine(on, { env: { NO_COLOR: '1' } })
-  await start($)
+  const time = engine(on, { env: { NO_COLOR: '1' } })
+  await opened($, time)
 
   const { line, spans } = await drawn($, 200)
   expect(plain(line)).toBe(DEMO_ROW)
@@ -671,8 +671,8 @@ const narrow = (on: Parameters<typeof engine>[0], branch: string, env: Record<st
   })
 
 test('at an 80-column window the bar keeps its pieces, the repo cut to fit, then the branch', async ($, on) => {
-  narrow(on, 'mod-statusbar-317')
-  await start($)
+  const time = narrow(on, 'mod-statusbar-317')
+  await opened($, time)
 
   // statusbar.py's row in the live check's B80.png, on the integration tip, was `  claud…    mod-statusbar-317 │ …`:
   // #466's separator takes a cell more than its two spaces, the repo's.
@@ -682,8 +682,8 @@ test('at an 80-column window the bar keeps its pieces, the repo cut to fit, then
 test('a branch too long for the window is cut with an ellipsis once the repo is at its shortest, so no piece is cut by the engine', async ($, on) => {
   // Live at 80 columns on a worktree branch (A80.png): the pieces that always stay came to 89 cells, and the engine
   // cut the line at the row's edge through the context meter.
-  narrow(on, 'worktree-agent-ae6698831d44487a6')
-  await start($)
+  const time = narrow(on, 'worktree-agent-ae6698831d44487a6')
+  await opened($, time)
 
   const line = plain((await drawn($, AT_80)).line)
   expect(line).toBe('  c… │   worktree-agent-ae66… │   Opus 5.5   high │   ████████ 10%  37k/367k')
@@ -702,8 +702,8 @@ test('where the repo and branch at their shortest still leave the line too wide,
   // engine cut the context's figure. The repo goes then, not the branch (the owner's Q89, #317: the repo does not
   // change in a session, and the branch tells worktrees and pull requests apart). With #466's separator, a cell wider
   // than the two spaces were, that is a 61-column window, at which the branch takes back the repo's room.
-  narrow(on, 'worktree-agent-ae6698831d44487a6')
-  await start($)
+  const time = narrow(on, 'worktree-agent-ae6698831d44487a6')
+  await opened($, time)
 
   expect(plain((await drawn($, 62 - 4)).line)).toBe('  c… │   w… │   Opus 5.5   high │   ████████ 10%  37k/367k')
   const line = plain((await drawn($, 61 - 4)).line)
@@ -716,8 +716,8 @@ test('where the repo and branch at their shortest still leave the line too wide,
 for (const font of ['1', '0']) {
   for (const branch of ['mod-statusbar-317', 'worktree-agent-ae6698831d44487a6']) {
     test(`at 60 and 80 columns no figure is cut, the context whole on the bar (BETTER_TUI_NERD_FONT=${font}, branch ${branch})`, async ($, on) => {
-      narrow(on, branch, { BETTER_TUI_NERD_FONT: font })
-      await start($)
+      const time = narrow(on, branch, { BETTER_TUI_NERD_FONT: font })
+      await opened($, time)
 
       for (const columns of [60, 80]) {
         const line = plain((await drawn($, columns - 4)).line)
@@ -733,7 +733,7 @@ test('at 54 columns the effort moves whole to the hint line, the branch takes ba
   // its icon and the 47 cells of the rest fit the 56-cell footer. The branch at one letter with its icon, the model,
   // the effort and the context are 51 cells, 1 over a 54-column window's 50-cell footer.
   const time = narrow(on, 'worktree-agent-ae6698831d44487a6')
-  await start($)
+  await opened($, time)
 
   expect(plain((await drawn($, 60 - 4)).line)).toBe('  worktr… │   Opus 5.5   high │   ████████ 10%  37k/367k')
   const line = plain((await drawn($, 54 - 4)).line)
@@ -799,31 +799,131 @@ test('the plan meters are blank in a new session until a response reports them',
   expect(line).not.toContain('5H')
 })
 
-test('before any request the effort is CLAUDE_CODE_EFFORT_LEVEL, else the effortLevel setting', async ($, on) => {
-  engine(on, { env: { CLAUDE_CODE_EFFORT_LEVEL: 'low' } })
-  await start($)
+// #472: the user file's top-level effortLevel does not reach Fable, which runs at medium as its logo says (observed on
+// 2.1.353: agent-wiki shared/notes/claude-code/2026-12-20-fable-effort-welcome-vs-bar-2.1.353.md, section 1).
+const FABLE = (on: Parameters<typeof engine>[0]) =>
+  engine(on, { model: () => 'claude-fable-5-2', label: () => 'Fable 5.2', files: { [USER_SETTINGS]: { effortLevel: 'high' } } })
 
-  expect(plain((await drawn($, 200)).line)).toContain('Opus   low │')
+test('before any request the effort is the one the welcome logo names, not the settings\'', async ($, on) => {
+  const time = FABLE(on)
+  await start($)
+  await welcome($, time, 'Fable 5.2 with medium effort')
+
+  expect(plain((await drawn($, 200)).line)).toContain('Fable 5.2   medium │')
 })
 
-test('a model\'s own effortLevel in a later settings file wins over an earlier top-level one', async ($, on) => {
-  engine(on, {
-    files: {
-      [USER_SETTINGS]: { effortLevel: 'low' },
-      [`${CWD}/.claude/settings.local.json`]: { modelSettings: { 'claude-opus-5-5': { effortLevel: 'medium' } } },
-    },
+test('an Opus session whose own modelSettings entry sets its level shows the level its logo names', async ($, on) => {
+  // The PC's settings as the note above found them: Opus gets its level from its own entry (section 1).
+  const time = engine(on, {
+    label: () => 'Opus 5.5',
+    files: { [USER_SETTINGS]: { model: 'opus', effortLevel: 'high', modelSettings: { 'claude-opus-5-5': { effortLevel: 'xhigh' } } } },
+  })
+  await opened($, time, 'Opus 5.5 with xhigh effort')
+
+  expect(plain((await drawn($, 200)).line)).toContain('Opus 5.5   xhigh │')
+})
+
+test('until the logo names an effort the bar shows none, whatever CLAUDE_CODE_EFFORT_LEVEL or the settings say', async ($, on) => {
+  const time = engine(on, {
+    env: { CLAUDE_CODE_EFFORT_LEVEL: 'low' },
+    files: { [USER_SETTINGS]: { effortLevel: 'high', modelSettings: { 'claude-opus-5-5': { effortLevel: 'medium' } } } },
+  })
+  await start($)
+  expect(plain((await drawn($, 200)).line)).toContain('  Opus │')
+
+  // At start-up the logo's model line is empty until the model is known (d.ts `Welcome.model`): it says nothing.
+  await welcome($, time, '')
+  expect(plain((await drawn($, 200)).line)).toContain('  Opus │')
+
+  await welcome($, time, 'Opus 5.5 with high effort')
+  expect(plain((await drawn($, 200)).line)).toContain('Opus   high │')
+})
+
+test('a logo that names no effort leaves the bar with none', async ($, on) => {
+  // "with its effort where the logo names one" (d.ts `Welcome.model`): a model the engine runs at no level.
+  const time = engine(on, { model: () => 'claude-haiku-4-5', label: () => 'Haiku 4.5' })
+  await opened($, time, 'Haiku 4.5 with high effort')
+  expect(plain((await drawn($, 200)).line)).toContain('Haiku 4.5   high │')
+
+  await welcome($, time, 'Haiku 4.5')
+  expect(plain((await drawn($, 200)).line)).toContain('  Haiku 4.5 │')
+})
+
+test('a copy of the header, the /resume preview or an export, says nothing of this session\'s effort', async ($, on) => {
+  // d.ts `Welcome.isLive` (15794): "False in a copy of the header"; its requestId is "site:welcome:copy" (15752).
+  const time = FABLE(on)
+  await opened($, time, 'Fable 5.2 with medium effort')
+
+  await welcome($, time, 'Opus 5.5 with max effort', { isLive: false })
+  expect(plain((await drawn($, 200)).line)).toContain('Fable 5.2   medium │')
+})
+
+test('the logo\'s level stays through later gathers, and goes with a model switch until the logo names the new one\'s', async ($, on) => {
+  let model = 'claude-fable-5-2'
+  const time = engine(on, { model: () => model, label: () => (model === 'claude-fable-5-2' ? 'Fable 5.2' : 'Opus 5.5') })
+  on('classic.PostModelSwitch', () => ({}))
+  await opened($, time, 'Fable 5.2 with medium effort')
+
+  await measure($)
+  await time.advance(60_000)
+  expect(plain((await drawn($, 200)).line)).toContain('Fable 5.2   medium │')
+
+  // The model switch as the engine raises it (d.ts 2.1.353 PostModelSwitchHookInput at 12590: the resolved ids before
+  // and after, what was asked for and its source; observed for `/model` on 2.1.346, A3 of agent-wiki
+  // shared/notes/claude-code/2026-12-14-mod-effort-model-live-signals-2.1.346.md).
+  model = 'claude-opus-5-5'
+  await $.classic.PostModelSwitch({ hook_event_name: 'PostModelSwitch', from_model: 'claude-fable-5-2', to_model: model, requested_model: 'opus', source: 'command' } as never)
+  expect(plain((await drawn($, 200)).line)).toContain('  Opus 5.5 │')
+
+  await welcome($, time, 'Opus 5.5 with high effort')
+  expect(plain((await drawn($, 200)).line)).toContain('Opus 5.5   high │')
+})
+
+test('a logo\'s level whose write is refused while a draw still runs is written a moment later', async ($, on) => {
+  const time = FABLE(on)
+  // The engine refuses a state write made while a draw is being dispatched (2.1.346 observed: agent-wiki
+  // shared/notes/claude-code/2026-12-14-mod-statusline-redraw-text-chain-2.1.346.md, section 2); the next two are.
+  let refuse = 0
+  on('state.set', (_, e, next) => {
+    if ((e as { key: string }).key === 'bar' && refuse > 0) {
+      refuse--
+      return { deny: 'it was made while ui.render is being dispatched, and drawing is pure' } as never
+    }
+
+    return next(e)
   })
   await start($)
 
-  expect(plain((await drawn($, 200)).line)).toContain('Opus   medium │')
+  refuse = 2
+  await welcome($, time, 'Fable 5.2 with medium effort')
+  expect(plain((await drawn($, 200)).line)).toContain('  Fable 5.2 │')
+  await time.advance(200)
+  expect(plain((await drawn($, 200)).line)).toContain('Fable 5.2   medium │')
 })
 
-test('the main loop\'s request sets the effort, a subagent\'s does not, and a request with none clears it', async ($, on) => {
-  engine(on)
+test('once a request or /effort said the effort, a later logo does not change it', async ($, on) => {
+  const time = FABLE(on)
   on('turn.step', async function* () {
     return { turnId: 't', index: 0, answer: '', toolUses: [], stopReason: 'end_turn', usage: null } as never
   })
-  await start($)
+  await opened($, time, 'Fable 5.2 with medium effort')
+
+  await commandRow($, 'Set effort level to low (this session only): Quick')
+  // d.ts `Welcome.model`: also the model "of the agent whose transcript is on screen".
+  await welcome($, time, 'Fable 5.2 with xhigh effort')
+  expect(plain((await drawn($, 200)).line)).toContain('Fable 5.2   low │')
+
+  await steps($, 'high')
+  await welcome($, time, 'Fable 5.2 with medium effort')
+  expect(plain((await drawn($, 200)).line)).toContain('Fable 5.2   high │')
+})
+
+test('the main loop\'s request sets the effort, a subagent\'s does not, and a request with none clears it', async ($, on) => {
+  const time = engine(on)
+  on('turn.step', async function* () {
+    return { turnId: 't', index: 0, answer: '', toolUses: [], stopReason: 'end_turn', usage: null } as never
+  })
+  await opened($, time)
   expect(plain((await drawn($, 200)).line)).toContain('Opus   high │')
 
   await steps($, 'medium')
@@ -835,7 +935,7 @@ test('the main loop\'s request sets the effort, a subagent\'s does not, and a re
   }
   expect(plain((await drawn($, 200)).line)).toContain('Opus   medium │')
 
-  // No effort on the request (`unset` or `auto`, or a model without effort): none shown, and the setting not read again.
+  // No effort on the request (`unset` or `auto`, or a model without effort): none shown, and the logo's not taken again.
   await steps($)
   expect(plain((await drawn($, 200)).line)).toContain('  Opus │')
   await measure($)
@@ -878,8 +978,8 @@ test('/effort and /model show at once, with no turn', async ($, on) => {
 })
 
 test('only a command\'s own output row sets the effort: a quote of one in a response, a tool result or a subagent\'s row does not', async ($, on) => {
-  engine(on)
-  await start($)
+  const time = engine(on)
+  await opened($, time)
   const ui = await $.ui.mount(STATUS(200))
   const said = '<local-command-stdout>Set effort level to low (this session only): Quick</local-command-stdout>'
 
@@ -932,7 +1032,7 @@ test('an effort said while the bar\'s figures are being gathered is not undone w
     reached = resolve
   })
   let tokens = 112_000
-  engine(on, {
+  const time = engine(on, {
     usage: () => usage({ context: { tokens, window: 1_000_000 } }),
     vcs: () => {
       const held = hold
@@ -946,7 +1046,7 @@ test('an effort said while the bar\'s figures are being gathered is not undone w
       return held
     },
   })
-  await start($)
+  await opened($, time)
   const ui = await $.ui.mount(STATUS(200))
   expect(plain(await bar(ui))).toContain('Opus   high │')
 
@@ -1465,7 +1565,7 @@ for (const [theme, background, terminal] of [
     })
     themeSetting(on, () => theme)
     const time = engine(on, { env: { TERMINAL_BACKGROUND: background } })
-    await start($)
+    await opened($, time)
 
     const text = `better-tui: This terminal is ${terminal} but your theme is ${theme}: pick Auto in /theme`
     expect(await themeHint($)).toEqual({ text, color: palette(background).text })

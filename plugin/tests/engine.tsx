@@ -167,6 +167,37 @@ export const engine = (
 export const start = ($: Raise) => $.session.start({ cwd: CWD, surface: 'terminal', isInteractive: true } as never)
 
 /**
+ * The welcome logo drawn, as the engine asks for it (d.ts 2.1.353 `Welcome` at 15771, engine 2.1.353): `model` is "The
+ * model of the session ... with its effort where the logo names one. Empty at start-up until the session's model is
+ * known" (15776 to 15781), `isLive` false in a copy of the header (15794), `requestId` "site:welcome" in the session's
+ * own (15751). The text in the shape a probe logged it on 2.1.346 (agent-wiki
+ * shared/notes/claude-code/2026-12-14-mod-statusline-redraw-text-chain-2.1.346.md: `"model":"Haiku 5.5 with low
+ * effort"`) and the owner's capture of 2026-12-20 showed it on 2.1.353 (`Fable 5.2 with medium effort`: agent-wiki
+ * shared/notes/claude-code/2026-12-20-fable-effort-welcome-vs-bar-2.1.353.md, section 2). Then a moment passes on the
+ * engine's clock (`time`, `engine`'s), so what the mod does once the draw has ended runs.
+ */
+export const welcome = async ($: Raise, time: ReturnType<typeof engine>, model: string, props: object = {}) => {
+  const ui = await $.ui.mount({
+    plugin: 'better-tui',
+    surface: 'terminal',
+    component: 'Welcome',
+    requestId: 'site:welcome',
+    props: { version: '2.1.353', model, plan: 'Claude Ultra', cwd: CWD, agent: null, isLive: true, ...props },
+  } as never)
+  await ui.unmount()
+  await time.advance(1)
+}
+
+/**
+ * The session started and its welcome logo drawn, as an interactive session draws it as it starts: the logo's model line
+ * `model`, by default Opus at high effort, the level the bar shows before any request (#472).
+ */
+export const opened = async ($: Raise, time: ReturnType<typeof engine>, model = 'Opus 5.5 with high effort') => {
+  await start($)
+  await welcome($, time, model)
+}
+
+/**
  * Usage moved, as the engine says it (d.ts SessionMeasureInput: the figures `$.session.usage()` answers, less
  * `startedAt`, and the units that moved; observed with `changed: ["context","rateLimits","cost"]` on a first request,
  * agent-wiki shared/notes/claude-code/2026-12-14-mod-statusline-redraw-text-chain-2.1.346.md, section 1).
