@@ -1380,8 +1380,9 @@ for (const [after, drawn, taskRow] of STOPPED) {
   })
 }
 
-// A plugin loaded beside the mod: the kit raises `plugin.register` for it as the engine does for a plugin loaded after
-// the mod (d.ts PluginRegisterInput, 2.1.346 at 11670: `name`, and its `root` folder, absolute, which the kit makes).
+// A plugin loaded beside the mod: the kit raises `plugin.register` for it as the engine does for every plugin but one
+// with a hooks module ordered before the mod (d.ts PluginRegisterInput, 2.1.346 at 11670: `name`, and its `root`
+// folder, absolute, which the kit makes; agent-wiki shared/notes/claude-code/2026-12-14-plugin-register-roots.md).
 test("a plugin's agent is found under the plugin's root, which plugin.register names", { plugins: [{ name: 'designer', register: () => {} }] }, async ($, on) => {
   mock.clock(on)
   engine(on)

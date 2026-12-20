@@ -1597,9 +1597,12 @@ export const register: Register = on => {
     return result
   })
 
-  // A plugin the engine loads: its agents' definitions are under its root (`<plugin>:<agent>` types). The engine raises
-  // this for each plugin loaded after this mod, and its judges are the plugins admitted before it (d.ts 2.1.346,
-  // 'plugin.register'); a bundled plugin's root is `builtin`, no folder.
+  // A plugin the engine loads: its agents' definitions are under its root (`<plugin>:<agent>` types). The mod hears
+  // this for every plugin with no hooks module of its own (an agents-only one among them), whatever its order, and for
+  // one with a hooks module ordered after the mod, but not for one with a hooks module ordered before it, and the
+  // engine replays none (2.1.346 and 2.1.353, observed: agent-wiki shared/notes/claude-code/
+  // 2026-12-14-plugin-register-roots.md, section 1, and 2026-12-20-plugin-register-themes-only-2.1.353.md, sections 1
+  // and 2); a bundled plugin's root is `builtin`, no folder.
   on('plugin.register', async ($, e, next) => {
     const result = await next(e)
 
