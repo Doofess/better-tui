@@ -740,7 +740,7 @@ const HINT_MS = 15_000
 
 /**
  * The bar's layout at a footer width, drawn in colour or not, with the Nerd Font icons or the Symbol icons, and with
- * the repo's ⚷ or `Repo →`.
+ * the repo's ⚷ and the branch's ⑂ or `Repo →` and `Branch →` (#466).
  */
 type LayoutAt = (columns: number, colourless: boolean, icons: boolean, repoSymbol: boolean) => Layout
 
@@ -1029,16 +1029,17 @@ async function noGlyphsBySetting($: EngineInterface): Promise<boolean | undefine
 }
 
 /**
- * Whether the font lacks the Nerd Font glyphs, and whether it draws the repo's Symbol icon ⚷ (`repoSymbol`), as last
- * found; each undefined until found.
+ * Whether the font lacks the Nerd Font glyphs, and whether it draws the repo's and the branch's Symbol icons ⚷ and ⑂
+ * (`repoSymbol`), as last found; each undefined until found.
  */
 type Glyphs = { none?: boolean; repoSymbol?: boolean }
 
 /**
- * Whether the terminal's fonts draw ⚷ (U+26B7), the repo's Symbol icon (#414): not on Linux, whose standard font
- * (DejaVu Sans Mono) has none, the bar drawing `Repo →` there; Windows Terminal draws it from Segoe UI Symbol, under
- * WSL too (the Fable agent's DirectWrite probe of 2026-12-19). The platform is the engine's (d.ts SessionInfo.platform,
- * 2.1.352); where it cannot be read, ⚷.
+ * Whether the terminal's fonts draw ⚷ (U+26B7), the repo's Symbol icon (#414), and with it ⑂ (U+2442), the branch's
+ * (#466): not on Linux, whose standard font (DejaVu Sans Mono) has no ⚷, the bar drawing `Repo →` and `Branch →`
+ * there; Windows Terminal draws both from Segoe UI Symbol, under WSL too (the Fable agent's DirectWrite probe of
+ * 2026-12-19, and the scout's notes of that day, icons-without-nerd-font, for ⑂). The platform is the engine's (d.ts
+ * SessionInfo.platform, 2.1.352); where it cannot be read, ⚷ and ⑂.
  */
 async function repoSymbolIn($: EngineInterface): Promise<boolean> {
   const info = await $.session.info().catch(() => undefined)
@@ -1046,8 +1047,8 @@ async function repoSymbolIn($: EngineInterface): Promise<boolean> {
 }
 
 /**
- * Whether a bar draw has ⚷: as the session's start found it. After a hot reload, until found, `Repo →`, which any font
- * draws; it is found after the draw, as the font is (drawnGlyphs), and the bar drawn again.
+ * Whether a bar draw has ⚷ and ⑂: as the session's start found it. After a hot reload, until found, the word labels,
+ * which any font draws; it is found after the draw, as the font is (drawnGlyphs), and the bar drawn again.
  */
 async function drawnRepoSymbol($: EngineInterface, glyphs: Glyphs, pending: Set<string>): Promise<boolean> {
   if (glyphs.repoSymbol !== undefined) {
@@ -1369,8 +1370,6 @@ async function gatherNow($: EngineInterface, sources: Sources, effort?: string |
   const data: BarData = {
     ...(repo === undefined ? {} : { repo }),
     ...(branch === undefined ? {} : { branch }),
-    // A detached HEAD: the branch is the commit's short sha (#437 keeps its `Branch →`).
-    ...(branch !== undefined && !copy?.branch ? { detached: true as const } : {}),
     ...(id === '' ? {} : { model: sources.labelled }),
     ...(level === undefined ? {} : { effort: level }),
     ...(stepped ? { stepped } : {}),
