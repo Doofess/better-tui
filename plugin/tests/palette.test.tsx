@@ -117,9 +117,9 @@ const TODAY = {
   planMode: '#48968c', // planMode: Haiku
   autoAccept: '#af87ff', // autoAccept: xhigh
   ide: '#4c8ad1', // ide: Sonnet
-  fable: '#ff0b00', // the mod's own red (#407): Fable on an agent row
   pill: '#00cccc', // background: the background-tasks pill's words at rest (#420)
-  // statusbar.py's 24-bit effect colours (#322, Q82): xhigh's shimmer light, max's rainbow, Fable's gold gradient.
+  // statusbar.py's 24-bit effect colours (#322, Q82): xhigh's shimmer light, max's rainbow, Fable's gold gradient (the
+  // bar's and, since #467, an agent row's).
   autoAcceptShimmer: '#d0b4ff',
   rainbowRed: '#eb5f57',
   rainbowOrange: '#f58b57',
@@ -164,17 +164,32 @@ test('on each other background every colour reads at 4.5:1 or more', () => {
 const LIGHT = ['#fdf6e3', '#f6f5f3', '#ffffff'] as const
 
 /** The roles with a hue, which words and marks are drawn in; text and dim are greys. */
-const HUES = ['claude', 'success', 'error', 'warning', 'permission', 'planMode', 'autoAccept', 'ide', 'fable'] as const
+const HUES = ['claude', 'success', 'error', 'warning', 'permission', 'planMode', 'autoAccept', 'ide'] as const
 
-test("on a light background a coloured word but orange and Fable's red reads at the lowest contrast of 7:1 or more, to keep its colour", () => {
+test('on a light background a coloured word but orange reads at the lowest contrast of 7:1 or more, to keep its colour', () => {
   // #321, the owner's Q74: readable but colourful, not the dark side's contrast (warning's 12:1 made a near-black brown).
-  // The orange family reads at 4.5:1 instead (#385, the test of it below), and so does Fable's red (#407, its tests above).
+  // The orange family reads at 4.5:1 instead (#385, the test of it below).
   for (const background of LIGHT) {
     const p = palette(background)
 
-    for (const role of HUES.filter(hue => hue !== 'claude' && hue !== 'fable')) {
+    for (const role of HUES.filter(hue => hue !== 'claude')) {
       const c = contrast(p[role], background)
       expect([background, role, c >= 7 && c < 7.5 ? 'lowest' : c]).toEqual([background, role, 'lowest'])
+    }
+  }
+})
+
+/** Fable's gold gradient, gold to amber: the bar's name and, since #467, an agent row's, each letter a word. */
+const GOLD = ['fableGold1', 'fableGold2', 'fableGold3', 'fableGold4', 'fableGold5'] as const
+
+test("on a light background each stop of Fable's gold reads at the lowest contrast of 7:1 or more, as every coloured word", () => {
+  // #467: the agent rows draw the bar's gradient, so its letters, and the robot in the first, read by the words' rule.
+  for (const background of [...LIGHT, '#fafafa', '#eeeeee', '#f8f8f8']) {
+    const p = palette(background)
+
+    for (const stop of GOLD) {
+      const c = contrast(p[stop], background)
+      expect([background, stop, c >= 7 && c < 7.5 ? 'lowest' : c]).toEqual([background, stop, 'lowest'])
     }
   }
 })
@@ -247,14 +262,19 @@ const APART = 0.05
  */
 const APART_ON = (background: string) => (background === '#808080' ? 0.02 : APART)
 
-const MODEL_ROLES = ['claude', 'ide', 'planMode', 'fable', 'text'] as const // Opus, Sonnet, Haiku, Fable, Mythos
+/**
+ * Opus, Sonnet, Haiku, Mythos. Fable's name is the bar's gold gradient (#467, the owner's of 2026-12-20, reversing
+ * #407's red held apart), which no rule keeps from an effort's colour: its second stop, #ffc400, is all but medium's
+ * `warning`, #ffc107, as on the bar. It is held apart from the verb colour alone.
+ */
+const MODEL_ROLES = ['claude', 'ide', 'planMode', 'text'] as const
 const EFFORT_ROLES = ['success', 'warning', 'error', 'autoAccept'] as const // low, medium, high and max's bolt, xhigh
 
-test('no model is drawn near an effort colour or another model, and Fable is apart from the verb colour', () => {
+test("no model but Fable is drawn near an effort colour or another model, and Fable's gold is apart from the verb colour", () => {
   for (const background of [REFERENCE, ...OTHERS]) {
     const p = palette(background)
     const apart = APART_ON(background)
-    const pairs: [string, string][] = [['fable', 'permission']]
+    const pairs: [string, string][] = GOLD.map(stop => [stop, 'permission'])
 
     for (const [i, model] of MODEL_ROLES.entries()) {
       pairs.push(...EFFORT_ROLES.map(effort => [model, effort] as [string, string]))
@@ -358,63 +378,22 @@ test('the orange family is chosen by role, not by colour: the reference orange c
 })
 
 /**
- * Every terminal background the mod's tests name, dark and light, but the mid-greys, on which no two colours at 4.5:1
- * can be far apart (FABLE_MID_GREYS): this file's (#0C0C0C, OTHERS, #fafafa, #3a3a3a, #2d2d2d), every scheme of
- * Windows Terminal's that background.test.tsx's BUNDLED holds (Dimidium #141414, Campbell Powershell #012456, One Half
- * Dark #282c34, Dark+ #1e1e1e, VSCode Dark Modern #1f1f1f and the rest), the backgrounds its settings files set
- * (#eeeeee, #f8f8f8, #101010, #300a24, #123456) and theme.test.tsx's. Its #abcdef is left out: a background parsed from
- * a settings file there, on which no row is drawn.
+ * Every terminal background the mod's tests name, dark and light, but the mid-greys (MID_GREYS): this file's (#0C0C0C,
+ * OTHERS, #fafafa, #3a3a3a, #2d2d2d), every scheme of Windows Terminal's that background.test.tsx's BUNDLED holds
+ * (Dimidium #141414, Campbell Powershell #012456, One Half Dark #282c34, Dark+ #1e1e1e, VSCode Dark Modern #1f1f1f and
+ * the rest), the backgrounds its settings files set (#eeeeee, #f8f8f8, #101010, #300a24, #123456) and
+ * theme.test.tsx's. Its #abcdef is left out: a background parsed from a settings file there, on which no row is drawn.
  */
-const FABLE_ON = [
+const NAMED = [
   REFERENCE, '#000000', '#101010', '#141414', '#1e1e1e', '#1f1f1f', '#2d2d2d', '#3a3a3a', '#002b36', '#012456', '#282c34',
   '#300a24', '#123456', '#eeeeee', '#f6f5f3', '#f8f8f8', '#fafafa', '#fdf6e3', '#ffffff',
 ] as const
 
 /**
  * The mid-greys the tests draw on: a colour reads at 4.5:1 on them only near white or black, where sRGB holds under
- * 0.1 of OKLCH chroma, so Fable's red and high effort's (each at about 4.5:1) sit 0.012 (#646464) to 0.023 (#808080)
- * OKLab apart, worked in Python by the correction's formulas; readable comes first there, as for every pair on #808080.
+ * 0.1 of OKLCH chroma.
  */
-const FABLE_MID_GREYS = ['#808080', '#636363', '#646464', '#767676'] as const
-
-test("Fable's red reads at 4.5:1 or more, more saturated than high effort's red and at least 0.07 OKLab from it", () => {
-  // #407, the owner's of 2026-12-19: "constant red, a more saturated red than the high effort red". The model name
-  // (the word) and its robot (the mark) beside high's letters (`error`'s word) and the bolt (its mark).
-  for (const background of [...FABLE_ON, ...FABLE_MID_GREYS]) {
-    const p = palette(background)
-    const apart = (FABLE_MID_GREYS as readonly string[]).includes(background) ? 0.01 : 0.07
-
-    for (const fable of ['fable', 'fableMark'] as const) {
-      const c = contrast(p[fable], background)
-      expect([background, fable, c >= 4.5 ? 'reads' : c]).toEqual([background, fable, 'reads'])
-
-      for (const error of ['error', 'errorMark'] as const) {
-        const more = chromaOf(p[fable]) - chromaOf(p[error])
-        const d = distance(p[fable], p[error])
-        expect([background, fable, error, more > 0 ? 'more' : more, d >= apart ? 'apart' : d]).toEqual([background, fable, error, 'more', 'apart'])
-      }
-    }
-  }
-})
-
-test("Fable's red is one red, its name and its robot, on every background: sRGB's red at the most chroma that stays apart, on the orange side of high's", () => {
-  // On a light background the word aims at 4.5:1, as its mark: at 7:1 it would sit 0.047 OKLab from high's word on
-  // #eeeeee whatever its red hue (worked in Python), and only an orange (hue 38, Opus's) would clear 0.07.
-  for (const background of [...FABLE_ON, ...FABLE_MID_GREYS]) {
-    expect([background, palette(background).fableMark]).toEqual([background, palette(background).fable])
-  }
-
-  // Worked in Python from the published formulas (WCAG 2, Ottosson's OKLab) by the correction's rule: #ff0b00, OKLCH
-  // chroma 0.256 at hue 29.6, sRGB's red but for 11 of green, 4.94:1 on #0C0C0C.
-  expect(['#0C0C0C', '#1e1e1e', '#f6f5f3', '#FAFAFA'].map(background => palette(background).fable)).toEqual(['#ff0b00', '#ff4736', '#e20800', '#e80800'])
-
-  // The more saturated reds on that side, sRGB's own red (#ff0000) and #ff0a00, come within 0.0696 of high's red on
-  // #3a3a3a; on the other side of high's hue (14) those that clear 0.07 are pinks, from #ff008c (worked in Python).
-  for (const red of ['#ff0000', '#ff0a00']) {
-    const d = distance(correct(red, '#3a3a3a', 4.5), palette('#3a3a3a').error)
-    expect([red, d < 0.07 ? 'near' : d]).toEqual([red, 'near'])
-  }
-})
+const MID_GREYS = ['#808080', '#636363', '#646464', '#767676'] as const
 
 /**
  * 1.1.2's palette on two dark backgrounds and two light ones, as its colour module worked it out in this test kit
@@ -460,8 +439,9 @@ const RELEASED: Record<string, Record<string, string>> = {
 }
 
 test("1.1.2's colours stay but Fable's and the pill's: every one on a dark background, every one but the orange family's on a light one", () => {
-  // #385: only the orange family on a light background changes (TODAY holds #0C0C0C's); #407 makes Fable's magenta a
-  // red on every background (its tests above); #420 makes the pill's white grey the engine's cyan.
+  // #385: only the orange family on a light background changes (TODAY holds #0C0C0C's); #407 made Fable's magenta a
+  // red, and #467 drops it, the rows drawing the bar's gold (whose stops stay); #420 makes the pill's white grey the
+  // engine's cyan.
   for (const [background, colours] of Object.entries(RELEASED)) {
     const p = palette(background) as Record<string, string>
     const changed = ['fable', 'fableMark', 'pill', ...(kindOf(background) === 'light' ? ['claude', 'claudeMark'] : [])]
@@ -666,7 +646,7 @@ test("the background-tasks pill is the engine's cyan on #0C0C0C and reads at 4.5
   // (the scout's 2026-12-19 note: 1.83:1 on #F6F5F3, 1.91:1 on #FAFAFA); corrected as every word, it reads.
   expect(palette(REFERENCE).pill).toBe('#00cccc')
 
-  for (const background of [...FABLE_ON, ...FABLE_MID_GREYS, ...OTHERS]) {
+  for (const background of [...NAMED, ...MID_GREYS, ...OTHERS]) {
     const c = contrast(palette(background).pill, background)
     expect([background, c >= 4.5 ? 'reads' : c]).toEqual([background, 'reads'])
   }

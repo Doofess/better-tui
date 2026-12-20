@@ -135,8 +135,8 @@ test('idle, no second timer runs; it runs while an agent does, a Fable one too, 
   await time.advance(60_000)
   expect(periods.by[1000] ?? 0).toBe(0)
 
-  // A running Fable agent: its row ticks each second, and that is the only timer; its red is constant (#407), where
-  // 1.1.5's neon pulsed it every 500 ms.
+  // A running Fable agent: its row ticks each second, and that is the only timer; its name is still, a constant red since
+  // #407 and the bar's held gold gradient since #467, where 1.1.5's neon pulsed it every 500 ms.
   // The periods under the status bar's minute.
   const quick = () => Object.entries(periods.by).filter(([ms]) => Number(ms) < 60_000)
   await spawnAgent($)
