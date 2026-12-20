@@ -23,7 +23,7 @@ import {
 } from './bar'
 import { envBackground, fragmentFolders, isSettingsText, readBackground, resolveBackground, terminalBackground, terminalSettings, themeBackground, themeFile, themeKind } from './background'
 import { nerdFont, terminalFont, vscodeFont, vscodeSettings } from './font'
-import { type AgentColour, chipFill, chipOf, conversions, correct, diffInk, kindOf, PILL_COLOUR, palette, REFERENCE, REFERENCE_COLOURS, tracks, type Palette, type Role } from './colour'
+import { type AgentColour, chipFill, chipOf, conversions, correct, type DiffInk, diffInk, kindOf, PILL_COLOUR, palette, REFERENCE, REFERENCE_COLOURS, tracks, type Palette, type Role } from './colour'
 import { addPlugin, colourOf, type Definitions, definitions, keptColour, lookedUpBefore } from './definitions'
 import { diffTree, patchOf } from './diff'
 import { callRow, fetchTree, field, groupTree, noticeTree, readTree, SHELL_TOOLS, searchTree, shellTree } from './results'
@@ -43,18 +43,17 @@ export { LIGHT_REFERENCE } from './background'
 const backgroundAtom = atom({ plugin: 'better-tui', key: 'background' } as const, REFERENCE)
 
 /**
- * The colours of the last background asked for: the palette and the status bar's (the palette and the meter tracks),
- * and a diff's (colour.ts `diffInk`, which keeps its own). Built when the background is found, before the draws that read it, so a draw only reads them (after a hot reload,
- * which empties the module, the first draw builds them again).
+ * The colours of the last background asked for: the palette, the status bar's (the palette and the meter tracks), and
+ * a diff's (colour.ts `diffInk`, #416), the one cache of all three. Built when the background is found, before the
+ * draws that read it, so a draw only reads them (after a hot reload, which empties the module, the first draw builds
+ * them again).
  */
-let inks: { background: string; ink: Palette; bar: BarInk } | undefined
+let inks: { background: string; ink: Palette; bar: BarInk; diff: DiffInk } | undefined
 
-function inkFor(background: string): { ink: Palette; bar: BarInk } {
+function inkFor(background: string): { ink: Palette; bar: BarInk; diff: DiffInk } {
   if (inks?.background !== background) {
     const ink = palette(background)
-    inks = { background, ink, bar: barInk(ink, tracks(background)) }
-    // A diff's colours (#416), built with the palette, so a diff's draw only reads them.
-    diffInk(background)
+    inks = { background, ink, bar: barInk(ink, tracks(background)), diff: diffInk(background) }
   }
 
   return inks
@@ -2413,7 +2412,7 @@ export const register: Register = on => {
     const hunks = patchOf(tool, output)
 
     if (hunks !== undefined) {
-      const diff = diffInk(await read($, backgroundAtom))
+      const { diff } = inkFor(await read($, backgroundAtom))
 
       return diffTree($.ui.resolve(e), hunks, { ...diff, gutter: dim, connector: dim }, columns)
     }

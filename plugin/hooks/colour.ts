@@ -591,8 +591,6 @@ function lineFrom(start: Rgb, wordFill: Rgb, kind: Kind = 'light'): Rgb {
  */
 export type DiffInk = Readonly<{ text: string; added: string; removed: string; addedWord: string; removedWord: string }>
 
-let lastDiff: { background: string; ink: DiffInk } | undefined
-
 /**
  * A diff's colours on `background` (#416), from the dark theme's four diff fills: the text the palette's, and each
  * changed-word fill further from the background than its line fill, at least WORD_STEP from it, with the text reading
@@ -600,15 +598,11 @@ let lastDiff: { background: string; ink: DiffInk } | undefined
  * text there (DIFF_TEXT_LIGHT, which the palette's near-black only betters) reads on it, the line fill lighter still
  * (`lineFrom`), as the generated light theme holds them. On a dark one each fill is first as colour correction moves
  * it, then the word fill darkened until the text reads on it, and the line fill darkened until it is the darker of the
- * two and WORD_STEP from the word fill (on REFERENCE neither moves: the dark theme's own). Built once per background.
+ * two and WORD_STEP from the word fill (on REFERENCE neither moves: the dark theme's own). Built each call: the hooks
+ * module keeps the one for its background with the palette (register.tsx `inkFor`).
  */
 export function diffInk(background: string): DiffInk {
   const key = background.toLowerCase()
-
-  if (lastDiff?.background === key) {
-    return lastDiff.ink
-  }
-
   const text = palette(key).text
   const kind = kindOf(key)
   const fills = Object.fromEntries(
@@ -621,10 +615,7 @@ export function diffInk(background: string): DiffInk {
       ]
     }),
   ) as Record<DiffLine | DiffWord, string>
-  const ink: DiffInk = { text, added: fills.diffAdded, removed: fills.diffRemoved, addedWord: fills.diffAddedWord, removedWord: fills.diffRemovedWord }
-  lastDiff = { background: key, ink }
-
-  return ink
+  return { text, added: fills.diffAdded, removed: fills.diffRemoved, addedWord: fills.diffAddedWord, removedWord: fills.diffRemovedWord }
 }
 
 /**
