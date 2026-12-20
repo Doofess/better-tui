@@ -35,8 +35,10 @@ test('the bar draws the demo figures in the status line', async ($, on) => {
   await ui.unmount()
 })
 
+// #466 (the owner's decisions of 2026-12-20): the bar's separator between the repo and the branch, and the branch's
+// Nerd Font icon (U+E0A0, which `plain` reads as a space) back before its name.
 const DEMO_ROW =
-  '  Doofess/claude-setup  Branch → main │   Opus   high │   ████████ 42%  112k/267k │   5H ████████ 23%  → 2h10m │   7D ████████ 41%  → 3d4h │ $ 1.23 │   1h33m'
+  '  Doofess/claude-setup │   main │   Opus   high │   ████████ 42%  112k/267k │   5H ████████ 23%  → 2h10m │   7D ████████ 41%  → 3d4h │ $ 1.23 │   1h33m'
 
 /** The bar at `columns`, its whole text and its spans (each Text but the one that holds them). */
 const drawn = async ($: Raise, columns: number, text: string | null = null) => {
@@ -57,15 +59,17 @@ const ICON = {
   ctx: '\u{F1C0} ',
   clock: '\u{F0150} ',
   fiveHour: '\u{F017} ',
+  branch: '\u{E0A0} ',
 }
 
 test('with BETTER_TUI_NERD_FONT at 0, Symbol icons replace the Nerd Font icons and the rest of the line is the same', async ($, on) => {
-  // #414 (spec #409): repo ⚷, model ✻, effort ↯, context ≡, 5-hour ◷, 7-day ▦, session time ◴, each and a space.
+  // #414 (spec #409): repo ⚷, model ✻, effort ↯, context ≡, 5-hour ◷, 7-day ▦, session time ◴, each and a space;
+  // #466: branch ⑂, after the bar's separator.
   engine(on, { env: { BETTER_TUI_NERD_FONT: '0' } })
   await start($)
 
   const { line } = await drawn($, 200)
-  expect(line).toBe('⚷ Doofess/claude-setup  Branch → main │ ✻ Opus ↯ high │ ≡ ████████ 42%  112k/267k │ ◷ 5H ████████ 23%  → 2h10m │ ▦ 7D ████████ 41%  → 3d4h │ $ 1.23 │ ◴ 1h33m')
+  expect(line).toBe('⚷ Doofess/claude-setup │ ⑂ main │ ✻ Opus ↯ high │ ≡ ████████ 42%  112k/267k │ ◷ 5H ████████ 23%  → 2h10m │ ▦ 7D ████████ 41%  → 3d4h │ $ 1.23 │ ◴ 1h33m')
   // No private-use (Nerd Font) code point: it reads the same in Consolas or Cascadia Mono.
   expect(line).toBe(plain(line))
 })
@@ -81,13 +85,14 @@ test('the window meters name their window once, in the meter\'s colour', async (
 })
 
 test('leftover room is filled again with smaller pieces', async ($, on) => {
-  // At 129 cells the 7-day reset drops before the 5-hour one, but once the 5-hour reset (one cell wider) has gone
-  // too, the 7-day reset fits again and comes back (122 before #414's `Branch →`, 7 cells wider than the icon).
+  // At 123 cells the 7-day reset drops before the 5-hour one, but once the 5-hour reset (one cell wider) has gone
+  // too, the 7-day reset fits again and comes back (129 with #414's `Branch →`; #466's separator and branch icon are
+  // 6 cells narrower).
   engine(on)
   await start($)
 
-  const { line } = await drawn($, 129)
-  expect([...line].length).toBe(129)
+  const { line } = await drawn($, 123)
+  expect([...line].length).toBe(123)
   expect(line).not.toContain('$ 1.23')
   expect(line).not.toContain('→ 2h10m')
   for (const piece of ['Doofess/claude-setup', 'high', '→ 3d4h']) {
@@ -120,7 +125,8 @@ for (const font of ['1', '0']) {
       '5h meter': '23%',
       effort: 'high',
       model: 'Opus',
-      branch: 'Branch',
+      // The branch's icon, the Nerd Font's (U+E0A0) or ⑂, and its space (#466).
+      branch: font === '1' ? '\u{E0A0} ' : '⑂ ',
     }
     const goneAt: Record<string, number> = {}
     let repoGone: number | undefined
@@ -128,10 +134,11 @@ for (const font of ['1', '0']) {
     const context = [...'  ████████ 42%  112k/267k'].length
 
     for (let columns = 200; columns > 10; columns--) {
-      const line = plain((await drawn($, columns)).line)
+      const drawnLine = (await drawn($, columns)).line
+      const line = plain(drawnLine)
 
       for (const [name, marker] of Object.entries(markers)) {
-        if (!line.includes(marker) && goneAt[name] === undefined) {
+        if (!drawnLine.includes(marker) && goneAt[name] === undefined) {
           goneAt[name] = columns
         }
       }
@@ -146,36 +153,36 @@ for (const font of ['1', '0']) {
       expect([columns, line.includes('42%  112k/267k') || columns < context]).toEqual([columns, true])
       expect([columns, [...line].length <= columns || columns < context]).toEqual([columns, true])
 
-      // While the branch is drawn it keeps its first letter at least.
-      expect([columns, !line.includes('Branch') || / m(?:ain|a?i?…) │/.test(line)]).toEqual([columns, true])
+      // While the branch is drawn it keeps its first letter at least, after its icon.
+      expect([columns, !drawnLine.includes(markers.branch) || new RegExp(`${markers.branch}m(?:ain|a?i?…) │`, 'u').test(drawnLine)]).toEqual([columns, true])
     }
 
     expect(Object.keys(goneAt)).toEqual(Object.keys(markers))
     // The effort, the model and the branch go one at a time, after the repo, in that order.
     expect([goneAt.effort, goneAt.model, goneAt.branch].every((at, i, all) => (repoGone ?? 0) > (at ?? 0) && (i === 0 || (all[i - 1] ?? 0) > (at ?? 0)))).toBe(true)
-    // At a 60-cell footer the repo and the branch at one letter each still leave the line a cell too wide (53 before
-    // #414's `Branch →`, 7 cells wider than the branch icon).
-    expect(repoGone).toBe(60)
+    // At a 54-cell footer the repo and the branch at one letter each still leave the line a cell too wide (53 before
+    // #414's `Branch →`, 60 with it; #466's separator is a cell wider than the two spaces were).
+    expect(repoGone).toBe(54)
   })
 }
 
-test('a 123-cell footer keeps the repo whole', async ($, on) => {
-  // 116 before #414's `Branch →`.
+test('a 117-cell footer keeps the repo whole', async ($, on) => {
+  // 116 before #414's `Branch →`, 123 with it; #466's separator is a cell wider than the two spaces were.
   engine(on)
   await start($)
 
-  const { line } = await drawn($, 123)
-  expect([...line].length).toBeLessThanOrEqual(123)
+  const { line } = await drawn($, 117)
+  expect([...line].length).toBeLessThanOrEqual(117)
   expect(line).toContain('Doofess/claude-setup')
 })
 
-test('a 63-cell footer keeps the context and the model, and the repo gives up its owner, then most letters', async ($, on) => {
-  // statusbar.py at COLUMNS=60, less its margin of 4, and the 7 cells #414's `Branch →` adds.
+test('a 57-cell footer keeps the context and the model, and the repo gives up its owner, then most letters', async ($, on) => {
+  // statusbar.py at COLUMNS=60, less its margin of 4, and the cell #466's separator adds.
   engine(on)
   await start($)
 
-  const line = plain((await drawn($, 63)).line)
-  expect([...line].length).toBeLessThanOrEqual(63)
+  const line = plain((await drawn($, 57)).line)
+  expect([...line].length).toBeLessThanOrEqual(57)
   for (const stays of ['Opus', 'main', '42%', 'high']) {
     expect(line).toContain(stays)
   }
@@ -189,7 +196,7 @@ test('absent figures leave their pieces out', async ($, on) => {
   })
   await start($)
 
-  expect(plain((await drawn($, 200)).line)).toBe('  Doofess/claude-setup  Branch → main │   Opus │   ████████ 0%  0/267k')
+  expect(plain((await drawn($, 200)).line)).toBe('  Doofess/claude-setup │   main │   Opus │   ████████ 0%  0/267k')
 })
 
 test('the cost, the model and the effort are coloured', async ($, on) => {
@@ -218,6 +225,7 @@ test('the repo and its icon are the permission violet, the session time and its 
 /** The Symbol icons (#414, spec #409), each with the palette role its Nerd Font icon is drawn in (the repo's: text). */
 const SYMBOLS = [
   ['⚷', 'text'], // repo, U+26B7
+  ['⑂', 'meterMid'], // branch, U+2442 (#466)
   ['✻', 'claude'], // model (Opus), U+273B
   ['↯', 'error'], // effort (high), U+21AF
   ['≡', 'meterLow'], // context, U+2261
@@ -243,7 +251,7 @@ for (const background of [REFERENCE, '#f6f5f3']) {
 
 test('each Symbol icon is one code point with no Emoji property', () => {
   // The mod counts a code point as one cell (cellsOf). The Unicode data gives none of these East Asian Wide width:
-  // ⚷ ✻ ↯ ◷ ◴ are Neutral, ≡ and ▦ Ambiguous, as is the → (U+2192) the bar's reset times have drawn since #322,
+  // ⚷ ⑂ ✻ ↯ ◷ ◴ are Neutral, ≡ and ▦ Ambiguous, as is the → (U+2192) the bar's reset times have drawn since #322,
   // whose hint-line placements count it as one cell and lined up under their meters in #322's live checks. That
   // Claude Code counts the seven alike is the live check's (#414).
   for (const [icon] of SYMBOLS) {
@@ -268,7 +276,7 @@ test('a GitLab repo takes GitLab\'s icon and orange', async ($, on) => {
   const { line, spans } = await drawn($, 200)
   expect(spanOf(spans, ICON.gitlab)?.color).toBe(INK.gitlab)
   expect(spanOf(spans, 'grp/proj')?.color).toBe(INK.gitlab)
-  expect(line.startsWith(`${ICON.gitlab}grp/proj  `)).toBe(true)
+  expect(line.startsWith(`${ICON.gitlab}grp/proj │ ${ICON.branch}main`)).toBe(true)
 })
 
 test('with no Nerd Font a GitLab repo takes the one repo icon, ⚷ in the text colour, its name in GitLab\'s orange', async ($, on) => {
@@ -277,19 +285,20 @@ test('with no Nerd Font a GitLab repo takes the one repo icon, ⚷ in the text c
   await start($)
 
   const { line, spans } = await drawn($, 200)
-  expect(line.startsWith('⚷ grp/proj  Branch → main │ ')).toBe(true)
+  expect(line.startsWith('⚷ grp/proj │ ⑂ main │ ')).toBe(true)
   expect(spanOf(spans, '⚷ ')?.color).toBe(INK.text)
   expect(spanOf(spans, 'grp/proj')?.color).toBe(INK.gitlab)
 })
 
 // Linux's standard font (DejaVu Sans Mono) has no ⚷ (U+26B7); Windows Terminal draws it from Segoe UI Symbol, under WSL
-// too (the Fable agent's DirectWrite probe of 2026-12-19, Cascadia Mono and Consolas alike). With no icon at all, one
-// arrow joins the repo and the branch (#437).
+// too (the Fable agent's DirectWrite probe of 2026-12-19, Cascadia Mono and Consolas alike), and ⑂ (U+2442) with it
+// (the scout's notes of 2026-12-19, icons-without-nerd-font, its branch row). With no icon at all both read as word
+// labels, the bar's separator between them (#466).
 for (const [platform, place] of [
-  ['linux', 'Repo → Doofess/claude-setup → main'],
-  ['wsl', '⚷ Doofess/claude-setup  Branch → main'],
-  ['windows', '⚷ Doofess/claude-setup  Branch → main'],
-  ['macos', '⚷ Doofess/claude-setup  Branch → main'],
+  ['linux', 'Repo → Doofess/claude-setup │ Branch → main'],
+  ['wsl', '⚷ Doofess/claude-setup │ ⑂ main'],
+  ['windows', '⚷ Doofess/claude-setup │ ⑂ main'],
+  ['macos', '⚷ Doofess/claude-setup │ ⑂ main'],
 ] as const) {
   test(`with no Nerd Font on ${platform} the repo and branch read \`${place}\``, async ($, on) => {
     engine(on, { env: { BETTER_TUI_NERD_FONT: '0' }, platform: () => platform })
@@ -299,13 +308,13 @@ for (const [platform, place] of [
   })
 }
 
-test('with no icon at all a detached head in a repo keeps `Branch →` before its short sha', async ($, on) => {
+test('with no icon at all a detached head in a repo reads as a branch does, its short sha after `Branch →`', async ($, on) => {
   // engine.tsx's `copy`, its branch null where HEAD is detached: d.ts 2.1.353 VcsWorkingCopy.branch (24133), "null
   // where it is on none", with `revision` what is checked out.
   engine(on, { env: { BETTER_TUI_NERD_FONT: '0' }, platform: () => 'linux', vcs: () => copy(undefined, null) })
   await start($)
 
-  expect((await drawn($, 200)).line).toStartWith('Repo → Doofess/claude-setup  Branch → 0123456 │ ✻ Opus')
+  expect((await drawn($, 200)).line).toStartWith('Repo → Doofess/claude-setup │ Branch → 0123456 │ ✻ Opus')
 })
 
 test('`Repo →` is in the text colour and the repo keeps its own', async ($, on) => {
@@ -334,7 +343,7 @@ test('with a Nerd Font on Linux the repo keeps its Nerd Font icon', async ($, on
   engine(on, { platform: () => 'linux' })
   await start($)
 
-  expect((await drawn($, 200)).line).toStartWith(`${ICON.github}Doofess/claude-setup  Branch → main`)
+  expect((await drawn($, 200)).line).toStartWith(`${ICON.github}Doofess/claude-setup │ ${ICON.branch}main`)
 })
 
 test('a self-hosted GitLab remote, over ssh with a port, takes the GitLab look too', async ($, on) => {
@@ -344,7 +353,7 @@ test('a self-hosted GitLab remote, over ssh with a port, takes the GitLab look t
   await start($)
 
   const { line, spans } = await drawn($, 200)
-  expect(line.startsWith(`${ICON.gitlab}a/b  `)).toBe(true)
+  expect(line.startsWith(`${ICON.gitlab}a/b │ `)).toBe(true)
   expect(spanOf(spans, 'a/b')?.color).toBe(INK.gitlab)
 })
 
@@ -356,7 +365,7 @@ test('outside a repo there is no repo or branch; a detached head shows its short
 
   copy = { vcs: 'git', root: CWD, mainRoot: CWD, revision: '0123456789abcdef', branch: null, defaultBranch: null, remote: null }
   await measure($)
-  expect(plain((await drawn($, 200)).line).startsWith('Branch → 0123456 │   Opus')).toBe(true)
+  expect(plain((await drawn($, 200)).line).startsWith('  0123456 │   Opus')).toBe(true)
 })
 
 test('the model icon is the robot, in the model\'s colour, or the text colour for a model with no family', async ($, on) => {
@@ -506,21 +515,33 @@ const steps = async ($: Raise, effort?: string) => {
   }
 }
 
-// #414 (the owner's Q11, Q17): the branch is a word label with any font, as the `Time` label was.
-for (const font of ['1', '0']) {
-  test(`the branch reads \`Branch → <name>\`, Branch in the meters' yellow, the arrow and the name the text colour (BETTER_TUI_NERD_FONT=${font})`, async ($, on) => {
-    engine(on, { env: { BETTER_TUI_NERD_FONT: font } })
-    await start($)
-
-    const { line, spans } = await drawn($, 200)
-    const at = spans.findIndex(s => s.text === 'Branch')
-    expect(spans.slice(at, at + 3)).toEqual([
+// #466 (the owner's decisions of 2026-12-20, reversing #414's word label with any font): the branch falls back as the
+// repo does, its Nerd Font icon (U+E0A0, Powerline's branch, as before 1.2.0), else ⑂, each in the meters' yellow,
+// else `Branch →`, the word in the meters' yellow; the arrow and the name in the text colour.
+for (const [name, env, platform, marker] of [
+  ['with a Nerd Font', { BETTER_TUI_NERD_FONT: '1' }, 'windows', [{ text: '\u{E0A0} ', color: INK.meterMid, bold: false }]],
+  ['with the Symbol icons', { BETTER_TUI_NERD_FONT: '0' }, 'windows', [{ text: '⑂ ', color: INK.meterMid, bold: false }]],
+  [
+    'with no icon at all',
+    { BETTER_TUI_NERD_FONT: '0' },
+    'linux',
+    [
       { text: 'Branch', color: INK.meterMid, bold: false },
       { text: ' → ', color: INK.text, bold: false },
+    ],
+  ],
+] as const) {
+  test(`${name} the branch's marker is drawn after the separator, the name in the text colour`, async ($, on) => {
+    engine(on, { env, platform: () => platform })
+    await start($)
+
+    const { spans } = await drawn($, 200)
+    const at = spans.findIndex(s => s.text === 'main')
+    expect(spans.slice(at - marker.length - 1, at + 1)).toEqual([
+      { text: ' │ ', color: INK.text, bold: false },
+      ...marker,
       { text: 'main', color: INK.text, bold: false },
     ])
-    // No branch icon in either set.
-    expect(line).not.toContain('\u{E0A0}')
   })
 }
 
@@ -617,8 +638,8 @@ test('at an 80-column window the bar keeps its pieces, the repo cut to fit, then
   await start($)
 
   // statusbar.py's row in the live check's B80.png, on the integration tip, was `  claud…    mod-statusbar-317 │ …`:
-  // #414's `Branch →` takes 7 cells more, 4 of them the repo's, down to one letter, and 3 off the branch's end.
-  expect(plain((await drawn($, AT_80)).line)).toBe('  c…  Branch → mod-statusbar… │   Opus 5.5   high │   ████████ 10%  37k/367k')
+  // #466's separator takes a cell more than its two spaces, the repo's.
+  expect(plain((await drawn($, AT_80)).line)).toBe('  clau… │   mod-statusbar-317 │   Opus 5.5   high │   ████████ 10%  37k/367k')
 })
 
 test('a branch too long for the window is cut with an ellipsis once the repo is at its shortest, so no piece is cut by the engine', async ($, on) => {
@@ -628,7 +649,7 @@ test('a branch too long for the window is cut with an ellipsis once the repo is 
   await start($)
 
   const line = plain((await drawn($, AT_80)).line)
-  expect(line).toBe('  c…  Branch → worktree-agen… │   Opus 5.5   high │   ████████ 10%  37k/367k')
+  expect(line).toBe('  c… │   worktree-agent-ae66… │   Opus 5.5   high │   ████████ 10%  37k/367k')
   expect([...line].length).toBe(AT_80)
 
   // The fit is the footer row's `columns`, not the window's: `viewport.columns` is the whole surface (d.ts
@@ -642,14 +663,15 @@ test('where the repo and branch at their shortest still leave the line too wide,
   // Live at 60 columns on a worktree branch (c60.png, the live check of f3c5690): `c… │ w… │ … 37k/36…`, the pieces
   // that always stay a cell over the 56-cell footer even with the repo and the branch at one letter each, and the
   // engine cut the context's figure. The repo goes then, not the branch (the owner's Q89, #317: the repo does not
-  // change in a session, and the branch tells worktrees and pull requests apart). Since #414's `Branch →`, 7 cells
-  // wider than the branch icon, that is a 64-column window, at which the branch takes back the repo's room.
+  // change in a session, and the branch tells worktrees and pull requests apart). With #466's separator, a cell wider
+  // than the two spaces were, that is a 61-column window, at which the branch takes back the repo's room.
   narrow(on, 'worktree-agent-ae6698831d44487a6')
   await start($)
 
-  const line = plain((await drawn($, 64 - 4)).line)
-  expect(line).toBe('Branch → wor… │   Opus 5.5   high │   ████████ 10%  37k/367k')
-  expect([...line].length).toBe(60)
+  expect(plain((await drawn($, 62 - 4)).line)).toBe('  c… │   w… │   Opus 5.5   high │   ████████ 10%  37k/367k')
+  const line = plain((await drawn($, 61 - 4)).line)
+  expect(line).toBe('  worktre… │   Opus 5.5   high │   ████████ 10%  37k/367k')
+  expect([...line].length).toBe(57)
 })
 
 // The owner's Q40 (2026-12-19): `Branch →` stays, and no figure is ever cut by the engine at the row's edge; a piece
@@ -669,26 +691,31 @@ for (const font of ['1', '0']) {
   }
 }
 
-test('at 60 columns the effort moves whole to the hint line, the branch takes back the room it leaves and the context stays whole', async ($, on) => {
-  // c60.png's world (the live check of f3c5690): the repo, the branch at one letter, the model, the effort and the
-  // context are 58 cells with #414's `Branch →`, 2 over the 56-cell footer.
+test('at 54 columns the effort moves whole to the hint line, the branch takes back the room it leaves and the context stays whole', async ($, on) => {
+  // c60.png's world (the live check of f3c5690). With #466's branch icon at 60 columns the effort stays: the branch,
+  // its icon and the 47 cells of the rest fit the 56-cell footer. The branch at one letter with its icon, the model,
+  // the effort and the context are 51 cells, 1 over a 54-column window's 50-cell footer.
   const time = narrow(on, 'worktree-agent-ae6698831d44487a6')
   await start($)
 
-  const line = plain((await drawn($, 60 - 4)).line)
-  expect(line).toBe('Branch → worktr… │   Opus 5.5 │   ████████ 10%  37k/367k')
+  expect(plain((await drawn($, 60 - 4)).line)).toBe('  worktr… │   Opus 5.5   high │   ████████ 10%  37k/367k')
+  const line = plain((await drawn($, 54 - 4)).line)
+  expect(line).toBe('  worktre… │   Opus 5.5 │   ████████ 10%  37k/367k')
   await time.advance(100)
-  const ui = await $.ui.mount(HINT_ROW('? for shortcuts', 60))
+  const ui = await $.ui.mount(HINT_ROW('? for shortcuts', 54))
   expect(plain((await ui.findAll({ type: 'Text' }))[0]?.text)).toContain(' high')
   await ui.unmount()
 })
 
-test('at 40 columns the model and the branch move too, and the context alone stays whole on the bar', async ($, on) => {
-  // The manual's 40-column picture (statusbar-narrow.png) showed the context meter cut by the engine.
+test('at 40 columns the model moves too, and at 34 the branch, the context alone staying whole on the bar', async ($, on) => {
+  // The manual's 40-column picture (statusbar-narrow.png) showed the context meter cut by the engine. With #466's
+  // branch icon the branch still fits beside the 24-cell context there; at its first letter it takes 31 cells with it.
   narrow(on, 'worktree-agent-ae6698831d44487a6')
   await start($)
 
-  expect(plain((await drawn($, 40 - 4)).line)).toBe('  ████████ 10%  37k/367k')
+  expect(plain((await drawn($, 40 - 4)).line)).toBe('  worktr… │   ████████ 10%  37k/367k')
+  expect(plain((await drawn($, 35 - 4)).line)).toBe('  w… │   ████████ 10%  37k/367k')
+  expect(plain((await drawn($, 34 - 4)).line)).toBe('  ████████ 10%  37k/367k')
 })
 
 const FIVE = (percentUsed: number, inMs?: number) => ({
@@ -1221,32 +1248,35 @@ const recordWhere = (test: (line: string) => boolean) => {
 /** Cells to the first meter block in `text` after `from`. */
 const blockAt = (text: string, from = 0) => [...text.slice(0, text.indexOf('█', from))].length
 
-// #437 (spec #409, the owner's decisions of 2026-12-19): with no icons at all (no Nerd Font, and no ⚷, as on Linux's
-// standard font) the repo and the branch read as one piece, `Repo → owner/name → main`, the branch's `Branch →` one
-// arrow in the text colour.
-test('with no icons at all the repo and the branch are joined by an arrow in the text colour', () => {
+// #466 (the owner's decisions of 2026-12-20, reversing #437's joining arrow): with no icons at all (no Nerd Font, and
+// no ⚷ or ⑂, as on Linux's standard font) the repo and the branch each read after their word label, the bar's
+// separator between them in the text colour.
+test('with no icons at all the repo and the branch each have their word label, the separator between them', () => {
   const { line } = layout(DEMO, BAR_INK, false, 200, false)
 
-  expect(textOf(line)).toStartWith('Repo → Doofess/claude-setup → main │ ✻ Opus ↯ high │ ')
-  expect(line.slice(0, 5)).toEqual([
+  expect(textOf(line)).toStartWith('Repo → Doofess/claude-setup │ Branch → main │ ✻ Opus ↯ high │ ')
+  expect(line.slice(0, 7)).toEqual([
     { text: 'Repo', colour: INK.text, bold: false },
     { text: ' → ', colour: INK.text, bold: false },
     { text: 'Doofess/claude-setup', colour: INK.permission, bold: false },
+    { text: ' │ ', colour: INK.text, bold: false },
+    { text: 'Branch', colour: INK.meterMid, bold: false },
     { text: ' → ', colour: INK.text, bold: false },
     { text: 'main', colour: INK.text, bold: false },
   ])
 })
 
-// The owner's decisions 2 and 3, and the acceptance criterion's detached commit: each keeps `Branch → `.
+// The separator only where both pieces are on the bar (a detached commit, through the harness above).
 for (const [name, data, icons, repoSymbol, place] of [
-  // `textOf` reads the Nerd Font's GitHub icon as a space.
-  ['with the Nerd Font icons', DEMO, true, false, '  Doofess/claude-setup  Branch → main'],
-  ['with the ⚷ Symbol icon', DEMO, false, true, '⚷ Doofess/claude-setup  Branch → main'],
-  ['with no repo (no origin remote)', { ...DEMO, repo: undefined }, false, false, 'Branch → main'],
-  ['on a detached commit', { ...DEMO, branch: '0123456', detached: true }, false, false, 'Repo → Doofess/claude-setup  Branch → 0123456'],
+  // `textOf` reads the Nerd Font's GitHub and branch icons as spaces.
+  ['with the Nerd Font icons', DEMO, true, true, '  Doofess/claude-setup │   main'],
+  ['with the Symbol icons', DEMO, false, true, '⚷ Doofess/claude-setup │ ⑂ main'],
+  ['with no repo (no origin remote) and no icons', { ...DEMO, repo: undefined }, false, false, 'Branch → main'],
+  ['with no repo (no origin remote) and the Symbol icons', { ...DEMO, repo: undefined }, false, true, '⑂ main'],
+  ['with no branch and the Nerd Font icons', { ...DEMO, branch: undefined }, true, true, '  Doofess/claude-setup'],
 ] as const) {
-  test(`${name} the branch keeps \`Branch →\``, () => {
-    expect(textOf(layout(data, BAR_INK, icons, 200, repoSymbol).line)).toStartWith(`${place} │ `)
+  test(`${name} the place reads \`${place}\`, then the model`, () => {
+    expect(textOf(layout(data, BAR_INK, icons, 200, repoSymbol).line)).toStartWith(`${place} │ ${icons ? ' ' : '✻'} Opus`)
   })
 }
 
@@ -1263,29 +1293,70 @@ const NARROW: BarData = {
   now: NOW,
 }
 
-test('with no icons at all, narrower, the repo shortens first, then the branch\'s end, both arrows staying', () => {
-  // The owner's decision 4. The model, the effort and the context take 47 cells with their separators; `Repo → ` 7,
-  // the joining ` → ` 3, the repo 20 and the branch 32: 109 in all.
+// #466, the owner's decision 3 ("shorten Branch instead of main"): a word label's word is cut with an ellipsis before
+// the label goes, and the labels go before any name is cut; the repo's own order (owner, then name) stays, the repo
+// still giving up its cells before the branch, its label too.
+test('with no icons at all, narrower, the labels shorten and go first, then the repo, then the branch\'s end', () => {
+  // The model, the effort and the context take 47 cells with their separators; `Repo → ` 7, the repo 20, the separator
+  // 3, `Branch → ` 9 and the branch 32: 118 in all.
   const rest = ' │ ✻ Opus 5.5 ↯ high │ ≡ ████████ 10%  37k/367k'
+  const branch = 'worktree-agent-ae6698831d44487a6'
   const at = (room: number) => textOf(layout(NARROW, BAR_INK, false, room, false).line)
 
-  expect(at(109)).toBe(`Repo → Doofess/claude-setup → worktree-agent-ae6698831d44487a6${rest}`)
-  // A cell short, the repo gives up its owner; 9 short, its name is cut.
-  expect(at(108)).toBe(`Repo → claude-setup → worktree-agent-ae6698831d44487a6${rest}`)
-  expect(at(100)).toBe(`Repo → claude-set… → worktree-agent-ae6698831d44487a6${rest}`)
-  // Once the repo is down to one letter, the branch's end goes.
-  expect(at(70)).toBe(`Repo → c… → worktree-a…${rest}`)
-  expect(at(61)).toBe(`Repo → c… → w…${rest}`)
+  expect(at(118)).toBe(`Repo → Doofess/claude-setup │ Branch → ${branch}${rest}`)
+  // The repo's word is cut, then its label goes, the cells it frees left over.
+  expect(at(117)).toBe(`Re… → Doofess/claude-setup │ Branch → ${branch}${rest}`)
+  expect(at(116)).toBe(`R… → Doofess/claude-setup │ Branch → ${branch}${rest}`)
+  expect(at(115)).toBe(`Doofess/claude-setup │ Branch → ${branch}${rest}`)
+  // Then the branch's word, then its label.
+  expect(at(110)).toBe(`Doofess/claude-setup │ Bran… → ${branch}${rest}`)
+  expect(at(107)).toBe(`Doofess/claude-setup │ B… → ${branch}${rest}`)
+  expect(at(106)).toBe(`Doofess/claude-setup │ ${branch}${rest}`)
+  expect(at(102)).toBe(`Doofess/claude-setup │ ${branch}${rest}`)
+  // Only then the names: the repo's owner, then its name cut, then the branch's end.
+  expect(at(101)).toBe(`claude-setup │ ${branch}${rest}`)
+  expect(at(93)).toBe(`claude-set… │ ${branch}${rest}`)
+  expect(at(84)).toBe(`c… │ ${branch}${rest}`)
+  expect(at(83)).toBe(`c… │ worktree-agent-ae6698831d44487…${rest}`)
+  expect(at(54)).toBe(`c… │ w…${rest}`)
 
-  for (let room = 109; room >= 61; room--) {
+  for (let room = 118; room >= 54; room--) {
     const line = at(room)
-    expect([room, [...line].length <= room, /^Repo → [^ ]+ → [^ ]+ │ ✻/.test(line)]).toEqual([room, true, true])
+    expect([room, [...line].length <= room, /^(?:R[^ ]* → )?[^ ]+ │ (?:B[^ ]* → )?[^ ]+ │ ✻/.test(line)]).toEqual([room, true, true])
   }
 })
 
-test('below the repo\'s last width the repo goes and the branch, alone, takes back `Branch →`', () => {
-  // A case the owner's decisions leave open (#437): with no repo piece the branch keeps `Branch →` (decision 3).
-  expect(textOf(layout(NARROW, BAR_INK, false, 60, false).line)).toBe('Branch → wor… │ ✻ Opus 5.5 ↯ high │ ≡ ████████ 10%  37k/367k')
+test('below the repo\'s last width the repo goes and the branch, alone, gives up its label before its name', () => {
+  // At 53 cells the repo and the branch at one letter each are a cell too wide: the repo goes, and the branch takes
+  // its room, its label gone as it cannot fit beside one letter of the name.
+  expect(textOf(layout(NARROW, BAR_INK, false, 53, false).line)).toBe('workt… │ ✻ Opus 5.5 ↯ high │ ≡ ████████ 10%  37k/367k')
+})
+
+test('with no repo and no icons, narrower, `Branch` is cut first, then the label goes, and only then the name', () => {
+  // `Branch → main` and the 47 cells of the rest: 60.
+  const rest = ' │ ✻ Opus 5.5 ↯ high │ ≡ ████████ 10%  37k/367k'
+  const at = (room: number) => textOf(layout({ ...NARROW, repo: undefined, branch: 'main' }, BAR_INK, false, room, false).line)
+
+  expect(at(60)).toBe(`Branch → main${rest}`)
+  expect(at(59)).toBe(`Bran… → main${rest}`)
+  expect(at(57)).toBe(`Br… → main${rest}`)
+  expect(at(56)).toBe(`B… → main${rest}`)
+  expect(at(55)).toBe(`main${rest}`)
+  expect(at(51)).toBe(`main${rest}`)
+  expect(at(50)).toBe(`ma…${rest}`)
+})
+
+test('with icons the names alone give up cells: the icons stay, the repo shortens first, then the branch\'s end', () => {
+  // The Symbol icons: ⚷ and ⑂ and a space each, the separator, the repo 20 and the branch 32, and the rest's 47: 106.
+  const rest = ' │ ✻ Opus 5.5 ↯ high │ ≡ ████████ 10%  37k/367k'
+  const at = (room: number) => textOf(layout(NARROW, BAR_INK, false, room, true).line)
+
+  expect(at(106)).toBe(`⚷ Doofess/claude-setup │ ⑂ worktree-agent-ae6698831d44487a6${rest}`)
+  expect(at(105)).toBe(`⚷ claude-setup │ ⑂ worktree-agent-ae6698831d44487a6${rest}`)
+  expect(at(87)).toBe(`⚷ c… │ ⑂ worktree-agent-ae6698831d44487…${rest}`)
+  expect(at(58)).toBe(`⚷ c… │ ⑂ w…${rest}`)
+  // A cell less, the repo goes and the branch takes its room.
+  expect(at(57)).toBe(`⑂ worktre…${rest}`)
 })
 
 test('a dropped meter moves with its reset time, as one bar of its rank; neither is left under a bar or at the margin', () => {

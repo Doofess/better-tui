@@ -37,22 +37,23 @@ const blockColumn = (bar: string, name: string) => HINT_X + cellsOf(bar.slice(0,
 /** Screen column of `text` on the hint line, behind a mode label of `label` cells. */
 const hintColumn = (row: string, text: string, label: number) => HINT_X + label + cellsOf(row.slice(0, row.indexOf(text)))
 
-// At a 131-column window the footer has 127 cells: statusbar.py at 120 dropped both reset times, the cost and the
-// session time (its test_layout_lists_the_dropped_pieces_in_display_order), and #414's `Branch →` is 7 cells wider
-// than the branch icon was. The tests below draw at 127 and 131 for it.
+// At a 125-column window the footer has 121 cells: statusbar.py at 120 dropped both reset times, the cost and the
+// session time (its test_layout_lists_the_dropped_pieces_in_display_order). #414's `Branch →` made that 127 and 131;
+// #466's separator and branch icon are 6 cells narrower. The tests that need both reset times dropped draw at 121 and
+// 125 for it; the rest, which need only the cost and the session time dropped, at 127 and 131.
 test('the pieces a narrow window drops go on the hint line: each reset time under its bar, the rest in the gap before them', async ($, on) => {
   engine(on)
   await start($)
 
-  const bar = await drawnLine($, STATUS(127))
-  const row = await drawnLine($, HINT_ROW(HINT, 131))
+  const bar = await drawnLine($, STATUS(121))
+  const row = await drawnLine($, HINT_ROW(HINT, 125))
   expect(bar).not.toContain('2h10m')
   expect(row).toStartWith(`${HINT}  `)
   expect(hintColumn(row, '2h10m', 0)).toBe(blockColumn(bar, '5H'))
   expect(hintColumn(row, '3d4h', 0)).toBe(blockColumn(bar, '7D'))
   // The 7D reset holds the margin, so the cost and the session time end a separator before the 5H reset.
   expect(row).toContain(`$ 1.23 │ ${CLOCK} 1h33m │ 2h10m`)
-  expect(cellsOf(row)).toBeLessThanOrEqual(131 - MARGIN - HINT_X)
+  expect(cellsOf(row)).toBeLessThanOrEqual(125 - MARGIN - HINT_X)
 })
 
 /** The bar and the hint line at a window of `columns`, the hint the default one (no mode label). */
@@ -128,8 +129,10 @@ test('the hint line lays out at the width the status line was drawn at', async (
 // Live at 60 columns in dontAsk mode (c60.png, the live check of f3c5690): the hint line showed none of the dropped
 // pieces. The plan meters, which outrank the cost on the bar, can never fit the 12 cells after the hint, yet the cost
 // and the session time dropped first, by rank, and then the meters too. Since the owner's Q40 (#414) the effort moves
-// off the 56-cell bar there too, and it outranks every other dropped piece: it is the one in those cells.
-test('a piece too wide for the room after the hint drops first, so the effort still fits at a 60-column window', async ($, on) => {
+// off the bar where it cannot fit, and it outranks every other dropped piece: it is the one in the cells after the
+// hint. With #466's branch icon, 6 cells narrower than `Branch →`, the effort stays on a 60-column window's bar and
+// moves at 54, where 8 cells are left after the hint.
+test('a piece too wide for the room after the hint drops first, so the effort still fits at a 54-column window', async ($, on) => {
   const time = engine(on, {
     usage: () => usage({ startedAt: NOW - 20_000, context: { tokens: 37_000, window: 1_000_000 }, cost: { usd: 0.05 } }),
     label: () => 'Opus 5.5',
@@ -139,12 +142,12 @@ test('a piece too wide for the room after the hint drops first, so the effort st
   })
   await start($)
 
-  await drawnLine($, { ...STATUS(56), viewport: { columns: 60, rows: 30 } } as never)
+  await drawnLine($, { ...STATUS(50), viewport: { columns: 54, rows: 30 } } as never)
   await time.advance(100)
-  const row = await drawnLine($, HINT_ROW(BYPASS, 60))
+  const row = await drawnLine($, HINT_ROW(BYPASS, 54))
   // `⏵⏵ don't ask on · ` (18 cells, the engine's) and the shield's hint, then the effort and its bolt at the margin.
-  expect(row).toBe(`${SHIELD} ${BYPASS}        \u{F0E7} high`)
-  expect(18 + cellsOf(row)).toBe(60 - MARGIN - HINT_X)
+  expect(row).toBe(`${SHIELD} ${BYPASS}  \u{F0E7} high`)
+  expect(18 + cellsOf(row)).toBe(54 - MARGIN - HINT_X)
 })
 
 test('with only the cost and the session time dropped, they end at the margin', async ($, on) => {
@@ -174,11 +177,11 @@ test('the live permission mode says how wide the label in front of the hint is',
   let mode: string | undefined = 'plan'
   engine(on, { mode: () => mode })
   await start($)
-  const bar = await drawnLine($, STATUS(127))
+  const bar = await drawnLine($, STATUS(121))
 
   for (const [now, label] of [['plan', 17], ['acceptEdits', 21], ['bypassPermissions', 27]] as const) {
     mode = now
-    const row = await drawnLine($, HINT_ROW(BYPASS, 131))
+    const row = await drawnLine($, HINT_ROW(BYPASS, 125))
     expect([now, row.startsWith(`${SHIELD} ${BYPASS}  `)]).toEqual([now, true])
     expect([now, hintColumn(row, '2h10m', label)]).toEqual([now, blockColumn(bar, '5H')])
   }

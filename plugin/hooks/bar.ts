@@ -4,11 +4,11 @@
  * minute timer, and lays them out here once per footer width, the one layout the StatusLine and PromptHint draws
  * share. A layout converts no colour: the colours come in as a built palette.
  *
- * The line reads left to right: repo (owner/name), git branch │ model, a bolt, effort │ a context meter with tokens
+ * The line reads left to right: repo (owner/name) │ git branch │ model, a bolt, effort │ a context meter with tokens
  * used out of the auto-compact point │ the 5-hour and 7-day plan meters with the time until each resets │ cost │
  * how long the session has run. Each piece has a Nerd Font icon in front, or where the mod recognises no Nerd Font
- * (font.ts) a Symbol icon (#414); the branch, with any font, the word label `Branch →`, but where no icon at all is
- * drawn (no Nerd Font and no ⚷), one arrow after the repo: `Repo → owner/name → main` (#437).
+ * (font.ts) a Symbol icon (#414); where the font cannot draw the repo's ⚷ and the branch's ⑂, those two read after
+ * word labels instead: `Repo → owner/name │ Branch → main` (#466).
  */
 
 import type { BarData } from '../types'
@@ -26,10 +26,9 @@ export const barInk = (palette: Palette, levels: Tracks): BarInk => ({ ...palett
 
 /**
  * One piece of the line: priority 0 never drops for room (though `layout` takes some of those off the bar where they
- * cannot fit), a higher number drops sooner; a group's pieces sit together. A `glued` piece follows the one before it
- * with no gap (the branch's arrow after the repo, #437).
+ * cannot fit), a higher number drops sooner; a group's pieces sit together.
  */
-type Segment = { spans: Span[]; priority: number; group: number; role: string; glued?: boolean }
+type Segment = { spans: Span[]; priority: number; group: number; role: string }
 
 // Drop order, least important first (the owner's call: session time, cost, then reset times, then the meters). The
 // repo, the branch, the model with its effort and the context meter drop for no priority (0); where they cannot fit even
@@ -41,7 +40,7 @@ const P_7D_RESET = 4
 const P_5H_RESET = 3
 const P_7D = 2
 const P_5H = 1
-const [G_PLACE, G_MODEL, G_CONTEXT, G_5H, G_7D, G_COST, G_TIME] = [0, 1, 2, 3, 4, 5, 6]
+const [G_REPO, G_BRANCH, G_MODEL, G_CONTEXT, G_5H, G_7D, G_COST, G_TIME] = [0, 1, 2, 3, 4, 5, 6, 7]
 
 /** Cells the engine keeps for itself around the status line: the hint line's room is the window less these. */
 export const MARGIN = 4
@@ -56,6 +55,7 @@ const ICONS = {
   github: '\u{F09B}',
   gitlab: '\u{F296}',
   git: '\u{F1D3}',
+  branch: '\u{E0A0}', // Powerline's branch
   model: '\u{F06A9}', // md-robot
   effort: '\u{F0E7}', // fa-flash, not U+26A1, which draws as a colour emoji
   ctx: '\u{F1C0}',
@@ -67,10 +67,12 @@ const ICONS = {
 /**
  * The Symbol icons (#414, spec #409), where no Nerd Font is recognised: plain Unicode any font shows, one cell each in
  * Claude Code's width count, none with the Emoji property (the scout's notes of 2026-12-19, icons-without-nerd-font).
- * The repo's ⚷ (CHIRON) is in the text colour; the rest take their Nerd Font icons' colours.
+ * The repo's ⚷ (CHIRON) is in the text colour; the rest take their Nerd Font icons' colours, the branch's ⑂ the
+ * meters' yellow (#466).
  */
 const SYMBOLS = {
   repo: '\u26B7', // ⚷
+  branch: '\u2442', // ⑂, OCR fork, from Segoe UI Symbol in Windows Terminal
   model: '\u273B', // ✻
   effort: '\u21AF', // ↯
   ctx: '\u2261', // ≡
@@ -82,10 +84,7 @@ const SYMBOLS = {
 /** The plan meters' names, after their icons. */
 const WINDOWS = { '5h': '5H', '7d': '7D' } as const
 
-/**
- * A word label's arrow (the owner's Q11 and Q17): `Branch → main`, `Repo → owner/name`; alone, the one joining the
- * repo and the branch where no icon is drawn (#437).
- */
+/** A word label's arrow (the owner's Q11 and Q17): `Branch → main`, `Repo → owner/name`. */
 const ARROW = ' → '
 
 /** The status bar's model icon (md-robot): the agent rows draw it before an agent's model too. */
@@ -220,6 +219,26 @@ function segments(data: BarData, ink: BarInk, icons: boolean, shrink: number, re
   // A word label in front of a piece: the word in `colour`, the arrow (and the piece) in the text colour.
   const label = (word: string, colour: string | undefined): Span[] => [span(word, colour), span(ARROW, ink.text)]
   let left = shrink
+  // A word label's word as `left` leaves it (#466, the owner's decision 3): cut with an ellipsis down to one letter,
+  // then, where that is not enough, the whole label gone (undefined), before any name gives up a cell.
+  const word = (text: string): string | undefined => {
+    if (left <= 0) {
+      return text
+    }
+
+    if (left <= cellsOf(text) - 2) {
+      const cut = cutEnd(text, cellsOf(text) - left)
+      left = 0
+      return cut
+    }
+
+    left -= cellsOf(text) + cellsOf(ARROW)
+    return undefined
+  }
+  // With no icons at all both pieces read after word labels; the repo's gives up its cells before the branch's.
+  const words = !icons && !repoSymbol
+  const repoWord = words && data.repo !== undefined ? word('Repo') : undefined
+  const branchWord = words && data.branch !== undefined ? word('Branch') : undefined
 
   if (data.repo !== undefined) {
     const colour = data.repo.kind === 'gitlab' ? ink.gitlab : ink.permission
@@ -227,20 +246,24 @@ function segments(data: BarData, ink: BarInk, icons: boolean, shrink: number, re
     const repo = left > 0 ? shortRepo(data.repo.path, cellsOf(data.repo.path) - left) : data.repo.path
     left -= cellsOf(data.repo.path) - cellsOf(repo)
     // The Nerd Font icon in the repo's colour; else ⚷ in the text colour, or `Repo →` where ⚷ cannot be drawn.
-    const marker = icons ? mark(icon, colour) : repoSymbol ? mark(SYMBOLS.repo) : label('Repo', ink.text)
-    out.push({ spans: [...marker, span(repo, colour)], priority: 0, group: G_PLACE, role: '' })
+    const marker = icons ? mark(icon, colour) : repoSymbol ? mark(SYMBOLS.repo) : repoWord === undefined ? [] : label(repoWord, ink.text)
+    out.push({ spans: [...marker, span(repo, colour)], priority: 0, group: G_REPO, role: '' })
   }
 
   if (data.branch !== undefined) {
     // What the repo at its shortest cannot give up comes off the branch's end, so the line fits its row: one too wide
     // would be cut by the engine at the row's edge, through the context meter (live check of #322 at 80 columns).
     const branch = left > 0 ? cutEnd(data.branch, cellsOf(data.branch) - left) : data.branch
-    // With no icons at all, after the repo, one arrow joins them (#437): `Repo → owner/name → main`, a detached commit
-    // aside. Else a word label with any font (#414): `Branch` in the meters' yellow; the arrow and the name in the text
-    // colour either way.
-    const joined = !icons && !repoSymbol && data.repo !== undefined && data.detached !== true
-    const marker = joined ? [span(ARROW, ink.text)] : label('Branch', ink.meterMid)
-    out.push({ spans: [...marker, span(branch, ink.text)], priority: 0, group: G_PLACE, role: 'branch', glued: joined })
+    // As the repo falls back (#466): the Nerd Font icon, else ⑂, each in the meters' yellow, else `Branch →`, the word
+    // in the meters' yellow; the name in the text colour.
+    const marker = icons
+      ? mark(ICONS.branch, ink.meterMid)
+      : repoSymbol
+        ? mark(SYMBOLS.branch, ink.meterMid)
+        : branchWord === undefined
+          ? []
+          : label(branchWord, ink.meterMid)
+    out.push({ spans: [...marker, span(branch, ink.text)], priority: 0, group: G_BRANCH, role: 'branch' })
   }
 
   if (data.model !== undefined) {
@@ -328,22 +351,17 @@ function segments(data: BarData, ink: BarInk, icons: boolean, shrink: number, re
   return out
 }
 
-/**
- * The pieces joined: a group's by two spaces (the model and its effort by one, a glued piece by none), groups by the
- * separator.
- */
+/** The pieces joined: a group's by two spaces (the model and its effort by one), groups by the separator. */
 function join(kept: Segment[], separator: Span): Span[] {
-  const groups = new Map<number, Segment[]>()
+  const groups = new Map<number, Span[][]>()
 
   for (const s of kept) {
-    groups.set(s.group, [...(groups.get(s.group) ?? []), s])
+    groups.set(s.group, [...(groups.get(s.group) ?? []), s.spans])
   }
 
   return [...groups].flatMap(([group, pieces], i) => [
     ...(i === 0 ? [] : [separator]),
-    ...pieces.flatMap((s, j) =>
-      j === 0 || s.glued === true ? s.spans : [{ text: group === G_MODEL ? ' ' : '  ', colour: null, bold: false }, ...s.spans],
-    ),
+    ...pieces.flatMap((spans, j) => (j === 0 ? spans : [{ text: group === G_MODEL ? ' ' : '  ', colour: null, bold: false }, ...spans])),
   ])
 }
 
@@ -449,15 +467,15 @@ function overflowOf(row: Segment[], kept: Segment[], separator: Span, pull: stri
 
 /**
  * The bar at `room` cells: the fitted line and the overflow. Where even the pieces that always stay are too wide,
- * the repo gives up the difference: its owner first, then its name is cut with an ellipsis; what is left after that
+ * their word labels give up the difference first, the repo's then the branch's, each word cut with an ellipsis, then
+ * the label gone (#466); then the repo: its owner first, then its name is cut with an ellipsis; what is left after that
  * comes off the branch's end. Where the line is too wide even then, the repo goes and the branch takes back what room
  * it leaves (the owner's Q89, #317: the repo does not change in a session, and the branch tells worktrees and pull
  * requests apart), so the model, its effort and the context stay whole where they can. Past that, so the engine never
  * cuts a figure at the row's edge (the owner's Q40), the effort, then the model, then the branch move whole to the hint
  * line, the branch taking back the room each leaves; the context alone stays, cut by the engine only where even it is
- * too wide. `icons`: the Nerd Font icons, else the Symbol icons (#414), with `Repo →` for the repo's ⚷ where
- * `repoSymbol` is false, the font unable to draw it, and then the branch after one arrow, `Repo → owner/name → main` (#437);
- * once the repo has gone, the branch alone reads `Branch → main` again.
+ * too wide. `icons`: the Nerd Font icons, else the Symbol icons (#414), with `Repo →` and `Branch →` for the repo's
+ * ⚷ and the branch's ⑂ where `repoSymbol` is false, the font unable to draw them: `Repo → owner/name │ Branch → main`.
  */
 export function layout(data: BarData, ink: BarInk, icons: boolean, room: number, repoSymbol = true): Layout {
   const separator: Span = { text: SEPARATOR, colour: ink.text ?? null, bold: false }
