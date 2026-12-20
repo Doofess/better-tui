@@ -24,11 +24,20 @@ export type BarInk = { [R in keyof Palette]: string | undefined } & { tracks: { 
 
 export const barInk = (palette: Palette, levels: Tracks): BarInk => ({ ...palette, tracks: { ...levels } })
 
+/** A plan window, by its meter's key. */
+type Window = '5h' | '7d'
+
+/**
+ * What a piece of the line is: `layout` moves the effort, the model and the branch to the hint line by it, and the hint
+ * line places a meter's reset time under its meter by the window each names.
+ */
+type PieceRole = 'repo' | 'branch' | 'model' | 'effort' | 'cost' | 'time' | `meter:${'ctx' | Window}` | `reset:${Window}`
+
 /**
  * One piece of the line: priority 0 never drops for room (though `layout` takes some of those off the bar where they
  * cannot fit), a higher number drops sooner; a group's pieces sit together.
  */
-type Segment = { spans: Span[]; priority: number; group: number; role: string }
+type Segment = { spans: Span[]; priority: number; group: number; role: PieceRole }
 
 // Drop order, least important first (the owner's call: session time, cost, then reset times, then the meters). The
 // repo, the branch, the model with its effort and the context meter drop for no priority (0); where they cannot fit even
@@ -256,7 +265,7 @@ function segments(data: BarData, ink: BarInk, icons: boolean, shrink: number, re
     left -= cellsOf(data.repo.path) - cellsOf(repo)
     // The Nerd Font icon in the repo's colour; else ⚷ in the text colour, or `Repo →` where ⚷ cannot be drawn.
     const marker = icons ? mark(icon, colour) : repoSymbol ? mark(SYMBOLS.repo) : repoWord === undefined ? [] : label(repoWord, ink.text)
-    out.push({ spans: [...marker, span(repo, colour)], priority: 0, group: G_REPO, role: '' })
+    out.push({ spans: [...marker, span(repo, colour)], priority: 0, group: G_REPO, role: 'repo' })
   }
 
   if (data.branch !== undefined) {
@@ -307,7 +316,7 @@ function segments(data: BarData, ink: BarInk, icons: boolean, shrink: number, re
     }
   }
 
-  const meter = (key: 'ctx' | '5h' | '7d', pct: number, detail: string, name: string) => {
+  const meter = (key: 'ctx' | Window, pct: number, detail: string, name: string) => {
     const level = levelOf(pct)
     const fill = ink[FILLS[level]]
     const filled = Math.max(0, Math.min(8, halfUp((pct / 100) * 8)))
@@ -348,13 +357,13 @@ function segments(data: BarData, ink: BarInk, icons: boolean, shrink: number, re
 
   if (data.cost !== undefined) {
     // The dollar sign is the cost's icon: green, with a space after it; the amount is in the text colour.
-    out.push({ spans: [span('$ ', ink.success), span(data.cost.toFixed(2), ink.text)], priority: P_COST, group: G_COST, role: '' })
+    out.push({ spans: [span('$ ', ink.success), span(data.cost.toFixed(2), ink.text)], priority: P_COST, group: G_COST, role: 'cost' })
   }
 
   if (typeof data.startedAt === 'number' && Number.isFinite(data.startedAt) && data.now >= data.startedAt) {
     const time = fmtSession(data.now - data.startedAt)
     // The clock and the time are the repo's violet.
-    out.push({ spans: [...mark(icons ? ICONS.time : SYMBOLS.time, ink.permission), span(time, ink.permission)], priority: P_TIME, group: G_TIME, role: '' })
+    out.push({ spans: [...mark(icons ? ICONS.time : SYMBOLS.time, ink.permission), span(time, ink.permission)], priority: P_TIME, group: G_TIME, role: 'time' })
   }
 
   return out
@@ -474,6 +483,9 @@ function overflowOf(row: Segment[], kept: Segment[], separator: Span, pull: stri
   return { pieces: dropped.map(s => s.spans), under, bars, right, ...(pull === undefined ? {} : { pull }) }
 }
 
+/** The pieces `layout` moves to the hint line where the line is too wide even without the repo, one more each step. */
+const MOVES: readonly (readonly PieceRole[])[] = [[], ['effort'], ['effort', 'model'], ['effort', 'model', 'branch']]
+
 /**
  * The bar at `room` cells: the fitted line and the overflow. Where even the pieces that always stay are too wide,
  * their word labels give up the difference first, the repo's then the branch's, each word cut with an ellipsis, then
@@ -490,7 +502,7 @@ export function layout(data: BarData, ink: BarInk, icons: boolean, room: number,
   const separator: Span = { text: SEPARATOR, colour: ink.text ?? null, bold: false }
   // The pieces of `rowOf`'s row fitted to the room, those whose role `moved` holds left out (to the hint line), and
   // with them every piece that drops sooner, so none comes back to the bar in their room.
-  const fitted = (rowOf: (shrink: number) => Segment[], moved: readonly string[] = []) => {
+  const fitted = (rowOf: (shrink: number) => Segment[], moved: readonly PieceRole[] = []) => {
     const fitOf = (row: Segment[]) => fit(row.filter(s => !moved.includes(s.role) && (moved.length === 0 || s.priority === 0)), room, separator)
     let row = rowOf(0)
     let kept = fitOf(row)
@@ -506,7 +518,7 @@ export function layout(data: BarData, ink: BarInk, icons: boolean, room: number,
   const noRepo = (shrink: number) => segments({ ...data, repo: undefined }, ink, icons, shrink, repoSymbol)
   let laid = fitted(shrink => segments(data, ink, icons, shrink, repoSymbol))
 
-  for (const moved of [[], ['effort'], ['effort', 'model'], ['effort', 'model', 'branch']]) {
+  for (const moved of MOVES) {
     if (laid.fits) {
       break
     }
