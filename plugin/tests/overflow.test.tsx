@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 import { hintPieces, PILL_COLOUR, palette, placeRow, REFERENCE } from '../hooks/register'
-import { copy, engine, HINT_ROW, measure, NOW, type On, type Raise, STATUS, start, USER_SETTINGS, usage } from './engine'
+import { copy, engine, HINT_ROW, measure, NOW, type On, opened, type Raise, STATUS, start, USER_SETTINGS, usage } from './engine'
 
 /** The palette on the dark reference background, which a session that finds no other draws on. */
 const INK = palette(REFERENCE)
@@ -42,8 +42,8 @@ const hintColumn = (row: string, text: string, label: number) => HINT_X + label 
 // #466's separator and branch icon are 6 cells narrower. The tests that need both reset times dropped draw at 121 and
 // 125 for it; the rest, which need only the cost and the session time dropped, at 127 and 131.
 test('the pieces a narrow window drops go on the hint line: each reset time under its bar, the rest in the gap before them', async ($, on) => {
-  engine(on)
-  await start($)
+  const time = engine(on)
+  await opened($, time)
 
   const bar = await drawnLine($, STATUS(121))
   const row = await drawnLine($, HINT_ROW(HINT, 125))
@@ -116,7 +116,7 @@ test('at no width does the bar keep a reset time without its meter', async ($, o
 // lays out at the status line's width, so the two lines are one layout whatever the footer keeps.
 test('the hint line lays out at the width the status line was drawn at', async ($, on) => {
   const time = engine(on)
-  await start($)
+  await opened($, time)
 
   const bar = await drawnLine($, STATUS(110))
   await time.advance(100)
@@ -140,7 +140,7 @@ test('a piece too wide for the room after the hint drops first, so the effort st
     files: { [USER_SETTINGS]: { autoCompactWindow: 400_000, effortLevel: 'high' } },
     mode: () => 'dontAsk',
   })
-  await start($)
+  await opened($, time)
 
   await drawnLine($, { ...STATUS(50), viewport: { columns: 54, rows: 30 } } as never)
   await time.advance(100)
@@ -175,8 +175,8 @@ test('the live permission mode says how wide the label in front of the hint is',
   // The engine's label (`⏵⏵ bypass permissions on · ` and the like) is left out of the hint: 17 cells in plan mode, 21
   // in acceptEdits, 27 where no mode is served (the widest), measured on 2.1.310.
   let mode: string | undefined = 'plan'
-  engine(on, { mode: () => mode })
-  await start($)
+  const time = engine(on, { mode: () => mode })
+  await opened($, time)
   const bar = await drawnLine($, STATUS(121))
 
   for (const [now, label] of [['plan', 17], ['acceptEdits', 21], ['bypassPermissions', 27]] as const) {

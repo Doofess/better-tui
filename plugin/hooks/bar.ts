@@ -660,34 +660,6 @@ export function compactWindow(modelId: string, windowSize: number, env: string |
 }
 
 /**
- * The effort before the first request says it: CLAUDE_CODE_EFFORT_LEVEL, else the settings files' `effortLevel`, a
- * model's own entry over the file's top level, a later file over an earlier one.
- */
-export function settingEffort(modelId: string, env: string | undefined, files: readonly unknown[]): string | undefined {
-  const levels = ['low', 'medium', 'high', 'xhigh', 'max']
-
-  if (env !== undefined && levels.includes(env.trim().toLowerCase())) {
-    return env.trim().toLowerCase()
-  }
-
-  let effort: string | undefined
-
-  for (const file of files) {
-    const f = record(file)
-    const top = f.effortLevel
-    const entries = new Map(Object.entries(record(f.modelSettings)).map(([key, value]) => [key, record(value).effortLevel]))
-    const own = modelEntry(new Map([...entries].filter(([, v]) => typeof v === 'string')), modelId)
-    const level = typeof own === 'string' ? own : typeof top === 'string' ? top : undefined
-
-    if (level !== undefined && levels.includes(level)) {
-      effort = level
-    }
-  }
-
-  return effort
-}
-
-/**
  * The settings files in precedence order, lowest first: the user's (`~/.claude/settings.json`), the project's, its
  * local one, and the managed one where the OS keeps it (Windows', macOS's or Linux's, told by the home folder's form).
  */

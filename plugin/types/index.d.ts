@@ -14,9 +14,10 @@ export type PlanWindow = { percent: number; resetsAt?: number }
 
 /**
  * What the status bar shows, gathered on events and each minute: the repo (host kind and owner/name), the branch
- * (or a detached commit's short sha), the model (id and display name), the effort (`stepped` once a request or `/effort` said it, after which the
- * settings are not read for it), the context (`tokens` of `window`; `compact` the auto-compact window), the plan
- * windows as last reported, the cost in dollars, when the session began and when these were gathered (ms).
+ * (or a detached commit's short sha), the model (id and display name), the effort (`stepped` once a request or `/effort`
+ * said it; before that the welcome logo's, `welcome`, for the model it was said for, and none until the logo names
+ * one), the context (`tokens` of `window`; `compact` the auto-compact window), the plan windows as last reported, the
+ * cost in dollars, when the session began and when these were gathered (ms).
  */
 export type BarData = {
   repo?: { kind: 'github' | 'gitlab' | 'other'; path: string }
@@ -24,6 +25,8 @@ export type BarData = {
   model?: { id: string; label: string }
   effort?: string
   stepped?: boolean
+  /** What the session's live welcome logo said before any request: the model id then, and its effort (none: it named none). */
+  welcome?: { model: string; effort?: string }
   tokens: number
   window: number
   compact: number
