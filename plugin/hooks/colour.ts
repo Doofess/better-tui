@@ -11,7 +11,7 @@
  * word is drawn in, keeps that contrast), by a search along lightness alone, so the hue stays put; where a colour falls
  * outside sRGB only its chroma gives way. On a light background a hue's word takes the lowest contrast at or above
  * WORD and its mark (`claudeMark`: an icon, a card border) the lowest at or above READABLE, the lightness nearest the
- * background, where the most chroma fits (#321, the owner's Q74); Fable's red's word aims at READABLE too (#407). The orange family (ORANGE_FAMILY, #385: Claude
+ * background, where the most chroma fits (#321, the owner's Q74). The orange family (ORANGE_FAMILY, #385: Claude
  * orange's words and marks, and the theme keys drawn from `claude`) is the one whose hue and chroma change: on a light
  * background it takes those of Anthropic's orange, #d97757 (`orangeFamilyOn`, #397), Claude orange at READABLE and
  * its shimmer at WORD. On REFERENCE every colour is its reference colour, a mark its word's, and `dim`
@@ -130,18 +130,13 @@ const READABLE = 4.5
  * reference colours are.
  */
 const MOD_OWN = {
-  // Fable's own on its agent rows: a red more saturated than high effort's `error` (#407, the owner's, revising #235's
-  // neon magenta), sRGB's red at the most chroma that stays 0.07 OKLab from `error` on every terminal background the
-  // tests name (palette.test.tsx's FABLE_ON) but the mid-greys, on the orange side of `error`'s hue (#3a3a3a binds: #ff0a00 and #ff0000 come within
-  // 0.0696 there; past `error`'s hue the reds that clear it are pinks, #ff008c on). Its word aims at READABLE on a
-  // light background, as its mark (FABLE_WORD).
-  fable: '#ff0b00',
   // The status bar's own (#322): a meter's green and yellow fills (its orange and red are `claude` and `error`), the
   // yellow its branch icon shares, and GitLab's orange for a GitLab repo.
   meterLow: '#4cc86e',
   meterMid: '#ebc83c',
   gitlab: '#fc6d26',
-  // Fable's name on the bar: a gold gradient (#FFD700 to #FF8C00, linear in RGB) in five stops.
+  // Fable's name on the bar and its agent rows (#467, the owner's, reversing #407's red on the rows): a gold gradient
+  // (#FFD700 to #FF8C00, linear in RGB) in five stops, each a word.
   fableGold1: '#ffd700',
   fableGold2: '#ffc400',
   fableGold3: '#ffb200',
@@ -164,7 +159,6 @@ const ROLES = {
   planMode: REFERENCE_COLOURS.planMode, // Haiku
   autoAccept: REFERENCE_COLOURS.autoAccept, // xhigh
   ide: REFERENCE_COLOURS.ide, // Sonnet
-  fable: MOD_OWN.fable,
   meterLow: MOD_OWN.meterLow,
   meterMid: MOD_OWN.meterMid,
   gitlab: MOD_OWN.gitlab,
@@ -324,12 +318,6 @@ function colourAt(l: number, c: number, h: number): Rgb {
 
 /** The contrast a coloured word aims at on a light background: the lowest at or above it, keeping the most colour. */
 const WORD = 7
-
-/**
- * The contrast Fable's word aims at on a light background (#407): READABLE, its mark's, not WORD, so its name and its
- * robot are one red. At WORD any red hue sits within 0.05 OKLab of `error`'s word there (0.047 on #eeeeee).
- */
-const FABLE_WORD = READABLE
 
 /**
  * The orange family (#385): the reference keys drawn from `claude` (the palette's `claude` role, its words and marks
@@ -711,7 +699,7 @@ export function palette(background: string): Palette {
 
   // The `claude` role is the reference key `claude`, of the orange family: its words and marks alike at its aim.
   const on = (role: Role, aim?: number) => (role === 'claude' ? orangeFamilyOn(ROLES.claude, key, ORANGE_FAMILY.claude) : correct(ROLES[role], key, aim))
-  const wordAim = (role: Role) => (role === 'fable' ? FABLE_WORD : (HUES as Role[]).includes(role) ? WORD : undefined)
+  const wordAim = (role: Role) => ((HUES as Role[]).includes(role) ? WORD : undefined)
   const made = Object.fromEntries([
     ...ROLE_NAMES.map(role => [role, on(role, wordAim(role))]),
     ...HUES.map(hue => [`${hue}Mark`, on(hue, READABLE)]),

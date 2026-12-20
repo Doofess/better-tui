@@ -7,6 +7,7 @@ import {
   compactWindow,
   effortRole,
   familyOf,
+  goldLetters,
   modelRole,
   ROBOT,
   type BarInk,
@@ -187,15 +188,20 @@ type AgentPlace = 'transcript' | 'taskList'
 
 /**
  * The head of an agent row, the transcript's or the task list's by `place` (#356): the state word bold in the
- * permission colour, the agent's name (`agentName`), then the robot and the model in its family's colour (Fable's
- * bold, in its constant red, running or finished, #407) and the bolt and the effort level in the level's (without the
+ * permission colour, the agent's name (`agentName`), then the robot and the model in its family's colour (Fable's in
+ * the bar's still gold gradient, bold, running or finished, #467) and the bolt and the effort level in the level's (without the
  * font the bolt is a dot in the text colour, #389). In the task list the state word is `Subagent` alone, running or
  * finished, in the text colour as the arrow after it (#369, #408, the owner's).
  */
 function agentHead(ink: Ink, colour: AgentColour | undefined, row: ReturnType<typeof agentRow>, none: boolean, place: AgentPlace, nameCut = 0): Run[] {
   const modelRole = (row.model === undefined ? undefined : modelColour(row.model)) ?? 'text'
   const effortRole = (row.effort === undefined ? undefined : effortColour(row.effort)) ?? 'text'
-  const modelBold = familyOf(row.model ?? '') === 'fable'
+  // Fable's name in the bar's gold gradient, its robot in the first letter's colour, the bar's word colour (#467);
+  // every other model's name in its family's colour, its robot in that colour's mark.
+  const gold = row.model !== undefined && familyOf(row.model) === 'fable' ? goldLetters(row.model) : undefined
+  const model: Run[] =
+    row.model === undefined ? [] : gold === undefined ? [{ text: row.model, color: ink[modelRole], bold: false }] : gold.map(letter => ({ text: letter.text, color: ink[letter.color], bold: true }))
+  const robot = gold === undefined ? ink[markOf(modelRole)] : ink[gold[0]?.color ?? modelRole]
   // The bolt between model and effort takes the level's colour; without the font it is the bar's dot, in the text
   // colour as the bar's (#389, the owner's).
   const bolt: Run = none ? { text: ' · ', color: ink.text } : { text: ' \u{F0E7} ', color: ink[markOf(effortRole)] }
@@ -207,8 +213,8 @@ function agentHead(ink: Ink, colour: AgentColour | undefined, row: ReturnType<ty
       ? []
       : [
           { text: ' · ', color: ink.text },
-          ...(none ? [] : [{ text: `${ROBOT} `, color: ink[markOf(modelRole)] }]),
-          { text: row.model, color: ink[modelRole], bold: modelBold },
+          ...(none ? [] : [{ text: `${ROBOT} `, color: robot }]),
+          ...model,
         ]),
     ...(row.effort === undefined
       ? []
@@ -379,8 +385,9 @@ export function rowText(d: Described, state: RowState, width: number): string {
  */
 const icon = (none: boolean | undefined, glyph: string, gap = ' ') => (none ? '' : `${glyph}${gap}`)
 // An agent row's max: yellow and green in turn, after the bolt's red, or in words after the dot in the text colour
-// (#389). The row draws every effort colour apart from every model's (palette.test.tsx), so its rainbow leaves out the
-// bar's orange (Opus's).
+// (#389). The row draws every effort colour apart from every model's but Fable's (palette.test.tsx), so its rainbow
+// leaves out the bar's orange (Opus's). Fable's name is the bar's gold gradient (#467), the owner's gold kept, whose
+// second stop, #ffc400, is all but medium's `warning`, #ffc107, as on the bar.
 const RAINBOW: Role[] = ['warning', 'success']
 
 /** The palette role for a model name or id, undefined when unknown. */

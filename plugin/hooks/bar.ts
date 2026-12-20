@@ -92,10 +92,10 @@ export const ROBOT = ICONS.model
 
 /**
  * Each model family's colour, the one map the status bar and the agent rows both draw a model in: every colour is a
- * role of the colour module's palette, worked out from the terminal background. Fable's is its own, apart from the
- * verb's `permission` and from every effort level's (#235, item 2).
+ * role of the colour module's palette, worked out from the terminal background. Fable's is its gold gradient's first
+ * stop, its robot's, the letters after it running on to amber (`goldLetters`, #467, the owner's, reversing #407's red).
  */
-const FAMILIES = { opus: 'claude', sonnet: 'ide', haiku: 'planMode', fable: 'fable', mythos: 'text' } as const satisfies Record<string, Role>
+const FAMILIES = { opus: 'claude', sonnet: 'ide', haiku: 'planMode', fable: 'fableGold1', mythos: 'text' } as const satisfies Record<string, Role>
 
 /**
  * Each effort level's colour, the one map the status bar and the agent rows both draw a level and its bolt in: high
@@ -126,6 +126,15 @@ const GOLD: Role[] = ['fableGold1', 'fableGold2', 'fableGold3', 'fableGold4', 'f
 /** The gold stop (0 to 4) of each of `letters` letters: gold to amber, first letter to last, linear. */
 const goldStops = (letters: number): number[] =>
   Array.from({ length: letters }, (_, i) => Math.round((i / Math.max(letters - 1, 1)) * (GOLD.length - 1)))
+
+/**
+ * Fable's name as the bar and the agent rows both draw it (#467, the owner's): each letter bold in its gold stop, gold
+ * to amber along the name, held still; the robot before it takes the first letter's colour.
+ */
+export const goldLetters = (name: string): { text: string; color: Role; bold: true }[] => {
+  const stops = goldStops(cellsOf(name))
+  return [...name].map((text, i) => ({ text, color: GOLD[stops[i] as number] as Role, bold: true }))
+}
 
 /** Cells a text takes: one a code point, as a Nerd Font icon past U+FFFF is two UTF-16 units but one cell. */
 export const cellsOf = (text: string): number => [...text].length
@@ -267,13 +276,13 @@ function segments(data: BarData, ink: BarInk, icons: boolean, shrink: number, re
   }
 
   if (data.model !== undefined) {
-    const role = modelRole(data.model.id) ?? modelRole(data.model.label)
+    const family = familyOf(data.model.id) ?? familyOf(data.model.label)
+    const role = family === undefined ? undefined : FAMILIES[family]
     const icon = icons ? ICONS.model : SYMBOLS.model
 
-    if (role === 'fable') {
-      // Fable's name in a gold gradient, gold to amber, bold (goldStops); the robot takes the first letter's colour.
-      const stops = goldStops(cellsOf(data.model.label))
-      const letters = [...data.model.label].map((c, i) => span(c, ink[GOLD[stops[i] as number] as Role], true))
+    if (family === 'fable') {
+      // Fable's name in the gold gradient (goldLetters); the robot takes the first letter's colour.
+      const letters = goldLetters(data.model.label).map(letter => span(letter.text, ink[letter.color], true))
       out.push({ spans: [...mark(icon, letters[0]?.colour ?? undefined), ...letters], priority: 0, group: G_MODEL, role: 'model' })
     } else {
       const colour = role === undefined ? ink.text : ink[role]

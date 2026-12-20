@@ -12,7 +12,8 @@ test('modelColour names the family colour', () => {
   expect(modelColour('claude-opus-5-5')).toBe('claude')
   expect(modelColour('Sonnet')).toBe('ide')
   expect(modelColour('haiku')).toBe('planMode')
-  expect(modelColour('claude-fable-5-1')).toBe('fable')
+  // Fable's is its gradient's first gold, its robot's (#467): the letters after it run on to amber.
+  expect(modelColour('claude-fable-5-1')).toBe('fableGold1')
   expect(modelColour('Mythos')).toBe('text')
   expect(modelColour('other')).toBeUndefined()
 })
@@ -936,37 +937,51 @@ test('each model and effort level has a colour of its own beside its neighbours'
 
 const modelText = async (ui: { find: (q: { type: 'Text'; text: RegExp }) => Promise<{ props: Record<string, unknown> } | undefined> }, name: RegExp) => (await ui.find({ type: 'Text', text: name }))?.props
 
-test('a Fable row draws its name and robot in one constant red, bold, running and finished alike', async ($, on) => {
-  // #407, the owner's of 2026-12-19, revising #235's neon pulse: no dim frame, no timer, the same red each draw.
-  const time = mock.clock(on)
-  engine(on, {}, { status: 'completed' }, 'claude-fable-5-1')
-  on('session.start', (_, e) => ({ cwd: e.cwd }))
-  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+for (const background of [REFERENCE, '#f6f5f3']) {
+  test(`on ${background} a Fable row draws its name in the bar's gold gradient, bold, the robot in the first gold, running and finished alike`, async ($, on) => {
+    // #467, the owner's of 2026-12-20, reversing #407's red: the bar's gold to amber along the name, held still (no
+    // frame, no timer), the robot in the first letter's colour as on the bar, the word's, not a mark's.
+    const time = mock.clock(on)
+    engine(on, {}, { status: 'completed' }, 'claude-fable-5-1', { TERMINAL_BACKGROUND: background })
+    on('session.start', (_, e) => ({ cwd: e.cwd }))
+    await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+    const ink = palette(background)
+    const G = [ink.fableGold1, ink.fableGold2, ink.fableGold3, ink.fableGold4, ink.fableGold5]
 
-  const { agentId } = await spawn($)
-  await step($, agentId as string)
+    const { agentId } = await spawn($)
+    await step($, agentId as string)
 
-  const drawn = async (isRunning: boolean) => {
-    const ui = await $.ui.mount(ROW(TU, { isRunning }))
-    const [model, robot] = [await modelText(ui, /Fable/), await modelText(ui, /\u{F06A9}/u)]
-    await ui.unmount()
-    return [model?.color, model?.bold === true, model?.dimColor === true, robot?.color]
-  }
-
-  // A 500 ms step between draws was 1.1.5's neon frame: each draw, running or finished, is the same.
-  const red = [INK.fable, true, false, INK.fableMark]
-  expect(red).toEqual(['#ff0b00', true, false, '#ff0b00'])
-
-  for (const isRunning of [true, false]) {
-    if (!isRunning) {
-      await finish($, agentId as string)
+    // The robot and the five letters after it, each Text's words, colour, boldness and dimness.
+    const drawn = async (isRunning: boolean) => {
+      const ui = await $.ui.mount(ROW(TU, { isRunning }))
+      const texts = await ui.findAll({ type: 'Text' })
+      await ui.unmount()
+      const at = texts.findIndex(t => t.text === '\u{F06A9} ')
+      return texts.slice(at, at + 6).map(t => [t.text, t.props.color, t.props.bold === true, t.props.dimColor === true])
     }
 
-    for (const frame of [0, 1]) {
-      expect([isRunning, frame, ...(await drawn(isRunning))]).toEqual([isRunning, frame, ...red])
-      await time.advance(500)
+    // `Fable`'s five letters take the five stops in turn, gold first.
+    const gold = [['\u{F06A9} ', G[0], false, false], ...[...'Fable'].map((c, i) => [c, G[i], true, false])]
+
+    for (const isRunning of [true, false]) {
+      if (!isRunning) {
+        await finish($, agentId as string)
+      }
+
+      // A 500 ms step between draws was 1.1.5's neon frame: each draw, running or finished, is the same.
+      for (const frame of [0, 1]) {
+        expect([isRunning, frame, ...(await drawn(isRunning))]).toEqual([isRunning, frame, ...gold])
+        await time.advance(500)
+      }
     }
-  }
+  })
+}
+
+test("on the reference background Fable's gold runs #FFD700 to #FF8C00, and on a light one its robot is the first gold's word, not its mark", () => {
+  // statusbar.py's gradient, linear in RGB (#322); on a light background a word and a mark differ (#321's Q74).
+  const dark = palette(REFERENCE)
+  expect([dark.fableGold1, dark.fableGold2, dark.fableGold3, dark.fableGold4, dark.fableGold5]).toEqual(['#ffd700', '#ffc400', '#ffb200', '#ff9f00', '#ff8c00'])
+  expect(palette('#f6f5f3').fableGold1).not.toBe(palette('#f6f5f3').fableGold1Mark)
 })
 
 test('an Opus row is not bold', async ($, on) => {

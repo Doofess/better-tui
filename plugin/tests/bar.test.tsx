@@ -468,6 +468,43 @@ test('Fable\'s name is a still gold gradient in bold, gold to amber, the robot i
   }
 })
 
+for (const background of [REFERENCE, '#f6f5f3']) {
+  test(`on ${background} a Fable agent row draws the bar's gold gradient: the same robot, the same first gold and last amber`, async ($, on) => {
+    // #467, the owner's: the row's name takes the bar's gradient, worked out on the same background. The agent's events
+    // in the d.ts's shapes (2.1.353): AgentSpawnInput (589) answered by an AgentSpawnResult (778, `model`, `agentId`),
+    // a TurnStepInput (22162) carrying that agentId, and the ToolUse row's props (15400).
+    engine(on, { model: () => 'claude-fable-5-1', label: () => 'Fable 5.1', env: { TERMINAL_BACKGROUND: background } })
+    on('tool.call', { tool: 'Agent' }, () => ({ ref: 'r', text: '', result: { status: 'completed' } }) as never)
+    on('agent.spawn', () => ({ model: 'claude-fable-5-1', agentId: 'a1' }))
+    on('turn.step', async function* () {
+      return { turnId: 'u1', index: 0, answer: '', toolUses: [], stopReason: 'end_turn', usage: null } as never
+    })
+    await start($)
+    await $.agent.spawn({ prompt: 'Do it', description: 'Do it', subagentType: 'worker', tool_use_id: 'tu1', background: false } as never)
+    for await (const _ of $.turn.step({ turnId: 'u1', index: 0, model: 'claude-fable-5-1', effort: 'high', messageCount: 1, agentId: 'a1' })) {
+      // the chunks are the engine's
+    }
+
+    const onBar = after((await drawn($, 200)).spans, ICON.robot, 9)
+    const ui = await $.ui.mount({
+      plugin: 'better-tui',
+      surface: 'terminal',
+      component: 'ToolUse',
+      requestId: 'tu1',
+      props: { tool_use_id: 'tu1', tool: 'Agent', input: { description: 'Do it', subagent_type: 'worker' }, isRunning: true, isErrored: false, isInterrupted: false },
+    })
+    const spans = (await ui.findAll({ type: 'Text' })).map(t => ({ text: t.text, color: t.props.color, bold: t.props.bold }))
+    await ui.unmount()
+    const onRow = after(spans, ICON.robot, 5)
+
+    const ink = palette(background)
+    // The bar's nine letters and the row's five each run from the first gold to the last amber, bold.
+    expect([onRow.icon, onRow.letters[0], onRow.letters[4]]).toEqual([onBar.icon, ['F', onBar.letters[0]?.[1], true], ['e', onBar.letters[8]?.[1], true]])
+    expect([onBar.icon, onBar.letters[0]?.[1], onBar.letters[8]?.[1]]).toEqual([ink.fableGold1, ink.fableGold1, ink.fableGold5])
+    expect(onRow.letters.map(l => l[1])).toEqual([ink.fableGold1, ink.fableGold2, ink.fableGold3, ink.fableGold4, ink.fableGold5])
+  })
+}
+
 /** How many `$.clock.every` periods of each length ran beneath the plugin. */
 const periodsOf = (on: Parameters<typeof engine>[0]) => {
   const by: Record<number, number> = {}
