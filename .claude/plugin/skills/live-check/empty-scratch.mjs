@@ -1,5 +1,5 @@
 // Empties one lead's live-check scratch folder, C:\dev\livecheck-scratch\<lead name>, before a check that needs a
-// project folder (Doofess/claude-setup#224, #375): removes it with all it holds and makes it again, empty, making the
+// project folder (Doofess/claude-setup#224, Doofess/claude-setup#375): removes it with all it holds and makes it again, empty, making the
 // standing folder too on a PC's first check. With --remove first, removes that folder and makes nothing: a dead lead's
 // folder. The one path is that folder, written out, the lead name being lowercase letters, digits and hyphens; anything
 // else, the bare standing folder included, is refused, exit 1. Exit 2 when it could not be emptied or removed, exit 0

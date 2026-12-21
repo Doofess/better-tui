@@ -7,7 +7,7 @@ description: Use for a "live check" of better-tui, to "screenshot the status bar
 
 Every path here is from the repository root. Two scripts run with `pwsh -NoProfile -File`, `capture.ps1` and `stop-demo.ps1`; three with `node`, `contrast.mjs` to measure a capture, `empty-scratch.mjs` for a demo's project folder and `engine.mjs` for the engine. `capture.ps1` runs its helpers itself: `turn-end.mjs`, `hold.mjs`, `shell-gate.mjs`, `profile-id.mjs` and `lock-hold.mjs` (as the demo's hooks or under the lock) and `type-prompt.ps1` (keys into the demo's console).
 
-Its machine-wide lock is the installed lead plugin's, `~/.claude/claude-setup-plugins/lead/scripts/machine_lock.py`, which Doofess/claude-setup's installer puts on a PC and which needs `python` on PATH: a capture that edits Terminal's settings (`-Font`, `-FontSize`, a `-Background` tab) is refused without them.
+Its machine-wide lock is the installed lead plugin's, `~/.claude/claude-setup-plugins/lead/scripts/machine_lock.py`, which Doofess/claude-setup's installer puts on a PC and which, Python as it stays, needs `python` on PATH (nothing else here does): a capture that edits Terminal's settings (`-Font`, `-FontSize`, a `-Background` tab) is refused without them.
 
 ## capture.ps1: screenshot a demo session
 
@@ -20,11 +20,11 @@ Its machine-wide lock is the installed lead plugin's, `~/.claude/claude-setup-pl
 - `-Then <prompt>` is a second prompt, typed into the demo once the first turn (the `-Prompt`'s or the agent's `initialPrompt`) has ended; the capture follows the second turn's end, or with `-BurstAfter` a set time after the typing ("A burst"). A built-in command such as `/context` runs no turn: its end, first or second, is its output or error reaching the transcript. It needs one first turn, so a demo without one, or with `-Prompt` beside an `-Agent` whose file has an `initialPrompt`, refuses it (exit 1). Each wait gives up after `-TurnWait` seconds and still captures, exit 1. Pass `-Agent` with no `-Then` only when the first turn is the picture: the capture is taken after `-Wait`, ended or not.
 - A `-Prompt` or `-Then` is one line of plain text. One that holds a control character, starts with `!`, `&`, `#` or `-`, or is a slash command other than `/context`, a `-Then` that ends in `\`, and a `-Prompt` that is one `claude` subcommand's name (`update`) are refused (exit 1) before a window starts: no permission mode gates a command. Prompt a skill in words, not by its slash command.
 - Git Bash rewrites an argument that starts with `/` into a Windows path (`/context` arrives as `C:/Program Files/Git/context`): run a `-Then /<command>` capture from PowerShell, or prefix `MSYS_NO_PATHCONV=1`.
-- `-Keys <names>` presses named keys in the demo once its last turn has ended (under `-Tools`, that turn's agent's hold ends it too, as "Holding an agent's row" says), waits 2 s for the screen to redraw, then captures. It takes `ctrl+o` (the detailed transcript), `escape` (closes that view or a dialog) and `enter` (confirms a dialog), comma- or space-separated, in any case, pressed in order 0.3 s apart. Any other name (a letter, `shift+tab`) is refused (exit 1) before a window starts. It needs one first turn, as `-Then` does, and takes no `-BurstAfter`. A turn that never ends leaves the keys unpressed and still captures, exit 1.
+- `-Keys <names>` presses named keys in the demo once its last turn has ended (under `-Tools`, that turn's agent's hold ends it too, as "Holding an agent's row" says), waits 2 s for the screen to redraw, then captures. It takes `ctrl+o` (the full view), `escape` (closes the full view or a dialog) and `enter` (confirms a dialog), comma- or space-separated, in any case, pressed in order 0.3 s apart. Any other name (a letter, `shift+tab`) is refused (exit 1) before a window starts. It needs one first turn, as `-Then` does, and takes no `-BurstAfter`. A turn that never ends leaves the keys unpressed and still captures, exit 1.
 - `-Flags <claude flags>` passes listed `claude` flags to the demo, each by its name with or without its `--`: `--verbose` alone. Under `pwsh -File`, write `-Flags verbose`. Every other flag is refused (exit 1) before a window starts, with its reason.
 - How: hooks in the demo's settings file (`turn-end.mjs`) note the transcript's path at the session's start and each turn's end, and `type-prompt.ps1` writes the keys into the demo `claude.exe`'s own console, so no window takes focus.
 - `-Mode` defaults to `bypassPermissions`. A demo that runs a turn (`-Prompt`, `-Agent`, `-Then`) runs only in `dontAsk`, as the turn runs in a session with none of your guards; any other `-Mode` is refused (exit 1) before a window starts. Such a demo also gets an appended system prompt saying it is a screenshot demo: it answers in one line and calls no tool or skill, unless `-Tools` gives it tools.
-- So such a demo's row draws the `dontAsk` label (18 cells against bypass's 27; widths under "Engine surfaces"). Check the hint row's placement, or anything else bypass draws, with a demo that runs no turn; to draw another mode's label, pass that one `-Mode`.
+- So such a demo's row draws the `dontAsk` label (18 cells against bypass's 27; widths under "Engine surfaces"). Check the hint line's placement, or anything else bypass draws, with a demo that runs no turn; to draw another mode's label, pass that one `-Mode`.
 - The mod draws the status bar, so a demo sets no status line command of its own; one the user's settings set still prints, and the mod steps aside for it. `-NoStatusLine` sets an empty one for this one session (`{"type":"command","command":""}`, 2.1.346), so the mod's own bar draws whatever the PC has.
 - `-Background <hex>` (`#rrggbb` or `rrggbb`) sets `TERMINAL_BACKGROUND` in the demo's settings `env`, which the mod reads first, and opens the window in the bundled Windows Terminal scheme whose background is nearest (in a temporary profile holding it, as "A plain-font demo" says; beside `-Profile` or `-Keep`, `wt --colorScheme`), printing which: `#0C0C0C` gets Campbell (`#0C0C0C`); `#f6f5f3` gets One Half Light (`#FAFAFA`). A background nearest `#D0D0D0` (the greys from `#7f7f7f` to `#e2e2e2`) draws on a scheme the capture adds for the run ("A #d0d0d0 demo"). A picture whose most common colour is not a bundled scheme's background prints a `warning:` line, naming any profile setting that draws over it (`opacity`, `useAcrylic`, `background`, `backgroundImage`): measure it against the colour the window shows. For a colour change, capture on both: `-NoStatusLine -Background '#0C0C0C'` and `-NoStatusLine -Background '#f6f5f3'`.
 - `-Theme <name>` sets `theme` in the demo's settings file, which wins over the user's for that session alone (2.1.348): a built-in name (`dark`, `light`), `custom:<slug>`, a generated theme among them (`-Theme custom:better-tui-light -Background f6f5f3`), or a plugin's `custom:<plugin>:<slug>`, where `<plugin>` is the plugin's manifest `name`, or for a loaded folder with no manifest that folder's name (2.1.353). Anything else is refused (exit 1) before a window starts. A custom theme draws only while its file, `themes/<slug>.json` in the config folder (`CLAUDE_CONFIG_DIR`, else `~/.claude`), exists; without it the demo draws dark and says nothing, so when a picture shows plain dark, check that file before you report the theme.
@@ -46,7 +46,7 @@ Its machine-wide lock is the installed lead plugin's, `~/.claude/claude-setup-pl
 
 ## Keys and flags: -Keys, -Flags
 
-- **The ctrl+o transcript:** the check's own options, then `-Rows 45 -Prompt <the turn to picture> -Keys ctrl+o` (say `-Tools -Shell -Lead <lead name> -Project lc-shell -Rows 45 -Prompt "run python --version with the Bash tool" -Keys ctrl+o`). The picture shows `Showing detailed transcript · ctrl+o to toggle` at its foot; without that line, ctrl+o did not reach the demo.
+- **The full view:** the check's own options, then `-Rows 45 -Prompt <the turn to picture> -Keys ctrl+o` (say `-Tools -Shell -Lead <lead name> -Project lc-shell -Rows 45 -Prompt "run node --version with the Bash tool" -Keys ctrl+o`). The picture shows `Showing detailed transcript · ctrl+o to toggle` at its foot; without that line, ctrl+o did not reach the demo.
 - **The `--verbose` transcript:** the same capture with `-Flags verbose` in place of `-Keys ctrl+o`.
 - `ctrl+o` and `-Keys 'ctrl+o escape'` are probed (2.1.353); `enter` is not: check that the picture shows what the key does, and say so in the report.
 
@@ -84,14 +84,14 @@ A demo's Agent calls run in the background (fork mode). `-ForegroundAgents`, bes
 
   | Shape | Command | It gives |
   |---|---|---|
-  | A short result | `python --version` | `Python 3.x.y`, one line |
-  | A result over three lines, folded | `python -I -m this` | the Zen of Python, 21 lines |
-  | stderr with exit 0 | `python -I -W bogus -c pass` | `Invalid -W option ignored: invalid action: 'bogus'` on stderr |
-  | A non-zero exit | `python -I -c raise` | a traceback ending in `RuntimeError: No active exception to reraise`, exit 1 |
+  | A short result | `node --version` | `v26.x.y`, one line |
+  | A result over three lines, folded | `node -p process.versions` | Node's component versions, 32 lines on Node 26 |
+  | stderr with exit 0 | `node --loader=node:fs -e 0` | `ExperimentalWarning: --experimental-loader may be removed in the future; ...` on stderr |
+  | A non-zero exit | `node -e raise` | a stack ending in `ReferenceError: raise is not defined`, exit 1 |
 
 - **Everything else is refused**: an exact allow rule for each command under `dontAsk`, and `shell-gate.mjs`, the demo's PreToolUse hook on Bash, PowerShell and WebFetch, which passes only the listed strings and fails closed. A refused command reads `PreToolUse:Bash hook error: [...]: refused by the live-check demo's shell gate: ...`.
 - **Its one fetch**: WebFetch of `https://example.com/`, written exactly.
-- **A shell row**: `-Tools -Shell -Lead <lead name> -Project lc-shell -Prompt "run python -I -m this with the Bash tool"`, one capture per shape and shell. **A Glob row**: write a file or two into the project folder, then `-Prompt "list the files in this folder with Glob"`. **A WebFetch row**: `-Prompt "fetch https://example.com/ with WebFetch and say its title"`.
+- **A shell row**: `-Tools -Shell -Lead <lead name> -Project lc-shell -Prompt "run node -p process.versions with the Bash tool"`, one capture per shape and shell. **A Glob row**: write a file or two into the project folder, then `-Prompt "list the files in this folder with Glob"`. **A WebFetch row**: `-Prompt "fetch https://example.com/ with WebFetch and say its title"`.
 
 ## A plain-font demo: -Font
 
@@ -123,7 +123,7 @@ The one measure of "every text row at 4.5:1 or more": run it on the capture's PN
 
 - The background is the colour the window is drawn on, the scheme's background `capture.ps1` printed; one that is not the capture's most common colour is refused (exit 2), naming the one it is. Text is rated against the third colour when one is given: pass the `-Background` you captured with when the scheme's differs. A `-Background f6f5f3` capture, drawn on One Half Light's `#FAFAFA`, is measured with `contrast.mjs <png> fafafa f6f5f3`.
 - One line per text row, `y <first>-<last>: <lowest>:1[, under 4.5:1]: <colours>`: each colour is a glyph's core colour with its ratio and glyph count, lowest first. Text on a fill (an agent chip) is measured against the fill. Then a count line.
-- Exit 0 when every row reaches 4.5:1, 1 when one is under, 2 when the capture cannot be measured.
+- Exit 0 when every row reaches 4.5:1, 1 when one is under, 2 when the capture cannot be measured, an error of the script's own among them (its message on stderr): only exit 1 is a contrast failure.
 - A glyph under a quarter of the row's median size counts as an edge colour, named after the colours (`1 small glyph read as an edge (#a8a8a8)`). When that is a dim colour beside darker text, look at the glyph in the picture before you report it.
 
 ## stop-demo.ps1: stop a kept demo
@@ -148,7 +148,7 @@ Keep the subfolders plain: one holding `.git` is a trust root of its own and pro
 
 `node .claude/plugin/skills/live-check/engine.mjs [--pattern <regex>] [--types]`
 
-Prints the running version (`claude --version`), the binary path and the matching `claude-code.d.ts` (where this version has none, the newest, whose path names the version it is). `--pattern` searches the binary (ripgrep where it is on PATH, else a regex over it; 80 characters of context, 20 matches); `--types` prints the d.ts. Check `RenderComponent` in the current d.ts before telling the user a surface cannot be replaced; answers change between builds.
+Prints the running version (`claude --version`), the binary path and the matching `claude-code.d.ts` (where this version has none, the newest, whose path names the version it is). `--pattern` searches the binary (ripgrep where it is on PATH, else a regex over it; 80 characters of context, 20 matches); `--types` prints the d.ts. A search that failed exits 2 with why on stderr (ripgrep refuses look-around: write the pattern without it); exit 0 with no lines is no match. Check `RenderComponent` in the current d.ts before telling the user a surface cannot be replaced; answers change between builds.
 
 ## Live-checking the mod without restarting
 
@@ -156,7 +156,7 @@ Copy the checkout's `plugin/.claude-plugin`, `plugin/hooks` and `plugin/types` i
 
 ## Engine surfaces a mod cannot change (2.1.310)
 
-The agent list under the prompt is no longer among them: on 2.1.310 it was not a `ui.render` surface, and on 2.1.332 it is, as `AgentRow` (read from the d.ts on 2026-11-30, not yet drawn by a probe mod).
+The task list is no longer among them: on 2.1.310 it was not a `ui.render` surface, and on 2.1.332 it is, as `AgentRow` (read from the d.ts on 2026-11-30, not yet drawn by a probe mod).
 
 - Typed slash commands: the engine draws its own grey echo row whatever the hook returns.
 - `PromptHint`'s `hint` omits the mode label drawn before it on the same row (`bypass permissions on` and so on; widths: default 0, acceptEdits 21, auto 18, bypass 27, dontAsk 18, plan 17). The mode is on no event; a mod reads it live with `$.state.get({ plugin: 'engine', key: 'mode' })` while it draws, which redraws the line on Shift+Tab (2.1.346).

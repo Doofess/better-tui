@@ -9,28 +9,28 @@ param([Parameter(Mandatory)][string]$Out, [int]$Columns = 120, [int]$Rows = 30, 
 # Starts a demo claude.exe in its own Windows Terminal window, loading the plugin/ of a checkout of this repository
 # (-Checkout, by default the one holding this script), captures it with PrintWindow, then stops only that claude.exe
 # through stop-demo.ps1 (with -Keep, prints the stop command instead).
-# Extracted from Doofess/claude-setup's live check at its commit 025b929 (Doofess/claude-setup#485): each issue or PR
-# number in this file's comments (#320, PR #352) is one of Doofess/claude-setup's, where the reason is written.
+# Extracted from Doofess/claude-setup's live check at its commit 025b929 (Doofess/claude-setup#485). A reason's issue
+# or PR is written with its repository; a case number (case C3) is one of that issue's own.
 $ErrorActionPreference = 'Stop'
-# Why no leading !, &, # or - (PR #225 review; #226): a typed ! runs a shell command no permission mode gates, & and #
+# Why no leading !, &, # or - (PR Doofess/claude-setup#225 review; Doofess/claude-setup#226): a typed ! runs a shell command no permission mode gates, & and #
 # are refused unprobed as TUI prefixes too, and claude.exe reads a -Prompt's leading - as an option and does not start.
 if ($Prompt.TrimStart() -match '^[!&#-]' -or $Then.TrimStart() -match '^[!&#-]') {
   Write-Output ('refused: a -Prompt or -Then that starts with !, &, # or - is not sent: ! runs a shell command, which ' +
     'dontAsk cannot refuse, & and # are the TUI''s own prefixes, and claude.exe reads a leading - as an option.')
   exit 1
 }
-# Why no trailing \ (#226): typed last, it makes Enter a new line, so -Then is never sent and its wait runs out.
+# Why no trailing \ (Doofess/claude-setup#226): typed last, it makes Enter a new line, so -Then is never sent and its wait runs out.
 if ($Then.EndsWith('\')) {
   Write-Output 'refused: a -Then that ends in \ is never sent: the \ makes Enter a new line.'
   exit 1
 }
-# Why no control character (PR #225 review round 2; DEL and C1, #226): type-prompt.ps1 types each one as a key, so a
+# Why no control character (PR Doofess/claude-setup#225 review round 2; DEL and C1, Doofess/claude-setup#226): type-prompt.ps1 types each one as a key, so a
 # line break submits what comes before it and types the rest into an empty prompt, past the leading-! check.
 if ("$Prompt$Then" -match '[\x00-\x1f\x7f-\x9f]') {
   Write-Output 'refused: a -Prompt or -Then holds a control character (a line break, a tab): pass one line of plain text.'
   exit 1
 }
-# Why only /context (PR #225 review round 2): a built-in command runs in no turn, so no permission mode gates it, and
+# Why only /context (PR Doofess/claude-setup#225 review round 2): a built-in command runs in no turn, so no permission mode gates it, and
 # some save to the user's own config (/theme, /config), which reaches their real sessions. /context only reads, and
 # its output row ends its wait; /cost opens a dialog that writes none (live check, 2.1.337).
 foreach ($typed in $Prompt, $Then) {
@@ -40,7 +40,7 @@ foreach ($typed in $Prompt, $Then) {
     exit 1
   }
 }
-# Why each one-word -Prompt is asked first (PR #230 review): claude.exe runs one that names a subcommand, listed or
+# Why each one-word -Prompt is asked first (PR Doofess/claude-setup#230 review): claude.exe runs one that names a subcommand, listed or
 # hidden (update, rc for Remote Control), as that subcommand (2.1.337); only the top-level usage marks a prompt.
 $word = $Prompt.Trim()
 if ($word -and $word -notmatch '\s') {
@@ -50,13 +50,13 @@ if ($word -and $word -notmatch '\s') {
     exit 1
   }
 }
-# Why a plain name (#224): a demo's project folder is a subfolder of the one standing scratch folder the owner trusted,
+# Why a plain name (Doofess/claude-setup#224): a demo's project folder is a subfolder of the one standing scratch folder the owner trusted,
 # so a check never starts in, or makes, a folder anywhere else under C:\dev.
 if ($Project -and $Project -cnotmatch '^[A-Za-z0-9][A-Za-z0-9_-]*$') {
   Write-Output "refused: -Project takes a subfolder name of C:\dev\livecheck-scratch\<lead name> (letters, digits, - and _), not '$Project'."
   exit 1
 }
-# Why the lead's own folder (#375, spec #361): each lead's checks work in C:\dev\livecheck-scratch\<lead name>, which
+# Why the lead's own folder (Doofess/claude-setup#375, spec Doofess/claude-setup#361): each lead's checks work in C:\dev\livecheck-scratch\<lead name>, which
 # empty-scratch.mjs empties whole, so one lead's check never wipes another's. A lead name is a plain folder name.
 if (($Project -or $Lead) -and $Lead -cnotmatch '^[a-z0-9-]+\z') {
   Write-Output ("refused: -Project needs -Lead, the name of the lead your brief names (lowercase letters, digits and " +
@@ -68,26 +68,26 @@ if ($Lead -and -not $Project) {
   Write-Output 'refused: -Lead names the lead whose scratch folder holds the demo''s -Project: pass -Project <name> too.'
   exit 1
 }
-# Why a hex colour only (#320): the mod reads TERMINAL_BACKGROUND as #rrggbb or rrggbb, and the scheme is picked from it.
+# Why a hex colour only (Doofess/claude-setup#320): the mod reads TERMINAL_BACKGROUND as #rrggbb or rrggbb, and the scheme is picked from it.
 if ($Background -and $Background -notmatch '^#?[0-9A-Fa-f]{6}\z') {
   Write-Output "refused: -Background takes a colour as #rrggbb or rrggbb, not '$Background'."
   exit 1
 }
-# Why a plain name (#357): the setting takes a built-in theme's name or custom:<slug>, the slug a theme file's name
-# in the config folder's themes, so anything else is a typo no demo could draw. Why custom:<plugin>:<slug> (#434,
-# C18): a plugin's <slug>.json, under the name the engine gives the plugin, kebab-case as --strict wants, and no
+# Why a plain name (Doofess/claude-setup#357): the setting takes a built-in theme's name or custom:<slug>, the slug a theme file's name
+# in the config folder's themes, so anything else is a typo no demo could draw. Why custom:<plugin>:<slug> (Doofess/claude-setup#434
+# case C18): a plugin's <slug>.json, under the name the engine gives the plugin, kebab-case as --strict wants, and no
 # marketplace name (2.1.353, probed: the wiki's shared/notes/claude-code/2026-12-20-plugin-theme-id-2.1.353.md).
 if ($Theme -and $Theme -cnotmatch '^(custom:([a-z0-9]+(-[a-z0-9]+)*:)?)?[A-Za-z0-9][A-Za-z0-9_-]*\z') {
   Write-Output ("refused: -Theme takes a built-in theme's name (dark, light), custom:<slug> or a plugin's " +
     "custom:<plugin>:<slug>, not '$Theme'.")
   exit 1
 }
-# Why not both (#364): no theme applies under NO_COLOR (mods/better-tui/hooks/theme.ts), so the picture could not show it.
+# Why not both (Doofess/claude-setup#364): no theme applies under NO_COLOR (plugin/hooks/theme.ts), so the picture could not show it.
 if ($NoColor -and $Theme) {
   Write-Output 'refused: no theme applies under NO_COLOR, so -NoColor draws none: pass -NoColor or -Theme, not both.'
   exit 1
 }
-# Why a size (#435, C19): Windows caps a window's height (SM_CYMAXTRACK), so a taller capture fits more rows in that
+# Why a size (Doofess/claude-setup#435 case C19): Windows caps a window's height (SM_CYMAXTRACK), so a taller capture fits more rows in that
 # height with a smaller font, in -Font's temporary profile. Whole points from 6 to 36: Terminal's docs give the size
 # as a whole number, and a smaller one reads as no text.
 $sized = $PSBoundParameters.ContainsKey('FontSize')
@@ -99,17 +99,17 @@ if ($sized -and ($FontSize -lt 6 -or $FontSize -gt 36)) {
 function Join-Given([string]$with) { @($args | Where-Object { "$_" }) -join $with }
 $ownProfile = [bool]($Font -or $sized)   # whether the tab draws in a font of its own, in a temporary profile
 $ownName = Join-Given ' and ' $(if ($Font) { '-Font' }) $(if ($sized) { '-FontSize' })
-# Why one of the two (#351): -Font and -FontSize open the tab in a profile of their own.
+# Why one of the two (Doofess/claude-setup#351): -Font and -FontSize open the tab in a profile of their own.
 if ($ownProfile -and $Profile) {
   Write-Output "refused: $ownName opens the demo in a temporary profile of its own: pass $ownName or -Profile, not both."
   exit 1
 }
-# Why not with -Keep (PR #352 review): the temporary profile goes as the capture ends, and a kept demo would outlive it.
+# Why not with -Keep (PR Doofess/claude-setup#352 review): the temporary profile goes as the capture ends, and a kept demo would outlive it.
 if ($ownProfile -and $Keep) {
   Write-Output "refused: $ownName takes its temporary profile out as the capture ends, so a -Keep demo would outlive it."
   exit 1
 }
-# Why bounded (#388): a burst of an animation runs inside a held turn (hold.mjs ends a hold after 300 s) and inside the
+# Why bounded (Doofess/claude-setup#388): a burst of an animation runs inside a held turn (hold.mjs ends a hold after 300 s) and inside the
 # capture's tool timeout, so it lasts at most 29 x 2 s; frames closer than 50 ms are closer than saving one takes.
 if ($Frames -lt 1 -or $Frames -gt 30) {
   Write-Output "refused: -Frames takes 1 to 30 frames, not $Frames."
@@ -124,7 +124,7 @@ if ($PSBoundParameters.ContainsKey('Interval') -and $Frames -lt 2) {
   Write-Output 'refused: -Interval spaces a burst''s frames: pass -Frames 2 or more with it.'
   exit 1
 }
-# Why -BurstAfter (#388 live check on c3a6cdf): a burst that follows the second turn's end shows no frame of it running,
+# Why -BurstAfter (Doofess/claude-setup#388 live check on c3a6cdf): a burst that follows the second turn's end shows no frame of it running,
 # so -BurstAfter starts the burst that many seconds after -Then is typed, while the turn runs. It times a burst from a
 # typed turn, so it needs both, and a -Then that runs a turn (/context runs none); bounded as -TurnWait's share of it.
 $burstEarly = $PSBoundParameters.ContainsKey('BurstAfter')
@@ -134,7 +134,7 @@ if ($burstEarly -and ($Frames -lt 2 -or -not $Then -or $Then.Trim() -ceq '/conte
     "-Frames 2 or more and a -Then that runs a turn (not /context) with it, and 0 to 60, not $BurstAfter.")
   exit 1
 }
-# Why a list (#444): a claude flag can widen what the demo reaches, so -Flags passes only the ones listed here, each
+# Why a list (Doofess/claude-setup#444): a claude flag can widen what the demo reaches, so -Flags passes only the ones listed here, each
 # probed to change what the window draws and nothing else; --verbose shows the transcript in full (2.1.353, observed).
 $launchFlags = @('--verbose')
 # Why each of these is refused, the reason printed beside it; any other flag is off the list until probed. A reason
@@ -186,8 +186,8 @@ foreach ($flag in $flagList) {
 function Invoke-TypePrompt([string[]]$arguments) {
   & powershell.exe -NoProfile -NonInteractive -File (Join-Path $PSScriptRoot 'type-prompt.ps1') @arguments
 }
-# Why named keys alone (#444): type-prompt.ps1 holds the list, so a key that could type a prompt or change the demo's
-# mode is refused here, with the keys it takes, before a window starts. Why its names (PR #446 review): it is the one
+# Why named keys alone (Doofess/claude-setup#444): type-prompt.ps1 holds the list, so a key that could type a prompt or change the demo's
+# mode is refused here, with the keys it takes, before a window starts. Why its names (PR Doofess/claude-setup#446 review): it is the one
 # parser of them, and prints each it takes, lowercased, one a line. Why a space for none: Windows PowerShell passes an
 # empty argument to a program as no argument at all.
 $keyList = @()
@@ -196,7 +196,7 @@ if ($PSBoundParameters.ContainsKey('Keys')) {
   if ($LASTEXITCODE -ne 0) { Write-Output "$keyCheck"; exit 1 }
   $keyList = @($keyCheck | Where-Object { $_ })
 }
-# Why not with -BurstAfter (#444): that burst is taken while -Then's turn runs, and keys follow a turn's end.
+# Why not with -BurstAfter (Doofess/claude-setup#444): that burst is taken while -Then's turn runs, and keys follow a turn's end.
 if ($keyList.Count -and $burstEarly) {
   Write-Output 'refused: -Keys are pressed once the last turn ends, and -BurstAfter captures while it runs: pass one.'
   exit 1
@@ -206,9 +206,9 @@ $scheme = ''
 $ownScheme = "livecheck-$token"
 $addScheme = $false   # whether the pick is the capture's own scheme, added to Terminal's settings for this run
 if ($Background) {
-  # Why these (#320): Windows Terminal's bundled schemes since 1.0 (its defaults.json), so each name exists on any PC.
+  # Why these (Doofess/claude-setup#320): Windows Terminal's bundled schemes since 1.0 (its defaults.json), so each name exists on any PC.
   # The nearest background wins, the first of a tie; none is #f6f5f3, which gets One Half Light (#FAFAFA).
-  # Why one of the capture's own, last (#431, C15, C17): no bundled scheme is near #d0d0d0 (Solarized Light's #FDF6E3
+  # Why one of the capture's own, last (Doofess/claude-setup#431 cases C15, C17): no bundled scheme is near #d0d0d0 (Solarized Light's #FDF6E3
   # was its pick), so the capture adds one for the run, named by its token as -Font names its profile; last, so a tie
   # goes to a bundled one.
   $schemes = [ordered]@{ 'Campbell' = '0C0C0C'; 'Campbell Powershell' = '012456'; 'Vintage' = '000000';
@@ -227,17 +227,17 @@ if ($Background) {
   $whose = if ($addScheme) { ", the capture's own, added to Terminal's settings for this run" } else { '' }
   Write-Output "background ${Background}: Windows Terminal scheme $scheme (#$($schemes[$scheme]))$whose"
 }
-# Why not with -Keep (#431, C16): the capture's own scheme goes as the capture ends, and a kept demo would outlive it.
+# Why not with -Keep (Doofess/claude-setup#431 case C16): the capture's own scheme goes as the capture ends, and a kept demo would outlive it.
 if ($addScheme -and $Keep) {
   Write-Output ("refused: -Background $Background draws on a scheme of the capture's own, which it takes out as it " +
     'ends, so a -Keep demo would outlive it.')
   exit 1
 }
-# Why the tab's look and title in a temporary profile (#440): each write to Terminal's settings reloads them, and the
+# Why the tab's look and title in a temporary profile (Doofess/claude-setup#440): each write to Terminal's settings reloads them, and the
 # reload rebuilds every open tab from its profile alone, dropping the --colorScheme and --suppressApplicationTitle wt
 # started it with (Terminal 1.25.3131.0's TerminalPaneContent::UpdateSettings; the wiki's
 # shared/notes/windows/2026-12-20-wt-reload-open-tab.md), so claude.exe's own title replaced the one this capture
-# finds the window by. A -Font, -FontSize or -Background capture (PR #465 review: a bundled scheme's
+# finds the window by. A -Font, -FontSize or -Background capture (PR Doofess/claude-setup#465 review: a bundled scheme's
 # too) opens its tab in a profile of its own holding them, but beside -Profile, whose tab is that profile's, and beside
 # -Keep, whose demo would outlive it (a bundled scheme's tab then keeps wt's flags alone).
 $tempProfile = [bool]($ownProfile -or ($Background -and -not $Profile -and -not $Keep))
@@ -367,7 +367,7 @@ function Update-WtFile([scriptblock]$edit) {
   if ($null -ne $done.Text) { [IO.File]::WriteAllText($wtFile, $done.Text, (New-Object Text.UTF8Encoding ([bool]$skip))) }
   return $done
 }
-# Each temporary entry a capture adds to Terminal's settings is one record (#440): its Kind (profile or scheme), the
+# Each temporary entry a capture adds to Terminal's settings is one record (Doofess/claude-setup#440): its Kind (profile or scheme), the
 # Lists it goes in (the first of them the file holds), the Key and Value it is found by, its Text and the Indent before
 # it, its Name in what the capture says, and as the capture goes whether it was Added, whether the add made its list
 # (Made) and whether it stays in the file (Left).
@@ -387,7 +387,7 @@ function Add-WtEntries([string]$t, [object[]]$records) {
     $open = Find-WtList $t $record.Lists
     if ($open -ge 0) { $inserts[$open] = $nl + $record.Indent + $record.Text + ','; continue }
     if ($record.Kind -cne 'scheme') { return @{ Missing = "$($record.Kind)s list" } }
-    # Why a list of its own (#431, the owner's case 1): a file with no schemes gets one, first in the settings object,
+    # Why a list of its own (Doofess/claude-setup#431, the owner's case 1): a file with no schemes gets one, first in the settings object,
     # which the removal takes out again while it holds nothing else.
     $open = Skip-WtSpace $t 0
     if ($open -ge $t.Length -or $t[$open] -ne '{') { return @{ Missing = 'settings object' } }
@@ -409,7 +409,7 @@ function Remove-WtEntries([string]$t, [object[]]$records) {
   }
   return @{ Text = $(if ($u -cne $t) { $u }); Gone = $gone; Emptied = $emptied }
 }
-# Why the Terminal wt starts, and only its file (PR #352 review): Stable, Preview and an unpackaged build each keep a
+# Why the Terminal wt starts, and only its file (PR Doofess/claude-setup#352 review): Stable, Preview and an unpackaged build each keep a
 # settings.json, and wt opens only the one it belongs to: the package its app alias names (the reparse data's first
 # string, its package family) or whose install folder holds it, or the unpackaged build beside it.
 # The Terminal wt starts: its wt (Exe), its settings file (File) and that file read (Doc), or Why they cannot be told.
@@ -481,7 +481,7 @@ if ($Profile -or $tempProfile -or $addScheme) {
   }
   # profiles is an object holding list, or in the older layout the list itself.
   $wtList = @(if ($wtDoc.profiles -is [array]) { $wtDoc.profiles } else { $wtDoc.profiles.list })
-  # Why checked first (#351): wt opens a tab whose --profile it does not know in its default profile, so the check
+  # Why checked first (Doofess/claude-setup#351): wt opens a tab whose --profile it does not know in its default profile, so the check
   # would draw in the wrong font unseen. Known: a profile has that name, or that guid in any case, as wt -p takes either.
   if ($Profile) {
     $known = @($wtList | Where-Object { "$($_.name)" -ceq $Profile -or ("$($_.guid)" -and "$($_.guid)" -eq $Profile) })
@@ -490,7 +490,7 @@ if ($Profile -or $tempProfile -or $addScheme) {
         'it as its guid, and wt would open the tab in its default profile.')
       exit 1
     }
-    # Why a guid (PR #352 review): the tab's profile is checked by the guid Terminal hands it as WT_PROFILE_ID, the one
+    # Why a guid (PR Doofess/claude-setup#352 review): the tab's profile is checked by the guid Terminal hands it as WT_PROFILE_ID, the one
     # the mod finds the profile's font by.
     $expectGuid = "$($known[0].guid)"
     if (-not $expectGuid) {
@@ -500,20 +500,20 @@ if ($Profile -or $tempProfile -or $addScheme) {
     }
   }
 }
-# Why -Shell needs -Tools (#430, C4, C11): it adds the shells and one fetch to -Tools' rules, whose Read rule is what
+# Why -Shell needs -Tools (Doofess/claude-setup#430 cases C4, C11): it adds the shells and one fetch to -Tools' rules, whose Read rule is what
 # lets Glob and Grep reach the project folder, and whose refusals (no project folder, no turn) hold for it too.
 if ($Shell -and -not $Tools) {
   Write-Output 'refused: -Shell adds a narrow shell and one fetch to a -Tools demo: pass -Tools with it.'
   exit 1
 }
-# Why -ForegroundAgents needs -Tools (#463): only a -Tools turn may start an agent (any other turn denies Agent), so
+# Why -ForegroundAgents needs -Tools (Doofess/claude-setup#463): only a -Tools turn may start an agent (any other turn denies Agent), so
 # elsewhere it would change nothing the picture shows.
 if ($ForegroundAgents -and -not $Tools) {
   Write-Output 'refused: -ForegroundAgents runs the agents a -Tools demo starts in the foreground: pass -Tools with it.'
   exit 1
 }
 $projectDir = if ($Project) { 'C:\dev\livecheck-scratch\' + $Lead + '\' + $Project } else { '' }
-# Why a project folder (#236): the tools' file rules reach that fresh scratch folder alone, never a checkout's files.
+# Why a project folder (Doofess/claude-setup#236): the tools' file rules reach that fresh scratch folder alone, never a checkout's files.
 if ($Tools -and -not $Project) {
   Write-Output 'refused: -Tools confines the demo''s tools to its project folder: pass -Project <name>.'
   exit 1
@@ -577,7 +577,7 @@ function Find-AgentFile([string]$name) {
 }
 # The demo agent's initialPrompt, which runs the first turn: an -Agent's from its file (a plugin's agent,
 # <plugin>:<name>, runs none); '' where it has none.
-# Why read (#447): a first turn that names a wait file stops its held agent itself, so its Stop, not the hold, is its end.
+# Why read (Doofess/claude-setup#447): a first turn that names a wait file stops its held agent itself, so its Stop, not the hold, is its end.
 $agentFile = ''
 if ($Agent -and -not $Agent.Contains(':')) { $agentFile = Find-AgentFile $Agent }
 $agentPrompt = if ($agentFile) { Read-FrontKey $agentFile 'initialPrompt' } else { '' }
@@ -615,7 +615,7 @@ function Test-PluginTheme([string]$root, [string]$slug) {
   }
   return $false
 }
-# Why checked before a window starts (#434, C18): the engine draws dark for a theme it cannot find, and says nothing,
+# Why checked before a window starts (Doofess/claude-setup#434 case C18): the engine draws dark for a theme it cannot find, and says nothing,
 # so a plugin's theme passes only where a plugin folder this demo loads ships it: the checkout's plugin or -PluginDir,
 # by the name the engine gives each. Why those alone (Doofess/claude-setup#485): the live check is of this
 # repository's plugin, so an installed copy's theme is out of its scope.
@@ -635,32 +635,32 @@ if ($Theme -cmatch '^custom:([^:]+):(.+)\z') {
     exit 1
   }
 }
-# Why dontAsk, and only dontAsk, when a turn runs (#113): the turn runs in a session with none of the calling agent's
+# Why dontAsk, and only dontAsk, when a turn runs (Doofess/claude-setup#113): the turn runs in a session with none of the calling agent's
 # guards, so it refuses every tool call it would ask about (a plan-mode demo with a prompt acted as the lead in the real
-# checkout on 2026-11-30). An -Agent counts (#223): its initialPrompt runs a turn. -Agent always counts, as it may name
+# checkout on 2026-11-30). An -Agent counts (Doofess/claude-setup#223): its initialPrompt runs a turn. -Agent always counts, as it may name
 # an agent from any folder or plugin. With none no turn runs, and -Mode draws any mode's label.
 $turns = [bool]($Prompt -or $Agent)
-# Why -Then needs a first turn (#223): it is typed once the first turn ends, so with none it would wait out -TurnWait.
+# Why -Then needs a first turn (Doofess/claude-setup#223): it is typed once the first turn ends, so with none it would wait out -TurnWait.
 if ($Then -and -not $turns) {
   Write-Output ('refused: -Then is typed once the first turn ends, and a demo with no -Prompt or -Agent runs none. ' +
     'Pass the prompt as -Prompt.')
   exit 1
 }
-# Why not with both (#226): whether an agent's initialPrompt and -Prompt run as two first turns is unprobed; if they do,
+# Why not with both (Doofess/claude-setup#226): whether an agent's initialPrompt and -Prompt run as two first turns is unprobed; if they do,
 # -Then is typed into a busy session.
 if ($Then -and $Prompt -and $Agent) {
   Write-Output ('refused: -Then waits for one first turn, and -Prompt beside an -Agent''s initialPrompt may run two. ' +
     'Drop -Prompt, or -Agent.')
   exit 1
 }
-# Why -Keys needs one first turn, as -Then does (#444): they are pressed once it ends, and a demo with none runs in
+# Why -Keys needs one first turn, as -Then does (Doofess/claude-setup#444): they are pressed once it ends, and a demo with none runs in
 # bypass, where a key that confirms runs unguarded.
 if ($keyList.Count -and -not $Then -and (-not $turns -or ($Prompt -and $Agent))) {
   Write-Output ('refused: -Keys are pressed once the first turn ends, and a demo needs one: a -Prompt or an -Agent, ' +
     'not -Prompt beside an -Agent, which may run two.')
   exit 1
 }
-# Why -Tools needs a turn (#236): the tools are the turn's; with none, -Tools would change nothing the picture shows.
+# Why -Tools needs a turn (Doofess/claude-setup#236): the tools are the turn's; with none, -Tools would change nothing the picture shows.
 if ($Tools -and -not $turns) {
   Write-Output ('refused: -Tools gives a turn its tools, and a demo with no -Prompt or -Agent runs none. Pass the ' +
     'prompt as -Prompt.')
@@ -697,21 +697,21 @@ public static class LiveW {
 }
 "@
 # Why the tool shell's session env is stripped: with it the demo is colourless and warns about transcripts. The one
-# exception, -NoColor (#364), sets NO_COLOR back, for a check of what the demo draws under it.
+# exception, -NoColor (Doofess/claude-setup#364), sets NO_COLOR back, for a check of what the demo draws under it.
 foreach ($v in 'NO_COLOR', 'CLAUDECODE', 'CLAUDE_PID') { Remove-Item "env:$v" -ErrorAction SilentlyContinue }
 Get-ChildItem env: | Where-Object { $_.Name -like 'CLAUDE_CODE_*' } | ForEach-Object { Remove-Item "env:$($_.Name)" -ErrorAction SilentlyContinue }
 if ($NoColor) { $env:NO_COLOR = '1' }
 
 $title = "LIVECHK$($token.Substring(0, 8))"
 $settings = Join-Path ([IO.Path]::GetTempPath()) "livecheck-$token.json"   # the token also marks the demo's command line
-# Why no status line of the demo's own (#326): the plugin draws the bar, the checkout's one here, which replaces the
+# Why no status line of the demo's own (Doofess/claude-setup#326): the plugin draws the bar, the checkout's one here, which replaces the
 # installed better-tui in this demo alone (a folder copy wins over an installed plugin of the same name).
 $cfg = [ordered]@{ env = [ordered]@{ CLAUDE_CODE_PLUGIN_DIRS = $checkoutMod.Replace([string][char]92, '/') } }
-# Why off (#448, wiki SIM 0066): under the owner's remoteControlAtStartup true each demo registered as a Remote Control
+# Why off (Doofess/claude-setup#448, Doofess/agent-wiki sim/0066): under the owner's remoteControlAtStartup true each demo registered as a Remote Control
 # peer; a --settings false outranks user settings for this demo alone (2.1.353, probed 2026-12-20: the demo's
 # transcript held no bridge-session line, where each earlier demo's held two or three).
 $cfg['remoteControlAtStartup'] = $false
-# Why an empty command (#320): it drops the status line for this one session, the user's alike, so the plugin's own
+# Why an empty command (Doofess/claude-setup#320): it drops the status line for this one session, the user's alike, so the plugin's own
 # bar draws (2.1.346, observed); a null or {} statusLine is a settings error that skips the whole file.
 if ($NoStatusLine) { $cfg['statusLine'] = [ordered]@{ type = 'command'; command = '' } }
 # Sets $name to $value in the demo's settings env, making the env where it has none.
@@ -719,23 +719,23 @@ function Set-DemoEnv([string]$name, [string]$value) {
   if (-not $cfg.Contains('env')) { $cfg['env'] = [ordered]@{} }
   $cfg['env'][$name] = $value
 }
-# Why the settings env (#320; -NoColor's too, #364): it reaches the mod's $.env.get (2.1.346, observed), whatever env
+# Why the settings env (Doofess/claude-setup#320; -NoColor's too, Doofess/claude-setup#364): it reaches the mod's $.env.get (2.1.346, observed), whatever env
 # wt hands the window.
 if ($Background) { Set-DemoEnv 'TERMINAL_BACKGROUND' $Background }
 if ($NoColor) { Set-DemoEnv 'NO_COLOR' '1' }
-# Why fork mode off for -ForegroundAgents (#463): on by default, it starts every subagent of an interactive session
+# Why fork mode off for -ForegroundAgents (Doofess/claude-setup#463): on by default, it starts every subagent of an interactive session
 # but web-fetch in the background, past an agent file's background: false (2.1.353, read and observed: the wiki's
 # shared/notes/claude-code/2026-12-20-agent-call-background-fork-mode.md); 0 in the demo's settings env runs them in
 # the foreground, a finished row and a hold.mjs hold alike (2.1.353, observed: the wiki's
 # shared/notes/claude-code/2026-12-20-foreground-agent-in-a-demo-2.1.353.md). Not the process env, which the strip
 # above empties.
 if ($ForegroundAgents) { Set-DemoEnv 'CLAUDE_CODE_FORK_SUBAGENT' '0' }
-# Why the demo's settings file (#357): a --settings file's theme wins over the user's for that session alone (2.1.348,
+# Why the demo's settings file (Doofess/claude-setup#357): a --settings file's theme wins over the user's for that session alone (2.1.348,
 # observed), so the demo draws a generated theme and the user's settings stay as they are.
 if ($Theme) { $cfg['theme'] = $Theme }
-# Why a Stop hook for -Then (#223): the engine runs it at each turn's end, with the transcript's path (2.1.337, probed
+# Why a Stop hook for -Then (Doofess/claude-setup#223): the engine runs it at each turn's end, with the transcript's path (2.1.337, probed
 # from a --settings file in a dontAsk print session), so -Then is typed once the first turn has ended, not after a guess.
-# Why a SessionStart hook too (PR #225 review round 2): a first prompt that is a built-in command runs no turn, so its
+# Why a SessionStart hook too (PR Doofess/claude-setup#225 review round 2): a first prompt that is a built-in command runs no turn, so its
 # end is its output row in the transcript, whose path only a hook's input gives (its input is built as Stop's: read
 # from 2.1.337's binary, not probed).
 $marker = Join-Path ([IO.Path]::GetTempPath()) "livecheck-$token.turns"
@@ -748,11 +748,11 @@ function New-NodeCommand([string]$name, [string[]]$arguments) {
 }
 function New-TurnHook([string]$file) { [ordered]@{ type = 'command'; command = (New-NodeCommand 'turn-end.mjs' $file) } }
 $hooks = [ordered]@{}
-if ($Then -or $keyList.Count) {   # -Keys wait for a turn's end the same way (#444)
+if ($Then -or $keyList.Count) {   # -Keys wait for a turn's end the same way (Doofess/claude-setup#444)
   $hooks['SessionStart'] = @([ordered]@{ matcher = 'startup'; hooks = @(New-TurnHook $startMarker) })
   $hooks['Stop'] = @([ordered]@{ hooks = @(New-TurnHook $marker) })
 }
-# Why a hold for -Tools (#236 live check on cdf068f): an agent with no shell cannot wait, so it had finished and its row
+# Why a hold for -Tools (Doofess/claude-setup#236 live check on cdf068f): an agent with no shell cannot wait, so it had finished and its row
 # was gone by the capture. A Read of livecheck-hold.txt waits in hold.mjs until stop-demo.ps1 removes the settings file
 # (at most 300 s, so the timeout is past it), and its marker tells Send-Then the agent is running.
 $holdMarker = [IO.Path]::ChangeExtension($marker, '.hold')
@@ -760,11 +760,14 @@ if ($Tools) {
   $holdCommand = New-NodeCommand 'hold.mjs' @($holdMarker, $settings)
   $hooks['PreToolUse'] = @([ordered]@{ matcher = 'Read'; hooks = @([ordered]@{ type = 'command'; command = $holdCommand; timeout = 330 }) })
 }
-# Why these commands (#430, C3): one per shape a check pictures, the same in Bash and PowerShell: a short result, one
-# folded past three lines, stderr with exit 0, and a failure. Each runs python, which no rule takes for read-only, so its
-# run proves the rule (a read-only echo runs anyway, 2.1.353), and none holds a variable, a redirect, a chain or a quote.
-$shellCommands = @('python --version', 'python -I -m this', 'python -I -W bogus -c pass', 'python -I -c raise')
-# Why a gate beside the exact allow rules (#430, C1, C2, C12): the rules let a chain of allowed parts or a read-only
+# Why these commands (Doofess/claude-setup#430 case C3): one per shape a check pictures, the same in Bash and PowerShell: a short result, one
+# folded past three lines, stderr with exit 0, and a failure. Each runs node (the owner's choice over python,
+# Doofess/better-tui#3's review), whose run shows the allow rule took it (a read-only echo runs anyway, 2.1.353), and none holds a variable, a
+# redirect, a chain, a quote, a comma (the allowed-tools list's separator) or a parenthesis: node --version,
+# process.versions (32 lines on Node 26), the ExperimentalWarning --loader prints with exit 0, and a ReferenceError
+# with exit 1.
+$shellCommands = @('node --version', 'node -p process.versions', 'node --loader=node:fs -e 0', 'node -e raise')
+# Why a gate beside the exact allow rules (Doofess/claude-setup#430 cases C1, C2, C12): the rules let a chain of allowed parts or a read-only
 # command through (2.1.353, observed), and a hook's refusal holds in every mode and in subagents. It passes the same
 # strings alone, and example.com's page; onFailure block, as a gate that cannot run would let the call through (it
 # blocks from a --settings file too, 2.1.353, observed). Its list is a file beside the settings, which Open-Demo writes
@@ -778,7 +781,7 @@ if ($Shell) {
   $hooks['PreToolUse'] += [ordered]@{ matcher = 'Bash|PowerShell|WebFetch'
     hooks = @([ordered]@{ type = 'command'; command = $gate; timeout = 30; onFailure = 'block' }) }
 }
-# Why a SessionStart hook for -Profile and a temporary profile (PR #352 review): it notes the tab's WT_PROFILE_ID, the profile the
+# Why a SessionStart hook for -Profile and a temporary profile (PR Doofess/claude-setup#352 review): it notes the tab's WT_PROFILE_ID, the profile the
 # mod sees, so a tab that missed its profile is told apart from what the mod draws.
 $profileMarker = [IO.Path]::ChangeExtension($marker, '.profile')
 if ($Profile -or $tempProfile) {
@@ -793,7 +796,7 @@ function Read-Turns {
   return , @()
 }
 # How many turns have ended, or -1 when the marker is there but cannot be read, three tries 50 ms apart. Why unknown
-# (PR #399 review round 2): Read-Turns reads a failed read as none, so a frame taken as the Stop hook wrote its line
+# (PR Doofess/claude-setup#399 review round 2): Read-Turns reads a failed read as none, so a frame taken as the Stop hook wrote its line
 # would count as one where the turn still ran.
 function Read-TurnCount {
   for ($try = 0; $try -lt 3; $try++) {
@@ -816,7 +819,7 @@ function Read-Started {
 # transcript past byte $from: a built-in command such as /context runs no turn, so no Stop hook marks its end.
 function Test-CommandOutput([string]$path, [long]$from) { (Read-TranscriptPast $path $from) -cmatch '<local-command-std(out|err)>' }
 # Whether the user row the engine writes as -Then is sent, its message's content -Then's text, reached the transcript
-# past byte $from. Why that row alone (PR #399 review round 2): the engine writes other user rows a turn did not start
+# past byte $from. Why that row alone (PR Doofess/claude-setup#399 review round 2): the engine writes other user rows a turn did not start
 # from (a task notification, a hook's or meta row, a tool result), so any user row would pass a -Then the demo dropped.
 function Test-ThenRow([string]$path, [long]$from) {
   foreach ($line in ((Read-TranscriptPast $path $from) -split "`n")) {
@@ -841,9 +844,9 @@ function Read-TranscriptPast([string]$path, [long]$from) {
     } finally { $fs.Dispose() }
   } catch { return '' }
 }
-# Whether a prompt names a wait file, so its turn waits, then stops its held agent with TaskStop (#411, Q34): that turn's
+# Whether a prompt names a wait file, so its turn waits, then stops its held agent with TaskStop (Doofess/claude-setup#411, Q34): that turn's
 # Stop comes once TaskStop has ended the agent, the picture it is for, so its hold ends no wait.
-# Why anchored (PR #422 review): hold.mjs waits only when the whole file name is one, in any case, so the name here
+# Why anchored (PR Doofess/claude-setup#422 review): hold.mjs waits only when the whole file name is one, in any case, so the name here
 # starts the text or follows a space, a quote or a path separator, and ends it or comes before one, or a sentence's end.
 function Test-WaitFile([string]$text) {
   $text -match '(?<![^\s/\\"''`(])livecheck-wait-\d{1,6}\.txt(?=\.?(?:$|[\s"''`),;:!?]))'
@@ -855,11 +858,11 @@ function Test-WaitFile([string]$text) {
 function Wait-FirstTurn([switch]$UntilHeld) {
   $deadline = (Get-Date).AddSeconds($TurnWait)
   $started = ''
-  # Why a command's output row ends only a /context step (PR #225 review round 5; the second's, #226, in Send-Then):
+  # Why a command's output row ends only a /context step (PR Doofess/claude-setup#225 review round 5; the second's, Doofess/claude-setup#226, in Send-Then):
   # during an ordinary first turn an early row would have -Then typed mid-turn, and that turn's own Stop counted as the
   # second turn's end.
   $noTurn = $Prompt.Trim() -ceq '/context'
-  # Why not for -Then (PR #446 review): typed at the first turn's hold, -Then would land mid-turn.
+  # Why not for -Then (PR Doofess/claude-setup#446 review): typed at the first turn's hold, -Then would land mid-turn.
   $holdEnds = $UntilHeld -and $Tools -and -not ((Test-WaitFile $Prompt) -or (Test-WaitFile $agentPrompt))
   while ((Read-Turns).Count -lt 1 -and (Get-Date) -lt $deadline) {
     if (-not $started) { $started = Read-Started }
@@ -867,7 +870,7 @@ function Wait-FirstTurn([switch]$UntilHeld) {
     if ($holdEnds -and (Read-Held) -gt 0) { break }
     Start-Sleep -Milliseconds 500
   }
-  # Why read once more (PR #230 review): the wait may have ended before the start marker was read.
+  # Why read once more (PR Doofess/claude-setup#230 review): the wait may have ended before the start marker was read.
   if (-not $started) { $started = Read-Started }
   $ended = Read-Turns
   $held = $ended.Count -lt 1 -and $holdEnds -and (Read-Held) -gt 0
@@ -888,11 +891,11 @@ function Send-Then {
   $thenNoTurn = $Then.Trim() -ceq '/context'
   $demo = Get-Demo
   if ($demo.Count -ne 1) { Write-Output "-Then was not typed: $($demo.Count) claude.exe processes carry livecheck-$token.json"; return }
-  # Why the fallback (#226): a Stop hook given an empty transcript_path notes '', where no output row is ever found.
+  # Why the fallback (Doofess/claude-setup#226): a Stop hook given an empty transcript_path notes '', where no output row is ever found.
   $transcript = if ($ended.Count -and $ended[-1]) { $ended[-1] } else { $started }
   $from = if ($transcript -and (Test-Path -LiteralPath $transcript)) { (Get-Item -LiteralPath $transcript).Length } else { 0 }
-  # Why not typed (PR #399 review round 2): -BurstAfter tells the second turn running by its row past the transcript's
-  # length now, so with no path ('' as in #226) no frame could count, and a file not there yet would be read from 0.
+  # Why not typed (PR Doofess/claude-setup#399 review round 2): -BurstAfter tells the second turn running by its row past the transcript's
+  # length now, so with no path ('' as in Doofess/claude-setup#226) no frame could count, and a file not there yet would be read from 0.
   if ($burstEarly -and -not ($transcript -and (Test-Path -LiteralPath $transcript -PathType Leaf))) {
     Write-Output ("-Then was not typed: -BurstAfter tells the second turn running from the transcript, and the first " +
       "turn's hooks named none there ('$transcript')"); return
@@ -914,7 +917,7 @@ function Send-Then {
   $deadline = (Get-Date).AddSeconds($TurnWait)
   while ((Get-Date) -lt $deadline) {
     if ((Read-Turns).Count -gt $ended.Count) { Write-Output 'second turn ended: its Stop hook ran'; $script:thenEnded = $true; return }
-    # Why a hold ends it (#236): the engine ends a turn only once its background agents finish, so a held agent's
+    # Why a hold ends it (Doofess/claude-setup#236): the engine ends a turn only once its background agents finish, so a held agent's
     # turn has no Stop before the capture.
     if ($Tools -and -not $stopsItsAgent -and (Read-Held) -gt $heldBefore) {
       Write-Output "second turn's agent is held: its Read of livecheck-hold.txt waits for the capture"
@@ -926,12 +929,12 @@ function Send-Then {
   Write-Output "the second turn did not end within $TurnWait s"
 }
 # Presses -Keys in the demo once its last turn has ended, or under -Tools its agent is held: the first turn, or with
-# -Then the second. Why a fixed wait after them, and no turn wait (#444): a key such as ctrl+o redraws the screen and
+# -Then the second. Why a fixed wait after them, and no turn wait (Doofess/claude-setup#444): a key such as ctrl+o redraws the screen and
 # runs no turn.
 function Send-Keys {
   if ($Then -and -not $thenEnded) { Write-Output '-Keys were not pressed: the -Then turn did not end'; return }
   if (-not $Then) {
-    # Why a hold ends it (PR #446 review): the engine ends a turn only once its background agents finish, so a held
+    # Why a hold ends it (PR Doofess/claude-setup#446 review): the engine ends a turn only once its background agents finish, so a held
     # agent's first turn has no Stop before the capture, as for -Then's.
     $first = Wait-FirstTurn -UntilHeld
     if (-not $first) { Write-Output "the first turn did not end within $TurnWait s: -Keys were not pressed"; return }
@@ -964,10 +967,10 @@ $thenTranscript = ''; $thenFrom = 0   # with -BurstAfter, the transcript -Then w
 $turnShown = $false   # with -BurstAfter, whether a frame was taken while the second turn ran
 $tabMissed = $false
 $offBack = ''   # with -Background, the first frame's most common colour where it is not the scheme's background
-$rowsShort = $false   # whether the window holds fewer rows than -Rows asked, or was cut short (#435)
+$rowsShort = $false   # whether the window holds fewer rows than -Rows asked, or was cut short (Doofess/claude-setup#435)
 # The profile settings in the settings file read ($wtDoc) that draw over a scheme's background, as "<where> <key>
 # <value>", comma-separated: in profiles.defaults, which every tab takes, and in the -Profile's own entry; '' where
-# there are none, or no file was read. Why named (PR #439 review): a picture off its scheme is then them, not a miss.
+# there are none, or no file was read. Why named (PR Doofess/claude-setup#439 review): a picture off its scheme is then them, not a miss.
 function Get-OverBackground {
   if (-not $wtDoc) { return '' }
   $places = @([pscustomobject]@{ Name = 'profiles.defaults'; Entry = (Get-WtDefaults $wtDoc) })
@@ -986,7 +989,7 @@ function Get-OverBackground {
 # be worked out. The tab's profile is $entry (a -Profile's, the temporary one, or none for a bare tab, which opens in
 # profiles.defaults itself: the wiki's shared/notes/windows/2026-12-16-wt-profile-layering.md, item 4) in Terminal's
 # settings $doc; each font key, and the padding, is the entry's, else the defaults', else Terminal's own (12 pt, 8 px),
-# as Terminal layers them (that note, item 2). Why these numbers (#435, C20; Terminal 1.25.3131.0 at 96 dpi, a demo's
+# as Terminal layers them (that note, item 2). Why these numbers (Doofess/claude-setup#435 case C20; Terminal 1.25.3131.0 at 96 dpi, a demo's
 # console against its window: shared/notes/windows/2026-12-20-wt-tall-capture-rows.md): 41 px of the client is no
 # grid (the 40 px tab row and 1 px more) beside the top and bottom padding, a row is the font's size in px times a
 # unitless cellHeight, rounded, and a part row is no row. Anything else (no cellHeight or one with a unit, the tab row
@@ -1023,7 +1026,7 @@ function Open-Demo {
   for ($i = 0; $i -lt [Math]::Max(15, $Wait) -and $script:h -eq [IntPtr]::Zero; $i++) {
     Start-Sleep -Seconds 1; $script:h = [LiveW]::Find($title) }
   $script:opened = Get-Date
-  # Let the TUI draw: 5 s at least. Why under 15 s (#440): better-tui's theme hint shows for the session's first 15 s,
+  # Let the TUI draw: 5 s at least. Why under 15 s (Doofess/claude-setup#440): better-tui's theme hint shows for the session's first 15 s,
   # so a capture at 15 s landed after it; Wait-BootCanary holds the stop instead.
   Start-Sleep -Seconds ([Math]::Max(5, [Math]::Min($Wait, 60)))
 }
@@ -1042,11 +1045,11 @@ function Read-TabProfile {
   try { if (Test-Path -LiteralPath $profileMarker) { return ([IO.File]::ReadAllText($profileMarker)).Trim() } } catch { }
   return ''
 }
-# Why a profile of the capture's own (PR #352 review): -Font adds one entry to the list, a fresh guid with the token as
+# Why a profile of the capture's own (PR Doofess/claude-setup#352 review): -Font adds one entry to the list, a fresh guid with the token as
 # its name, as text, so the file's comments stay, and the finally below takes out that entry alone, so anyone's edits
 # meanwhile stay too. The guid opens the tab, and Terminal hands it to the mod as WT_PROFILE_ID. Added just before the
 # try, so nothing that can fail comes between the add and the finally that takes it out.
-# Why the generated themes are saved and put back (PR #360 review): the demo's better-tui, the checkout's,
+# Why the generated themes are saved and put back (PR Doofess/claude-setup#360 review): the demo's better-tui, the checkout's,
 # writes themes\better-tui-*.json in the user's own config folder for the demo's background, and every user session on
 # that theme redraws in it. Each file's bytes, or its absence, are saved here, before the demo, and the finally below
 # puts each back as it was, however the capture ends. The folder ($configDir) is the one the demo's engine and mod read.
@@ -1088,9 +1091,9 @@ function Restore-GeneratedThemes {
   }
 }
 $themesLeft = $false
-# Why under the machine-wide lock (#375, spec #361): an install and other captures edit Terminal's settings too, so a
+# Why under the machine-wide lock (Doofess/claude-setup#375, spec Doofess/claude-setup#361): an install and other captures edit Terminal's settings too, so a
 # capture holds the lock for each of its two edits, the add and the removal, and one that comes second waits its turn.
-# Why only while it edits (#431, C16; a profile too since #440): a merge or an install waits for an edit, never a whole
+# Why only while it edits (Doofess/claude-setup#431 case C16; a profile too since Doofess/claude-setup#440): a merge or an install waits for an edit, never a whole
 # capture, and captures started together run together, each in entries of its own. Why the installed lead plugin's
 # lock (Doofess/claude-setup#485): it is this PC's one machine-wide lock, which Doofess/claude-setup's captures, merges
 # and installs take too. lock-hold.mjs, run under its machine_lock.py, holds it until its input closes: here, once the
@@ -1130,10 +1133,10 @@ function Unlock-Terminal {
   try { $script:lockProcess.StandardInput.Close(); [void]$script:lockProcess.WaitForExit(10000) } catch { }
   $script:lockProcess = $null
 }
-# Why a note per capture (#431, the owner's case 2; its profile too, #440): livecheck-<token>.owner in the temp folder
+# Why a note per capture (Doofess/claude-setup#431, the owner's case 2; its profile too, Doofess/claude-setup#440): livecheck-<token>.owner in the temp folder
 # holds the pid and start time of the capture whose entries are named livecheck-<token>, so another capture tells one
 # still running (that process, started then) from a leftover (none, or the pid used again). stop-demo.ps1 leaves it,
-# as the entries outlive the demo's stop. Why a second line, "left <kinds> made <kinds>" (PR #465 review): a removal that
+# as the entries outlive the demo's stop. Why a second line, "left <kinds> made <kinds>" (PR Doofess/claude-setup#465 review): a removal that
 # could not run (the lock not free within its wait, the file unwritable) leaves the entries as the capture added them,
 # so the note stays, saying which, and the next capture takes them out rather than refusing every capture after it.
 function Get-OwnerNote([string]$name) { Join-Path ([IO.Path]::GetTempPath()) "$name.owner" }
@@ -1181,9 +1184,9 @@ if ($tempProfile -or $addScheme) {
   }
   $wtDoc = try { ConvertFrom-Wt ([IO.File]::ReadAllText($wtFile)) } catch { $null }   # unread, the add below fails
   $found = @(Get-WtCaptureEntries $wtDoc)
-  # Why refused (PR #352 review; a scheme's, #431, C16): another capture's entry whose capture is gone, and whose note
+  # Why refused (PR Doofess/claude-setup#352 review; a scheme's, Doofess/claude-setup#431 case C16): another capture's entry whose capture is gone, and whose note
   # does not say its removal left it, stopped before taking it out (killed, or cut off), and is named for the lead to
-  # take out. Why another running capture's is no refusal (#440, over the owner's case 2 of 2026-12-19): each tab draws
+  # take out. Why another running capture's is no refusal (Doofess/claude-setup#440, over the owner's case 2 of 2026-12-19): each tab draws
   # from entries of its own, so captures started together run together.
   $left = @($found | Where-Object { -not $_.InUse -and -not $_.Stranded })
   if ($left.Count) {
@@ -1192,7 +1195,7 @@ if ($tempProfile -or $addScheme) {
       'is gone: it stopped before taking it out. Report it to the lead.')
     exit 1
   }
-  # Why refused (PR #465 review): a -Profile tab takes the capture's own scheme from wt's --colorScheme alone, which a
+  # Why refused (PR Doofess/claude-setup#465 review): a -Profile tab takes the capture's own scheme from wt's --colorScheme alone, which a
   # reload of Terminal's settings drops, and a running capture's removal is such a reload.
   $running = @($found | Where-Object { $_.InUse })
   if ($Profile -and $addScheme -and $running.Count) {
@@ -1213,9 +1216,9 @@ if ($tempProfile -or $addScheme) {
   $me = Get-Process -Id $PID
   [IO.File]::WriteAllText($ownerNote, "$PID $($me.StartTime.ToUniversalTime().Ticks)")
   $profileGuid = '{' + [guid]::NewGuid().ToString() + '}'
-  # Why the defaults' face and line height written out with -FontSize (#435, C19): the tab's font then differs from
+  # Why the defaults' face and line height written out with -FontSize (Doofess/claude-setup#435 case C19): the tab's font then differs from
   # every other tab's in its size alone, and its row height comes from values this capture wrote. Why 1.25 where the
-  # defaults have no cellHeight (PR #460 review): a row's height without one is unprobed, and the installer no longer
+  # defaults have no cellHeight (PR Doofess/claude-setup#460 review): a row's height without one is unprobed, and the installer no longer
   # writes one, so the rows of a tall capture could be worked out on no other PC; 1.25 is the dev PC's, whose rows
   # are probed (the wiki's shared/notes/windows/2026-12-20-wt-tall-capture-rows.md).
   $defaultsFont = (Get-WtDefaults $wtDoc).font
@@ -1226,7 +1229,7 @@ if ($tempProfile -or $addScheme) {
     $ownFont['size'] = $FontSize
     $ownFont['cellHeight'] = if ($null -ne $defaultsFont.cellHeight) { $defaultsFont.cellHeight } else { '1.25' }
   }
-  # The temporary profile: its font, the picked scheme and the title's suppression, as the tab keeps them (#440).
+  # The temporary profile: its font, the picked scheme and the title's suppression, as the tab keeps them (Doofess/claude-setup#440).
   $ownTab = [ordered]@{ guid = $profileGuid; name = "livecheck-$token" }
   if ($ownFont.Count) { $ownTab['font'] = $ownFont }
   if ($scheme) { $ownTab['colorScheme'] = $scheme }
@@ -1234,7 +1237,7 @@ if ($tempProfile -or $addScheme) {
   $ownTab['suppressApplicationTitle'] = $true
   # The temporary profile as the rows are worked out from it (Get-TabRows).
   $tabEntry = [pscustomobject]@{ font = [pscustomobject]$ownFont }
-  # Why One Half Light's colours (#431, C15): the bundled light scheme the pick gave before, on #d0d0d0.
+  # Why One Half Light's colours (Doofess/claude-setup#431 case C15): the bundled light scheme the pick gave before, on #d0d0d0.
   $ownEntry = [ordered]@{ name = $ownScheme; background = '#D0D0D0'; foreground = '#383A42'; cursorColor = '#4F525D'
     selectionBackground = '#383A42'; black = '#383A42'; red = '#E45649'; green = '#50A14F'; yellow = '#C18301'
     blue = '#0184BC'; purple = '#A626A4'; cyan = '#0997B3'; white = '#FAFAFA'; brightBlack = '#4F525D'
@@ -1245,7 +1248,7 @@ if ($tempProfile -or $addScheme) {
       '            ' "livecheck-$token ($profileGuid)"
   }
   if ($addScheme) { $entries += New-WtRecord 'scheme' $schemeLists 'name' $ownScheme $ownEntry '        ' $ownScheme }
-  # Why refused here (PR #352 review; a scheme's, #431, C17): a file without a place for an entry, or changed since it
+  # Why refused here (PR Doofess/claude-setup#352 review; a scheme's, Doofess/claude-setup#431 case C17): a file without a place for an entry, or changed since it
   # was read above, gets nothing written rather than an entry outside any list, and wt is never asked for a profile or
   # scheme its settings lack. All entries go in one write.
   $added = Update-WtFile {
@@ -1285,7 +1288,7 @@ try {
   # Why --no-chrome (2026-11-30): outside bypass, startup stops on the Claude in Chrome dialog, and its answer is
   # written to the global ~/.claude.json, so a demo could turn Chrome on in the user's own sessions.
   $wtArgs = @('-w', 'new', '--size', "$Columns,$Rows", '--title', $title, '--suppressApplicationTitle', '-d', $dir)
-  # Why --profile (#351): a bare tab takes profiles.defaults, its font among it, whatever defaultProfile names.
+  # Why --profile (Doofess/claude-setup#351): a bare tab takes profiles.defaults, its font among it, whatever defaultProfile names.
   if ($tabProfile) { $wtArgs += '--profile', $tabProfile }   # new-tab options, so before the command line
   if ($scheme) { $wtArgs += '--colorScheme', $scheme }
   $wtArgs += 'claude.exe', '--no-chrome', '--permission-mode', $Mode, '--settings', $settings
@@ -1294,16 +1297,16 @@ try {
   if ($Agent) { $wtArgs += '--agent', $Agent }
   # Why the appended prompt (2026-11-30): a prompted demo loaded the rules of the folder it ran in and took up that
   # session's work. It answers in one line, so the screenshot shows the turn and nothing else runs.
-  # Why --disallowedTools Agent (#119): dontAsk let an unlisted Agent call run (2.1.332), its subagent unguarded; the
+  # Why --disallowedTools Agent (Doofess/claude-setup#119): dontAsk let an unlisted Agent call run (2.1.332), its subagent unguarded; the
   # list takes every word up to the next option, so it stays before --append-system-prompt.
-  # Why these rules for -Tools (#236): dontAsk refuses a Read or Edit no allow rule lists (2.1.332), so the file tools
+  # Why these rules for -Tools (Doofess/claude-setup#236): dontAsk refuses a Read or Edit no allow rule lists (2.1.332), so the file tools
   # reach the project folder alone, and a subagent inherits the session's rules; Agent and SendMessage are what an
   # agent row's check needs. Deny rules hold in any permission mode: without -Shell, no shell, so no push, and no web.
-  # Why TaskStop (#411): a turn ends an agent it started, so the picture shows a subagent ended by it; it is no shell,
+  # Why TaskStop (Doofess/claude-setup#411): a turn ends an agent it started, so the picture shows a subagent ended by it; it is no shell,
   # web or file tool, so the demo still reads and writes its project folder alone.
-  # Why -Shell's rules (#430): an exact rule for each listed command in each shell and example.com's domain, the gate
-  # above beside them; Monitor and WebSearch stay denied (C6), and a deny would beat these allows. Why Skill denied too
-  # (PR #439 review): a skill's own shell command is unproven against the gate, so a -Shell demo loads none.
+  # Why -Shell's rules (Doofess/claude-setup#430): an exact rule for each listed command in each shell and example.com's domain, the gate
+  # above beside them; Monitor and WebSearch stay denied (Doofess/claude-setup#430 case C6), and a deny would beat these allows. Why Skill denied too
+  # (PR Doofess/claude-setup#439 review): a skill's own shell command is unproven against the gate, so a -Shell demo loads none.
   if ($turns -and $Tools) {
     $folder = "//c/dev/livecheck-scratch/$Lead/$Project/**"
     $wtArgs += '--allowedTools', 'Agent', 'SendMessage', 'TaskStop', "Read($folder)", "Edit($folder)"
@@ -1325,7 +1328,7 @@ try {
   if ($Prompt) { $wtArgs += $Prompt }
   $wtLine = ($wtArgs | ForEach-Object { ConvertTo-WtArg $_ }) -join ' '
   Open-Demo
-  # Why checked (PR #352 review): a tab that missed its profile draws in profiles.defaults' font, which reads as the
+  # Why checked (PR Doofess/claude-setup#352 review): a tab that missed its profile draws in profiles.defaults' font, which reads as the
   # mod's result. One more tab after 10 s, as a running Terminal reloads a changed settings.json after a delay; with
   # no wait at all, a -Font tab took its profile at once in 3 of 3 runs (Terminal 1.25.3131.0, 2026-12-16).
   if ($h -ne [IntPtr]::Zero -and $expectGuid) {
@@ -1349,7 +1352,7 @@ try {
     if ($Then) { Send-Then; if ($thenEnded) { Start-Sleep -Seconds 2 } }   # 2 s for the TUI to draw the second turn
     if ($keyList.Count) { Send-Keys }
     [void][LiveW]::ShowWindow($h, 4)   # SW_SHOWNOACTIVATE
-    # Why the rows are worked out (#435, C20): wt sizes the window for -Rows in the default profile's settings (the
+    # Why the rows are worked out (Doofess/claude-setup#435 case C20): wt sizes the window for -Rows in the default profile's settings (the
     # wiki's shared/notes/windows/2026-12-19-wt-size-row-cap.md, item 1), but Windows caps its height, and a profile's
     # tab may draw in another font, so the capture says what it holds and fails when short.
     $clientRect = New-Object LiveW+RECT; [void][LiveW]::GetClientRect($h, [ref]$clientRect)
@@ -1358,7 +1361,7 @@ try {
     $cut = $windowHeight -ge [LiveW]::GetSystemMetrics(60)   # SM_CYMAXTRACK
     $clientHeight = $clientRect.B - $clientRect.T
     $tabRows = @{ Rows = ''; Why = '' }
-    # Why by the font (PR #465 review): a tab whose temporary profile holds only a scheme draws in the defaults' font,
+    # Why by the font (PR Doofess/claude-setup#465 review): a tab whose temporary profile holds only a scheme draws in the defaults' font,
     # the one wt sized the window in, so it is checked as a bare tab is.
     $fontOwn = [bool]($ownProfile -or $Profile)
     if ($fontOwn) {
@@ -1371,7 +1374,7 @@ try {
     }
     $cutSaid = if ($cut) { "Windows cut the window at $windowHeight px, the tallest this screen allows, and " } else { '' }
     $pngKept = 'The PNG is kept, to look at.'
-    # Why said (PR #460 review): a -Keep capture that exits 1 leaves its demo running, as every -Keep exit does.
+    # Why said (PR Doofess/claude-setup#460 review): a -Keep capture that exits 1 leaves its demo running, as every -Keep exit does.
     if ($Keep) { $pngKept += ' The -Keep demo is still running: stop it with the line below.' }
     if ("$($tabRows.Rows)" -and $tabRows.Rows -lt $Rows) {
       $rowsShort = $true
@@ -1388,12 +1391,12 @@ try {
       Write-Output ("warning: ${cutSaid}it may hold fewer than the $Rows -Rows asked; how many cannot be told: " +
         "$($tabRows.Why).")
     } elseif ($sized) { Write-Output "warning: the rows the window holds cannot be worked out: $($tabRows.Why)." }
-    # Why a burst (#388): an animation (the shimmer, a spinner word) shows in one frame only by luck, so -Frames takes
+    # Why a burst (Doofess/claude-setup#388): an animation (the shimmer, a spinner word) shows in one frame only by luck, so -Frames takes
     # that many, frame k at k x -Interval ms from the first, whatever saving one takes, each beside -Out as
     # <name>-01.png, <name>-02.png and on, in order. One frame is -Out itself, as before.
     if ($Frames -gt 1) { Write-Output "burst: $Frames frames, $Interval ms apart" }
     $clock = [Diagnostics.Stopwatch]::StartNew()
-    # Why both ends are read (#388, PR #399 review): with -BurstAfter a frame shows the second turn running only when
+    # Why both ends are read (Doofess/claude-setup#388, PR Doofess/claude-setup#399 review): with -BurstAfter a frame shows the second turn running only when
     # its prompt's user row reached the transcript before the frame was taken (no Stop marker alone proves a turn ran:
     # a swallowed -Then leaves an idle demo) and its Stop hook had not run once the frame was taken.
     $seenStart = $false
@@ -1446,9 +1449,9 @@ try {
           "($thenTranscript) while its turn could be told running, so no frame shows it")
       }
     }
-    # Why checked (#431, the owner's case 4): Terminal reads a changed settings file after a delay, so a tab can miss
+    # Why checked (Doofess/claude-setup#431, the owner's case 4): Terminal reads a changed settings file after a delay, so a tab can miss
     # the scheme the capture just added and draw on another background unseen, a picture read as the mod's result.
-    # Why only a warning on a bundled scheme (PR #439 review): the capture edits nothing there, and a profile's own
+    # Why only a warning on a bundled scheme (PR Doofess/claude-setup#439 review): the capture edits nothing there, and a profile's own
     # settings may draw over any scheme's background by design, which failed no capture before.
     if ($offBack) {
       $off = "the picture's most common colour is $offBack, not #$($schemes[$scheme]), the background of Windows " +
@@ -1481,7 +1484,7 @@ try {
   # After the stop, so the demo never draws without its entries; all of them in one write, under the lock again.
   $added = @($entries | Where-Object { $_.Added })
   if ($added.Count) {
-    # Why bounded (PR #439 review): a merge or an install can hold the lock past the caller's tool timeout, which would
+    # Why bounded (PR Doofess/claude-setup#439 review): a merge or an install can hold the lock past the caller's tool timeout, which would
     # kill this capture mid-wait with nothing said; the skill states the bound, so a caller sets its timeout past it.
     # LIVECHECK_LOCK_WAIT, in seconds, sets another (the tests' short one).
     $lockWait = if ("$env:LIVECHECK_LOCK_WAIT" -match '^[1-9][0-9]{0,4}$') { [int]$env:LIVECHECK_LOCK_WAIT } else { 120 }
@@ -1492,7 +1495,7 @@ try {
     if (-not $why) { try { $taken = Update-WtFile { param($t) Remove-WtEntries $t $added } } catch { $why = $_.Exception.Message } }
     foreach ($record in $added) {
       $named = "temporary $($record.Kind) $($record.Name)"
-      # Why a miss a failure, said as it is (PR #352 review; PR #439 review): this capture wrote the entry, so where it
+      # Why a miss a failure, said as it is (PR Doofess/claude-setup#352 review; PR Doofess/claude-setup#439 review): this capture wrote the entry, so where it
       # is not found someone took it out or changed it, which leaves nothing of the capture's but maybe the list it
       # made, so "stays in" is said only of an entry that does.
       $made = if (-not $record.Made) { '' } elseif (@($taken.Emptied) -ccontains $record.Kind) {

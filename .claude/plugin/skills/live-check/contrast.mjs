@@ -158,9 +158,15 @@ function between(c, a, b) {
 /** [colour, top, end, columns] of a glyph that is a fill drawn under text (an agent chip, a bar), else null: a block at
  * least 4 px tall and twice as wide, its edges nine tenths its most common colour. */
 function fill(rows, glyph) {
-  const ys = glyph.map(([y]) => y);
-  const xs = glyph.map(([, x]) => x);
-  const [top, bottom, left, right] = [Math.min(...ys), Math.max(...ys), Math.min(...xs), Math.max(...xs)];
+  // Why one loop, not Math.min(...ys) (Doofess/better-tui#3's review): a filled block is one glyph of every pixel in it, and a spread
+  // of over ~125,000 arguments throws in V8.
+  let [top, bottom, left, right] = [Infinity, -Infinity, Infinity, -Infinity];
+  for (const [y, x] of glyph) {
+    if (y < top) top = y;
+    if (y > bottom) bottom = y;
+    if (x < left) left = x;
+    if (x > right) right = x;
+  }
   if (bottom - top + 1 < 4 || right - left + 1 < 2 * (bottom - top + 1)) return null;
   const under = mostCommon(glyph.map(([y, x]) => rows[y][x]));
   const edges = [];
@@ -360,7 +366,7 @@ function main(args) {
       "row's lowest contrast, from its glyphs' core colours",
   );
   console.log(lines.join("\n"));
-  // Why a capture with nothing measured fails (Doofess/claude-setup PR #360 review): an empty window, or fills alone,
+  // Why a capture with nothing measured fails (Doofess/claude-setup#360's review): an empty window, or fills alone,
   // proves no row reaches 4.5:1.
   if (!counted) {
     console.error(`${args[0]} cannot be measured: no text row on the background`);
@@ -369,4 +375,11 @@ function main(args) {
   return under ? 1 : 0;
 }
 
-process.exitCode = main(process.argv.slice(2));
+// Why caught (Doofess/better-tui#3's review): an uncaught error exits 1, which reads as a row under 4.5:1; one it did not foresee is a
+// capture it could not measure, exit 2.
+try {
+  process.exitCode = main(process.argv.slice(2));
+} catch (e) {
+  console.error(`contrast.mjs could not measure it: ${e?.stack ?? e}`);
+  process.exitCode = 2;
+}

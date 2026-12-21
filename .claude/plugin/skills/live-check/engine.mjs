@@ -2,8 +2,9 @@
 //
 // Prints the running claude's version (claude --version), its binary and the matching claude-code.d.ts, the mod API's
 // types; --pattern searches the binary (ripgrep where it is on PATH, else a regex over the binary read as Latin-1; 80
-// characters of context, 20 matches), --types prints the d.ts. Exit 2 for an argument it does not know, 1 when no
-// claude is on PATH.
+// characters of context, 20 matches), --types prints the d.ts. Exit 2 for an argument it does not know or a search that
+// failed (a pattern rg or JavaScript refuses, its message on stderr; an rg that cannot start), 1 when no claude is on
+// PATH.
 import { spawnSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -71,12 +72,27 @@ function main(args) {
         encoding: "latin1",
         maxBuffer: 1 << 28,
       });
+      // Why each said (Doofess/better-tui#3's review): a pattern rg refuses (look-behind) printed nothing and exited 0, which reads as
+      // "no such string"; rg exits 1 for no match and 2 for an error.
+      if (found.error) {
+        console.error(`${rg} could not start: ${found.error.message}`);
+        return 2;
+      }
+      if (found.stderr) process.stderr.write(found.stderr);
+      if (found.status !== 0 && found.status !== 1) return 2;
       console.log(`${found.stdout ?? ""}`.split("\n").filter(Boolean).slice(0, MATCHES).join("\n"));
     } else {
       // No ripgrep: the binary read as Latin-1 text, searched with a regex.
+      let regex;
+      try {
+        regex = new RegExp(pattern, "g");
+      } catch (e) {
+        console.error(`--pattern ${JSON.stringify(pattern)}: ${e.message}`);
+        return 2;
+      }
       const text = readFileSync(claude).toString("latin1");
       let n = 0;
-      for (const m of text.matchAll(new RegExp(pattern, "g"))) {
+      for (const m of text.matchAll(regex)) {
         const from = Math.max(0, m.index - CONTEXT);
         console.log(text.slice(from, m.index + m[0].length + CONTEXT).replace(/[^ -~]/g, "."));
         if (++n >= MATCHES) break;

@@ -194,7 +194,7 @@ describe("contrast.mjs, a capture's contrast", () => {
     assert.ok(out.includes("y 10-17: 4.48:1, under 4.5:1: #777777 4.48:1 (5 glyphs), #767676 4.54:1 (2 glyphs)"), out);
   });
 
-  test("a real capture's dim row reads as spec #353 measured it", () => {
+  test("a real capture's dim row reads as spec Doofess/claude-setup#353 measured it", () => {
     // Three rows of the session cards on One Half Light (2.1.348): "Read 1 file", which spec
     // Doofess/claude-setup#353 measured at 2.28:1, an agent row with its chip, and "Backgrounded agent" with its hint.
     const p = runNode("contrast.mjs", [join(ROOT, "tests", "fixtures", "contrast", "session-cards-light.png"), "#fafafa"]);
@@ -224,6 +224,28 @@ describe("contrast.mjs, a capture's contrast", () => {
     assert.match(out, /no text row/);
     ({ code, out } = measure(t, new Canvas(80, 40, "#fafafa").fill(30, 60, 4, 16, "#767676"), ["#fafafa"]));
     assert.equal(code, 2, out);
+  });
+
+  test("a glyph of more pixels than a call takes arguments is measured, not a crash", (t) => {
+    // A filled block in a capture is one glyph of every pixel in it: 500 by 280 is 140,000, past V8's argument limit.
+    // Under half of each pixel row and column, so the block stays on the background.
+    const canvas = new Canvas(1200, 900, "#ffffff").text(800, 10, "#000000", 10).fill(20, 520, 300, 580, "#000000");
+    const { code, out } = measure(t, canvas, ["#ffffff"]);
+    assert.doesNotMatch(out, /RangeError|Maximum call stack/);
+    assert.equal(code, 0, out);
+    assert.match(out, /^y 10-17: 21\.00:1/m);
+  });
+
+  test("an error it did not foresee exits 2, never 1, so it is never read as a row under 4.5:1", (t) => {
+    // The fault is injected through Node's own --import: every sort throws, which the measure reaches after the PNG
+    // is read, as an unforeseen error would.
+    const path = join(tempFolder(t, "contrast "), "capture.png");
+    pngFile(path, new Canvas(60, 20, "#ffffff").text(2, 2, "#000000", 5).pixels);
+    // No space or double quote in it: NODE_OPTIONS splits on spaces and reads double quotes.
+    const fault = "data:text/javascript,Array.prototype.sort=function(){throw(Error('injected-fault'))}";
+    const p = runNode("contrast.mjs", [path, "#ffffff"], { env: { ...process.env, NODE_OPTIONS: `--import=${fault}` } });
+    assert.equal(p.code, 2, p.stdout + p.stderr);
+    assert.match(p.stderr, /injected-fault/);
   });
 
   test("a capture it cannot read, or colours it cannot read, exit 2", (t) => {

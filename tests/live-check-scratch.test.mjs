@@ -1,5 +1,5 @@
 // empty-scratch.mjs empties one lead's folder in the standing scratch folder, C:\dev\livecheck-scratch\<lead name>,
-// and refuses any other path (Doofess/claude-setup#224, #375). Every case runs against a fixture in a fresh temp
+// and refuses any other path (Doofess/claude-setup#224, Doofess/claude-setup#375). Every case runs against a fixture in a fresh temp
 // folder, never the real folder: the refusals at the command line, the emptying through main() with the root set to
 // the fixture's.
 import assert from "node:assert/strict";
@@ -137,7 +137,7 @@ describe("empty-scratch.mjs, a lead's live-check scratch folder", { skip: SKIP }
   });
 
   test("a read-only file is emptied too", (t) => {
-    // Doofess/claude-setup PR #225 review: a copied clone's .git objects are read-only.
+    // Doofess/claude-setup#225's review: a copied clone's .git objects are read-only.
     const f = fixture(t);
     chmodSync(f.files[0], 0o444);
     const { code, out } = emptied([f.lead], f.root);

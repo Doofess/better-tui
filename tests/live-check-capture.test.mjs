@@ -227,13 +227,20 @@ describe("capture.ps1, a demo window's screenshot", { skip: SKIP }, () => {
     const { cfg, line } = kept(t, ["-Tools", "-Shell", "-Lead", "better-tui-lead-485", "-Project", "lc", "-Prompt", "hi there"], {
       env: { FAKE_SCRATCH: "1" },
     });
-    assert.ok(line.includes('"Bash(python --version)"') && line.includes("WebFetch(domain:example.com)"), line);
+    // Node, not python (Doofess/better-tui#3's review): one command for each row shape, in both shells.
+    const commands = ["node --version", "node -p process.versions", "node --loader=node:fs -e 0", "node -e raise"];
+    for (const tool of ["Bash", "PowerShell"]) for (const c of commands) assert.ok(line.includes(`"${tool}(${c})"`), `${tool}(${c}) in ${line}`);
+    assert.doesNotMatch(line, /python/);
+    assert.ok(line.includes("WebFetch(domain:example.com)"), line);
     assert.ok(line.includes("--disallowedTools Monitor WebSearch Skill "), line);
     const gate = cfg.hooks.PreToolUse.find((e) => e.matcher === "Bash|PowerShell|WebFetch").hooks[0];
     assert.equal(gate.onFailure, "block");
     const [script, list] = [...gate.command.matchAll(/"([^"]+)"/g)].map((m) => m[1]);
     assert.ok(script.endsWith("/shell-gate.mjs") && existsSync(script), gate.command);
-    assert.deepEqual(JSON.parse(readFileSync(list, "utf8")).WebFetch, ["https://example.com/"]);
+    const lists = JSON.parse(readFileSync(list, "utf8"));
+    assert.deepEqual(lists.WebFetch, ["https://example.com/"]);
+    assert.deepEqual(lists.Bash, commands);
+    assert.deepEqual(lists.PowerShell, commands);
   });
 
   test("the settings carry the bar's switches: no status line, background, theme, NO_COLOR, foreground agents", (t) => {

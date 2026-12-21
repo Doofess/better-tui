@@ -2,7 +2,8 @@
 // claude-code.d.ts, a pattern searched in the binary, or the d.ts printed. Here the engine is a stand-in claude.cmd on
 // PATH, which is its own binary, and the d.ts lives in a temp folder of the test's own.
 import assert from "node:assert/strict";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { delimiter, join } from "node:path";
 import { describe, test } from "node:test";
 import { runNode, SKIP, tempFolder } from "./live-check.mjs";
@@ -20,8 +21,22 @@ function engine(t, version = "2.1.999") {
   const other = join(temp, "claude", "bundled-skills", "2.1.1", "plugin-authoring", "types");
   mkdirSync(other, { recursive: true });
   writeFileSync(join(other, "claude-code.d.ts"), "old\n");
-  const env = { ...process.env, PATH: bin + delimiter + process.env.PATH, TEMP: temp, TMP: temp };
+  // Why every folder holding an rg goes: each test names the ripgrep it searches with, or none.
+  const path = process.env.PATH.split(delimiter).filter((p) => p && !["rg.exe", "rg.cmd"].some((f) => existsSync(join(p, f))));
+  const env = { ...process.env, PATH: [bin, ...path].join(delimiter), TEMP: temp, TMP: temp };
   return { bin, types, env };
+}
+
+/** A stand-in rg.exe in `bin`, built with Windows PowerShell's Add-Type: it prints `message` on stderr and exits
+ * `code`, as ripgrep does for a pattern it refuses (2). */
+function ripgrep(bin, message, code) {
+  const source = `class P { static int Main() { System.Console.Error.WriteLine("${message}"); return ${code}; } }`;
+  const p = spawnSync(
+    "powershell.exe",
+    ["-NoProfile", "-NonInteractive", "-Command", `Add-Type -TypeDefinition '${source}' -OutputAssembly '${join(bin, "rg.exe")}' -OutputType ConsoleApplication`],
+    { encoding: "utf8", windowsHide: true },
+  );
+  assert.equal(p.status, 0, p.stdout + p.stderr);
 }
 
 describe("engine.mjs, what the engine does", { skip: SKIP }, () => {
@@ -41,6 +56,32 @@ describe("engine.mjs, what the engine does", { skip: SKIP }, () => {
     assert.match(p.stdout, /rem RenderComponent StatusLine marker/);
     p = runNode("engine.mjs", ["--types"], { env });
     assert.match(p.stdout, /export type RenderComponent = 'StatusLine'/);
+  });
+
+  test("without ripgrep, a pattern that is no regex exits 2 with why", (t) => {
+    const { env } = engine(t);
+    const p = runNode("engine.mjs", ["--pattern", "(unclosed"], { env });
+    assert.equal(p.code, 2, p.stdout + p.stderr);
+    assert.match(p.stderr, /--pattern .*\(unclosed.*: Invalid regular expression/);
+  });
+
+  test("a pattern ripgrep refuses exits 2 with ripgrep's own message", (t) => {
+    const { bin, env } = engine(t);
+    ripgrep(bin, "rg: look-around is not supported", 2);
+    const p = runNode("engine.mjs", ["--pattern", "(?<=a)b"], { env });
+    assert.equal(p.code, 2, p.stdout + p.stderr);
+    assert.match(p.stderr, /rg: look-around is not supported/);
+  });
+
+  test("a ripgrep that finds nothing exits 0, and one that cannot start exits 2", (t) => {
+    const { bin, env } = engine(t);
+    ripgrep(bin, "", 1);
+    assert.equal(runNode("engine.mjs", ["--pattern", "nowhere"], { env }).code, 0);
+    const other = engine(t);
+    writeFileSync(join(other.bin, "rg.cmd"), "@exit /b 0\r\n"); // a batch file, which Node starts only through a shell
+    const p = runNode("engine.mjs", ["--pattern", "x"], { env: other.env });
+    assert.equal(p.code, 2, p.stdout + p.stderr);
+    assert.match(p.stderr, /rg.*could not start/);
   });
 
   test("an argument it does not know is refused with its usage", (t) => {
