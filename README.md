@@ -2,7 +2,7 @@
 
 A status bar and cards for Claude Code's terminal window, to make a long session easier to scan.
 
-![The status bar on a dark background at 160 columns: the repo, the branch after the word label `Branch →`, the model and effort, the context meter, the 7-day plan meter with its reset time, the session cost and the session time](../../docs/images/statusbar.png)
+![The status bar on a dark background at 160 columns: the repo, the branch after the word label `Branch →`, the model and effort, the context meter, the 7-day plan meter with its reset time, the session cost and the session time](docs/images/statusbar.png)
 
 Built and tested on Windows (Windows Terminal and VS Code's terminal). It should draw elsewhere, but nobody has tried macOS or Linux yet; see [other terminals](#other-terminals).
 
@@ -11,10 +11,11 @@ Built and tested on Windows (Windows Terminal and VS Code's terminal). It should
 Requires Claude Code 2.1.353 or later: every part of the mod was built and checked on that version, and on an older one some of what it draws (the effort before the first turn among them) falls back or goes missing. You also need git (Claude Code on Windows already needs it). In a plain shell:
 
 ```
-claude plugin install better-tui --marketplace Doofess/claude-setup
+claude plugin marketplace add Doofess/better-tui
+claude plugin install better-tui@rotemgrinhut
 ```
 
-That adds the marketplace `rotemgrinhut` from this repo and installs `better-tui@rotemgrinhut` at user scope. No clone, no installer, no Node. Start a new Claude Code session to see it.
+That adds the marketplace `rotemgrinhut` from this repo and installs `better-tui@rotemgrinhut` at user scope. Only the plugin's own folder, `plugin/`, reaches your PC: no clone, no installer, no Node. Start a new Claude Code session to see it.
 
 ## Update
 
@@ -26,7 +27,7 @@ Turn on auto-update for the marketplace: in Claude Code, `/plugin`, the Marketpl
 {
   "extraKnownMarketplaces": {
     "rotemgrinhut": {
-      "source": { "source": "github", "repo": "Doofess/claude-setup" },
+      "source": { "source": "github", "repo": "Doofess/better-tui" },
       "autoUpdate": true
     }
   }
@@ -52,11 +53,11 @@ The line along the bottom, read left to right: the repo and branch, the model an
 
 It works out its colours from the terminal's background, so it reads on a light window too (a One Half Light window, `#FAFAFA`):
 
-![The bar in a One Half Light window, in colours worked out for the light background: the model name in orange, `Branch → main` with no PR badge and the permission mode (bypass permissions on) on the hint line](../../docs/images/statusbar-light.png)
+![The bar in a One Half Light window, in colours worked out for the light background: the model name in orange, `Branch → main` with no PR badge and the permission mode (bypass permissions on) on the hint line](docs/images/statusbar-light.png)
 
 On a narrow window the least important pieces drop first (session time, cost, reset times, plan meters), then the repo, then the effort, the model and the branch, and the context always stays, so no figure is cut at the edge. Dropped pieces move onto Claude Code's hint line, beside the permissions text, so nothing is lost while it fits:
 
-![At 104 columns the bar keeps the repo, branch, model, effort, context meter, cost and session time; the 7-day meter moves onto the hint line with its reset time, right of the permissions text](../../docs/images/hint-overflow.png)
+![At 104 columns the bar keeps the repo, branch, model, effort, context meter, cost and session time; the 7-day meter moves onto the hint line with its reset time, right of the permissions text](docs/images/hint-overflow.png)
 
 #### Your own status line
 
@@ -73,11 +74,11 @@ If you have a status line command that prints something, the bar steps aside: yo
 - Tool results are drawn by better-tui in its own colours, their words and layout as Claude Code's, never faint: in the full view (ctrl+o, in the fullscreen layout) the rows of Bash, PowerShell, Grep and Glob calls (`● Bash(python --version)`) and the results under them and under a Read (a shell command's whole output, `Read 3 lines`, `Found 2 lines`, `Found 3 files`), a fetch's `Received 577 bytes (200 OK)` line, the folded folded lines of a finished run of reads (`Read 2 files`), of shell commands (`Ran 1 shell command`), of one search (`Searched for 1 pattern`) and of one search then one read, and the notices under the logo. The words Claude Code draws in the terminal's own colour stay in it. Anything else (a failed or refused call's folded line, the rows of an expanded group under `--verbose`, a row whose folded line better-tui has not seen (after a reload of the mod, say), a Read's or a fetch's row, standard error, an error's text, the main screen's views) stays Claude Code's, as do Claude's own replies and code blocks, and everything under `NO_COLOR`.
 - Agents get a row: `Running Subagent →`, then `Ran Subagent →`, with the agent's name after the arrow in black on a chip of the colour its definition sets, as Claude Code's own chips in the conversation draw it (no chip, in the text colour, for an agent with no colour), its model and effort, what it is doing now, how long it has run and how many tokens it has used. The task list under the hint line shows each background agent in the same row, headed `Subagent →` in the text colour whether it runs or has finished, the time and tokens at its right edge; its bullets and the `● main` line stay Claude Code's.
 
-![A prompt card, a folded `Read 1 file` line, a finished `Ran Subagent →` agent row with the researcher's name in black on a blue chip and Claude Code's `Backgrounded agent` line under it, Claude's replies and the status bar below the prompt](../../docs/images/session-cards.png)
+![A prompt card, a folded `Read 1 file` line, a finished `Ran Subagent →` agent row with the researcher's name in black on a blue chip and Claude Code's `Backgrounded agent` line under it, Claude's replies and the status bar below the prompt](docs/images/session-cards.png)
 
 On a light background (One Half Light, `#FAFAFA`):
 
-![A session like it on a light background: the prompt card, the `Ran Subagent →` agent row with the researcher's name in black on its blue chip, the replies and the status bar, each colour worked out for it](../../docs/images/session-cards-light.png)
+![A session like it on a light background: the prompt card, the `Ran Subagent →` agent row with the researcher's name in black on its blue chip, the replies and the status bar, each colour worked out for it](docs/images/session-cards-light.png)
 
 ### Themes
 
@@ -129,4 +130,26 @@ On macOS or Linux, or in any terminal the mod cannot read, set `TERMINAL_BACKGRO
 
 ## More
 
-The repo's [manual](../../docs/manual.md#what-you-see) describes each piece in full.
+The [manual](https://github.com/Doofess/claude-setup/blob/main/docs/manual.md#what-you-see) describes each piece in full.
+
+## Develop
+
+You need Node, git and Claude Code 2.1.353 or later. From a clone:
+
+```
+npm ci
+npm test
+```
+
+`npm ci` installs the pinned tools (Biome among them). `npm test` runs the plugin's own suite (`claude plugin test plugin`), then the checks in `tests/` (no literal Nerd Font glyph in the plugin's source or tests, the minimum Claude Code version in the plugin's manifest, none on the marketplace entry and CI pinned at it, the DevOps manifest against its schema), then Biome's lint of the plugin. Where claude-setup's lead plugin is installed, the run first takes that PC's machine-wide lock, waiting its turn. CI runs the same on Ubuntu and Windows, then validates the plugin and the marketplace:
+
+```
+claude plugin validate --strict plugin
+claude plugin validate --strict .
+```
+
+The plugin's one warning, no icon, does not fail it.
+
+## Licence
+
+MIT: [LICENSE](LICENSE), with a copy in `plugin/`.
