@@ -8,7 +8,7 @@ Built and tested on Windows (Windows Terminal and VS Code's terminal). It should
 
 ## Install
 
-Requires Claude Code 2.1.353 or later: every part of the mod was built and checked on that version, and it uses engine surfaces that came with it. You also need git (Claude Code on Windows already needs it). In a plain shell:
+Requires Claude Code 2.1.353 or later: every part of the mod was built and checked on that version, and on an older one some of what it draws (the effort before the first turn among them) falls back or goes missing. You also need git (Claude Code on Windows already needs it). In a plain shell:
 
 ```
 claude plugin install better-tui --marketplace Doofess/claude-setup
