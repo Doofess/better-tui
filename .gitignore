@@ -1,0 +1,5 @@
+node_modules/
+.claude/worktrees/
+# Written by Claude Code when it loads the plugin (claude plugin test, a session with --plugin-dir).
+plugin/tsconfig.json
+plugin/.claude-plugin/types/

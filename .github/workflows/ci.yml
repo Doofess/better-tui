@@ -1,0 +1,59 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    env:
+      # The plugin's minimum (`engines` in plugin/.claude-plugin/plugin.json), raised together with it, so each run
+      # proves the minimum still works; tests/release.test.mjs holds the two equal.
+      CLAUDE_CODE_VERSION: "2.1.353"
+      # Keeps the installed Claude Code at the pin for the whole run.
+      DISABLE_AUTOUPDATER: "1"
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "26.15.1"
+          cache: npm
+
+      - name: Install Claude Code (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          curl -fsSL https://claude.ai/install.sh | bash -s "$CLAUDE_CODE_VERSION"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      - name: Install Claude Code (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          & ([scriptblock]::Create((irm https://claude.ai/install.ps1))) $env:CLAUDE_CODE_VERSION
+          "$env:USERPROFILE\.local\bin" | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
+
+      - name: Check the Claude Code version
+        shell: bash
+        run: |
+          claude --version
+          claude --version | grep -q "^$CLAUDE_CODE_VERSION "
+
+      - run: npm ci
+
+      - run: npm test
+
+      - name: Validate the plugin
+        run: claude plugin validate --strict plugin
+
+      - name: Validate the marketplace
+        run: claude plugin validate --strict .

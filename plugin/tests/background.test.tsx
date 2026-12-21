@@ -1,7 +1,7 @@
 import { expect, test } from 'claude-code/testing'
 
 import { envBackground, palette, resolveBackground, terminalBackground, terminalSettings, themeBackground, themeFile } from '../hooks/register'
-import { CWD, engine, HINT_ROW, HOME, ID, LOCAL, plain, type Raise, STABLE, STATUS, settings, start, themeHint } from './engine'
+import { CWD, engine, faked, HINT_ROW, HOME, ID, LOCAL, plain, type Raise, STABLE, STATUS, settings, start, themeHint } from './engine'
 
 test('TERMINAL_BACKGROUND takes #rrggbb or rrggbb in any case; anything else moves on', () => {
   expect(envBackground('#F6F5F3')).toBe('#f6f5f3')
@@ -617,7 +617,7 @@ test("a session's start reads each of Terminal's settings and fragment files onc
   // Each read as it passes to the fixture beneath (d.ts `fs.read`), counted, as agents.test.tsx counts state reads.
   on('*', (_, e, next) => {
     if (next.is('fs.read', e)) {
-      reads.push(e.path.replace(/\\/g, '/'))
+      reads.push(faked(e.path))
     }
 
     return next(e as never)
@@ -1014,7 +1014,7 @@ const PLUGIN_THEMES = { plugins: [{ name: 'dusk-themes', register: () => {} }] }
 /** Puts `theme` in `files` as the theme `<name>` of each plugin the kit registers, under the root it names. */
 const pluginTheme = (on: Parameters<typeof engine>[0], files: Record<string, object | string>, name: string, theme: object) =>
   on('plugin.register', (_, e) => {
-    files[`${e.root.replace(/\\/g, '/')}/themes/${name}.json`] = theme
+    files[`${faked(e.root)}/themes/${name}.json`] = theme
     return { allow: true }
   })
 
