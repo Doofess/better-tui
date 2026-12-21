@@ -21,7 +21,8 @@ export const USER_SETTINGS = `${HOME}/.claude/settings.json`
  * config folder, is named in the host's form (`ON_HOST`), and `faked` reads each path back as the drive path the test
  * holds.
  */
-const ON_WINDOWS = /^file:\/\/\/[A-Za-z]:/.test(import.meta.url)
+// The test file's own address, which the harness gives though the engine's types do not name it.
+const ON_WINDOWS = /^file:\/\/\/[A-Za-z]:/.test((import.meta as { url?: string }).url ?? '')
 
 /** The env that names the config folder `${HOME}/.claude` in the host's own form: on Windows none is needed. */
 export const ON_HOST: Record<string, string> = ON_WINDOWS ? {} : { CLAUDE_CONFIG_DIR: `${HOME.slice(2)}/.claude` }
