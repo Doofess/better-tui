@@ -1,0 +1,20 @@
+# ruff, for the guards' Python (.claude/hooks) and their tests (tests/guards): the edit check runs it on each edit.
+# Copied from Doofess/claude-setup's ruff.toml at 025b929 with the guards' copies (Doofess/claude-setup#486), keeping only
+# the rules that bear on these files.
+line-length = 120
+target-version = "py311"
+
+[lint]
+ignore = [
+    "PLW1510",  # subprocess.run without check=: callers read returncode themselves; adding check would change behaviour
+    "UP031",    # percent formatting in the guards and their tests; rewriting is churn, not a bug
+    "RUF012",   # mutable class attribute in a test fixture; changing it risks shared-state behaviour
+    "RUF059",   # unused unpacked variable in a test; the unpacking documents the tuple shape
+]
+
+[lint.per-file-ignores]
+# BLE001 (blind except): each guard's last-resort handler catches every error on purpose, since a crash exits 1,
+# which Claude Code takes as allow; the guards turn it into a refusal (fail closed). TRY004: a hook input that is no
+# JSON object raises ValueError, which that handler refuses whatever its type.
+".claude/hooks/git_guard.py" = ["BLE001", "TRY004"]
+".claude/hooks/notes_guard.py" = ["BLE001", "TRY004"]

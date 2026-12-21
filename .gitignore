@@ -1,5 +1,7 @@
 node_modules/
 .claude/worktrees/
+# Written by python when it imports the guards or their tests (tests/guards) outside npm test's -B.
+__pycache__/
 # Written by Claude Code when it loads the plugin (claude plugin test, a session with --plugin-dir).
 plugin/tsconfig.json
 plugin/.claude-plugin/types/

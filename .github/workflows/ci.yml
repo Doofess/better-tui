@@ -13,7 +13,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest]
+        os: [ubuntu-latest, windows-latest, macos-latest]
     runs-on: ${{ matrix.os }}
     env:
       # The plugin's minimum (`engines` in plugin/.claude-plugin/plugin.json), raised together with it, so each run
@@ -29,8 +29,9 @@ jobs:
           node-version: "26.15.1"
           cache: npm
 
-      - name: Install Claude Code (Linux)
-        if: runner.os == 'Linux'
+      # The same official installer on Linux and macOS.
+      - name: Install Claude Code (Linux and macOS)
+        if: runner.os != 'Windows'
         run: |
           curl -fsSL https://claude.ai/install.sh | bash -s "$CLAUDE_CODE_VERSION"
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"

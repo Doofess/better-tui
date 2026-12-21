@@ -134,14 +134,14 @@ The [manual](docs/manual.md) describes each piece in full. The [glossary](GLOSSA
 
 ## Develop
 
-You need Node, git and Claude Code 2.1.353 or later. From a clone:
+You need Node, git and Claude Code 2.1.353 or later, and Python for the guards' tests. From a clone:
 
 ```
 npm ci
 npm test
 ```
 
-`npm ci` installs the pinned tools (Biome among them). `npm test` runs the plugin's own suite (`claude plugin test plugin`), then the checks in `tests/` (no literal Nerd Font glyph in the plugin's source or tests, the minimum Claude Code version in the plugin's manifest, none on the marketplace entry and CI pinned at it, the DevOps manifest against its schema, the live check's scripts), then Biome's lint of the plugin and the live check's Node scripts. Where claude-setup's lead plugin is installed, the run first takes that PC's machine-wide lock, waiting its turn. The live check's tests run only on Windows with Windows Terminal, and skip in CI, but for its plugin's contract and its contrast measure, which run everywhere. CI runs the same on Ubuntu and Windows, then validates the plugin, the marketplace and the project plugin:
+`npm ci` installs the pinned tools (Biome among them). `npm test` runs the plugin's own suite (`claude plugin test plugin`), then the checks in `tests/` (no literal Nerd Font glyph in the plugin's source or tests, the minimum Claude Code version in the plugin's manifest, none on the marketplace entry and CI pinned at it, the DevOps manifest against its schema, the roster's agent files and the lead's settings, the live check's scripts), then the guards' Python tests (`tests/guards`, skipped with a line saying so where no python is on PATH, but never in CI), then Biome's lint of the plugin and the live check's Node scripts. Where claude-setup's lead plugin is installed, the run first takes that PC's machine-wide lock, waiting its turn. The live check's tests run only on Windows with Windows Terminal, and skip in CI, but for its plugin's contract and its contrast measure, which run everywhere. CI runs the same on Ubuntu, Windows and macOS, then validates the plugin, the marketplace and the project plugin:
 
 ```
 claude plugin validate --strict plugin
