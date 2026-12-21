@@ -181,7 +181,7 @@ def main():
     code, text = check(path, root)
     if code:
         # Why UTF-8: Claude Code reads a hook's stderr as UTF-8, and python -I -S opens it in the code page (cp1252 on
-        # a GitHub runner), which cannot write Biome's '×' at all.
+        # a GitHub runner), which writes Biome's '×' as the lone byte 0xd7 and cannot write '●' or Hebrew at all.
         sys.stderr.reconfigure(encoding="utf-8", errors="replace")
         print(text, file=sys.stderr)
     return code

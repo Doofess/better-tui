@@ -205,7 +205,7 @@ A roster agent that checks work rather than writing it: a live check of the plug
 The roster agent that brings finished tickets into the integration branch, working in its integration worktree.
 
 **Guard**:
-A check on a roster agent's tool calls that refuses what its role must not do, says why, and refuses whenever it cannot run; it catches honest mistakes, not a command written to slip past it.
+A check on a roster agent's tool calls that refuses what its role must not do, says why, and refuses whenever it cannot run; it catches honest mistakes, not a command written to slip past it. The edit check sits beside the guards but only advises: it hands back findings on an edit and never refuses one.
 _Avoid_: hook (what it runs as), gate (the merge check)
 
 **DevOps manifest**:
