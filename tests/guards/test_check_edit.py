@@ -15,12 +15,23 @@ from support import (
     HAS_PS,
     HAS_RUFF,
     ROOT,
+    WINDOWS,
     git,
     run_hook,
     set_up_temp,
     tear_down_temp,
     write,
 )
+
+
+def short_path(path):
+    """The 8.3 short spelling Windows gives `path`, or None where it gives none."""
+    import ctypes  # Windows only, as the one caller
+
+    buf = ctypes.create_unicode_buffer(1024)
+    if not ctypes.windll.kernel32.GetShortPathNameW(path, buf, len(buf)) or buf.value.lower() == path.lower():
+        return None
+    return buf.value
 
 
 def setUpModule():
@@ -109,6 +120,41 @@ class CheckEditTest(unittest.TestCase):
     def test_a_live_check_script_lint_error_comes_back(self):
         code, err = self.edit_with_biome(".claude/plugin/skills/live-check/bad.mjs", "debugger;\n")
         self.assertEqual(code, 2)
+        self.assertIn("noDebugger", err)
+
+    def edit_through(self, view, name, text):
+        """An edit of `name` in this test's repo, the hook handed its path through `view`, another spelling of the
+        repo's folder; Biome borrowed and biome.json copied as in edit_with_biome."""
+        write(self.tmp, name, text)
+        shutil.copy(os.path.join(ROOT, "biome.json"), self.tmp)
+        payload = {"tool_input": {"file_path": os.path.join(view, name)}, "cwd": view}
+        with mock.patch.dict(os.environ, {"CLAUDE_PROJECT_DIR": ROOT}):
+            return run_hook(CHECK_EDIT, payload)
+
+    # Doofess/better-tui#5's CI on 9c53468: git names the repo by its real path, the edited file came by another
+    # spelling, and Biome ignored the file as outside its project ("No files were processed").
+    @unittest.skipUnless(HAS_BIOME and WINDOWS, "needs node, Biome and Windows")
+    def test_a_file_reached_through_a_short_name_is_linted(self):
+        # A GitHub Windows runner's temp folder is C:\Users\RUNNER~1\...
+        short = short_path(self.tmp)
+        if not short:
+            self.skipTest("this volume gives the temp folder no 8.3 short name")
+        code, err = self.edit_through(short, "plugin/hooks/bad.ts", "debugger;\n")
+        self.assertEqual(code, 2, err)
+        self.assertIn("noDebugger", err)
+
+    @unittest.skipUnless(HAS_BIOME, "needs node and Biome")
+    def test_a_file_reached_through_a_link_is_linted(self):
+        # macOS's temp folder is under /var, a link to /private/var.
+        links = tempfile.mkdtemp(prefix="links ")
+        self.addCleanup(shutil.rmtree, links, True)
+        view = os.path.join(links, "repo")
+        try:
+            os.symlink(self.tmp, view, target_is_directory=True)
+        except OSError as e:  # Windows without the symlink privilege
+            self.skipTest("cannot make a symlink here: %s" % e)
+        code, err = self.edit_through(view, "plugin/hooks/bad.ts", "debugger;\n")
+        self.assertEqual(code, 2, err)
         self.assertIn("noDebugger", err)
 
     @unittest.skipUnless(HAS_BIOME, "needs node and Biome")

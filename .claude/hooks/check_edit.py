@@ -115,6 +115,13 @@ def glob_pattern(glob):
     return re.compile("".join(out) + r"\Z", re.IGNORECASE if os.name == "nt" else 0)
 
 
+def relative(path, root):
+    """The path from the repo root, with / separators, both resolved first.
+    Why realpath: git prints the root with links and short names resolved (/private/var on macOS, a full name for an
+    8.3 one on Windows), while the path comes as the tool spelled it."""
+    return os.path.relpath(os.path.realpath(path), os.path.realpath(root)).replace(os.sep, "/")
+
+
 def biome_lints(path, root):
     """Whether Biome lints this file: what the repo's biome.json files.includes names and no ! pattern drops.
     Why read at run time: a copy of the list here drifted from biome.json (Doofess/better-tui#5 review finding 4)."""
@@ -123,9 +130,7 @@ def biome_lints(path, root):
             includes = json.load(f)["files"]["includes"]
     except (OSError, ValueError, KeyError, TypeError):
         return False
-    # Why realpath: git prints the root with links and short names resolved (/private/var on macOS, a full name for
-    # an 8.3 one on Windows), while the path comes as the tool spelled it.
-    rel = os.path.relpath(os.path.realpath(path), os.path.realpath(root)).replace(os.sep, "/")
+    rel = relative(path, root)
     if rel.startswith("../"):
         return False
     globs = [g for g in includes if isinstance(g, str)]
@@ -139,8 +144,11 @@ def check_biome(path, root):
     biome = find_biome(root)
     if not node or not biome:
         return 0, ""
-    # Errors only (what makes the exit code), one line each, so the line cap keeps them.
-    p = run([node, biome, "lint", "--diagnostic-level=error", "--reporter=concise", path], cwd=root)
+    # Errors only (what makes the exit code), one line each, so the line cap keeps them. Why relative, from the
+    # resolved root: Biome ignores a path spelled otherwise than its project folder (an 8.3 name, a link) as outside
+    # files.includes (Doofess/better-tui#5's CI on Windows and macOS).
+    p = run([node, biome, "lint", "--diagnostic-level=error", "--reporter=concise", relative(path, root)],
+            cwd=os.path.realpath(root))
     if p and p.returncode != 0 and (p.stdout.strip() or p.stderr.strip()):
         text = p.stdout + p.stderr
         # Keep the findings and drop Biome's own summary lines; if no line names a rule, keep it all.
