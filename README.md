@@ -130,7 +130,7 @@ On macOS or Linux, or in any terminal the mod cannot read, set `TERMINAL_BACKGRO
 
 ## More
 
-The repository's [docs](docs/) describe each piece in full.
+The [manual](docs/manual.md) describes each piece in full. The [glossary](GLOSSARY.md) names the parts, and the [decisions](docs/adr/) say why they are as they are.
 
 ## Develop
 
