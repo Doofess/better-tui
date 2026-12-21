@@ -1,0 +1,391 @@
+// capture.ps1 end to end without a real demo: tests/fixtures/live-check/stand-in.ps1 stands in for Start-Process (a
+// small off-screen window titled as the demo's would be, and the engine's hooks where a test asks) and Start-Sleep. Each
+// capture runs with a config folder, a temp folder and a machine-wide lock file of the test's own, and a stand-in
+// claude on PATH, so no test reads or writes the PC's own; one that edits Terminal's settings gets a stand-in Terminal.
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { delimiter, join, resolve } from "node:path";
+import { describe, test } from "node:test";
+import { LIVE_CHECK, ROOT, SKIP, tempFolder } from "./live-check.mjs";
+
+const CAPTURE = join(LIVE_CHECK, "capture.ps1");
+const STAND_IN = join(ROOT, "tests", "fixtures", "live-check", "stand-in.ps1");
+const PC_LOCK = join(homedir(), ".claude", "claude-setup-plugins", "lead", "scripts", "machine_lock.py");
+const TOP_USAGE = "Usage: claude [options] [command] [prompt]";
+const TEMPORARY = /livecheck-[0-9a-f]{32}/;
+
+/** An argument as PowerShell reads it: a parameter's name as it is, anything else single-quoted. */
+const ps = (a) => (/^-[A-Za-z]+$/.test(a) ? a : `'${a.replaceAll("'", "''")}'`);
+
+/** A PATH whose first folder holds a stand-in claude.cmd: capture.ps1 asks it whether a one-word -Prompt is one. */
+function fakeClaudePath(t, path = process.env.PATH) {
+  const bin = join(tempFolder(t, "fake claude "), "bin");
+  mkdirSync(bin);
+  writeFileSync(join(bin, "claude.cmd"), `@echo off\r\necho ${TOP_USAGE}\r\n`);
+  return bin + delimiter + path;
+}
+
+/** Run a capture with `args`; its exit code, output, PNG path, settings file and temp folder. */
+function capture(t, args, { window = true, env = {} } = {}) {
+  const folder = tempFolder(t, "capture test ");
+  const png = join(folder, "a.png");
+  const config = tempFolder(t, "capture config ");
+  const temp = tempFolder(t, "capture temp ");
+  const wait = args.includes("-Wait") ? "" : "-Wait 2 ";
+  const command = `. '${STAND_IN}'; & '${CAPTURE}' -Out '${png}' ${wait}${args.map(ps).join(" ")}; exit $LASTEXITCODE`;
+  const full = {
+    ...process.env,
+    QUIET_WINDOW: window ? "1" : "",
+    CLAUDE_CONFIG_DIR: config,
+    LEAD_MACHINE_LOCK: join(config, "machine.lock"),
+    TEMP: temp,
+    TMP: temp,
+    PATH: fakeClaudePath(t),
+    ...env,
+  };
+  // Why: `npm test` runs under the machine-wide lock, whose mark would let a capture's lock go straight on.
+  delete full.LEAD_MACHINE_LOCK_HELD;
+  assert.notEqual(resolve(full.LEAD_MACHINE_LOCK).toLowerCase(), "", "a capture test takes a lock file of its own");
+  const p = spawnSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", command], {
+    env: full,
+    encoding: "utf8",
+    timeout: 400000,
+    windowsHide: true,
+  });
+  const out = `${p.stdout}${p.stderr}`;
+  const token = /livecheck-([0-9a-f]{32})/.exec(out)?.[1];
+  return { code: p.status, out, png, settings: token ? join(temp, `livecheck-${token}.json`) : "", temp };
+}
+
+const started = (out) => /^started: (.*)$/m.exec(out)?.[1] ?? "";
+
+/** A -Keep capture's settings file, kept, read; the line wt was started with; and the output. */
+function kept(t, args, opts) {
+  const run = capture(t, [...args, "-Keep"], { window: false, ...opts });
+  assert.ok(run.settings && existsSync(run.settings), run.out);
+  return { cfg: JSON.parse(readFileSync(run.settings, "utf8")), line: started(run.out), out: run.out };
+}
+
+/** Refused before the demo's settings file, so before any window, with `name` in the message. */
+function assertRefused(t, args, name, opts) {
+  const { code, out } = capture(t, args, { window: false, ...opts });
+  assert.equal(code, 1, `${JSON.stringify(args)}\n${out}`);
+  assert.match(out, /refused/, JSON.stringify(args));
+  if (name) assert.ok(out.includes(name), `${JSON.stringify(args)}: no ${name} in\n${out}`);
+  assert.doesNotMatch(out, /livecheck-[0-9a-f]{32}\.json/, JSON.stringify(args));
+  assert.ok(!out.includes("started:"), JSON.stringify(args));
+}
+
+/** A checkout of the repository in a temp folder, holding only its plugin's manifest (and `themes`, slug to JSON). */
+function checkout(t, themes = {}) {
+  const root = tempFolder(t, "checkout ");
+  mkdirSync(join(root, "plugin", ".claude-plugin"), { recursive: true });
+  writeFileSync(join(root, "plugin", ".claude-plugin", "plugin.json"), JSON.stringify({ name: "better-tui" }));
+  for (const [slug, body] of Object.entries(themes)) {
+    mkdirSync(join(root, "plugin", "themes"), { recursive: true });
+    writeFileSync(join(root, "plugin", "themes", `${slug}.json`), body);
+  }
+  return root;
+}
+
+const slashes = (p) => p.replaceAll("\\", "/");
+
+describe("capture.ps1, a demo window's screenshot", { skip: SKIP }, () => {
+  test("a saved PNG exits 0 and cleans up, though the demo had exited", (t) => {
+    const { code, out, png, settings } = capture(t, []);
+    assert.equal(code, 0, out);
+    assert.ok(out.includes(`saved ${png}`), out);
+    assert.ok(existsSync(png));
+    assert.match(out, /no demo running/);
+    assert.match(out, /closed its window, LIVECHK/);
+    assert.ok(!existsSync(settings));
+    assert.match(out, / --permission-mode bypassPermissions /); // no prompt, no turn
+    assert.match(out, / --no-chrome /);
+  });
+
+  test("every demo loads the plugin/ of its checkout, by default the one holding the script, and starts there", (t) => {
+    let { cfg, line, out } = kept(t, []);
+    assert.equal(cfg.env.CLAUDE_CODE_PLUGIN_DIRS, `${slashes(ROOT)}/plugin`, out);
+    assert.ok(line.includes(` -d ${ROOT.includes(" ") ? `"${ROOT}"` : ROOT} `), line);
+    const other = checkout(t);
+    ({ cfg, line, out } = kept(t, ["-Checkout", other]));
+    assert.equal(cfg.env.CLAUDE_CODE_PLUGIN_DIRS, `${slashes(other)}/plugin`, out);
+    assert.ok(line.includes(`-d "${other}"`) || line.includes(`-d ${other} `), line);
+  });
+
+  test("a checkout with no plugin manifest is refused before a window starts", (t) => {
+    const empty = tempFolder(t, "no checkout ");
+    assertRefused(t, ["-Checkout", empty], "plugin\\.claude-plugin\\plugin.json");
+    assertRefused(t, ["-Checkout", join(empty, "missing")], "-Checkout");
+  });
+
+  test("a demo never registers with Remote Control", (t) => {
+    assert.equal(kept(t, []).cfg.remoteControlAtStartup, false);
+  });
+
+  test("a prompted demo runs in dontAsk, is told it is a demo and keeps its prompt last", (t) => {
+    const { code, out } = capture(t, ["-Prompt", "hello there"], { window: false });
+    assert.equal(code, 1, out); // no window
+    assert.match(out, / --permission-mode dontAsk /);
+    assert.match(out, / --disallowedTools Agent --append-system-prompt /);
+    assert.match(started(out), /screenshot demo.*"hello there"$/);
+    for (const mode of ["bypassPermissions", "plan", "acceptEdits", "default", "auto"]) {
+      assertRefused(t, ["-Prompt", "hello", "-Mode", mode], "dontAsk");
+    }
+    assert.match(capture(t, ["-Mode", "plan"], { window: false }).out, / --permission-mode plan /);
+  });
+
+  test("an agent demo starts that agent and runs as a prompted one", (t) => {
+    const { out } = capture(t, ["-Agent", "researcher"], { window: false });
+    assert.match(out, / --permission-mode dontAsk .* --agent researcher /);
+  });
+
+  test("what a capture takes is checked before a window starts", (t) => {
+    for (const [args, name] of [
+      [["-Prompt", "!dir"], "starts with !"],
+      [["-Prompt", "&x"], "starts with !"],
+      [["-Prompt", "#x"], "starts with !"],
+      [["-Prompt", "-x"], "starts with !"],
+      [["-Prompt", "a\tb"], "control character"],
+      [["-Prompt", "/theme"], "/context"],
+      [["-Prompt", "hi", "-Then", "x\\"], "ends in \\"],
+      [["-Then", "x"], "-Then is typed once the first turn ends"],
+      [["-Agent", "a", "-Prompt", "hi", "-Then", "x"], "Drop -Prompt, or -Agent"],
+      [["-Project", "lc one"], "-Project takes a subfolder name"],
+      [["-Project", "lc"], "-Project needs -Lead"],
+      [["-Lead", "Better-TUI", "-Project", "lc"], "-Project needs -Lead"],
+      [["-Lead", "better-tui-bootstrap"], "pass -Project"],
+      [["-Prompt", "hi", "-Tools"], "pass -Project"],
+      [["-Tools", "-Lead", "x", "-Project", "lc"], "-Tools gives a turn its tools"],
+      [["-Prompt", "hi", "-Shell"], "pass -Tools with it"],
+      [["-Prompt", "hi", "-ForegroundAgents"], "pass -Tools with it"],
+      [["-Background", "white"], "-Background takes a colour"],
+      [["-Theme", "my theme"], "-Theme takes"],
+      [["-NoColor", "-Theme", "dark"], "-NoColor or -Theme"],
+      [["-Theme", "custom:better-tui:nope"], "loads no nope.json"],
+      [["-Theme", "custom:other:x"], "is named 'other'"],
+      [["-Frames", "31"], "1 to 30 frames"],
+      [["-Frames", "2", "-Interval", "20"], "50 to 2000"],
+      [["-Interval", "300"], "pass -Frames 2"],
+      [["-Frames", "2", "-BurstAfter", "5"], "-BurstAfter starts a burst"],
+      [["-Flags", "dangerously-skip-permissions"], "every tool call unasked"],
+      [["-Flags", "plugin-dir"], "-Checkout"],
+      [["-Flags", "wat"], "not on the list of flags"],
+      [["-Prompt", "hi", "-Keys", "shift+tab"], "ctrl+o, escape, enter"],
+      [["-Keys", "ctrl+o"], "-Keys are pressed once the first turn ends"],
+      [["-Font", "Consolas", "-Profile", "x"], "-Font opens the demo"],
+      [["-Font", "Consolas", "-Keep"], "a -Keep demo would outlive it"],
+      [["-FontSize", "40"], "6 to 36 points"],
+    ]) {
+      assertRefused(t, args, name, { env: { FAKE_SCRATCH: "1" } });
+    }
+  });
+
+  test("a one-word prompt that names a subcommand is refused", (t) => {
+    const bin = join(tempFolder(t, "fake claude "), "bin");
+    mkdirSync(bin);
+    writeFileSync(join(bin, "claude.cmd"), "@echo off\r\necho Usage: claude update [options]\r\n");
+    assertRefused(t, ["-Prompt", "update"], "subcommand", { env: { PATH: bin + delimiter + process.env.PATH } });
+  });
+
+  test("a project demo starts in that subfolder of its lead's folder; a missing one is refused", (t) => {
+    const { line } = kept(t, ["-Lead", "better-tui-lead-485", "-Project", "lc-bar"], { env: { FAKE_SCRATCH: "1" } });
+    assert.ok(line.includes("-d C:\\dev\\livecheck-scratch\\better-tui-lead-485\\lc-bar "), line);
+    assertRefused(t, ["-Lead", "no-such-lead-485", "-Project", "lc-x"], "is missing");
+  });
+
+  test("a tool demo gets agents and file tools in its project folder alone, and its Reads a hold", (t) => {
+    const { cfg, line } = kept(t, ["-Tools", "-Lead", "better-tui-lead-485", "-Project", "lc", "-Prompt", "hi there"], {
+      env: { FAKE_SCRATCH: "1" },
+    });
+    const folder = "//c/dev/livecheck-scratch/better-tui-lead-485/lc/**";
+    assert.ok(line.includes(`--allowedTools Agent SendMessage TaskStop Read(${folder}) Edit(${folder}) --disallowedTools Bash PowerShell Monitor WebFetch WebSearch `), line);
+    const hold = cfg.hooks.PreToolUse[0];
+    assert.equal(hold.matcher, "Read");
+    assert.match(hold.hooks[0].command, /^node ".*\/hold\.mjs" ".*\.hold" ".*\.json"$/);
+    assert.ok(existsSync(/^node "([^"]+)"/.exec(hold.hooks[0].command)[1]), "the hook's script is there");
+  });
+
+  test("a shell demo runs its listed commands and one fetch, behind a gate that fails closed", (t) => {
+    const { cfg, line } = kept(t, ["-Tools", "-Shell", "-Lead", "better-tui-lead-485", "-Project", "lc", "-Prompt", "hi there"], {
+      env: { FAKE_SCRATCH: "1" },
+    });
+    assert.ok(line.includes('"Bash(python --version)"') && line.includes("WebFetch(domain:example.com)"), line);
+    assert.ok(line.includes("--disallowedTools Monitor WebSearch Skill "), line);
+    const gate = cfg.hooks.PreToolUse.find((e) => e.matcher === "Bash|PowerShell|WebFetch").hooks[0];
+    assert.equal(gate.onFailure, "block");
+    const [script, list] = [...gate.command.matchAll(/"([^"]+)"/g)].map((m) => m[1]);
+    assert.ok(script.endsWith("/shell-gate.mjs") && existsSync(script), gate.command);
+    assert.deepEqual(JSON.parse(readFileSync(list, "utf8")).WebFetch, ["https://example.com/"]);
+  });
+
+  test("the settings carry the bar's switches: no status line, background, theme, NO_COLOR, foreground agents", (t) => {
+    let { cfg, line } = kept(t, ["-NoStatusLine"]);
+    assert.deepEqual(cfg.statusLine, { type: "command", command: "" });
+    ({ cfg, line } = kept(t, ["-Background", "f6f5f3"]));
+    assert.equal(cfg.env.TERMINAL_BACKGROUND, "f6f5f3");
+    assert.ok(line.includes(' --colorScheme "One Half Light" '), line);
+    ({ cfg } = kept(t, ["-Theme", "custom:better-tui-light"]));
+    assert.equal(cfg.theme, "custom:better-tui-light");
+    let out;
+    ({ cfg, out } = kept(t, ["-NoColor"], { env: { NO_COLOR: "" } }));
+    assert.equal(cfg.env.NO_COLOR, "1");
+    assert.match(out, /demo NO_COLOR=\[1\]/);
+    ({ cfg, out } = kept(t, [], { env: { NO_COLOR: "1" } }));
+    assert.equal(cfg.env.NO_COLOR, undefined, "stripped without the switch");
+    assert.match(out, /demo NO_COLOR=\[\]/);
+    ({ cfg } = kept(t, ["-Tools", "-ForegroundAgents", "-Lead", "better-tui-lead-485", "-Project", "lc", "-Prompt", "hi you"], {
+      env: { FAKE_SCRATCH: "1" },
+    }));
+    assert.equal(cfg.env.CLAUDE_CODE_FORK_SUBAGENT, "0");
+  });
+
+  test("a plugin theme passes where the checkout's plugin or a probe plugin ships it", (t) => {
+    const withTheme = checkout(t, { dusk: '{"base":"dark"}' });
+    assert.equal(kept(t, ["-Checkout", withTheme, "-Theme", "custom:better-tui:dusk"]).cfg.theme, "custom:better-tui:dusk");
+    const probe = join(tempFolder(t, "probe "), "probe-mod");
+    mkdirSync(join(probe, "themes"), { recursive: true });
+    writeFileSync(join(probe, "themes", "x.json"), "{}");
+    const { cfg, line } = kept(t, ["-PluginDir", probe, "-Theme", "custom:probe-mod:x"]);
+    assert.ok(line.includes("--plugin-dir"), line);
+    assert.equal(cfg.theme, "custom:probe-mod:x");
+    assertRefused(t, ["-PluginDir", probe, "-Theme", "custom:probe-mod:y"], "loads no y.json");
+  });
+
+  test("the generated themes the demo writes are put back as they were", (t) => {
+    const config = tempFolder(t, "capture themes ");
+    const themes = join(config, "themes");
+    mkdirSync(themes);
+    const light = Buffer.from('\uFEFF{"name": "better-tui light"}\r\n');
+    writeFileSync(join(themes, "better-tui-light.json"), light);
+    writeFileSync(join(themes, "other.json"), "{}");
+    for (const window of [true, false]) {
+      const { out } = capture(t, ["-Theme", "custom:better-tui-light"], {
+        window,
+        env: { FAKE_THEME_DIR: themes, CLAUDE_CONFIG_DIR: config },
+      });
+      assert.deepEqual(readFileSync(join(themes, "better-tui-light.json")), light, out);
+      assert.deepEqual(readdirSync(themes).sort(), ["better-tui-light.json", "other.json"], out);
+      assert.match(out, /put back better-tui-light\.json/);
+      assert.match(out, /took out better-tui-dark\.json/);
+    }
+    const { out } = capture(t, []);
+    assert.doesNotMatch(out, /put back|took out/);
+  });
+
+  test("a burst saves its frames in order, then stops the demo", (t) => {
+    const { code, out, png } = capture(t, ["-Frames", "3", "-Interval", "100"], { env: { REAL_MS_SLEEP: "1" } });
+    assert.equal(code, 0, out);
+    const frames = [1, 2, 3].map((k) => png.replace(/\.png$/, `-0${k}.png`));
+    assert.ok(frames.every((f) => existsSync(f)), out);
+    assert.ok(!existsSync(png));
+    assert.deepEqual([...out.matchAll(/saved (\S+)/g)].map((m) => m[1]), frames.map((f) => f.split(" ")[0]));
+    assert.ok(out.indexOf("closed its window") > out.lastIndexOf("saved "), out);
+  });
+
+  test("no window exits 1 and still cleans up", (t) => {
+    const { code, out, settings } = capture(t, [], { window: false });
+    assert.equal(code, 1, out);
+    assert.match(out, /window not found/);
+    assert.ok(!existsSync(settings));
+  });
+
+  test("a kept demo gets its stop command by the script's absolute path", (t) => {
+    const { code, out, settings } = capture(t, ["-Keep"]);
+    assert.equal(code, 0, out);
+    const stop = join(LIVE_CHECK, "stop-demo.ps1");
+    assert.ok(out.includes(`kept: stop it with pwsh -NoProfile -File '${stop}' -Token livecheck-`), out);
+    assert.ok(existsSync(settings), "the kept demo's settings stay until its stop");
+  });
+
+  test("a second prompt is typed once the first turn's Stop hook ran, and captured after the second's", (t) => {
+    // The engine's part (FAKE_CLAUDE): a cmd.exe named claude.exe whose typed line runs stop.cmd, the Stop hook, then
+    // ends; turn-end.mjs notes each turn's end.
+    const folder = tempFolder(t, "fake engine ");
+    const fake = join(folder, "claude.exe");
+    writeFileSync(fake, readFileSync(join(process.env.SystemRoot, "System32", "cmd.exe")));
+    const transcript = join(folder, "transcript.jsonl");
+    writeFileSync(transcript, '{"type":"user"}\n');
+    writeFileSync(join(folder, "stop.json"), JSON.stringify({ hook_event_name: "Stop", transcript_path: transcript }));
+    const env = { FAKE_CLAUDE: fake, FAKE_STOP_INPUT: join(folder, "stop.json") };
+    const then = `call "${join(folder, "stop.cmd")}" & exit`;
+    const { code, out, settings } = capture(t, ["-Prompt", "hello there", "-Then", then, "-TurnWait", "90"], { env });
+    assert.equal(code, 0, out);
+    assert.match(out, /first turn ended[\s\S]*second turn ended: its Stop hook ran[\s\S]*saved /);
+    assert.ok(!existsSync(settings));
+    assert.deepEqual(readdirSync(join(settings, "..")).filter((f) => f.startsWith("livecheck-") && !f.endsWith(".owner")), []);
+  });
+});
+
+describe("capture.ps1 in a temporary Terminal profile", { skip: SKIP }, () => {
+  const SETTINGS = `{
+    // a comment Terminal keeps
+    "defaultProfile": "{61c54bbd-c2c6-5271-96e7-009a87ff44bf}",
+    "profiles": {
+        "defaults": { "font": { "face": "JetBrainsMono Nerd Font" } },
+        "list": [
+            { "guid": "{61c54bbd-c2c6-5271-96e7-009a87ff44bf}", "name": "Windows PowerShell", },
+            /* the check's own */
+            { "guid": "{0d5ae3b4-4f0c-4b6e-9a51-3c8f2b7e1a90}", "name": "LiveCheck Plain", "font": { "face": "Consolas" } },
+        ],
+    },
+    "schemes": [
+        // a scheme of the user's own
+        { "name": "Mine", "background": "#101010", },
+    ],
+}`;
+
+  /** A stand-in Terminal: an unpackaged build (wt.exe beside WindowsTerminal.exe) first on PATH, every folder holding
+   * this PC's own wt.exe left out, and its settings file under a stand-in LOCALAPPDATA. */
+  function terminal(t, text = SETTINGS) {
+    const local = tempFolder(t, "capture local ");
+    const bin = join(local, "bin");
+    mkdirSync(bin);
+    writeFileSync(join(bin, "wt.exe"), "");
+    writeFileSync(join(bin, "WindowsTerminal.exe"), "");
+    const file = join(local, "Microsoft", "Windows Terminal", "settings.json");
+    mkdirSync(join(file, ".."), { recursive: true });
+    writeFileSync(file, text);
+    const path = process.env.PATH.split(delimiter).filter((p) => p && !existsSync(join(p, "wt.exe")));
+    return { file, env: { LOCALAPPDATA: local, PATH: fakeClaudePath(t, [bin, ...path].join(delimiter)) } };
+  }
+
+  /** Terminal's settings text as objects: without its comments and trailing commas. */
+  const jsonc = (text) =>
+    JSON.parse(text.replace(/^\uFEFF/, "").replace(/\/\/[^\n]*|\/\*[\s\S]*?\*\//g, "").replace(/,(\s*[}\]])/g, "$1"));
+
+  test("a font opens the demo in a temporary profile of that face, taken out byte for byte", { skip: !existsSync(PC_LOCK) && "no installed lead plugin lock" }, (t) => {
+    for (const text of [SETTINGS, SETTINGS.replaceAll("\n", "\r\n"), `\uFEFF${SETTINGS}`]) {
+      const { file, env } = terminal(t, text);
+      const before = readFileSync(file);
+      const run = capture(t, ["-Font", "Consolas", "-NoStatusLine"], { env: { ...env, FAKE_WT_SETTINGS: file, FAKE_WT_TAB: "asked" } });
+      assert.equal(run.code, 0, run.out);
+      const seen = jsonc(readFileSync(`${file}.seen`, "utf8"));
+      const added = seen.profiles.list.filter((p) => TEMPORARY.test(p.name ?? ""));
+      assert.equal(added.length, 1, run.out);
+      assert.deepEqual(added[0].font, { face: "Consolas" });
+      assert.ok(started(run.out).includes(` --profile ${added[0].guid} claude.exe `), run.out);
+      assert.match(run.out, /the demo tab is in Terminal profile \{[0-9a-f-]{36}\}, as asked/);
+      assert.match(run.out, /took temporary profile livecheck-[0-9a-f]{32} \(\{[0-9a-f-]{36}\}\) out of /);
+      assert.deepEqual(readFileSync(file), before, "comments, line ends and BOM included");
+    }
+  });
+
+  test("a capture holds the machine-wide lock only while it edits Terminal's settings", { skip: !existsSync(PC_LOCK) && "no installed lead plugin lock" }, (t) => {
+    const { file, env } = terminal(t);
+    const run = capture(t, ["-Font", "Consolas"], { env: { ...env, FAKE_WT_SETTINGS: file, FAKE_WT_TAB: "asked", FAKE_LOCK_PROBE: PC_LOCK } });
+    assert.equal(run.code, 0, run.out);
+    assert.match(run.out, /taking this PC's machine-wide lock first/);
+    assert.match(run.out, /lock during the demo: free/);
+  });
+
+  test("a tab that reports another profile fails the capture, and no picture is taken", { skip: !existsSync(PC_LOCK) && "no installed lead plugin lock" }, (t) => {
+    const { file, env } = terminal(t);
+    const run = capture(t, ["-Font", "Consolas"], { env: { ...env, FAKE_WT_SETTINGS: file, FAKE_WT_TAB: "{00000000-0000-0000-0000-000000000000}" } });
+    assert.equal(run.code, 1, run.out);
+    assert.match(run.out, /capture failed: the demo tab reported Terminal profile/);
+    assert.ok(!existsSync(run.png));
+  });
+});

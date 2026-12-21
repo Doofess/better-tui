@@ -75,6 +75,62 @@ does = "At session start, when the drawn theme's kind (dark or light; a custom t
 needs = ["feature:session-cards-terminal-background"]
 decided = "Doofess/claude-setup#409 (the owner's Q1–Q31 of 2026-12-18 and 2026-12-19, wiki claude-setup/2026-12-18-better-tui-bundled-font.md), Doofess/claude-setup#415"
 
+[feature.dev-live-check-capture]
+name = "dev:live-check demo capture"
+status = "shipped"
+area = "mod-dev"
+does = "The dev:live-check skill of the project plugin `dev` (.claude/plugin, named dev, loaded only for development in this repository, never shipped in plugin/) starts a demo claude.exe in its own Windows Terminal window loading the plugin/ of the checkout or worktree -Checkout names (by default the one holding the script; env CLAUDE_CODE_PLUGIN_DIRS in the demo's own settings file, so it replaces an installed better-tui in that demo alone), and captures it with PrintWindow, never a screen grab and never bringing a window to the front, at a width (-Columns, -Rows), on a background (-Background, the nearest bundled Terminal scheme or the capture's own #d0d0d0 one), in a theme (-Theme, a plugin's custom:<plugin>:<slug> only where a folder the demo loads ships it) or under NO_COLOR (-NoColor), with no status line command (-NoStatusLine), in a font that is no Nerd Font (-Font) or a size (-FontSize) through a temporary Terminal profile taken out byte for byte, as a burst of animation frames (-Frames), after a prompt, an agent's start, a second prompt or named keys (-Prompt, -Agent, -Then, -Keys; turns waited on by the demo's turn-end hook). A turn runs only in dontAsk with --no-chrome and Remote Control off. It saves the generated themes (themes/better-tui-*.json in the config folder) before the demo and puts each back after, however the capture ends. Its two edits of Terminal's settings run under the installed lead plugin's machine-wide lock (~/.claude/claude-setup-plugins/lead/scripts/machine_lock.py). Extracted (Doofess/claude-setup#485) from Doofess/claude-setup's setup:live-check at 025b929 with only what the mod's checks use: no -Launcher (lead or designer), web pages or installer parts, and its Python helpers rewritten in Node (turn-end.mjs, hold.mjs, shell-gate.mjs, profile-id.mjs, lock-hold.mjs); capture.ps1, stop-demo.ps1 and type-prompt.ps1 stay PowerShell, as they drive Windows Terminal and the demo's console through Win32. Its tests (tests/live-check-*.test.mjs, under npm test) skip where there is no Windows Terminal, CI among them."
+needs = ["Windows Terminal (wt on PATH)", "Windows PowerShell 5.1 and pwsh", "node on PATH", "the installed lead plugin's machine-wide lock and python on PATH to run it, for a capture that edits Terminal's settings", "C:\\dev\\livecheck-scratch trusted once, for a demo with a project folder"]
+decided = "Doofess/claude-setup#480, Doofess/claude-setup#485; its behaviour from Doofess/claude-setup's #45, #113, #223, #226, #317, #320, #351, #361, #364, #375, #430, #431, #440, #447, #448"
+
+[feature.dev-live-check-contrast]
+name = "dev:live-check contrast measure"
+status = "shipped"
+area = "mod-dev"
+does = "contrast.mjs measures a capture's every text row against the window's background (rated against a third colour where given, the -Background the mod worked its colours out for) and exits 1 when a row is under 4.5:1, 2 when the PNG cannot be measured: the one measure of the mod's 4.5:1 rule. A Node port of Doofess/claude-setup's contrast.py (Doofess/claude-setup#485), printing the same lines on the docs pictures."
+needs = ["feature:dev-live-check-capture", "node on PATH"]
+decided = "Doofess/claude-setup#485; Doofess/claude-setup#353, Doofess/claude-setup#357"
+
+[feature.dev-live-check-engine-search]
+name = "dev:live-check engine search"
+status = "shipped"
+area = "mod-dev"
+does = "engine.mjs prints the running claude's version, its binary and the matching claude-code.d.ts (the mod API's types), searches the binary for a pattern (--pattern) and prints the types (--types); the skill keeps the engine surfaces a mod cannot change, so a check reads them before telling the owner a surface cannot be replaced. A Node port of Doofess/claude-setup's engine.ps1 (Doofess/claude-setup#485)."
+needs = ["node on PATH", "claude on PATH"]
+decided = "Doofess/claude-setup#485; Doofess/claude-setup#45, Doofess/claude-setup#75"
+
+[feature.dev-live-check-mod-reload]
+name = "dev:live-check mod reload"
+status = "shipped"
+area = "mod-dev"
+does = "The skill says how to check a change to the mod in a running session without a restart: copy the checkout's plugin/.claude-plugin, hooks and types into ~/.claude/dev-mods/<session id>/better-tui/, where the engine loads it at turn end and reloads it on each save, then delete the copy."
+needs = ["the engine's dev-mods folder (the plugin-authoring skill's)"]
+decided = "Doofess/claude-setup#485; Doofess/claude-setup#45"
+
+[feature.dev-live-check-scratch-folder]
+name = "dev:live-check scratch folder"
+status = "shipped"
+area = "mod-dev"
+does = "A demo that needs a project folder runs in a subfolder of its lead's own folder, C:\\dev\\livecheck-scratch\\<lead name>, inside the one folder the owner trusts once for live checks; empty-scratch.mjs empties only a lead's folder given written out (or with --remove removes it), refuses any other path and never follows a link out of it. A Node port of Doofess/claude-setup's empty_scratch.py (Doofess/claude-setup#485)."
+needs = ["feature:dev-live-check-capture"]
+decided = "Doofess/claude-setup#485; Doofess/claude-setup#224, Doofess/claude-setup#226, Doofess/claude-setup#361, Doofess/claude-setup#375"
+
+[feature.dev-live-check-stop-demo]
+name = "dev:live-check stop of a kept demo"
+status = "shipped"
+area = "mod-dev"
+does = "stop-demo.ps1 stops only the claude.exe whose command line carries livecheck-<token>.json, the token written out, then closes its window and removes its settings file and markers; it never stops Windows Terminal, OpenConsole, conhost or a parent, and refuses a partial token. The skill's rule: stop only processes you started, by their PID, and a kept demo only through this script with its literal token; never claude.exe, WindowsTerminal.exe, OpenConsole or conhost, and no port killer."
+needs = ["feature:dev-live-check-capture"]
+decided = "Doofess/claude-setup#485; Doofess/claude-setup#75, Doofess/claude-setup#113, Doofess/claude-setup#286"
+
+[feature.dev-live-check-tool-demos]
+name = "dev:live-check tool demos"
+status = "shipped"
+area = "mod-dev"
+does = "-Tools gives a demo's turn Agent, SendMessage, TaskStop and Read and Edit of its project folder alone, and holds an agent's row at a Read of livecheck-hold.txt (hold.mjs); -Shell adds four listed python commands in Bash and PowerShell and one WebFetch of https://example.com/, behind shell-gate.mjs, which fails closed; -ForegroundAgents turns fork mode off for a finished foreground agent row. They picture the mod's tool, shell, fetch and agent rows."
+needs = ["feature:dev-live-check-capture", "feature:dev-live-check-scratch-folder", "python on PATH, for a -Shell demo's commands"]
+decided = "Doofess/claude-setup#485; Doofess/claude-setup#236, Doofess/claude-setup#411, Doofess/claude-setup#430"
+
 [feature.session-cards-agent-colours]
 name = "Session cards agent colours"
 status = "shipped"

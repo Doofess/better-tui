@@ -1,0 +1,6 @@
+{
+  "name": "dev",
+  "version": "0.1.0",
+  "description": "This repository's own development tools: dev:live-check screenshots better-tui in a real Claude Code window and measures its contrast.",
+  "author": { "name": "Doofess" }
+}
