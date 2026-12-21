@@ -3,7 +3,8 @@
   "files": {
     "includes": [
       "plugin/**/*.ts",
-      "plugin/**/*.tsx"
+      "plugin/**/*.tsx",
+      ".claude/plugin/**/*.mjs"
     ]
   },
   "formatter": {

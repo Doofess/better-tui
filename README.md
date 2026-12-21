@@ -141,14 +141,19 @@ npm ci
 npm test
 ```
 
-`npm ci` installs the pinned tools (Biome among them). `npm test` runs the plugin's own suite (`claude plugin test plugin`), then the checks in `tests/` (no literal Nerd Font glyph in the plugin's source or tests, the minimum Claude Code version in the plugin's manifest, none on the marketplace entry and CI pinned at it, the DevOps manifest against its schema), then Biome's lint of the plugin. Where claude-setup's lead plugin is installed, the run first takes that PC's machine-wide lock, waiting its turn. CI runs the same on Ubuntu and Windows, then validates the plugin and the marketplace:
+`npm ci` installs the pinned tools (Biome among them). `npm test` runs the plugin's own suite (`claude plugin test plugin`), then the checks in `tests/` (no literal Nerd Font glyph in the plugin's source or tests, the minimum Claude Code version in the plugin's manifest, none on the marketplace entry and CI pinned at it, the DevOps manifest against its schema, the live check's scripts), then Biome's lint of the plugin and the live check's Node scripts. Where claude-setup's lead plugin is installed, the run first takes that PC's machine-wide lock, waiting its turn. The live check's tests run only on Windows with Windows Terminal, and skip in CI, but for its plugin's contract and its contrast measure, which run everywhere. CI runs the same on Ubuntu and Windows, then validates the plugin, the marketplace and the project plugin:
 
 ```
 claude plugin validate --strict plugin
 claude plugin validate --strict .
+claude plugin validate --strict .claude/plugin
 ```
 
 The plugin's one warning, no icon, does not fail it.
+
+### The live check
+
+The project plugin `dev` in `.claude/plugin/` is for development here and is never shipped. Its skill `dev:live-check` screenshots the bar and the cards from a checkout's `plugin/` in a real Claude Code window, measures their contrast, and searches the engine; load it with `claude --plugin-dir .claude/plugin`. It runs on Windows with Windows Terminal, Node and PowerShell; a capture that edits Terminal's settings (a font, a font size, a background) also needs claude-setup's lead plugin installed, for its machine-wide lock, and python to run it.
 
 ## Licence
 

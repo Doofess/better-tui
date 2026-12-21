@@ -57,3 +57,6 @@ jobs:
 
       - name: Validate the marketplace
         run: claude plugin validate --strict .
+
+      - name: Validate the project plugin
+        run: claude plugin validate --strict .claude/plugin
