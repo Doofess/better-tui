@@ -1,7 +1,7 @@
 import { expect, mock, test, type TestBody } from 'claude-code/testing'
 
 import { effortColour, effortLetters, fmtElapsed, fmtTokens, modelColour, palette, REFERENCE } from '../hooks/register'
-import { ICONS } from './engine'
+import { faked, ICONS } from './engine'
 
 type On = Parameters<TestBody>[1]
 
@@ -1023,14 +1023,15 @@ const definition = (name: string, colour?: string) =>
  */
 const files = (on: On, tree: Record<string, string | Error>) => {
   const reads: string[] = []
-  const at = (path: string) => path.replace(/\\/g, '/')
+  const at = faked
   on('session.root', () => ({ value: ROOT }))
   on('fs.read', (_, e) => {
     reads.push(at(e.path))
     const file = tree[at(e.path)]
 
+    // Refused, not thrown: a hook that throws is skipped and the host's own files answer (engine.tsx's fs.read).
     if (file === undefined || file instanceof Error) {
-      throw file ?? new Error('ENOENT')
+      return { deny: file?.message ?? 'ENOENT' }
     }
 
     return { value: file }
@@ -1041,7 +1042,7 @@ const files = (on: On, tree: Record<string, string | Error>) => {
     const names = Object.keys(tree).filter(path => path.startsWith(dir)).map(path => path.slice(dir.length))
 
     if (names.length === 0) {
-      throw new Error('ENOENT')
+      return { deny: 'ENOENT' }
     }
 
     const entry = (name: string) => ({ name, kind: 'file' as const, size: 100, mtimeMs: 0, isLink: false })
@@ -1391,7 +1392,7 @@ test("a plugin's agent is found under the plugin's root, which plugin.register n
   on('plugin.register', (_, e) => {
     if (e.name === 'designer') {
       // An agent type is `<plugin>:<agent>`, each folder on the way between joined by `:` (PluginProvides.agents).
-      const root = e.root.replace(/\\/g, '/')
+      const root = faked(e.root)
       tree[`${root}/agents/design-critic.md`] = definition('design-critic', 'pink')
       tree[`${root}/agents/review/deep.md`] = definition('deep', 'purple')
     }
@@ -1897,7 +1898,7 @@ test('past a thousand agent types, the lookups after the draws end: a refill of 
   let root = ''
   on('plugin.register', (_, e) => {
     if (e.name === 'many') {
-      root = e.root.replace(/\\/g, '/')
+      root = faked(e.root)
     }
 
     return { allow: true }
@@ -1946,7 +1947,7 @@ test('past a thousand agent types only the newest thousand keep their colour: an
   let root = ''
   on('plugin.register', (_, e) => {
     if (e.name === 'many') {
-      root = e.root.replace(/\\/g, '/')
+      root = faked(e.root)
     }
 
     return { allow: true }

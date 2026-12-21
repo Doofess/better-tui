@@ -14,6 +14,31 @@ export const CWD = 'C:/dev/claude-setup'
 export const USER_SETTINGS = `${HOME}/.claude/settings.json`
 
 /**
+ * The tests fake a Windows PC's files, every one on drive C:, whatever system runs them. Off Windows the engine takes
+ * `C:/Users/me/...` as relative, so it reaches a file hook after the working directory (d.ts `fs`: "a relative path is
+ * under the session's working directory"), and it refuses a write to any path holding the drive, before a hook hears
+ * of it (2.1.353 on Linux, observed: CI's ubuntu-latest run and WSL). So there the one folder the mod writes in, its
+ * config folder, is named in the host's form (`ON_HOST`), and `faked` reads each path back as the drive path the test
+ * holds.
+ */
+const ON_WINDOWS = /^file:\/\/\/[A-Za-z]:/.test(import.meta.url)
+
+/** The env that names the config folder `${HOME}/.claude` in the host's own form: on Windows none is needed. */
+export const ON_HOST: Record<string, string> = ON_WINDOWS ? {} : { CLAUDE_CONFIG_DIR: `${HOME.slice(2)}/.claude` }
+
+/** A path a file hook of the tests' is handed, as the test holds it: forward slashes, on drive C:. */
+export const faked = (path: string) => {
+  const slashed = path.replace(/\\/g, '/')
+
+  if (/^[A-Za-z]:\//.test(slashed)) {
+    return slashed
+  }
+
+  // A drive path the host took as relative (after the working directory), else a path in the host's own form.
+  return /\/([A-Za-z]:\/.*)$/.exec(slashed)?.[1] ?? `C:${slashed}`
+}
+
+/**
  * The tests' terminal draws icons: BETTER_TUI_NERD_FONT at 1 says the font has the Nerd Font glyphs (#340), as no font
  * setting the mod reads is there. A test of the recognition itself sets it to '', no override.
  */
@@ -77,12 +102,12 @@ export const engine = (
     mode?: () => string | undefined
     /** Each file call as it reaches the files, `<event> <path>` (forward slashes): a test counts reads and writes. */
     calls?: string[]
-    /** The operating system `$.session.info()` names (d.ts SessionInfo.platform); unset, the harness's own answer. */
+    /** The operating system `$.session.info()` names (d.ts SessionInfo.platform); unset, windows. */
     platform?: () => string
   } = {},
 ) => {
   const time = mock.clock(on, { now: NOW })
-  mock.env(on, { USERPROFILE: HOME, ...ICONS, ...options.env })
+  mock.env(on, { USERPROFILE: HOME, ...ON_HOST, ...ICONS, ...options.env })
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   // d.ts SessionMeasureResult: `{ changed }`, echoed by core.
   on('session.measure', (_, e) => ({ changed: e.changed }))
@@ -98,12 +123,19 @@ export const engine = (
   })
   // Where the engine runs (2.1.352 d.ts SessionInfo at 17516, `platform?: 'macos' | 'windows' | 'wsl' | 'linux' |
   // 'unknown'` at 17549, "the engine always gives it"; `transcriptPath` the one field it always has; engine 2.1.353).
-  const platform = options.platform
-  if (platform !== undefined) {
-    on('session.info', () => ({ value: { transcriptPath: '', platform: platform() } }) as never)
-  }
-  // The event's own result (d.ts VcsDetectResult: a VcsWorkingCopy, or null outside one).
-  on('vcs.detect', () => (options.vcs === undefined ? copy() : options.vcs()) as never)
+  // Unset, Windows, the system the tests' files are, never the host's: on Linux the bar draws words for the repo.
+  const platform = options.platform ?? (() => 'windows')
+  on('session.info', () => ({ value: { transcriptPath: '', platform: platform() } }) as never)
+  // The event's own result (d.ts VcsDetectResult: a VcsWorkingCopy, or null outside one). Its folders go back in the
+  // form the engine asked in (`ON_WINDOWS`'s why): the engine holds `root` to be absolute on its own system and at or
+  // above the folder it asked about.
+  on('vcs.detect', async (_, e) => {
+    const found = (await (options.vcs === undefined ? copy() : options.vcs())) as { root?: string; mainRoot?: string } | null
+    const asked = e.path.replace(/\\/g, '/')
+    const before = asked.endsWith(faked(asked)) ? asked.slice(0, asked.length - faked(asked).length) : ''
+    const asAsked = (path?: string) => (path === undefined ? path : `${before}${path}`)
+    return (found === null ? null : { ...found, root: asAsked(found.root), mainRoot: asAsked(found.mainRoot) }) as never
+  })
   // The live permission mode (d.ts EngineState.mode, as settings spell it); unset, the host serves none.
   on('state.get', (_, e, next) => {
     const at = e as { plugin: string; key: string }
@@ -111,15 +143,17 @@ export const engine = (
   })
   const files: Record<string, object | string> = options.files ?? { [USER_SETTINGS]: { autoCompactWindow: 300_000, effortLevel: 'high' } }
   const at = (event: string, path: string) => {
-    const slashed = path.replace(/\\/g, '/')
+    const slashed = faked(path)
     options.calls?.push(`${event} ${slashed}`)
     return slashed
   }
+  // A file the test does not hold is refused (d.ts OpEventResult `{ deny }`), so the call rejects here. Why not a throw:
+  // a hook that throws is skipped and the host's own files answer in its place, which differ from one system to another.
   on('fs.read', (_, e) => {
     const file = files[at('fs.read', e.path)]
 
     if (file === undefined) {
-      throw new Error('ENOENT')
+      return { deny: 'ENOENT' }
     }
 
     return { value: typeof file === 'string' ? file : JSON.stringify(file) }
@@ -138,7 +172,7 @@ export const engine = (
     const names = Object.keys(files).filter(path => path.startsWith(dir)).map(path => path.slice(dir.length))
 
     if (names.length === 0) {
-      throw new Error('ENOENT')
+      return { deny: 'ENOENT' }
     }
 
     const entry = (name: string) => ({ name, kind: names.includes(name) ? ('file' as const) : ('dir' as const), size: 100, mtimeMs: 0, isLink: false })

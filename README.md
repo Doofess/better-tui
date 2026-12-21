@@ -15,7 +15,7 @@ claude plugin marketplace add Doofess/better-tui
 claude plugin install better-tui@rotemgrinhut
 ```
 
-That adds the marketplace `rotemgrinhut` from this repo and installs `better-tui@rotemgrinhut` at user scope. Only the plugin's own folder, `plugin/`, reaches your PC: no clone, no installer, no Node. Start a new Claude Code session to see it.
+That adds the marketplace `rotemgrinhut` from this repo and installs `better-tui@rotemgrinhut` at user scope. Adding the marketplace clones this repository into Claude Code's marketplaces folder; the installed plugin holds only the plugin's own folder, `plugin/`. No installer, no Node. Start a new Claude Code session to see it.
 
 ## Update
 
@@ -130,7 +130,7 @@ On macOS or Linux, or in any terminal the mod cannot read, set `TERMINAL_BACKGRO
 
 ## More
 
-The [manual](https://github.com/Doofess/claude-setup/blob/main/docs/manual.md#what-you-see) describes each piece in full.
+The repository's [docs](docs/) describe each piece in full.
 
 ## Develop
 

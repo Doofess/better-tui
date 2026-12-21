@@ -2,7 +2,7 @@ import { expect, mock, test, type TestBody } from 'claude-code/testing'
 
 import { chipFill, conversions, correct, kindOf, palette, REFERENCE, REFERENCE_COLOURS, tracks } from '../hooks/register'
 import { ANTHROPIC_ORANGE, chromaOf, contrast, distance, hasAnthropicChroma, hueGap, hueOf, luminance, oklab, rgb } from './colours'
-import { engine, ICONS, start, themeHint, themeSetting } from './engine'
+import { engine, faked, ICONS, start, themeHint, themeSetting } from './engine'
 
 /**
  * The reference colours: Claude Code's dark theme on 2.1.352, every key drawn as `<Text color=key>` and as its
@@ -496,15 +496,15 @@ async function everyRow($: Raise, on: On, env: Record<string, string> = {}, file
   // `fs.list` answers FsEntry rows (d.ts 2.1.346 at 7627), `fs.read` the text, or rejects for a file that is not there.
   const WORKER = 'C:/Users/me/.claude/agents/worker.md'
   on('fs.list', (_, e) => {
-    if (e.path.replace(/\\/g, '/') !== 'C:/Users/me/.claude/agents') {
-      throw new Error('ENOENT')
+    if (faked(e.path) !== 'C:/Users/me/.claude/agents') {
+      return { deny: 'ENOENT' }
     }
 
     return { value: [{ name: 'worker.md', kind: 'file' as const, size: 60, mtimeMs: 0, isLink: false }] }
   })
   on('fs.read', (_, e) => {
-    if (e.path.replace(/\\/g, '/') !== WORKER) {
-      throw new Error('ENOENT')
+    if (faked(e.path) !== WORKER) {
+      return { deny: 'ENOENT' }
     }
 
     return { value: '---\nname: worker\ndescription: Does it\ncolor: cyan\n---\n\nYou are the worker.\n' }
