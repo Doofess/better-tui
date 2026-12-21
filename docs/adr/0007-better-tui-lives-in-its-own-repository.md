@@ -29,7 +29,7 @@ repositories.
 - **Stayed in claude-setup:** the installer's cleanups of what earlier installs left for the mod (the retired status
   line, the theme file, the mod folders in `CLAUDE_CODE_PLUGIN_DIRS`), the setup check's allowance for the owner's own
   `better-tui@rotemgrinhut` install, the live check for claude-setup's own lead and designer sessions, the glossary
-  terms both repositories use (live check, demo window, burst, lead name, machine-wide lock, verifier), and one README
+  terms both repositories use (this repository's glossary lists them under "Building it"), and one README
   line that links here. Each repository's copy of the live-check code is independent from the day it is copied.
 - **Shared, not copied:** the global layer every PC already installs: the lead plugin (merge gate, pre-merge review and
   machine-wide lock), the global rules and Matt Pocock's plugin.
@@ -50,7 +50,6 @@ repositories.
 
 - Users add the marketplace from `Doofess/better-tui`; an install from the old claude-setup marketplace stops getting
   updates. The owner is its only user, so there is no transition.
-- Every pull request here that changes the plugin raises its version (minor for a feature, patch for a fix), by the
-  rule ADR 0003 set and this repository now holds.
+- Which pull requests here raise the plugin's version is ADR 0003's rule, as its update for this repository states it.
 - A bug in code both repositories carry (the live check) gets an issue in each.
 - claude-setup's docs describe claude-setup alone, with one line pointing here.

@@ -49,7 +49,7 @@ back, so no room is wasted. At 40 columns the bar keeps the branch with its icon
 
 <img src="images/statusbar-narrow.png" width="380" alt="The bar at 40 columns: the branch icon and `main`, a `│`, then the context meter at 0% with its figure (0/367k), complete at the window's edge; no repo, model or effort on the bar; the permission mode (bypass permissions on) on the hint line below">
 
-The model and the effort do not show on the hint line either: a piece too wide for the room after the hint drops (see below).
+The model and the effort do not show on the hint line either: a piece too wide for the room after Claude Code's hint text drops (see below).
 
 Dropped pieces are not lost while they fit. The mod moves them onto Claude Code's hint line, beside the permissions text, from the
 same layout as the bar:
@@ -60,7 +60,7 @@ same layout as the bar:
 - The rest (cost, session time) is right-aligned at the margin, or, when a moved meter holds the margin, in the
   free space before it.
 - Where pieces collide, the least important one drops, in the bar's own order, but a piece too wide for all the room
-  after the hint drops first, so what can fit still shows; the hint always stays.
+  after the hint text drops first, so what can fit still shows; the hint text always stays.
 - While background work shows on the hint line (`1 shell`, monitors, agents) and Claude is idle, the row keeps this
   layout and the pill is the mod's own, in Claude Code's own pill cyan (adjusted to stay readable on a light
   terminal) with no fill, and opens the task list when clicked. While Claude
@@ -192,8 +192,8 @@ colour as it can. Claude orange is the one exception (the prompt card, Opus, the
 the welcome logo's mascot): its words and marks both take Anthropic's orange, `#d97757`, its hue and colour
 held and its lightness lowered only to the lowest contrast of 4.5:1 or more, a darker terracotta; the light theme's
 shimmer on it is the same orange at 7:1, a darker step, so the shimmer shows. An agent's chip is the one colour no background changes: its
-black name is read against its block, not against the terminal. Dimmed words (the turn-end line's `Baked for`, the
-hint, the shell count) are the palette's own grey, Claude Code's dim grey on dark, not Claude Code's dim. A diff's four
+black name is read against its block, not against the terminal. Dimmed words (the turn-end line's `Baked for`,
+Claude Code's hint text on a hint line the mod draws, such as `(shift+tab to cycle)`, the shell count) are the palette's own grey, Claude Code's dim grey on dark, not Claude Code's dim. A diff's four
 fills start as the dark theme's line and changed-word fills and take a rule of their own: the text reads on each at
 4.5:1 or more, and each word fill stands further from the background than its line fill and at least 0.07 from it in
 OKLab. On a light background they are the light generated theme's (below); on a dark one each is first moved by colour
@@ -297,7 +297,7 @@ The status bar in these two has no repo or branch, because the demo's folder is 
   loop, on `/effort` and `/model`, when the logo names a level, and once a minute while idle (the one timer, so the session time
   and reset times move), and keeps them in one small state value that the bar and the hint line both draw from.
 - The pieces dropped on a narrow terminal go on the hint line from the bar's own layout at that width, worked out in
-  memory, with the width of the mode label in front of the hint read from Claude Code's live permission mode. Beside
+  memory, with the width of the mode label in front of the hint text read from Claude Code's live permission mode. Beside
   the plain hints (`? for shortcuts`, `(shift+tab to cycle)`), and beside a hint of only the background pill and the PR
   badge while Claude is idle, it draws the line itself, the pill as its own Button that runs `/tasks`, its words in
   the palette's `pill`, the dark theme's `background` cyan that Claude Code draws its pill in at rest (no inverse, no
@@ -306,7 +306,7 @@ The status bar in these two has no repo or branch, because the demo's folder is 
   GitHub repo the mod links the badge's number to the PR.
 - Reset times and the session time leave out a zero hour count past a day: `5d`, not `5d0h`.
 - Every colour of the bar and the cards comes from the mod's palette
-  (`plugin/hooks/colour.ts`), built once for each terminal background `hooks/background.ts` finds (at the
+  (`plugin/hooks/colour.ts`), built once for each terminal background `plugin/hooks/background.ts` finds (at the
   session's start and when Terminal's settings change; a draw only reads it) by colour correction (`correct`) from the
   reference colours (`REFERENCE_COLOURS`, the dark theme's 68 keys as measured on 2.1.352), each role named after the
   dark theme key whose colour it keeps on `#0C0C0C` (Opus `claude`, Sonnet `ide`, Haiku `planMode`, Mythos `text`;
@@ -318,7 +318,7 @@ The status bar in these two has no repo or branch, because the demo's folder is 
   gold in five stops `fableGold1` to `fableGold5`), roles of its own. On the agent rows xhigh keeps its middle letter
   bold, max is `warning` and `success` in turn, and Fable's name is the bar's gold in the same five stops, spread
   along the row's shorter name, the same running and finished. Each colour a definition's `color:` may set (read
-  by `hooks/definitions.ts` once per agent type and kept for the newest thousand types) has a chip, `chipRed` to
+  by `plugin/hooks/definitions.ts` once per agent type and kept for the newest thousand types) has a chip, `chipRed` to
   `chipCyan`, on which the agent's name is drawn in `chipText` (black): the conversation chip's colour, the dark
   theme's `<colour>_FOR_SUBAGENTS_ONLY` (Claude Code gives a mod no agent colour, so the mod quotes the measured
   table), lightened by lightness only where black would read on it below 4.5:1, which none does, the same on every

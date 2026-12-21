@@ -12,7 +12,7 @@ repository. One ticket, one spawn of mod-dev.
 - **The end-to-end check** is an acceptance criterion of the slice's last ticket, the one the others block. Where the
   screen shows the change (the status bar, the session cards), that check is a live check of the builder's worktree.
 - **What stays in the ticket.** A ticket's own doc lines (the README, the manual, the glossary, an ADR, its DevOps
-  manifest entry), its version raise where it changes `plugin/`, and a new test module's seam line under mod-dev's own
+  manifest entry), its version raise where ADR 0003 asks for one, and a new test module's seam line under mod-dev's own
   `## Standing seams`.
 - **Research is no ticket.** The lead does it or has it done (engine-scout for a Claude Code fact, an Explore agent
   for the codebase, WebSearch for the web), and files what lasts in the wiki.

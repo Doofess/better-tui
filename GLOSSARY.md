@@ -4,6 +4,24 @@ A Claude Code mod that draws a status bar and session cards, so a long session i
 
 ## Language
 
+### The mod
+
+**Mod**:
+An add-on that changes Claude Code's own interface through its mod API.
+_Avoid_: plugin (a mod is loaded as one, but most plugins change no interface)
+
+**better-tui**:
+The mod that makes a long session easier to scan and look the same on any terminal background: the status bar, the session cards (prompt cards, command cards, tool rows, agent rows, turn-end lines and the second row), and the generated theme. Anyone installs it from the marketplace.
+_Avoid_: session-cards mod (its name before its first release), session mod, readable-session (its retired predecessor)
+
+**Marketplace**:
+This repo's plugin catalogue, `rotemgrinhut`, from which anyone installs better-tui with Claude Code's own plugin commands, with no clone or installer. It lists better-tui alone.
+_Avoid_: store, registry
+
+**Release**:
+A numbered version of better-tui, set in its plugin manifest. Users get a change only through a release; ADR 0003 says which changes make one.
+_Avoid_: build, deploy
+
 ### The screen
 
 **Status bar**:
@@ -77,22 +95,6 @@ The colour behind the terminal's text; colour correction moves every reference c
 _Avoid_: theme, colour scheme
 
 ### Session cards
-
-**Mod**:
-An add-on that changes Claude Code's own interface through its mod API.
-_Avoid_: plugin (a mod is loaded as one, but most plugins change no interface)
-
-**better-tui**:
-The mod that makes a long session easier to scan and look the same on any terminal background: the status bar, the session cards (prompt cards, command cards, tool rows, agent rows, turn-end lines and the second row), and the generated theme. Anyone installs it from the marketplace.
-_Avoid_: session-cards mod (its name before its first release), session mod, readable-session (its retired predecessor)
-
-**Marketplace**:
-This repo's plugin catalogue, `rotemgrinhut`, from which anyone installs better-tui with Claude Code's own plugin commands, with no clone or installer. It lists better-tui alone.
-_Avoid_: store, registry
-
-**Release**:
-A numbered version of better-tui, set in its plugin manifest. Users get a change only through a release, so every change to its shipped files (`plugin/`) bumps the version.
-_Avoid_: build, deploy
 
 **Prompt card**:
 One of the user's prompts, drawn as a coloured card headed with the time it was sent.
