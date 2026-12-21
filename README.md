@@ -141,7 +141,7 @@ npm ci
 npm test
 ```
 
-`npm ci` installs the pinned tools (Biome among them). `npm test` runs the plugin's own suite (`claude plugin test plugin`), then the checks in `tests/` (no literal Nerd Font glyph in the plugin's source or tests, the minimum Claude Code version in the plugin's manifest, none on the marketplace entry and CI pinned at it, the DevOps manifest against its schema, the live check's scripts), then Biome's lint of the plugin and the live check's Node scripts. Where claude-setup's lead plugin is installed, the run first takes that PC's machine-wide lock, waiting its turn. The live check's tests that start PowerShell or a window run only on Windows with Windows Terminal, and skip in CI. CI runs the same on Ubuntu and Windows, then validates the plugin, the marketplace and the project plugin:
+`npm ci` installs the pinned tools (Biome among them). `npm test` runs the plugin's own suite (`claude plugin test plugin`), then the checks in `tests/` (no literal Nerd Font glyph in the plugin's source or tests, the minimum Claude Code version in the plugin's manifest, none on the marketplace entry and CI pinned at it, the DevOps manifest against its schema, the live check's scripts), then Biome's lint of the plugin and the live check's Node scripts. Where claude-setup's lead plugin is installed, the run first takes that PC's machine-wide lock, waiting its turn. The live check's tests run only on Windows with Windows Terminal, and skip in CI, but for its plugin's contract and its contrast measure, which run everywhere. CI runs the same on Ubuntu and Windows, then validates the plugin, the marketplace and the project plugin:
 
 ```
 claude plugin validate --strict plugin

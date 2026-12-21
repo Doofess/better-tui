@@ -6,7 +6,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, test } from "node:test";
 import { crc32, deflateSync } from "node:zlib";
-import { ROOT, runNode, SKIP, tempFolder } from "./live-check.mjs";
+import { ROOT, runNode, tempFolder } from "./live-check.mjs";
 
 const rgb = (hex) => [0, 2, 4].map((i) => Number.parseInt(hex.replace("#", "").slice(i, i + 2), 16));
 
@@ -97,7 +97,8 @@ function measure(t, canvas, colours, { colour = 2, filters = [0] } = {}) {
   return { code: p.code, out: p.stdout + p.stderr };
 }
 
-describe("contrast.mjs, a capture's contrast", { skip: SKIP }, () => {
+// Why no skip: it reads PNG files alone, no window or PowerShell, so it runs on every platform, CI included.
+describe("contrast.mjs, a capture's contrast", () => {
   test("a faint row is flagged and a readable one is not", (t) => {
     let { code, out } = measure(t, new Canvas(60, 30, "#ffffff").text(4, 4, "#777777", 5).text(4, 18, "#767676", 5), [
       "#ffffff",

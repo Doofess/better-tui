@@ -5,7 +5,7 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
-import { homedir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { delimiter, join, resolve } from "node:path";
 import { describe, test } from "node:test";
 import { LIVE_CHECK, ROOT, SKIP, tempFolder } from "./live-check.mjs";
@@ -25,6 +25,13 @@ function fakeClaudePath(t, path = process.env.PATH) {
   mkdirSync(bin);
   writeFileSync(join(bin, "claude.cmd"), `@echo off\r\necho ${TOP_USAGE}\r\n`);
   return bin + delimiter + path;
+}
+
+/** Fails unless `lock` names a lock file of the test's own: set, and not this PC's (machine_lock.py's default). */
+function assertOwnLock(lock) {
+  assert.ok(lock, "a capture test names a lock file of its own in LEAD_MACHINE_LOCK");
+  const pc = join(tmpdir(), "claude-lead-machine.lock"); // machine_lock.py's LOCK
+  assert.notEqual(resolve(lock).toLowerCase(), resolve(pc).toLowerCase(), "a capture test never takes this PC's lock");
 }
 
 /** Run a capture with `args`; its exit code, output, PNG path, settings file and temp folder. */
@@ -47,7 +54,8 @@ function capture(t, args, { window = true, env = {} } = {}) {
   };
   // Why: `npm test` runs under the machine-wide lock, whose mark would let a capture's lock go straight on.
   delete full.LEAD_MACHINE_LOCK_HELD;
-  assert.notEqual(resolve(full.LEAD_MACHINE_LOCK).toLowerCase(), "", "a capture test takes a lock file of its own");
+  // Why: an empty LEAD_MACHINE_LOCK makes machine_lock.py take this PC's own lock, which `npm test` already holds.
+  assertOwnLock(full.LEAD_MACHINE_LOCK);
   const p = spawnSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", command], {
     env: full,
     encoding: "utf8",
@@ -93,6 +101,13 @@ function checkout(t, themes = {}) {
 const slashes = (p) => p.replaceAll("\\", "/");
 
 describe("capture.ps1, a demo window's screenshot", { skip: SKIP }, () => {
+  test("a capture test never takes this PC's lock", () => {
+    assert.throws(() => assertOwnLock(""), /lock file of its own/);
+    assert.throws(() => assertOwnLock(undefined), /lock file of its own/);
+    assert.throws(() => assertOwnLock(join(tmpdir(), "claude-lead-machine.lock")), /never takes this PC's lock/);
+    assert.doesNotThrow(() => assertOwnLock(join(tmpdir(), "capture config x", "machine.lock")));
+  });
+
   test("a saved PNG exits 0 and cleans up, though the demo had exited", (t) => {
     const { code, out, png, settings } = capture(t, []);
     assert.equal(code, 0, out);
