@@ -105,9 +105,12 @@ def biome_lints(path, root):
     low = path.lower()
     if low.endswith(".d.ts"):
         return False
+    # Why realpath: git prints the root with links and short names resolved (/private/var on macOS, a full name for
+    # an 8.3 one on Windows), while the path comes as the tool spelled it.
+    real = os.path.normcase(os.path.realpath(path))
     for folder, extensions in BIOME_FILES:
-        inside = os.path.normcase(os.path.join(os.path.abspath(root), *folder)) + os.sep
-        if os.path.normcase(os.path.abspath(path)).startswith(inside) and low.endswith(extensions):
+        inside = os.path.normcase(os.path.join(os.path.realpath(root), *folder)) + os.sep
+        if real.startswith(inside) and low.endswith(extensions):
             return True
     return False
 
