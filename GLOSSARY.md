@@ -195,6 +195,19 @@ _Avoid_: team, agent pool
 **Builder**:
 A roster agent that changes the repo for one ticket, test first, in a worktree of its own.
 
+**Scout**:
+A read-only roster agent that finds facts about the engine and keeps its notes outside the repo.
+
+**Verifier**:
+A roster agent that checks work rather than writing it: a live check of the plugin in a demo window, and the docs pictures taken the same way.
+
+**Merger**:
+The roster agent that brings finished tickets into the integration branch, working in its integration worktree.
+
+**Guard**:
+A check on a roster agent's tool calls that refuses what its role must not do, says why, and refuses whenever it cannot run; it catches honest mistakes, not a command written to slip past it.
+_Avoid_: hook (what it runs as), gate (the merge check)
+
 **DevOps manifest**:
 One file in a project's repo that lists every feature with its lifecycle status (planned, being built, shipped, being removed, removed), any spec tied to it, owning area, what it does and needs, where it was decided and what replaces it, in an industry-standard format the project settles by research; every session reads it before proposing or changing a feature, grilling or briefing, and the workflow keeps it current.
 _Avoid_: feature list, roadmap (the manifest records each feature's state, not the plan), glossary (that holds words; the manifest uses them as feature names)

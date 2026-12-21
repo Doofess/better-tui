@@ -58,7 +58,8 @@ const KEYS = new Set(["name", "description", "model", "effort", "tools", "disall
   "hooks", "isolation", "maxTurns", "omitClaudeMd", "color"]);
 // The colours the engine takes; red stays unused, as the mod draws errors in red.
 const ENGINE_COLOURS = new Set(["blue", "green", "yellow", "purple", "orange", "pink", "cyan"]);
-const OMIT_CLAUDE_MD = { "live-checker": "60", merger: "40" }; // and their turn limits
+// The agents that load no CLAUDE.md (omitClaudeMd), each with its turn limit (maxTurns).
+const TURN_LIMITS_WITHOUT_CLAUDE_MD = { "live-checker": "60", merger: "40" };
 
 // The skillOverrides keys of Doofess/claude-setup's settings.json template at 025b929, which every PC's user settings
 // carry. Both levels' overrides apply key by key, so the lead's file repeats none of them.
@@ -214,8 +215,8 @@ test("the builder works in a worktree of its own and nobody else does", () => {
 
 test("the agents that need no rules file skip it, with a turn limit", () => {
   for (const [name, { keys }] of Object.entries(agents())) {
-    assert.equal(keys.omitClaudeMd, name in OMIT_CLAUDE_MD ? "true" : undefined, name);
-    assert.equal(keys.maxTurns, OMIT_CLAUDE_MD[name], name);
+    assert.equal(keys.omitClaudeMd, name in TURN_LIMITS_WITHOUT_CLAUDE_MD ? "true" : undefined, name);
+    assert.equal(keys.maxTurns, TURN_LIMITS_WITHOUT_CLAUDE_MD[name], name);
   }
 });
 

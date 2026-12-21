@@ -1,7 +1,9 @@
 """check_edit.py, the edit check after each Edit or Write of mod-dev and the merger: Biome on the plugin's TypeScript
 and the live check's Node scripts, ruff on Python, the Windows PowerShell 5.1 parse on PowerShell."""
+import json
 import os
 import shutil
+import subprocess
 import tempfile
 import unittest
 from unittest import mock
@@ -85,7 +87,9 @@ class CheckEditTest(unittest.TestCase):
             self.assertEqual(run_hook(CHECK_EDIT, {"tool_input": {"file_path": path}, "cwd": scratch}), (0, ""), name)
 
     def edit_with_biome(self, name, text):
-        """An edit in this test's repo, Biome borrowed from this checkout's node_modules as from the lead's."""
+        """An edit in this test's repo, which holds this checkout's biome.json, Biome borrowed from this checkout's
+        node_modules as from the lead's."""
+        shutil.copy(os.path.join(ROOT, "biome.json"), self.tmp)
         with mock.patch.dict(os.environ, {"CLAUDE_PROJECT_DIR": ROOT}):
             return self.edit(name, text)
 
@@ -149,23 +153,53 @@ class CheckEditTest(unittest.TestCase):
         self.assertEqual((seen.get("encoding"), seen.get("errors")), ("utf-8", "replace"))
 
 
-class CheckEditTypesTest(unittest.TestCase):
-    """Doofess/claude-setup review r2 finding 8: the plugin's copied engine types (.d.ts) are not the builder's code."""
+class CheckEditScopeTest(unittest.TestCase):
+    """Doofess/better-tui#5 review finding 4: the edit check lints what biome.json's files.includes names, read from
+    the edited repo's biome.json, so the two cannot drift (a copy of the list once skipped plugin/types/index.d.ts)."""
 
     def setUp(self):
-        self.tmp = tempfile.mkdtemp(prefix="types test ")
+        self.tmp = tempfile.mkdtemp(prefix="scope test ")
         self.addCleanup(shutil.rmtree, self.tmp, True)
         git(self.tmp, "init", "-q")
 
+    def lints(self, name):
+        return CHECK.biome_lints(write(self.tmp, name, ""), self.tmp)
+
+    def test_what_biome_json_includes_is_linted(self):
+        write(self.tmp, "biome.json", json.dumps({"files": {"includes": ["src/**/*.js", "!src/vendor/**", "lib/*.ts"]}}))
+        for name, want in (("src/a.js", True), ("src/x/y/z.js", True), ("src/a.jsx", False), ("src/vendor/v.js", False),
+                           ("lib/a.ts", True), ("lib/x/a.ts", False), ("a.js", False), ("other/src/a.js", False)):
+            self.assertEqual(self.lints(name), want, name)
+
+    def test_without_a_readable_biome_json_nothing_is_linted(self):
+        self.assertFalse(self.lints("src/a.js"))
+        write(self.tmp, "biome.json", "{ not json")
+        self.assertFalse(self.lints("src/a.js"))
+        write(self.tmp, "biome.json", json.dumps({"files": {}}))
+        self.assertFalse(self.lints("src/a.js"))
+
     @unittest.skipUnless(HAS_BIOME, "needs node and Biome")
-    def test_copied_engine_types_pass(self):
-        # The engine's index.d.ts declares vec2 as both a type and a function, which Biome calls noRedeclare; with a
-        # line Biome always flags, the same text in the plugin's own code comes back.
-        text = "export type vec2 = number\nexport function vec2(...parts: number[]): vec2\ndebugger;\n"
-        for name, want in (("plugin/.claude-plugin/types/claude-code/index.d.ts", 0), ("plugin/types/index.D.TS", 0),
-                           ("plugin/hooks/vec.ts", 2)):
-            path = write(self.tmp, name, text)
-            with mock.patch.dict(os.environ, {"CLAUDE_PROJECT_DIR": ROOT}):
-                code, _ = run_hook(CHECK_EDIT, {"tool_input": {"file_path": path}, "cwd": self.tmp})
-            self.assertEqual(code, want, name)
+    def test_this_repo_is_linted_as_npm_test_lints_it(self):
+        # Biome's own list of the files it processes in this checkout, against the edit check's verdict on each tracked
+        # file: a .d.ts among them, as plugin/types/index.d.ts is the plugin's own code.
+        p = subprocess.run(["node", os.path.join(ROOT, *CHECK.BIOME), "lint", "--verbose"], cwd=ROOT,
+                           capture_output=True, text=True, encoding="utf-8", errors="replace")
+        listed = p.stdout + p.stderr
+        tracked = subprocess.run(["git", "ls-files"], cwd=ROOT, capture_output=True, text=True,
+                                 encoding="utf-8").stdout.split()
+        processed = {ln.strip()[2:].replace("\\", "/") for ln in listed.splitlines() if ln.strip().startswith("- ")}
+        biome = sorted(f for f in tracked if f in processed and f != "biome.json")
+        hook = sorted(f for f in tracked if CHECK.biome_lints(os.path.join(ROOT, f), ROOT))
+        self.assertIn("plugin/types/index.d.ts", biome)
+        self.assertEqual(hook, biome)
+
+    @unittest.skipUnless(HAS_BIOME, "needs node and Biome")
+    def test_the_plugins_own_types_are_linted(self):
+        shutil.copy(os.path.join(ROOT, "biome.json"), self.tmp)
+        path = write(self.tmp, "plugin/types/index.d.ts",
+                     "export type vec2 = number\nexport function vec2(...parts: number[]): vec2\n")
+        with mock.patch.dict(os.environ, {"CLAUDE_PROJECT_DIR": ROOT}):
+            code, err = run_hook(CHECK_EDIT, {"tool_input": {"file_path": path}, "cwd": self.tmp})
+        self.assertEqual(code, 2)
+        self.assertIn("noRedeclare", err)
 

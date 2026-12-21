@@ -1,8 +1,8 @@
 """PostToolUse hook for the builder (mod-dev) and the merger: check the file the agent just edited.
 
 .ps1 must parse under Windows PowerShell 5.1 (the live check runs type-prompt.ps1 there), .py must pass ruff, and what
-biome.json lints must pass Biome (errors only): the plugin's .ts and .tsx (plugin/) and the live check's .mjs
-(.claude/plugin/). Exit 2 with the findings on stderr hands them to the agent; a missing tool, or a file outside a git
+biome.json's files.includes names must pass Biome (errors only): the plugin's .ts and .tsx (plugin/) and the live
+check's .mjs (.claude/plugin/). Exit 2 with the findings on stderr hands them to the agent; a missing tool, or a file outside a git
 repo, is silent.
 
 Why: the agent hears about a finding on the edit that caused it, not at review. It is advice and never a refusal,
@@ -10,6 +10,7 @@ so, unlike the guards beside it, this script lets the edit stand whenever it can
 
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -24,8 +25,6 @@ RUFF_WINGET = os.path.join(
     "ruff.exe",
 )
 BIOME = ("node_modules", "@biomejs", "biome", "bin", "biome")
-# What Biome lints, as biome.json's files.includes and npm test do: (folder under the repo root, its extensions).
-BIOME_FILES = ((("plugin",), (".ts", ".tsx")), ((".claude", "plugin"), (".mjs",)))
 PS_SCRIPT = (
     "$e=$null;$t=$null;"
     "[void][System.Management.Automation.Language.Parser]::ParseFile($env:CHECK_EDIT_FILE,[ref]$t,[ref]$e);"
@@ -100,19 +99,39 @@ def check_py(path, root):
     return 0, ""
 
 
+def glob_pattern(glob):
+    """A biome.json glob as a regex over a root-relative path with / separators: ** spans folders, * and ? do not."""
+    out, i = [], 0
+    while i < len(glob):
+        if glob.startswith("**/", i):
+            out.append("(?:.*/)?")
+            i += 3
+        elif glob.startswith("**", i):
+            out.append(".*")
+            i += 2
+        else:
+            out.append({"*": "[^/]*", "?": "[^/]"}.get(glob[i], re.escape(glob[i])))
+            i += 1
+    return re.compile("".join(out) + r"\Z", re.IGNORECASE if os.name == "nt" else 0)
+
+
 def biome_lints(path, root):
-    """Whether Biome lints this file here; never a .d.ts, whose engine types are copied in, not the builder's."""
-    low = path.lower()
-    if low.endswith(".d.ts"):
+    """Whether Biome lints this file: what the repo's biome.json files.includes names and no ! pattern drops.
+    Why read at run time: a copy of the list here drifted from biome.json (Doofess/better-tui#5 review finding 4)."""
+    try:
+        with open(os.path.join(root, "biome.json"), encoding="utf-8") as f:
+            includes = json.load(f)["files"]["includes"]
+    except (OSError, ValueError, KeyError, TypeError):
         return False
     # Why realpath: git prints the root with links and short names resolved (/private/var on macOS, a full name for
     # an 8.3 one on Windows), while the path comes as the tool spelled it.
-    real = os.path.normcase(os.path.realpath(path))
-    for folder, extensions in BIOME_FILES:
-        inside = os.path.normcase(os.path.join(os.path.realpath(root), *folder)) + os.sep
-        if real.startswith(inside) and low.endswith(extensions):
-            return True
-    return False
+    rel = os.path.relpath(os.path.realpath(path), os.path.realpath(root)).replace(os.sep, "/")
+    if rel.startswith("../"):
+        return False
+    globs = [g for g in includes if isinstance(g, str)]
+    kept = [glob_pattern(g) for g in globs if not g.startswith("!")]
+    dropped = [glob_pattern(g.lstrip("!")) for g in globs if g.startswith("!")]
+    return any(p.match(rel) for p in kept) and not any(p.match(rel) for p in dropped)
 
 
 def check_biome(path, root):
@@ -161,6 +180,9 @@ def main():
         return 0
     code, text = check(path, root)
     if code:
+        # Why UTF-8: Claude Code reads a hook's stderr as UTF-8, and python -I -S opens it in the code page (cp1252 on
+        # a GitHub runner), which cannot write Biome's '×' at all.
+        sys.stderr.reconfigure(encoding="utf-8", errors="replace")
         print(text, file=sys.stderr)
     return code
 

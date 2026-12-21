@@ -51,8 +51,9 @@ def run_hook(script, payload, *args, raw=None):
     stderr)."""
     text = raw if raw is not None else json.dumps(payload)
     env = dict(os.environ, TEMP=HOOK_TEMP, TMP=HOOK_TEMP, TMPDIR=HOOK_TEMP)
+    # Why errors="replace": a hook's stray byte must fail the test's assertion, not kill subprocess's reader thread.
     p = subprocess.run([sys.executable, "-I", "-S", script, *args], input=text, capture_output=True, text=True,
-                       encoding="utf-8", env=env)
+                       encoding="utf-8", errors="replace", env=env)
     return p.returncode, p.stderr
 
 

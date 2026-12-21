@@ -24,8 +24,8 @@ function findPython() {
   return names.find((name) => spawnSync(name, ["--version"], { stdio: "ignore" }).status === 0) ?? null;
 }
 
-// The guards (.claude/hooks) stay Python, as the roster's hooks run them (Doofess/claude-setup#480); their tests run
-// where python is.
+// One lookup for both uses: the lock below, and the guards' tests (.claude/hooks stay Python, as the roster's hooks run
+// them, Doofess/claude-setup#480), which run where python is.
 const python = findPython();
 const NO_PYTHON = "the guards' tests (tests/guards): no python on PATH";
 
@@ -37,8 +37,13 @@ const STEPS = [
 ];
 
 if (existsSync(LOCK) && !process.env[HELD]) {
+  // Why stop: where the lock is installed, a run without it could overlap another whole run on this PC.
+  if (!python) {
+    console.error(`npm test: this PC's machine-wide lock (${LOCK}) needs python, and there is no python on PATH`);
+    process.exit(1);
+  }
   console.error(`npm test: under this PC's machine-wide lock (${LOCK})`);
-  process.exit(run("python", ["-I", "-S", LOCK, process.execPath, import.meta.filename]));
+  process.exit(run(python, ["-I", "-S", LOCK, process.execPath, import.meta.filename]));
 }
 
 const failed = STEPS.filter(([command, args]) => run(command, args) !== 0).map(([, args]) => args.join(" "));

@@ -4,7 +4,7 @@ A status bar and cards for Claude Code's terminal window, to make a long session
 
 ![The status bar on a dark background at 160 columns: the repo, the branch after the word label `Branch →`, the model and effort, the context meter, the 7-day plan meter with its reset time, the session cost and the session time](docs/images/statusbar.png)
 
-Built and tested on Windows (Windows Terminal and VS Code's terminal). It should draw elsewhere, but nobody has tried macOS or Linux yet; see [other terminals](#other-terminals).
+Built and used on Windows (Windows Terminal and VS Code's terminal). Its test suite also passes on Linux and macOS in CI, at the minimum Claude Code version below, but nobody has used it in a real terminal on either yet; see [other terminals](#other-terminals).
 
 ## Install
 
@@ -141,7 +141,7 @@ npm ci
 npm test
 ```
 
-`npm ci` installs the pinned tools (Biome among them). `npm test` runs the plugin's own suite (`claude plugin test plugin`), then the checks in `tests/` (no literal Nerd Font glyph in the plugin's source or tests, the minimum Claude Code version in the plugin's manifest, none on the marketplace entry and CI pinned at it, the DevOps manifest against its schema, the roster's agent files and the lead's settings, the live check's scripts), then the guards' Python tests (`tests/guards`, skipped with a line saying so where no python is on PATH, but never in CI), then Biome's lint of the plugin and the live check's Node scripts. Where claude-setup's lead plugin is installed, the run first takes that PC's machine-wide lock, waiting its turn. The live check's tests run only on Windows with Windows Terminal, and skip in CI, but for its plugin's contract and its contrast measure, which run everywhere. CI runs the same on Ubuntu, Windows and macOS, then validates the plugin, the marketplace and the project plugin:
+`npm ci` installs the pinned tools (Biome among them). `npm test` runs the plugin's own suite (`claude plugin test plugin`), then the checks in `tests/` (no literal Nerd Font glyph in the plugin's source or tests, the minimum Claude Code version in the plugin's manifest, none on the marketplace entry and CI pinned at it, the DevOps manifest against its schema, the roster's agent files and the lead's settings, the live check's scripts), then the guards' Python tests (`tests/guards`, skipped with a line saying so where no python is on PATH, but never in CI), then Biome's lint of the plugin and the live check's Node scripts. Where claude-setup's lead plugin is installed, the run first takes that PC's machine-wide lock, waiting its turn (and stops, saying so, when no python is on PATH to run the lock). The live check's tests run only on Windows with Windows Terminal, and skip in CI, but for its plugin's contract and its contrast measure, which run everywhere. CI runs the same on Ubuntu, Windows and macOS, then validates the plugin, the marketplace and the project plugin:
 
 ```
 claude plugin validate --strict plugin

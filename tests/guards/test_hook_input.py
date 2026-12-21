@@ -59,3 +59,19 @@ class HookInputEncodingTest(unittest.TestCase):
         self.assertEqual(code, 2)
         self.assertIn("F401", err)
 
+    def test_check_edit_writes_its_findings_as_utf8_whatever_the_code_page(self):
+        # Doofess/better-tui#5's Windows CI leg: Biome's findings hold '×' (U+00D7), which python -I -S wrote to
+        # stderr in the runner's cp1252 (byte 0xd7); Claude Code reads a hook's stderr as UTF-8. Here stderr is opened
+        # as a cp1252 PC's is, a cp1252 text layer over the bytes Claude Code reads.
+        path = write(self.tmp, "m.py", "X = 1\n")
+        finding = "× " + self.TEXT
+        stderr = io.TextIOWrapper(io.BytesIO(), encoding="cp1252", errors="strict")
+        payload = {"tool_input": {"file_path": path}, "cwd": self.tmp}
+        with self.on_cp1252(payload), mock.patch.object(sys, "stderr", stderr), \
+                mock.patch.object(CHECK, "repo_root", lambda p: self.tmp), \
+                mock.patch.object(CHECK, "check", lambda p, r: (2, finding)):
+            self.assertEqual(CHECK.main(), 2)
+            sys.stderr.flush()
+            written = sys.stderr.buffer.getvalue()
+        self.assertIn(finding, written.decode("utf-8"))
+
