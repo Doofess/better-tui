@@ -1,0 +1,20 @@
+{
+  "$schema": "https://json.schemastore.org/claude-code-settings.json",
+  "effortLevel": "high",
+  "enabledPlugins": {
+    "typescript-lsp@claude-plugins-official": true
+  },
+  "worktree": {
+    "baseRef": "head"
+  },
+  "skillOverrides": {
+    "built-in-browser": "off",
+    "chrome-browser": "off",
+    "claude-api": "off",
+    "eval-builder": "off",
+    "init": "off",
+    "marshell": "off",
+    "pre-merge-review": "off",
+    "run": "off"
+  }
+}
