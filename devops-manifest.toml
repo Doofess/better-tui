@@ -102,7 +102,7 @@ decided = "Doofess/claude-setup#334, Doofess/claude-setup#343, Doofess/claude-se
 name = "The glossary"
 status = "shipped"
 area = "mod-dev"
-does = "GLOSSARY.md at the root, the mod's domain language: the screen (the status bar, its pieces and meters, the hint line, themes, the reference colours, colour correction, the palette, the terminal background) and the session cards (mod, better-tui, marketplace, release, the cards and rows, the theme hint, Symbol and Nerd Font icons, word labels, agent rows and chips), copied unchanged in meaning from Doofess/claude-setup's glossary as the owner approved, and the terms this repo shares with it (engine, live check, demo window, burst, pre-merge review, machine-wide lock, team lead, lead name, spec, ticket, integration branch, roster, builder, verifier, DevOps manifest) (Doofess/claude-setup#484)."
+does = "GLOSSARY.md at the root, the mod's domain language: the screen (the status bar, its pieces and meters, the hint line, themes, the reference colours, colour correction, the palette, the terminal background) and the session cards (mod, better-tui, marketplace, release, the cards and rows, the theme hint, Symbol and Nerd Font icons, word labels, agent rows and chips), copied unchanged in meaning from Doofess/claude-setup's glossary as the owner approved, and the terms this repo shares with it (engine, live check, demo window, burst, pre-merge review, machine-wide lock, team lead, lead name, spec, ticket, integration branch, roster, builder, DevOps manifest) (Doofess/claude-setup#484)."
 decided = "Doofess/claude-setup#75, Doofess/claude-setup#480"
 
 [feature.docs-images]

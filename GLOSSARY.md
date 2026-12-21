@@ -148,7 +148,7 @@ Claude Code itself, as the program this mod builds on and probes.
 _Avoid_: harness, client
 
 **Live check**:
-Proof on the real thing, a Claude Code or Windows Terminal window, that a change looks and works as intended.
+Proof on the real thing, a Claude Code or Windows Terminal window or this PC after an install, that a change looks and works as intended.
 _Avoid_: smoke test, manual test
 
 **Demo window**:
@@ -163,7 +163,7 @@ The one round of review every pull request gets before it merges: Claude Code's 
 _Avoid_: PR review, code review (each names one of the two reviews it runs)
 
 **Machine-wide lock**:
-The one lock on a PC that a merge to main, an install, a whole test run and a live-check capture each run under, so that no two of them, from any lead session, overlap.
+The one lock on a PC that a merge to main, an install and a live-check capture each run under, so that no two of them, from any lead session, overlap.
 _Avoid_: merge lock, install lock, global lock
 
 **Team lead**:
@@ -183,7 +183,7 @@ An issue under a spec, small enough for one agent to build; tickets with no open
 _Avoid_: task, story
 
 **Integration branch**:
-The branch a spec's tickets merge into, so that work built in parallel comes together before one pull request takes it to main.
+The branch a spec's tickets merge into, so that work built in parallel comes together before one pull request takes it to main; it is checked out in its integration worktree.
 _Avoid_: feature branch
 
 **Roster**:
@@ -192,9 +192,6 @@ _Avoid_: team, agent pool
 
 **Builder**:
 A roster agent that changes the repo for one ticket, test first, in a worktree of its own.
-
-**Verifier**:
-A roster agent that checks work rather than writing it: live checks and test runs.
 
 **DevOps manifest**:
 One file in a project's repo that lists every feature with its lifecycle status (planned, being built, shipped, being removed, removed), any spec tied to it, owning area, what it does and needs, where it was decided and what replaces it, in an industry-standard format the project settles by research; every session reads it before proposing or changing a feature, grilling or briefing, and the workflow keeps it current.
