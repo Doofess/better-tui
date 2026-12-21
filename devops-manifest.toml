@@ -75,6 +75,52 @@ does = "At session start, when the drawn theme's kind (dark or light; a custom t
 needs = ["feature:session-cards-terminal-background"]
 decided = "Doofess/claude-setup#409 (the owner's Q1–Q31 of 2026-12-18 and 2026-12-19, wiki claude-setup/2026-12-18-better-tui-bundled-font.md), Doofess/claude-setup#415"
 
+[feature.docs-adrs]
+name = "Architecture decision records"
+status = "shipped"
+area = "mod-dev"
+does = "docs/adr/: the mod's decisions, each with its reasons and the options weighed: 0002 the status bar in the mod, 0003 the marketplace and releases (updated for this repository: every pull request that changes plugin/ raises the version, minor for a feature, patch for a fix or polish; one that leaves plugin/ alone raises none), 0004 the reference colours through a generated theme (superseded in part by 0006) and 0006 colour correction through redraws, written in Doofess/claude-setup and moved here with their numbers kept (Doofess/claude-setup#484), and 0007 better-tui lives in its own repository, recorded in both repositories."
+decided = "Doofess/claude-setup#317, Doofess/claude-setup#334, Doofess/claude-setup#353, Doofess/claude-setup#409, Doofess/claude-setup#480"
+
+[feature.docs-agents-config]
+name = "Matt's per-repo setup docs"
+status = "shipped"
+area = "mod-dev"
+does = "docs/agents/issue-tracker.md, triage-labels.md, domain.md and ticket-routing.md: how Matt Pocock's skills use this repo (GitHub Issues on Doofess/better-tui through gh, how work closes, an issue from before the move written Doofess/claude-setup#N, the five triage labels, the single-context glossary and docs/adr/) and how the lead slices a spec into tickets for a roster with one builder, mod-dev; written with Doofess/claude-setup's answers (Doofess/claude-setup#484)."
+needs = ["Matt Pocock's skills plugin", "the five triage labels on Doofess/better-tui"]
+decided = "Doofess/claude-setup#75, Doofess/claude-setup#79, Doofess/claude-setup#480"
+
+[feature.docs-better-tui-readme]
+name = "better-tui README"
+status = "shipped"
+area = "mod-dev"
+does = "README.md at the repo root, for people who install the mod: what the bar and cards show with pictures from docs/images, the install from the rotemgrinhut marketplace at Doofess/better-tui and Claude Code 2.1.353 or later, turning on auto-update for the marketplace, the manual update, the themes (the reference colours and colour correction, auto recommended, the theme hint, the two generated themes as an optional extra, the host-app line --settings '{\"theme\":\"custom:better-tui-light\"}', what the themes do not reach, NO_COLOR, picking another theme before uninstalling), Nerd Font recognition and its override (a font change needs a restart; an editor built on VS Code that sets TERM_PROGRAM=vscode needs BETTER_TUI_NERD_FONT), TERMINAL_BACKGROUND and other terminals, the status line step-aside, that it is built and tested on Windows, the developer setup (npm ci, npm test, the validates) and the licence; its More section links to the manual, the glossary and the ADRs. Built (Doofess/claude-setup#343) as mods/better-tui/README.md in Doofess/claude-setup, its Themes section (Doofess/claude-setup#359) recommending auto since Doofess/claude-setup#415. Moved (Doofess/claude-setup#483): to this repository's root, its front page."
+needs = ["feature:better-tui-marketplace", "feature:docs-images", "feature:better-tui-generated-themes"]
+decided = "Doofess/claude-setup#334, Doofess/claude-setup#343, Doofess/claude-setup#353, Doofess/claude-setup#359, Doofess/claude-setup#415, Doofess/claude-setup#480"
+
+[feature.docs-glossary]
+name = "The glossary"
+status = "shipped"
+area = "mod-dev"
+does = "GLOSSARY.md at the root, the mod's domain language: the screen (the status bar, its pieces and meters, the hint line, themes, the reference colours, colour correction, the palette, the terminal background) and the session cards (mod, better-tui, marketplace, release, the cards and rows, the theme hint, Symbol and Nerd Font icons, word labels, agent rows and chips), copied unchanged in meaning from Doofess/claude-setup's glossary as the owner approved, and the terms this repo shares with it (engine, live check, demo window, burst, pre-merge review, machine-wide lock, team lead, lead name, spec, ticket, integration branch, roster, builder, verifier, DevOps manifest) (Doofess/claude-setup#484)."
+decided = "Doofess/claude-setup#75, Doofess/claude-setup#480"
+
+[feature.docs-images]
+name = "Docs pictures"
+status = "shipped"
+area = "mod-dev"
+does = "docs/images/: the status bar (statusbar.png and statusbar-light.png, statusbar-narrow.png, hint-overflow.png) and the session cards (session-cards.png and session-cards-light.png) the README and the manual show, on a dark and a light background where colour is the point, each a real window from the live checker and never drawn by hand; the session-cards pictures show an agent row with its chip (Doofess/claude-setup#348). Retaken for better-tui 1.2.0 (Doofess/claude-setup#456) and for 1.2.2 (Doofess/claude-setup#475: the branch after its icon and the bar's │, a foreground agent row with Claude Code's Done line under it). Moved (Doofess/claude-setup#483) with the mod."
+needs = ["a live checker's demo window (Doofess/claude-setup's entry skill-live-check-capture)"]
+decided = "Doofess/claude-setup#23, Doofess/claude-setup#68, Doofess/claude-setup#317, Doofess/claude-setup#480"
+
+[feature.docs-manual]
+name = "The manual"
+status = "shipped"
+area = "mod-dev"
+does = "docs/manual.md, the mod's full manual: the status bar (each piece, narrow windows and the hint line, the step-aside, the Nerd Font and Symbol icons), the session cards (the welcome logo, prompt and command cards, turn-end lines, tool rows, tool results and notices, diffs, agent rows and the task list), the palette and colour correction, how the terminal background is found, the themes (auto, the theme hint, the generated themes), the status bar details and the dated history, each picture on a dark and a light background; the README stays short and points here. Its sections came from Doofess/claude-setup's manual as its better-tui-next branch left them, made to stand alone (Doofess/claude-setup#484)."
+needs = ["feature:docs-better-tui-readme", "feature:docs-images"]
+decided = "Doofess/claude-setup#68, Doofess/claude-setup#317, Doofess/claude-setup#480"
+
 [feature.session-cards-agent-colours]
 name = "Session cards agent colours"
 status = "shipped"
