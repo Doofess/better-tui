@@ -37,7 +37,7 @@ decided = "Doofess/claude-setup#409 (the owner's Q1–Q31 of 2026-12-18 and 2026
 name = "better-tui tool result and notice recolours"
 status = "shipped"
 area = "mod-dev"
-does = "Draws the tool results, notices and folded tool lines whose shape it knows in better-tui's own colours, keeping Claude Code's text and layout and leaving every other one to Claude Code."
+does = "Draws the tool results, notices and folded lines whose shape it knows in better-tui's own colours, keeping Claude Code's text and layout and leaving every other one to Claude Code."
 decided = "Doofess/claude-setup#409 (the owner's Q1–Q31 of 2026-12-18 and 2026-12-19, wiki claude-setup/2026-12-18-better-tui-bundled-font.md)"
 
 [feature.better-tui-reference-colours]
@@ -65,7 +65,7 @@ decided = "Doofess/claude-setup#409 (the owner's Q1–Q31 of 2026-12-18 and 2026
 name = "better-tui theme mismatch hint"
 status = "shipped"
 area = "mod-dev"
-does = "Suggests Auto in /theme with one short line above the status bar at session start, when a dark theme meets a light terminal or the reverse, and changes no setting."
+does = "Suggests Auto in /theme with one short line above the status bar at session start, when the theme is dark and the terminal background light or the reverse, and changes no setting."
 decided = "Doofess/claude-setup#409 (the owner's Q1–Q31 of 2026-12-18 and 2026-12-19, wiki claude-setup/2026-12-18-better-tui-bundled-font.md), Doofess/claude-setup#415"
 
 [feature.dev-ci]
@@ -79,7 +79,7 @@ decided = "Doofess/claude-setup#480, Doofess/claude-setup#483, Doofess/claude-se
 name = "The roster's guards"
 status = "shipped"
 area = "mod-dev"
-does = "Hook scripts in .claude/hooks refuse a roster agent's git, gh and file writes that its role does not allow, and hand lint findings back to the builder and the merger after each edit."
+does = "The guards in .claude/hooks refuse a roster agent's git, gh and file writes that its role does not allow, and the edit check beside them hands lint findings back to the builder and the merger after each edit, refusing none."
 decided = "Doofess/claude-setup#480, Doofess/claude-setup#486; their behaviour from Doofess/claude-setup#78, Doofess/claude-setup#95, Doofess/claude-setup#98, Doofess/claude-setup#100, Doofess/claude-setup#114, Doofess/claude-setup#118, Doofess/claude-setup#119"
 
 [feature.dev-lead]
@@ -93,7 +93,7 @@ decided = "Doofess/claude-setup#480, Doofess/claude-setup#486, Doofess/better-tu
 name = "dev:live-check demo capture"
 status = "shipped"
 area = "mod-dev"
-does = "Starts a demo Claude Code window with a checkout's copy of the plugin and takes its picture, at a chosen size, background, theme, font and prompt, without touching the owner's own sessions."
+does = "Starts a demo window with a checkout's copy of the plugin and takes its picture, at a chosen size, background, theme, font and prompt, without touching the owner's own sessions."
 decided = "Doofess/claude-setup#480, Doofess/claude-setup#485, Doofess/better-tui#10; its behaviour from Doofess/claude-setup#45, Doofess/claude-setup#113, Doofess/claude-setup#223, Doofess/claude-setup#226, Doofess/claude-setup#317, Doofess/claude-setup#320, Doofess/claude-setup#351, Doofess/claude-setup#361, Doofess/claude-setup#364, Doofess/claude-setup#375, Doofess/claude-setup#430, Doofess/claude-setup#431, Doofess/claude-setup#440, Doofess/claude-setup#447, Doofess/claude-setup#448"
 
 [feature.dev-live-check-contrast]
@@ -198,7 +198,7 @@ decided = "Doofess/claude-setup#317, Doofess/claude-setup#331, Doofess/claude-se
 name = "Session cards agent model and effort"
 status = "shipped"
 area = "mod-dev"
-does = "Shows each subagent's model and effort level on its row, in the colours the status bar gives them."
+does = "Shows each subagent's model and effort level on its row in colours of their own, the model's the same as on the status bar."
 decided = "Doofess/claude-setup#17, Doofess/claude-setup#27, Doofess/claude-setup#33, Doofess/claude-setup#35, Doofess/claude-setup#37, Doofess/claude-setup#231, Doofess/claude-setup#235, Doofess/claude-setup#317, Doofess/claude-setup#321, Doofess/claude-setup#322, Doofess/claude-setup#340, Doofess/claude-setup#389, Doofess/claude-setup#407, Doofess/claude-setup#467"
 
 [feature.session-cards-agent-rows]
@@ -261,7 +261,7 @@ decided = "Doofess/claude-setup#317, Doofess/claude-setup#322, Doofess/claude-se
 name = "Session cards status bar repo"
 status = "shipped"
 area = "mod-dev"
-does = "Opens the status bar with the repo as owner/name, with a GitHub, GitLab or plain git icon by where its origin remote is."
+does = "Opens the status bar with the repo as owner/name, after its host's icon where a Nerd Font is recognised and after one plain symbol, or a word label on Linux, elsewhere."
 decided = "Doofess/claude-setup#317, Doofess/claude-setup#322, Doofess/claude-setup#414, Doofess/claude-setup#437, Doofess/claude-setup#466"
 
 [feature.session-cards-bar-session-time]
@@ -296,7 +296,7 @@ decided = "Doofess/claude-setup#17, Doofess/claude-setup#317, Doofess/claude-set
 name = "Session cards computed colours"
 status = "shipped"
 area = "mod-dev"
-does = "Works out every colour the mod draws from the terminal's background, so all of it reads on dark and light terminals alike, and draws none under NO_COLOR."
+does = "Works out the colours the mod draws from the terminal background, so they read on dark and light alike, but for the agent chips, which look the same on every background, and draws no colour under NO_COLOR."
 decided = "Doofess/claude-setup#235, Doofess/claude-setup#317, Doofess/claude-setup#321, Doofess/claude-setup#323, Doofess/claude-setup#353, Doofess/claude-setup#355, Doofess/claude-setup#385 (its vivid orange revised by Doofess/claude-setup#397), Doofess/claude-setup#395, Doofess/claude-setup#397, Doofess/claude-setup#407, Doofess/claude-setup#420, Doofess/claude-setup#467"
 
 [feature.session-cards-fable-neon]
@@ -318,7 +318,7 @@ decided = "Doofess/claude-setup#17, Doofess/claude-setup#24, Doofess/claude-setu
 name = "Session cards background-tasks pill"
 status = "shipped"
 area = "mod-dev"
-does = "Draws the hint line's background-tasks pill itself while Claude is idle, readable on any background and opening /tasks when clicked, so the bar's moved pieces keep their places beside it."
+does = "Draws the hint line's pill itself, readable on any background and opening /tasks when clicked, when Claude is idle, the status bar has moved pieces to place there and the hint holds nothing but the pill and the PR badge."
 decided = "Doofess/claude-setup#51, Doofess/claude-setup#52, Doofess/claude-setup#55, Doofess/claude-setup#116, Doofess/claude-setup#317, Doofess/claude-setup#321, Doofess/claude-setup#322, Doofess/claude-setup#420"
 
 [feature.session-cards-hint-shield]
@@ -467,7 +467,7 @@ replaced_by = "feature:session-cards-bar-model"
 name = "Status bar overflow record"
 status = "removed"
 area = "mod-dev"
-does = "Wrote the pieces a narrow terminal dropped from the old statusbar.py line to a file, for the session-cards mod to draw on the hint line."
+does = "Wrote the pieces a narrow terminal dropped from the old statusbar.py line to a file, for the mod to draw on the hint line."
 decided = "Doofess/claude-setup#13, Doofess/claude-setup#40, Doofess/claude-setup#55, Doofess/claude-setup#317"
 replaced_by = "feature:session-cards-bar-width-fitting"
 
