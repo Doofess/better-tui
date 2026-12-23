@@ -9,9 +9,7 @@ import {
   familyOf,
   goldLetters,
   modelRole,
-  ROBOT,
   type BarInk,
-  type IconSet,
   layout,
   type Layout,
   MARGIN,
@@ -24,6 +22,7 @@ import {
 } from './bar'
 import { envBackground, fragmentFolders, isSettingsText, readBackground, resolveBackground, terminalBackground, terminalSettings, themeBackground, themeFile, themeKind } from './background'
 import { nerdFont, terminalFont, vscodeFont, vscodeSettings } from './font'
+import { type IconSet, iconAt, iconText, type SymbolSet } from './icons'
 import { type AgentColour, chipFill, chipOf, conversions, correct, type DiffInk, diffInk, kindOf, PILL_COLOUR, palette, REFERENCE, REFERENCE_COLOURS, tracks, type Palette, type Role } from './colour'
 import { addPlugin, colourOf, type Definitions, definitions, keptColour, lookedUpBefore } from './definitions'
 import { diffTree, patchOf } from './diff'
@@ -181,6 +180,9 @@ async function fitAgentRow(parts: AgentRowParts): Promise<{ head: Run[]; activit
     figures: fit.keepTokens ? whole : (parts.time ?? ''),
   }
 }
+
+/** The robot before an agent's model on its row, the status bar's own model icon. */
+const ROBOT = iconAt('nerd', 'model').text
 
 /** Where an agent row is drawn: the transcript's tool row, or the task list under the hint line. */
 type AgentPlace = 'transcript' | 'taskList'
@@ -379,10 +381,11 @@ export function rowText(d: Described, state: RowState, width: number): string {
 // effort level's come from the one map the status bar draws them by (./bar.ts).
 
 /**
- * A Nerd Font icon and the gap after it, or nothing where the font lacks the glyphs (noGlyphsIn): on
- * the cards each icon stands before words that say the same, so the words alone are the row (#317, user story 33).
+ * A tool or agent row's Nerd Font icon and the space after it, or nothing where the font lacks the glyphs (noGlyphsIn):
+ * these two rows do not read the shared icon set (icons.ts) yet, and their words say the same as their icons.
  */
-const icon = (none: boolean | undefined, glyph: string, gap = ' ') => (none ? '' : `${glyph}${gap}`)
+const icon = (none: boolean | undefined, glyph: string) => (none ? '' : `${glyph} `)
+
 // An agent row's max: yellow and green in turn, after the bolt's red, or in words after the dot in the text colour
 // (#389). The row draws every effort colour apart from every model's but Fable's (palette.test.tsx), so its rainbow
 // leaves out the bar's orange (Opus's). Fable's name is the bar's gold gradient (#467), the owner's gold kept, whose
@@ -744,18 +747,8 @@ const themeHintAtom = atom({ plugin: 'better-tui', key: 'themeHint' } as const, 
 /** How long the theme mismatch hint shows: it shows as the session starts, maybe before anyone looks. */
 const HINT_MS = 15_000
 
-/**
- * The bar's layout at a footer width, drawn in colour or not, in an icon set: the Nerd Font icons, the Symbol icons, or
- * those with `Repo →` and `Branch →` for the repo's ⚷ and the branch's ⑂ (#466).
- */
+/** The bar's layout at a footer width, drawn in colour or not, in an icon set (icons.ts). */
 type LayoutAt = (columns: number, colourless: boolean, set: IconSet) => Layout
-
-/**
- * The icon set a bar draw takes, from whether the font lacks the Nerd Font glyphs (`none`) and whether it draws ⚷
- * and ⑂ (`repoSymbol`): the Nerd Font icons where it has them, else the Symbol icons, with word labels where it lacks
- * those two.
- */
-const iconSet = (none: boolean, repoSymbol: boolean): IconSet => (!none ? 'nerd' : repoSymbol ? 'symbols' : 'words')
 
 /**
  * The bar laid out from the figures and the background, the one layout the status line and the hint line both draw:
@@ -831,13 +824,6 @@ const HINT_X = 2
  * (`? for shortcuts`), which has no label: a background shell's hint is `1 shell` in any mode.
  */
 const MODE_LABEL = 27
-
-/**
- * The permissions shield (md-shield_key_outline) that starts the hint behind a mode label. The engine draws the
- * label's ` · ` itself, outside this hook, so the shield follows the dot: `⏵⏵ bypass permissions on · <shield> (…)`.
- * The mode is not on the event, so it is dim like the hint rather than in the mode's colour.
- */
-const SHIELD = '\u{F0BC5}'
 
 /**
  * The hints the engine draws as plain text, which the hook may rewrite. Any other hint may hold live pills (`1 shell`,
@@ -1051,48 +1037,54 @@ async function noGlyphsBySetting($: EngineInterface): Promise<boolean | undefine
 }
 
 /**
- * Whether the font lacks the Nerd Font glyphs, and whether it draws the repo's and the branch's Symbol icons ⚷ and ⑂
- * (`repoSymbol`), as last found; each undefined until found.
+ * Whether the font lacks the Nerd Font glyphs, and the set of Symbol icons the environment draws where it does
+ * (`symbols`), as last found; each undefined until found.
  */
-type Glyphs = { none?: boolean; repoSymbol?: boolean }
+type Glyphs = { none?: boolean; symbols?: SymbolSet }
 
 /**
- * Whether the terminal's fonts draw ⚷ (U+26B7), the repo's Symbol icon (#414), and with it ⑂ (U+2442), the branch's
- * (#466): not on Linux, whose standard font (DejaVu Sans Mono) has no ⚷, the bar drawing `Repo →` and `Branch →`
- * there; Windows Terminal draws both from Segoe UI Symbol, under WSL too (the Fable agent's DirectWrite probe of
- * 2026-12-19, and the scout's notes of that day, icons-without-nerd-font, for ⑂). The platform is the engine's (d.ts
- * SessionInfo.platform, 2.1.352); where it cannot be read, ⚷ and ⑂.
+ * The set of Symbol icons the environment draws: on Linux, whose standard font (DejaVu Sans Mono) has no ⚷ (U+26B7),
+ * the one with `Repo →` and `Branch →` (#466); elsewhere the base set, under WSL too, as Windows Terminal draws ⚷ and ☍
+ * from its own fonts (the Fable agent's DirectWrite probe of 2026-12-19 for ⚷; the owner's pictures of 2026-12-23,
+ * Doofess/better-tui#28, for ☍). The platform is the engine's (d.ts SessionInfo.platform, 2.1.352); where it cannot be
+ * read, the base set.
  */
-async function repoSymbolIn($: EngineInterface): Promise<boolean> {
+async function symbolsIn($: EngineInterface): Promise<SymbolSet> {
   const info = await $.session.info().catch(() => undefined)
-  return info?.platform !== 'linux'
+  return info?.platform === 'linux' ? 'words' : 'symbols'
 }
 
 /**
- * Whether a bar draw has ⚷ and ⑂: as the session's start found it. After a hot reload, until found, the word labels,
- * which any font draws; it is found after the draw, as the font is (drawnGlyphs), and the bar drawn again.
+ * The one icon set every draw takes its icons from (icons.ts): the Nerd Font icons where the font has them
+ * (`drawnGlyphs`), else the environment's Symbol icons, as the session's start found them. After a hot reload, until
+ * they are found, the set with word labels, which any font draws; they are found after the draw, as the font is, and
+ * the rows drawn again.
  */
-async function drawnRepoSymbol($: EngineInterface, glyphs: Glyphs, pending: Set<string>): Promise<boolean> {
-  if (glyphs.repoSymbol !== undefined) {
-    return glyphs.repoSymbol
+async function drawnIcons($: EngineInterface, glyphs: Glyphs, pending: Set<string>): Promise<IconSet> {
+  if (!(await drawnGlyphs($, glyphs, pending))) {
+    return 'nerd'
+  }
+
+  if (glyphs.symbols !== undefined) {
+    return glyphs.symbols
   }
 
   await read($, fontFound)
-  afterDraw($, pending, 'repoSymbol', async () => {
-    glyphs.repoSymbol ??= await repoSymbolIn($)
+  afterDraw($, pending, 'symbols', async () => {
+    glyphs.symbols ??= await symbolsIn($)
     await update($, fontFound, n => n + 1)
   })
 
-  return false
+  return 'words'
 }
 
-/** Bumped when the font is found after a draw that drew words for want of it (after a hot reload): those rows redraw. */
+/** Bumped when the font or the Symbol icons are found after a draw that wanted them (after a hot reload): those rows redraw. */
 const fontFound = atom({ plugin: 'better-tui', key: 'fontFound' } as const, 0)
 
 /**
  * Whether a draw goes without the glyphs: as the session's start found it, or BETTER_TUI_NERD_FONT says. Where neither
- * has (after a hot reload, which raises no session.start), words, as a draw reads no file (#353): the font is found
- * after the draw (`afterDraw`), and the rows that drew words are drawn again with it.
+ * has (after a hot reload, which raises no session.start), without them, as a draw reads no file (#353): the font is
+ * found after the draw (`afterDraw`), and the rows are drawn again with it.
  */
 async function drawnGlyphs($: EngineInterface, glyphs: Glyphs, pending: Set<string>): Promise<boolean> {
   glyphs.none ??= await noGlyphsBySetting($)
@@ -1511,7 +1503,7 @@ export const register: Register = on => {
     // from which every colour the mod draws comes.
     const terminal = await readTerminal($)
     glyphs.none = await noGlyphsIn($, terminal)
-    glyphs.repoSymbol = await repoSymbolIn($)
+    glyphs.symbols = await symbolsIn($)
     const found = await findBackground($, defs.roots, undefined, terminal)
     await useBackground($, found?.background)
     themed.background = undefined
@@ -2221,13 +2213,13 @@ export const register: Register = on => {
       commandsFresh = true
     }
 
-    const none = await drawnGlyphs($, glyphs, waiting)
+    const icons = await drawnIcons($, glyphs, waiting)
 
     if (name !== undefined && commandNames.has(name)) {
       return (
         <Box borderStyle="round" borderColor={ink.permissionMark} paddingX={1}>
           <Text color={ink.permission} bold>
-            {`${icon(none, '\u{F120}', '  ')}You ran ${text}`}
+            {`${iconText(icons, 'command')}You ran ${text}`}
           </Text>
         </Box>
       )
@@ -2236,7 +2228,7 @@ export const register: Register = on => {
     // Read at every draw, so a row the screen showed before its `session.append` draws its time once bound.
     const { value } = await $.state.get({ plugin: 'better-tui', key: 'promptTimes' })
     const at = rowTime(Array.isArray(value) ? value : [], e.requestId, promptKey(text))
-    const header = `${icon(none, '\u{F007}', '  ')}You prompted${at === null ? '' : ` · ${clock(at)}`}`
+    const header = `${iconText(icons, 'prompt')}You prompted${at === null ? '' : ` · ${clock(at)}`}`
 
     return (
       <Box flexDirection="column" borderStyle="round" borderColor={ink.claudeMark} paddingX={1}>
@@ -2265,12 +2257,12 @@ export const register: Register = on => {
     const { command, args, isErrored } = e.props
     const role: Role = isErrored ? 'error' : 'permission'
     const colour = ink[role]
-    const none = await drawnGlyphs($, glyphs, waiting)
+    const icons = await drawnIcons($, glyphs, waiting)
 
     return (
       <Box flexDirection="column" borderStyle="round" borderColor={ink[markOf(role)]} paddingX={1}>
         <Text color={colour} bold>
-          {`${icon(none, '\u{F120}', '  ')}/${command}${args === '' ? '' : ` ${args}`}`}
+          {`${iconText(icons, 'command')}/${command}${args === '' ? '' : ` ${args}`}`}
         </Text>
         {inner}
       </Box>
@@ -2615,7 +2607,7 @@ export const register: Register = on => {
     }
 
     colouring.none ??= await noColourIn($)
-    const { line } = at(e.props.columns, colouring.none, iconSet(await drawnGlyphs($, glyphs, waiting), await drawnRepoSymbol($, glyphs, waiting)))
+    const { line } = at(e.props.columns, colouring.none, await drawnIcons($, glyphs, waiting))
     const { Box, Text } = $.ui.resolve(e)
 
     // One Text, so a row narrower than the layout cuts its end instead of wrapping onto a second line.
@@ -2658,12 +2650,15 @@ export const register: Register = on => {
     const footer = await read($, footerAtom)
     // The live permission mode: a get while drawing redraws the line on Shift+Tab (2.1.346, observed within 4 ms).
     const { value: mode } = await $.state.get({ plugin: 'engine', key: 'mode' })
-    const none = await drawnGlyphs($, glyphs, waiting)
+    const icons = await drawnIcons($, glyphs, waiting)
 
     const { hint } = e.props
     const defaultHint = hint.startsWith('? for shortcuts')
     const plain = isPlainHint(hint)
-    const withShield = (label: number) => (label === 0 || !plain || none ? hint : `${SHIELD} ${hint}`)
+    // The permissions shield starts the hint behind a mode label. The engine draws the label's ` · ` itself, outside this
+    // hook, so the shield follows the dot: `⏵⏵ bypass permissions on · <shield> (…)`. The mode is not on the event, so the
+    // shield is dim like the hint rather than in the mode's colour.
+    const withShield = (label: number) => (label === 0 || !plain ? hint : `${iconText(icons, 'shield')}${hint}`)
     const pass = (shown: string) => next(shown === hint ? e : { ...e, props: { ...e.props, hint: shown } })
     // The default mode's own hint never has a label in front; where no mode is served, the widest one is reserved.
     const label = defaultHint ? 0 : typeof mode === 'string' ? (LABEL_CELLS[mode] ?? MODE_LABEL) : MODE_LABEL
@@ -2676,8 +2671,7 @@ export const register: Register = on => {
     const columns = e.viewport?.columns ?? 80
     colouring.none ??= await noColourIn($)
     // The status line's own width, as its last draw found it; before that draw, the footer's as the engine keeps it.
-    const repoSymbol = await drawnRepoSymbol($, glyphs, waiting)
-    const record: Overflow = { ...laidAt(footer?.columns ?? columns - MARGIN, colouring.none, iconSet(none, repoSymbol)).overflow, label }
+    const record: Overflow = { ...laidAt(footer?.columns ?? columns - MARGIN, colouring.none, icons).overflow, label }
     const cells = [...shown].length
 
     const overflow: Overflow = record // for the closures below

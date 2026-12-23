@@ -360,8 +360,8 @@ const watchedWith = async ($: Raise, on: Parameters<typeof engine>[0], env: Reco
 }
 
 /**
- * Whether the status bar draws its Nerd Font icons (a private-use code point). The tests here say "words" for the other
- * set: the bar's Symbol icons since #414, the cards' words.
+ * Whether the status bar draws its Nerd Font icons (a private-use code point). The tests here say "words" for the rest:
+ * the Symbol icons (the bar's since #414, the cards' heads' since Doofess/better-tui#31) and the rows with no icon.
  */
 const drawsIcons = async ($: Raise) => {
   const ui = await $.ui.mount(STATUS(200))
@@ -411,7 +411,7 @@ test('a Windows Terminal profile in a Nerd Font draws icons; one in a plain font
 test('the cards and the hint line follow the font the bar does', async ($, on) => {
   const files = terminalWindow(on, {}, () => 'acceptEdits')
   // A command's output card (d.ts CommandOutput's props, 15488) and the hint line in a mode with a label (the engine's
-  // live mode, EngineState.mode, 7312), whose shield only a Nerd Font draws.
+  // live mode, EngineState.mode, 7312), with its shield.
   const drawn = async () => {
     const texts: string[] = []
 
@@ -424,16 +424,16 @@ test('the cards and the hint line follow the font the bar does', async ($, on) =
       await ui.unmount()
     }
 
-    return texts.map(t => t !== plain(t))
+    return texts
   }
 
   files[STABLE] = settings({ font: { face: 'JetBrainsMono Nerd Font' } })
   await start($)
-  expect(await drawn()).toEqual([true, true])
+  expect(await drawn()).toEqual(['\u{F120}  /reviewengine', 'engine \u{F0BC5} (shift+tab to cycle)'])
 
   files[STABLE] = settings({ font: { face: 'Consolas' } })
   await start($)
-  expect(await drawn()).toEqual([false, false])
+  expect(await drawn()).toEqual(['⌘  /reviewengine', 'engine ⛊ (shift+tab to cycle)'])
 })
 
 // A hot reload runs `register` again with no session.start (bar.test.tsx's hot-reload tests), so nothing has read the

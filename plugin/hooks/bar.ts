@@ -6,13 +6,13 @@
  *
  * The line reads left to right: repo (owner/name) │ git branch │ model, a bolt, effort │ a context meter with tokens
  * used out of the auto-compact point │ the 5-hour and 7-day plan meters with the time until each resets │ cost │
- * how long the session has run. Each piece has a Nerd Font icon in front, or where the mod recognises no Nerd Font
- * (font.ts) a Symbol icon (#414); where the font cannot draw the repo's ⚷ and the branch's ⑂, those two read after
- * word labels instead: `Repo → owner/name │ Branch → main` (#466).
+ * how long the session has run. Each piece has an icon in front, or a word label (`Repo → owner/name │ Branch → main`,
+ * #466), from the icon set the whole plugin shares (icons.ts).
  */
 
 import type { BarData } from '../types'
 import type { Level, Palette, Role, Tracks } from './colour'
+import { type IconSet, iconAt, type Site } from './icons'
 
 export type { BarData }
 
@@ -59,52 +59,8 @@ const STATUS_X = 2
 const SEPARATOR = ' │ '
 const BLOCK = '█'
 
-// Every glyph is followed by a space: the non-Mono Nerd Font variants draw it wider than one cell.
-const ICONS = {
-  github: '\u{F09B}',
-  gitlab: '\u{F296}',
-  git: '\u{F1D3}',
-  branch: '\u{E0A0}', // Powerline's branch
-  model: '\u{F06A9}', // md-robot
-  effort: '\u{F0E7}', // fa-flash, not U+26A1, which draws as a colour emoji
-  ctx: '\u{F1C0}',
-  '5h': '\u{F017}',
-  '7d': '\u{F073}',
-  time: '\u{F0150}', // md-clock-outline, since fa-clock-o is the 5-hour window's
-} as const
-
-/**
- * The Symbol icons (#414, spec #409), where no Nerd Font is recognised: plain Unicode any font shows, one cell each in
- * Claude Code's width count, none with the Emoji property (the scout's notes of 2026-12-19, icons-without-nerd-font).
- * The repo's ⚷ (CHIRON) is in the text colour; the rest take their Nerd Font icons' colours, the branch's ⑂ the
- * meters' yellow (#466).
- */
-const SYMBOLS = {
-  repo: '\u26B7', // ⚷
-  branch: '\u2442', // ⑂, OCR fork, from Segoe UI Symbol in Windows Terminal
-  model: '\u273B', // ✻
-  effort: '\u21AF', // ↯
-  ctx: '\u2261', // ≡
-  '5h': '\u25F7', // ◷
-  '7d': '\u25A6', // ▦
-  time: '\u25F4', // ◴, not the 5-hour window's ◷
-} as const
-
-/**
- * The icons the bar draws: `nerd`, the Nerd Font icons; `symbols`, where no Nerd Font is recognised, the Symbol icons
- * (#414); `words`, where the font cannot draw the repo's ⚷ and the branch's ⑂ either, the Symbol icons but for those
- * two, whose pieces read after word labels instead: `Repo → owner/name │ Branch → main` (#466).
- */
-export type IconSet = 'nerd' | 'symbols' | 'words'
-
 /** The plan meters' names, after their icons. */
 const WINDOWS = { '5h': '5H', '7d': '7D' } as const
-
-/** A word label's arrow (the owner's Q11 and Q17): `Branch → main`, `Repo → owner/name`. */
-const ARROW = ' → '
-
-/** The status bar's model icon (md-robot): the agent rows draw it before an agent's model too. */
-export const ROBOT = ICONS.model
 
 /**
  * Each model family's colour, the one map the status bar and the agent rows both draw a model in: every colour is a
@@ -238,72 +194,58 @@ const cutEnd = (text: string, room: number) => (cellsOf(text) <= room ? text : `
 
 function segments(data: BarData, ink: BarInk, set: IconSet, shrink: number): Segment[] {
   const out: Segment[] = []
-  const icons = set === 'nerd'
   const span = (text: string, colour: string | undefined, bold = false): Span => ({ text, colour: colour ?? null, bold })
-  // An icon in front of a piece, and the space after it, in `colour`, the text colour by default.
-  const mark = (icon: string, colour?: string): Span[] => [span(`${icon} `, colour ?? ink.text)]
-  // A word label in front of a piece: the word in `colour`, the arrow (and the piece) in the text colour.
-  const label = (word: string, colour: string | undefined): Span[] => [span(word, colour), span(ARROW, ink.text)]
   let left = shrink
-  // A word label's word as `left` leaves it (#466, the owner's decision 3): cut with an ellipsis down to one letter,
-  // then, where that is not enough, the whole label gone (undefined), before any name gives up a cell.
-  const word = (text: string): string | undefined => {
-    if (left <= 0) {
-      return text
+  // What stands in front of a piece: the set's icon and the cells after it, in the piece's `colour` or the set's own; or
+  // a word label, its word in that colour, its arrow in the text colour. A word label gives up the cells `left` asks for
+  // (#466, the owner's decision 3) before any name does: its word cut with an ellipsis down to one letter, then, where
+  // that is not enough, the whole label gone.
+  const mark = (site: Site, colour: string | undefined): Span[] => {
+    const { text, after, isWord, ink: own } = iconAt(set, site)
+    const painted = own === undefined ? colour : ink[own]
+
+    if (!isWord) {
+      return [span(`${text}${after}`, painted)]
     }
 
-    if (left <= cellsOf(text) - 2) {
-      const cut = cutEnd(text, cellsOf(text) - left)
-      left = 0
-      return cut
+    if (left > Math.max(cellsOf(text) - 2, 0)) {
+      left -= cellsOf(text) + cellsOf(after)
+      return []
     }
 
-    left -= cellsOf(text) + cellsOf(ARROW)
-    return undefined
+    const word = left > 0 ? cutEnd(text, cellsOf(text) - left) : text
+    left = Math.min(left, 0)
+    return [span(word, painted), span(after, ink.text)]
   }
-  // With no icons at all both pieces read after word labels; the repo's gives up its cells before the branch's.
-  const words = set === 'words'
-  const repoWord = words && data.repo !== undefined ? word('Repo') : undefined
-  const branchWord = words && data.branch !== undefined ? word('Branch') : undefined
+  // The repo's mark gives up its cells before the branch's, and both before either name.
+  const repoColour = data.repo?.kind === 'gitlab' ? ink.gitlab : ink.permission
+  const repoMark = data.repo === undefined ? [] : mark(data.repo.kind === 'other' ? 'git' : data.repo.kind, repoColour)
+  const branchMark = data.branch === undefined ? [] : mark('branch', ink.meterMid)
 
   if (data.repo !== undefined) {
-    const colour = data.repo.kind === 'gitlab' ? ink.gitlab : ink.permission
-    const icon = data.repo.kind === 'github' ? ICONS.github : data.repo.kind === 'gitlab' ? ICONS.gitlab : ICONS.git
     const repo = left > 0 ? shortRepo(data.repo.path, cellsOf(data.repo.path) - left) : data.repo.path
     left -= cellsOf(data.repo.path) - cellsOf(repo)
-    // The Nerd Font icon in the repo's colour; else ⚷ in the text colour, or `Repo →` where ⚷ cannot be drawn.
-    const marker = icons ? mark(icon, colour) : set === 'symbols' ? mark(SYMBOLS.repo) : repoWord === undefined ? [] : label(repoWord, ink.text)
-    out.push({ spans: [...marker, span(repo, colour)], priority: 0, group: G_REPO, role: 'repo' })
+    out.push({ spans: [...repoMark, span(repo, repoColour)], priority: 0, group: G_REPO, role: 'repo' })
   }
 
   if (data.branch !== undefined) {
     // What the repo at its shortest cannot give up comes off the branch's end, so the line fits its row: one too wide
     // would be cut by the engine at the row's edge, through the context meter (live check of #322 at 80 columns).
     const branch = left > 0 ? cutEnd(data.branch, cellsOf(data.branch) - left) : data.branch
-    // As the repo falls back (#466): the Nerd Font icon, else ⑂, each in the meters' yellow, else `Branch →`, the word
-    // in the meters' yellow; the name in the text colour.
-    const marker = icons
-      ? mark(ICONS.branch, ink.meterMid)
-      : set === 'symbols'
-        ? mark(SYMBOLS.branch, ink.meterMid)
-        : branchWord === undefined
-          ? []
-          : label(branchWord, ink.meterMid)
-    out.push({ spans: [...marker, span(branch, ink.text)], priority: 0, group: G_BRANCH, role: 'branch' })
+    out.push({ spans: [...branchMark, span(branch, ink.text)], priority: 0, group: G_BRANCH, role: 'branch' })
   }
 
   if (data.model !== undefined) {
     const family = familyOf(data.model.id) ?? familyOf(data.model.label)
     const role = family === undefined ? undefined : FAMILIES[family]
-    const icon = icons ? ICONS.model : SYMBOLS.model
 
     if (family === 'fable') {
-      // Fable's name in the gold gradient (goldLetters); the robot takes the first letter's colour.
+      // Fable's name in the gold gradient (goldLetters); the icon takes the first letter's colour.
       const letters = goldLetters(data.model.label).map(letter => span(letter.text, ink[letter.color], true))
-      out.push({ spans: [...mark(icon, letters[0]?.colour ?? undefined), ...letters], priority: 0, group: G_MODEL, role: 'model' })
+      out.push({ spans: [...mark('model', letters[0]?.colour ?? ink.text), ...letters], priority: 0, group: G_MODEL, role: 'model' })
     } else {
       const colour = role === undefined ? ink.text : ink[role]
-      out.push({ spans: [...mark(icon, colour), span(data.model.label, colour, true)], priority: 0, group: G_MODEL, role: 'model' })
+      out.push({ spans: [...mark('model', colour), span(data.model.label, colour, true)], priority: 0, group: G_MODEL, role: 'model' })
     }
 
     if (data.effort !== undefined) {
@@ -320,7 +262,7 @@ function segments(data: BarData, ink: BarInk, set: IconSet, shrink: number): Seg
             : [span(data.effort, role === undefined ? ink.text : ink[role])]
       // The bolt takes the level's colour (max's: the rainbow's red).
       const bolt = level === 'max' ? ink.rainbowRed : role === undefined ? ink.text : ink[role]
-      out.push({ spans: [...mark(icons ? ICONS.effort : SYMBOLS.effort, bolt), ...word], priority: 0, group: G_MODEL, role: 'effort' })
+      out.push({ spans: [...mark('effort', bolt), ...word], priority: 0, group: G_MODEL, role: 'effort' })
     }
   }
 
@@ -330,7 +272,7 @@ function segments(data: BarData, ink: BarInk, set: IconSet, shrink: number): Seg
     const filled = Math.max(0, Math.min(8, halfUp((pct / 100) * 8)))
 
     return [
-      ...mark(icons ? ICONS[key] : SYMBOLS[key], fill),
+      ...mark(key, fill),
       ...(name !== '' ? [span(name, fill), span(' ', undefined)] : []),
       ...(filled > 0 ? [span(BLOCK.repeat(filled), fill)] : []),
       ...(filled < 8 ? [span(BLOCK.repeat(8 - filled), ink.tracks[level])] : []),
@@ -371,7 +313,7 @@ function segments(data: BarData, ink: BarInk, set: IconSet, shrink: number): Seg
   if (typeof data.startedAt === 'number' && Number.isFinite(data.startedAt) && data.now >= data.startedAt) {
     const time = fmtSession(data.now - data.startedAt)
     // The clock and the time are the repo's violet.
-    out.push({ spans: [...mark(icons ? ICONS.time : SYMBOLS.time, ink.permission), span(time, ink.permission)], priority: P_TIME, group: G_TIME, role: 'time' })
+    out.push({ spans: [...mark('time', ink.permission), span(time, ink.permission)], priority: P_TIME, group: G_TIME, role: 'time' })
   }
 
   return out
@@ -503,8 +445,7 @@ const MOVES: readonly (readonly PieceRole[])[] = [[], ['effort'], ['effort', 'mo
  * requests apart), so the model, its effort and the context stay whole where they can. Past that, so the engine never
  * cuts a figure at the row's edge (the owner's Q40), the effort, then the model, then the branch move whole to the hint
  * line, the branch taking back the room each leaves; the context alone stays, cut by the engine only where even it is
- * too wide. `set`: the icons drawn (IconSet), the Nerd Font icons, the Symbol icons, or the Symbol icons with word
- * labels for the repo and the branch: `Repo → owner/name │ Branch → main`.
+ * too wide. `set`: the icon set drawn (icons.ts), whose cells after an icon count as its piece's.
  */
 export function layout(data: BarData, ink: BarInk, set: IconSet, room: number): Layout {
   const separator: Span = { text: SEPARATOR, colour: ink.text ?? null, bold: false }

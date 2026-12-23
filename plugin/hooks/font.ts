@@ -1,6 +1,6 @@
 /**
- * Nerd Font recognition (#340, spec #334's "Nerd Font recognition"): the mod draws its icons only where the
- * terminal's font setting names a Nerd Font, and words otherwise. Each step is a pure helper here; the hooks module
+ * Nerd Font recognition (#340, spec #334's "Nerd Font recognition"): the mod draws its Nerd Font icons only where the
+ * terminal's font setting names a Nerd Font, and its Symbol icons (icons.ts) or words otherwise. Each step is a pure helper here; the hooks module
  * reads the env and the files.
  */
 
