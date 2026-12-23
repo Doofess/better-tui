@@ -1,0 +1,4 @@
+# Gitignored files Claude Code copies into each worktree it makes. A session in a worktree reads only that worktree's
+# settings.local.json, which holds autoMemoryDirectory, the shared memory claude-setup's install.ps1 sets per PC (#8).
+# 2.1.357 was seen to copy this file unlisted too; the line keeps the copy from resting on that.
+.claude/settings.local.json

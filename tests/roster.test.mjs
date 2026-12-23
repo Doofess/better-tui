@@ -172,6 +172,12 @@ test("the lead runs at high effort and bases each worktree on its HEAD", () => {
   assert.deepEqual(s.worktree, { baseRef: "head" });
 });
 
+test("the clone's local settings are listed for the copy into each worktree Claude Code makes", () => {
+  // Doofess/better-tui#8: that file holds autoMemoryDirectory, the shared memory, which a worktree's agents need too.
+  const lines = readFileSync(join(ROOT, ".worktreeinclude"), "utf8").split(/\r?\n/);
+  assert.ok(lines.includes(".claude/settings.local.json"));
+});
+
 test("the TypeScript language server is on for the lead's sessions alone, and its builder holds the tool", () => {
   // Doofess/claude-setup#480: on for this repository only, through the lead's file (install.ps1 -Project installs it
   // at user scope, off there); a plugin set false here would drop Matt's tdd from mod-dev's preloads.
