@@ -4,7 +4,7 @@ A Claude Code plugin that puts more information in the status bar and makes the 
 
 A session with better-tui, on a dark background:
 
-![A session on a dark background: a prompt card headed `You prompted · 23:41`, a `Read 1 file` tool row, a `Ran Subagent → researcher` row with the name on a blue chip, the turn-end line `Cooked for 13s · done 11:41 PM`, and the status bar under the prompt](docs/images/session-cards.png)
+![A session on a dark background: a prompt card headed `You prompted · 23:41`, a folded `Read 1 file` line, a `Ran Subagent → researcher` row with the name on a blue chip, the turn-end line `Cooked for 13s · done 11:41 PM`, and the status bar under the prompt](docs/images/session-cards.png)
 
 ## Install
 
@@ -62,14 +62,14 @@ The status bar on a light background:
 
 A similar session on a light background:
 
-![A similar session on a light background: the prompt card, the tool row, the subagent row with the name on its blue chip, the turn-end line and the status bar, each in colours worked out for the light background](docs/images/session-cards-light.png)
+![A similar session on a light background: the prompt card, the folded line, the subagent row with the name on its blue chip, the turn-end line and the status bar, each in colours worked out for the light background](docs/images/session-cards-light.png)
 
 - **Your theme** – it works with whatever Claude Code theme you use. Pick Auto in `/theme`.
 - **Optional themes** – it also writes two themes, better-tui dark and better-tui light, for the rest of Claude Code's screen.
 
 ## Icons or Words
 
-- **With a Nerd Font** – Nerd Font icons.
+- **With a Nerd Font it recognises** – Nerd Font icons.
 - **With any other font** – plain Unicode symbols any font shows.
 - **On Linux** – word labels where the symbols are missing.
 
@@ -77,7 +77,7 @@ A similar session on a light background:
 
 I built it and use it on Windows (Windows Terminal and VS Code's terminal). The test suite passes on Linux and macOS in CI. No one has used it in a real terminal there yet.
 
-Note: elsewhere, set `TERMINAL_BACKGROUND` to your background colour so the colours fit.
+Note: outside Windows Terminal, set `TERMINAL_BACKGROUND` to your background colour so the colours fit.
 
 ## Settings
 

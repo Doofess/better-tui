@@ -74,7 +74,8 @@ While a status line command prints something (another app's, say), the mod's bar
 is, and no piece of the bar goes on the hint line.
 
 The bar has two sets of icons. The Nerd Font icons come from a [Nerd Font](https://www.nerdfonts.com). With another
-font they show as boxes, so better-tui draws them only where it recognises a Nerd Font in the terminal's font setting: the Windows Terminal profile's font face in a Terminal window (`font.face`, or the older `fontFace`), layered
+font they show as boxes, so better-tui draws them only where it recognises a Nerd Font in the terminal's own font
+setting: the Windows Terminal profile's font face in a Terminal window (`font.face`, or the older `fontFace`), layered
 as the background is below (the profile's entry, `profiles.defaults`, a fragment's), or in VS Code's terminal
 `terminal.integrated.fontFamily` in VS Code's user settings (else `editor.fontFamily`, which that terminal then
 uses). A name with `Nerd Font` in it, or ending in the word `NF`, `NFM` or `NFP`, is a Nerd Font. Both settings take a
