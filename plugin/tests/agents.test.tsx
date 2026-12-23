@@ -1,7 +1,7 @@
 import { expect, mock, test, type TestBody } from 'claude-code/testing'
 
 import { effortColour, effortLetters, fmtElapsed, fmtTokens, modelColour, palette, REFERENCE } from '../hooks/register'
-import { faked, ICONS } from './engine'
+import { faked, ICONS, IN_VSCODE, runsOn } from './engine'
 
 type On = Parameters<TestBody>[1]
 
@@ -1688,6 +1688,27 @@ for (const [name, env, { icon, robot, bolt }, ink] of [
     await starts(ROW('unseen', { isRunning: false }), 'Ran Subagent')
   })
 }
+
+test("in VS Code's terminal on Windows with no Nerd Font an agent's rows have two cells after each icon and still end at their columns", async ($, on) => {
+  const time = mock.clock(on)
+  engine(on, {}, { status: 'completed' }, 'claude-sonnet-5-5', IN_VSCODE)
+  runsOn(on)
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  const { agentId } = await spawn($, true)
+  await step($, agentId as string)
+  await time.advance(48_000)
+
+  // Doofess/better-tui#36: ☗ (U+2617) for ⬢, in the conversation's row alone. Both rows are 64 cells, the activity cut.
+  for (const [target, row] of [
+    [ROW(TU, {}, { viewport: { columns: 64, rows: 20 } }), '☗  Running Subagent → worker · ✻  Sonnet ↯  high  I…   48s · 72k'],
+    [TASK(agentId as string, {}, 64), 'Subagent → worker · ✻  Sonnet ↯  high  Implement Ta…   48s · 72k'],
+  ] as const) {
+    const ui = await $.ui.mount(target)
+    expect(await line(ui)).toBe(row)
+    await ui.unmount()
+  }
+})
 
 test('an agent the mod never saw spawn (as after a hot reload) is drawn from its props, and the draw reads no file', async ($, on) => {
   const time = mock.clock(on)

@@ -4,6 +4,7 @@ import type { EngineInterface, Register, Timer } from 'claude-code'
 import type { BarData, PromptTimes, TurnRecord } from '../types'
 import {
   barInk,
+  cellsOf as cellsIn,
   compactWindow,
   effortRole,
   familyOf,
@@ -127,8 +128,8 @@ const narrowFit = (spare: number, widest: number, nameMax: number, tokenCells: n
 /** One run of an agent row's Text: its words, colours and boldness. */
 type Run = { text: string; color?: string; backgroundColor?: string; bold?: boolean }
 
-/** Cells a run of Text takes, by code point: a Nerd Font icon past U+FFFF (the robot) is two UTF-16 units but one cell. */
-const cellsOf = (runs: readonly Run[]): number => runs.reduce((sum, run) => sum + [...run.text].length, 0)
+/** Cells an agent row's runs take, each counted as the bar's text is (`cellsIn`). */
+const cellsOf = (runs: readonly Run[]): number => runs.reduce((sum, run) => sum + cellsIn(run.text), 0)
 
 /** What an agent row is laid out from (`fitAgentRow`). */
 type AgentRowParts = {
@@ -883,8 +884,8 @@ export function hintPieces(hint: string): HintPiece[] {
   return pieces
 }
 
-// By code point: a Nerd Font icon past U+FFFF (the clock, the robot) is two UTF-16 units but one cell.
-const widthOf = (piece: Span[]): number => piece.reduce((sum, span) => sum + [...span.text].length, 0)
+/** Cells a piece takes, as the bar's layout counts them. */
+const widthOf = (piece: Span[]): number => piece.reduce((sum, span) => sum + cellsIn(span.text), 0)
 
 /**
  * The bar between pieces placeRow joins, and in the hint line's tail. It has no colour of its own: a draw gives it the
@@ -1035,12 +1036,19 @@ type Glyphs = { none?: boolean; symbols?: SymbolSet }
  * The set of Symbol icons the environment draws: on Linux, whose standard font (DejaVu Sans Mono) has no ⚷ (U+26B7),
  * the one with `Repo →` and `Branch →` (#466); elsewhere the base set, under WSL too, as Windows Terminal draws ⚷ and ☍
  * from its own fonts (the Fable agent's DirectWrite probe of 2026-12-19 for ⚷; the owner's pictures of 2026-12-23,
- * Doofess/better-tui#28, for ☍). The platform is the engine's (d.ts SessionInfo.platform, 2.1.352); where it cannot be
- * read, the base set.
+ * Doofess/better-tui#28, for ☍). VS Code's terminal on Windows, and Cursor's and Devin Desktop's, which name themselves
+ * the same (TERM_PROGRAM vscode), squeeze some of the base set's, so there its own variant (Doofess/better-tui#36),
+ * under WSL too, whose VS Code window is Windows' own. The platform is the engine's (d.ts SessionInfo.platform,
+ * 2.1.352); where it cannot be read, the base set.
  */
 async function symbolsIn($: EngineInterface): Promise<SymbolSet> {
-  const info = await $.session.info().catch(() => undefined)
-  return info?.platform === 'linux' ? 'words' : 'symbols'
+  const platform = (await $.session.info().catch(() => undefined))?.platform
+
+  if (platform === 'linux') {
+    return 'words'
+  }
+
+  return (platform === 'windows' || platform === 'wsl') && (await envOf($.env.get('TERM_PROGRAM'))) === 'vscode' ? 'vscodeWindows' : 'symbols'
 }
 
 /**
@@ -2371,7 +2379,7 @@ export const register: Register = on => {
     const verb = state === 'running' ? d.verb[0] : d.verb[1]
     const mark = MARK[state]
     const lead = iconText(icons, d.site)
-    const room = (e.viewport?.columns ?? 120) - `${lead}${verb} `.length - mark.length
+    const room = (e.viewport?.columns ?? 120) - cellsIn(`${lead}${verb} `) - mark.length
 
     // The icon and the verb in the permission colour (lavender on the dark reference), the detail in text.
     return (

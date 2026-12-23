@@ -16,7 +16,7 @@ import {
   shortRepo,
   tracks,
 } from '../hooks/register'
-import { CWD, copy, engine, HINT_ROW, measure, NOW, opened, plain, type Raise, STATUS, start, themeHint, themeSetting, USER_SETTINGS, usage, welcome } from './engine'
+import { CWD, copy, engine, HINT_ROW, IN_VSCODE, measure, NOW, opened, plain, type Raise, STATUS, start, themeHint, themeSetting, USER_SETTINGS, usage, welcome } from './engine'
 
 /** The palette on the dark reference background, which a session that finds no other draws on. */
 const INK = palette(REFERENCE)
@@ -263,15 +263,24 @@ const NO_ICON = new Set([...'│█→·'])
 /** A tool of each kind a tool row has an icon for (Doofess/better-tui#33), the last any other tool. */
 const TOOLS = ['Bash', 'Edit', 'NotebookEdit', 'Write', 'Read', 'Grep', 'Skill', 'AskUserQuestion', 'WebFetch', 'WebSearch', 'mcp__docs__query', 'SendMessage']
 
-// The rule for every Symbol icon (Doofess/better-tui#28): one code point, one cell, no Emoji property. Read from the
-// rows each place draws, so an icon the set gains or changes comes under it with no list to keep but the one below.
-for (const [platform, icons] of [
-  ['windows', '⚷☍✻↯≡◷▦◴▲⌘⛊❯✎↓⌸⌕★?⊕⏚☼⬢'],
-  ['macos', '⚷☍✻↯≡◷▦◴▲⌘⛊❯✎↓⌸⌕★?⊕⏚☼⬢'],
-  ['linux', '✻↯≡◷▦◴▲⌘⛊❯✎↓⌸⌕★?⊕⏚☼⬢'],
+/**
+ * The characters whose count TWO_CELLS settles: ASCII, one cell each, and U+2000 to U+2BFF; and Φ (U+03A6), which
+ * Claude Code 2.1.357 counts as one (agent-wiki shared/notes/claude-code/2026-12-24-symbol-icon-cell-widths.md).
+ */
+const COUNTED = /^[!-~\u03A6\u2000-\u2BFF]$/u
+
+// The rule for every Symbol icon (Doofess/better-tui#28): one code point, one cell, no Emoji property. Its only
+// exception is the owner's (Q84, Doofess/better-tui#36): ☰ and ☷ in VS Code's terminal on Windows, two cells each. Read
+// from the rows each place draws, so an icon the set gains or changes comes under it with no list to keep but the one
+// below.
+for (const [name, platform, env, icons, twoCells] of [
+  ['on windows', 'windows', { BETTER_TUI_NERD_FONT: '0' }, '⚷☍✻↯≡◷▦◴▲⌘⛊❯✎↓⌸⌕★?⊕⏚☼⬢', []],
+  ['on macos', 'macos', { BETTER_TUI_NERD_FONT: '0' }, '⚷☍✻↯≡◷▦◴▲⌘⛊❯✎↓⌸⌕★?⊕⏚☼⬢', []],
+  ['on linux', 'linux', { BETTER_TUI_NERD_FONT: '0' }, '✻↯≡◷▦◴▲⌘⛊❯✎↓⌸⌕★?⊕⏚☼⬢', []],
+  ["in VS Code's terminal on windows", 'windows', IN_VSCODE, '⚷☍✻↯≡⧗☷✇▲❖⛊❯✎↓☰⌕★?Φ⏚☼☗', ['☰', '☷']],
 ] as const) {
-  test(`on ${platform} every Symbol icon drawn is one code point of one cell with no Emoji property`, async ($, on) => {
-    const time = engine(on, { env: { BETTER_TUI_NERD_FONT: '0' }, platform: () => platform, mode: () => 'bypassPermissions' })
+  test(`${name} every Symbol icon drawn is one code point of one cell${twoCells.length === 0 ? '' : ` (${twoCells.join(' and ')}: two)`} with no Emoji property`, async ($, on) => {
+    const time = engine(on, { env, platform: () => platform, mode: () => 'bypassPermissions' })
     on('command.list', () => ({ value: [{ name: 'compact', description: '', source: 'builtin' as const }] }))
     await opened($, time)
 
@@ -333,8 +342,9 @@ for (const [platform, icons] of [
 
     expect([...found].sort()).toEqual([...icons].sort())
     for (const icon of found) {
-      expect([icon, [...icon].length, /^[!-~\u2000-\u2BFF]$/u.test(icon) && !TWO_CELLS.test(icon), /\p{Emoji}/u.test(icon)]).toEqual([icon, 1, true, false])
+      expect([icon, [...icon].length, COUNTED.test(icon), /\p{Emoji}/u.test(icon)]).toEqual([icon, 1, true, false])
     }
+    expect([...found].filter(icon => TWO_CELLS.test(icon)).sort()).toEqual([...twoCells])
   })
 }
 
@@ -386,6 +396,81 @@ for (const [platform, place] of [
     expect((await drawn($, 200)).line).toStartWith(`${place} │ ✻ Opus`)
   })
 }
+
+/**
+ * The demo figures in VS Code's terminal on Windows with no Nerd Font (Doofess/better-tui#36): ⧗ (U+29D7), ☷ (U+2637)
+ * and ✇ (U+2707) for the symbols that terminal squeezes, and two spaces after each symbol but ☷, which Claude Code
+ * counts as two cells, so one space after it leaves two blank cells there too.
+ */
+const VSCODE_ROW =
+  '⚷  Doofess/claude-setup │ ☍  main │ ✻  Opus ↯  high │ ≡  ████████ 42%  112k/267k │ ⧗  5H ████████ 23%  → 2h10m │ ☷ 7D ████████ 41%  → 3d4h │ $ 1.23 │ ✇  1h33m'
+
+test("in VS Code's terminal on Windows with no Nerd Font the bar draws that terminal's symbols, two cells after each", async ($, on) => {
+  const time = engine(on, { env: IN_VSCODE })
+  await opened($, time)
+
+  const { line, spans } = await drawn($, 200)
+  expect(line).toBe(VSCODE_ROW)
+  // Each stand-in in the colour of the symbol it stands for.
+  expect(['⧗  ', '☷ ', '✇  '].map(icon => spanOf(spans, icon)?.color)).toEqual([INK.meterLow, INK.meterLow, INK.permission])
+})
+
+test("in VS Code's terminal on Windows the bar gives up its pieces in the same order, its wider gaps and ☷'s two cells counted", async ($, on) => {
+  const time = engine(on, { env: IN_VSCODE })
+  await opened($, time)
+
+  // VSCODE_ROW is 158 characters and 159 cells, ☷ being two: at each width the line that fits, whole at exactly its own
+  // cells and a piece fewer at one less: the session time, the cost, both reset times, then the 7-day meter, whose room
+  // the 5-hour reset and the cost take back.
+  const upTo5h = '⚷  Doofess/claude-setup │ ☍  main │ ✻  Opus ↯  high │ ≡  ████████ 42%  112k/267k │ ⧗  5H ████████ 23%'
+  for (const [columns, row] of [
+    [159, VSCODE_ROW],
+    [158, `${upTo5h}  → 2h10m │ ☷ 7D ████████ 41%  → 3d4h │ $ 1.23`],
+    [148, `${upTo5h}  → 2h10m │ ☷ 7D ████████ 41%  → 3d4h │ $ 1.23`],
+    [147, `${upTo5h}  → 2h10m │ ☷ 7D ████████ 41%  → 3d4h`],
+    [139, `${upTo5h}  → 2h10m │ ☷ 7D ████████ 41%  → 3d4h`],
+    [122, `${upTo5h} │ ☷ 7D ████████ 41%`],
+    [121, `${upTo5h}  → 2h10m │ $ 1.23`],
+  ] as const) {
+    expect([columns, (await drawn($, columns)).line]).toEqual([columns, row])
+  }
+})
+
+// The variant goes by the operating system and the terminal's own name together. Under WSL, VS Code's window and its
+// terminal are Windows' own, as Windows Terminal's are.
+for (const [name, platform, env, start5h, endTime] of [
+  ["VS Code's terminal under WSL", 'wsl', IN_VSCODE, '│ ⧗  5H ', '│ ✇  1h33m'],
+  ["VS Code's terminal on a Mac", 'macos', IN_VSCODE, '│ ◷ 5H ', '│ ◴ 1h33m'],
+  ['Windows Terminal', 'windows', { BETTER_TUI_NERD_FONT: '0' }, '│ ◷ 5H ', '│ ◴ 1h33m'],
+  ['WezTerm on Windows', 'windows', { BETTER_TUI_NERD_FONT: '0', TERM_PROGRAM: 'WezTerm' }, '│ ◷ 5H ', '│ ◴ 1h33m'],
+] as const) {
+  test(`in ${name} with no Nerd Font the bar's 5-hour meter reads \`${start5h.slice(2, -1)}\` and its time \`${endTime.slice(2)}\``, async ($, on) => {
+    engine(on, { env, platform: () => platform })
+    await start($)
+
+    const { line } = await drawn($, 200)
+    expect(line).toContain(start5h)
+    expect(line).toEndWith(endTime)
+  })
+}
+
+test("in VS Code's terminal on Linux with no Nerd Font the bar draws Linux's Symbol icons, no stand-in", async ($, on) => {
+  engine(on, { env: IN_VSCODE, platform: () => 'linux' })
+  await start($)
+
+  const { line } = await drawn($, 200)
+  expect(line).toStartWith('Repo → ')
+  expect(['◷', '▦', '◴', '⧗', '☷', '✇'].filter(icon => line.includes(icon))).toEqual(['◷', '▦', '◴'])
+})
+
+test("with BETTER_TUI_NERD_FONT at 1 VS Code's terminal on Windows draws the Nerd Font icons", async ($, on) => {
+  const time = engine(on, { env: { ...IN_VSCODE, BETTER_TUI_NERD_FONT: '1' } })
+  await opened($, time)
+
+  const { line } = await drawn($, 200)
+  expect(line).toStartWith(ICON.github)
+  expect(plain(line)).toBe(DEMO_ROW)
+})
 
 test('with no icon at all a detached head in a repo reads as a branch does, its short sha after `Branch →`', async ($, on) => {
   // engine.tsx's `copy`, its branch null where HEAD is detached: d.ts 2.1.353 VcsWorkingCopy.branch (24133), "null

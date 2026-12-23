@@ -66,8 +66,8 @@ const REPO: Mark = { icon: '\u26B7', ink: 'text' } // ⚷
 
 /**
  * The Symbol icons (#414, Doofess/better-tui#28), where no Nerd Font is recognised: plain Unicode any font shows, the
- * owner's picks. Each is one code point, one cell in Claude Code's width count, with no Emoji property (bar.test.tsx
- * holds every one drawn to that).
+ * owner's picks. Each, in the variants below too, is one code point, one cell in Claude Code's width count (but
+ * `VSCODE_WINDOWS`'s ☰ and ☷, two), with no Emoji property (bar.test.tsx holds every one drawn to that).
  */
 const SYMBOLS: Icons = {
   marks: {
@@ -113,9 +113,34 @@ const WORDS: Icons = {
   marks: { ...SYMBOLS.marks, github: REPO_WORD, gitlab: REPO_WORD, git: REPO_WORD, branch: { word: 'Branch' } },
 }
 
-const SETS = { nerd: NERD, symbols: SYMBOLS, words: WORDS }
+/**
+ * The Symbol icons in VS Code's terminal on Windows, which Cursor and Devin Desktop share (Doofess/better-tui#36): the
+ * owner's stand-ins for the symbols it squeezes into one cell, and two cells after each, as a symbol it does not
+ * squeeze may spill past its cell. Claude Code counts ☰ and ☷ as two cells (bar.ts's `cellsOf`) where the terminal draws
+ * one, which leaves a blank cell of its own, so one space after them makes the two (the owner's Q84).
+ */
+const VSCODE_WINDOWS: Icons = {
+  marks: {
+    ...SYMBOLS.marks,
+    command: '\u2756', // ❖
+    read: '\u2630', // ☰
+    webFetch: '\u03A6', // Φ
+    webSearch: '\u2315', // ⌕, a file search's too, the owner's choice
+    agent: '\u2617', // ☗, not the diamond U+2666, which has the Emoji property
+    '5h': '\u29D7', // ⧗
+    '7d': '\u2637', // ☷
+    time: '\u2707', // ✇
+  },
+  gap: 2,
+  gaps: { read: 1, '7d': 1 },
+}
 
-/** The sets by name: the Nerd Font icons, the Symbol icons, or those with word labels for the repo and the branch. */
+const SETS = { nerd: NERD, symbols: SYMBOLS, words: WORDS, vscodeWindows: VSCODE_WINDOWS }
+
+/**
+ * The sets by name: the Nerd Font icons, the Symbol icons, those with word labels for the repo and the branch, or those
+ * of VS Code's terminal on Windows.
+ */
 export type IconSet = keyof typeof SETS
 
 /** A set of Symbol icons: what the environment draws where no Nerd Font is recognised. */

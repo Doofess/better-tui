@@ -46,6 +46,13 @@ export const faked = (path: string) => {
 export const ICONS = { BETTER_TUI_NERD_FONT: '1' } as const
 
 /**
+ * VS Code's terminal with no Nerd Font: it names itself as TERM_PROGRAM vscode, as Cursor's and Devin Desktop's do
+ * (background.test.tsx reads VS Code's font by the same name). On Windows, the operating system unless a test names
+ * another, it draws the Symbol icons' variant for that terminal (Doofess/better-tui#36).
+ */
+export const IN_VSCODE = { BETTER_TUI_NERD_FONT: '0', TERM_PROGRAM: 'vscode' } as const
+
+/**
  * The demo figures (an Opus session 1h33m in, its context at 11%, the plan windows at 23% and 41%, $1.23 spent),
  * as the engine hands them to a mod (2.1.346 d.ts: SessionUsage at its `$.session.usage()`,
  * SessionRateLimit's `kind`, `percentUsed` and ISO `resetsAt`; observed in turn.complete in agent-wiki
@@ -86,6 +93,14 @@ export const STABLE = `${LOCAL}/Packages/Microsoft.WindowsTerminal_8wekyb3d8bbwe
 export const settings = (profile: object, more: object = {}) =>
   JSON.stringify({ profiles: { defaults: {}, list: [{ guid: '{0caa0dad-35be-5f56-a8ff-afceeeaa6101}', name: 'Command Prompt', background: '#123456' }, { guid: ID, name: 'PowerShell', ...profile }] }, ...more })
 
+/**
+ * Where the engine runs, as `$.session.info()` names it (2.1.352 d.ts SessionInfo at 17516, `platform?: 'macos' |
+ * 'windows' | 'wsl' | 'linux' | 'unknown'` at 17549, "the engine always gives it"; `transcriptPath` the one field it
+ * always has; engine 2.1.353).
+ */
+export const runsOn = (on: On, platform: () => string = () => 'windows') =>
+  on('session.info', () => ({ value: { transcriptPath: '', platform: platform() } }) as never)
+
 /** The world beneath the plugin, each answer read again at every call, so a test can change it as it goes. */
 export const engine = (
   on: On,
@@ -122,11 +137,8 @@ export const engine = (
     const label = options.label === undefined ? 'Opus' : options.label()
     return { value: (e.breakdown === undefined ? figures : { ...figures, context: { ...figures.context, breakdown: { modelLabel: label } } }) as never }
   })
-  // Where the engine runs (2.1.352 d.ts SessionInfo at 17516, `platform?: 'macos' | 'windows' | 'wsl' | 'linux' |
-  // 'unknown'` at 17549, "the engine always gives it"; `transcriptPath` the one field it always has; engine 2.1.353).
   // Unset, Windows, the system the tests' files are, never the host's: on Linux the bar draws words for the repo.
-  const platform = options.platform ?? (() => 'windows')
-  on('session.info', () => ({ value: { transcriptPath: '', platform: platform() } }) as never)
+  runsOn(on, options.platform)
   // The event's own result (d.ts VcsDetectResult: a VcsWorkingCopy, or null outside one). Its folders go back in the
   // form the engine asked in (`ON_WINDOWS`'s why): the engine holds `root` to be absolute on its own system and at or
   // above the folder it asked about.

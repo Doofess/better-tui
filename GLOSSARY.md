@@ -122,7 +122,7 @@ better-tui's one line on the status bar, shown when the theme is of the other ki
 _Avoid_: the hint, theme warning; not the hint line, which is Claude Code's
 
 **Symbol icons**:
-The icons better-tui draws from ordinary Unicode symbols, which any font shows, on the status bar, the session cards and the hint line where no Nerd Font is recognised (`▲` on a prompt card, `⌘` on a command card, `☍` for the branch).
+The icons better-tui draws from ordinary Unicode symbols, which any font shows, on the status bar, the session cards and the hint line where no Nerd Font is recognised (`▲` on a prompt card, `⌘` on a command card, `☍` for the branch). The terminal of VS Code, Cursor and Devin Desktop on Windows has its own variant, with stand-ins for the symbols it squeezes (`❖` on a command card).
 _Avoid_: Unicode set, plain icons
 
 **Nerd Font icons**:

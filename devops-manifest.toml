@@ -73,7 +73,7 @@ name = "better-tui Symbol icons"
 status = "shipped"
 spec = "#28"
 area = "mod-dev"
-does = "Draws the icons of the status bar, the prompt cards, the command cards, the tool rows, the agent rows and the hint line as ordinary Unicode symbols that any font shows where no Nerd Font is recognised, with word labels for the repo and the branch on Linux."
+does = "Draws the icons of the status bar, the prompt cards, the command cards, the tool rows, the agent rows and the hint line as ordinary Unicode symbols that any font shows where no Nerd Font is recognised, with word labels for the repo and the branch on Linux, and in the terminal of VS Code, Cursor and Devin Desktop on Windows with stand-ins for the symbols it squeezes and two cells after each."
 decided = "Doofess/claude-setup#409 (the owner's Q1–Q31 of 2026-12-18 and 2026-12-19, wiki claude-setup/2026-12-18-better-tui-bundled-font.md), Doofess/claude-setup#414, Doofess/claude-setup#437, Doofess/claude-setup#466, Doofess/better-tui#28"
 
 [feature.better-tui-theme-mismatch-hint]

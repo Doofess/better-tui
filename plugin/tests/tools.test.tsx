@@ -2,7 +2,7 @@ import { expect, mock, test, type TestBody } from 'claude-code/testing'
 
 import { describeTool, palette, REFERENCE, rowText } from '../hooks/register'
 import { contrast, distance } from './colours'
-import { CWD, engine, ICONS, start } from './engine'
+import { CWD, engine, ICONS, IN_VSCODE, start } from './engine'
 
 /** The cards' colours: the palette on the dark reference background, which a session that finds no other draws on. */
 const INK = palette(REFERENCE)
@@ -198,6 +198,60 @@ for (const [name, env, drawn, ink] of [
     }
   })
 }
+
+/**
+ * Each of KINDS' rows in VS Code's terminal on Windows with no Nerd Font (Doofess/better-tui#36): its stand-ins ☰
+ * (U+2630), Φ (U+03A6) and, for a web search, the file search's ⌕ (U+2315), with two spaces after each icon but ☰, which
+ * Claude Code counts as two cells.
+ */
+const VSCODE_ROWS = [
+  '❯  Ran Show status',
+  '❯  Ran ls',
+  '✎  Edited a.py',
+  '✎  Edited n.ipynb',
+  '↓  Wrote n.md',
+  '☰ Read y.ts',
+  '⌕  Searched foo',
+  '⌕  Searched **/*.ts',
+  '★  Used skill tdd',
+  '?  Asked you Which?',
+  'Φ  Fetched https://a.b/c',
+  '⌕  Searched cats',
+  '⏚  Called docs query',
+  '☼  Used SendMessage worker',
+]
+
+test("in VS Code's terminal on Windows with no Nerd Font each kind of tool row draws that terminal's icon, two cells before its verb", async ($, on) => {
+  engine(on, { env: IN_VSCODE })
+  await start($)
+  const rows: (string | undefined)[] = []
+
+  for (const [tool, input] of KINDS) {
+    const ui = await $.ui.mount(TOOL(tool, input))
+    rows.push((await ui.find({ type: 'Box' }))?.text)
+    // The icon keeps the colour every tool row's icon has.
+    expect([tool, (await ui.findAll({ type: 'Text' }))[0]?.props.color]).toEqual([tool, INK.permissionMark])
+    await ui.unmount()
+  }
+
+  expect(rows).toEqual(VSCODE_ROWS)
+})
+
+test("in VS Code's terminal on Windows a read row's detail is cut with ☰'s two cells counted, another row's with its two spaces", async ($, on) => {
+  engine(on, { env: IN_VSCODE })
+  await start($)
+
+  // Each row is 20 cells wide: 19 characters with ☰ among them, 20 without.
+  for (const [tool, input, props, row] of [
+    ['Read', { file_path: 'b'.repeat(300) }, {}, '☰ Read bbbbbbbbbbb…'],
+    ['Read', { file_path: 'b'.repeat(300) }, { isErrored: true }, '☰ Read bbbbbbbbb… ✗'],
+    ['Bash', { command: 'b'.repeat(300) }, {}, '❯  Ran bbbbbbbbbbbb…'],
+  ] as const) {
+    const ui = await $.ui.mount(TOOL(tool, input, props, { viewport: { columns: 20, rows: 20 } }))
+    expect((await ui.find({ type: 'Box' }))?.text).toBe(row)
+    await ui.unmount()
+  }
+})
 
 test('with no Nerd Font a failed or stopped tool row keeps its mark after its Symbol icon, and its cut counts the icon', async ($, on) => {
   engine(on, { env: { BETTER_TUI_NERD_FONT: '0' } })
