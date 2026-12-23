@@ -1,7 +1,7 @@
 {
   "name": "better-tui",
-  "version": "1.2.3",
-  "description": "A Claude Code plugin that puts more information in the status bar and makes the whole terminal window look better.",
+  "version": "1.2.4",
+  "description": "A Claude Code plugin that displays more information in the status bar and gives the whole terminal window better intuitive visuals.",
   "author": { "name": "Doofess" },
   "license": "MIT",
   "engines": { "claude-code": ">=2.1.353" },
