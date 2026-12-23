@@ -73,8 +73,8 @@ same layout as the bar:
 While a status line command prints something (another app's, say), the mod's bar steps aside: that line shows as it
 is, and no piece of the bar goes on the hint line.
 
-The bar has two sets of icons. The Nerd Font icons come from a Nerd Font, and the mod draws them only where it
-recognises one in the terminal's font setting: the Windows Terminal profile's font face in a Terminal window (`font.face`, or the older `fontFace`), layered
+The bar has two sets of icons. The Nerd Font icons come from a [Nerd Font](https://www.nerdfonts.com). With another
+font they show as boxes, so better-tui draws them only where it recognises a Nerd Font in the terminal's font setting: the Windows Terminal profile's font face in a Terminal window (`font.face`, or the older `fontFace`), layered
 as the background is below (the profile's entry, `profiles.defaults`, a fragment's), or in VS Code's terminal
 `terminal.integrated.fontFamily` in VS Code's user settings (else `editor.fontFamily`, which that terminal then
 uses). A name with `Nerd Font` in it, or ending in the word `NF`, `NFM` or `NFP`, is a Nerd Font. Both settings take a
@@ -276,6 +276,28 @@ for `#f6f5f3`:
 ![A session like it in a One Half Light window, #FAFAFA, the mod drawing for #f6f5f3: the prompt card, the `Read 1 file` folded line, the foreground `Ran Subagent → researcher` row with the researcher's name in black on a blue chip (Opus, high effort, done, 5s · 16k) and the `Done (1 tool use · 16.2k tokens · 5s)` line under it, and the status bar, each in colours worked out for the light background](images/session-cards-light.png)
 
 The status bar in these two has no repo or branch, because the demo's folder is not a git repo.
+
+## Update
+
+You get a change only when a numbered release ships: the version in the plugin's manifest goes up with every change.
+Claude Code does not update a third-party marketplace by itself until you turn that on.
+
+Turn on auto-update for the marketplace: in Claude Code, `/plugin`, the Marketplaces tab, `rotemgrinhut`, then the
+auto-update toggle. Or in `~/.claude/settings.json`:
+
+```json
+{
+  "extraKnownMarketplaces": {
+    "rotemgrinhut": {
+      "source": { "source": "github", "repo": "Doofess/better-tui" },
+      "autoUpdate": true
+    }
+  }
+}
+```
+
+Claude Code then refreshes the marketplace and updates the plugin shortly after a session starts, and says
+`Run /reload-plugins` when it has.
 
 ## Reference
 
