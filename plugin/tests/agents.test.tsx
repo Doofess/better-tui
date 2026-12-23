@@ -1563,13 +1563,58 @@ for (const background of [REFERENCE, '#f6f5f3']) {
 }
 
 // The rows' icons with a Nerd Font and with none (Doofess/better-tui#34): each Symbol icon at its Nerd Font icon's place
-// and in its colour, none under NO_COLOR. The robot before the model has no Symbol icon.
+// and in its colour, none under NO_COLOR. The model's and the effort's are the status bar's.
 for (const [name, env, { icon, robot, bolt }, ink] of [
-  ['with a Nerd Font', { BETTER_TUI_NERD_FONT: '1' }, { icon: '\u{F0C0}', robot: '\u{F06A9} ', bolt: '\u{F0E7}' }, INK],
-  ['with no Nerd Font', { BETTER_TUI_NERD_FONT: '0' }, { icon: '⬢', robot: '', bolt: '↯' }, INK],
-  ['with no Nerd Font on a light background', { BETTER_TUI_NERD_FONT: '0', TERMINAL_BACKGROUND: '#f6f5f3' }, { icon: '⬢', robot: '', bolt: '↯' }, palette('#f6f5f3')],
-  ['with no Nerd Font under NO_COLOR', { BETTER_TUI_NERD_FONT: '0', NO_COLOR: '1' }, { icon: '⬢', robot: '', bolt: '↯' }, undefined],
+  ['with a Nerd Font', { BETTER_TUI_NERD_FONT: '1' }, { icon: '\u{F0C0}', robot: '\u{F06A9}', bolt: '\u{F0E7}' }, INK],
+  ['with no Nerd Font', { BETTER_TUI_NERD_FONT: '0' }, { icon: '⬢', robot: '✻', bolt: '↯' }, INK],
+  ['with no Nerd Font on a light background', { BETTER_TUI_NERD_FONT: '0', TERMINAL_BACKGROUND: '#f6f5f3' }, { icon: '⬢', robot: '✻', bolt: '↯' }, palette('#f6f5f3')],
+  ['with no Nerd Font under NO_COLOR', { BETTER_TUI_NERD_FONT: '0', NO_COLOR: '1' }, { icon: '⬢', robot: '✻', bolt: '↯' }, undefined],
 ] as const) {
+  // Fable's icon takes its name's first gold, the word's colour; any other model's its family's mark (#467).
+  for (const [model, letter, colour] of [
+    ['claude-sonnet-5-5', 'Sonnet', ink?.ideMark],
+    ['claude-fable-5-1', 'F', ink?.fableGold1],
+  ] as const) {
+    test(`${name} an agent row draws the model's icon and one space before ${model}, in its colour, in the conversation and the task list`, async ($, on) => {
+      mock.clock(on)
+      engine(on, {}, { status: 'completed' }, model, env)
+      on('session.start', (_, e) => ({ cwd: e.cwd }))
+      await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+      const { agentId } = await spawn($, true)
+
+      for (const target of [ROW(TU), TASK(agentId as string)]) {
+        const ui = await $.ui.mount(target)
+        const runs = await looks(ui)
+        const at = runs.findIndex(([text]) => text === letter)
+        expect([target.component, runs.slice(at - 2, at)]).toEqual([
+          target.component,
+          [
+            [' · ', ink?.text, undefined, false],
+            [`${robot} `, colour, undefined, false],
+          ],
+        ])
+        await ui.unmount()
+      }
+    })
+  }
+
+  test(`${name} an agent row with no model known draws no model's icon, in the conversation and the task list`, async ($, on) => {
+    mock.clock(on)
+    engine(on, {}, { status: 'completed' }, 'claude-sonnet-5-5', env)
+    on('session.start', (_, e) => ({ cwd: e.cwd }))
+    await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+
+    // Neither row's agent was seen to spawn, and the task list's props name no model (d.ts AgentInfo.model is optional).
+    for (const [target, head] of [
+      [ROW('unseen'), `${icon} Running Subagent → worker  Implement Task 1`],
+      [TASK('unseen'), 'Subagent → worker  Implement Task 1'],
+    ] as const) {
+      const ui = await $.ui.mount(target)
+      expect(await line(ui)).toStartWith(head)
+      await ui.unmount()
+    }
+  })
+
   test(`${name} an agent row draws the effort's icon before its effort, in the level's colour, and none without one, in the conversation and the task list`, async ($, on) => {
     const time = mock.clock(on)
     engine(on, {}, { status: 'completed' }, 'claude-sonnet-5-5', env)
@@ -1581,8 +1626,8 @@ for (const [name, env, { icon, robot, bolt }, ink] of [
     // A background call's row stops running at launch, its agent later ('a background agent stays running while its row is not').
     const rows = (verb: 'Running' | 'Ran', status: 'running' | 'completed') =>
       [
-        [ROW(TU, { isRunning: false }), `${icon} ${verb} Subagent → worker · ${robot}Sonnet`],
-        [TASK(agentId as string, { status, taskStatus: status }), `Subagent → worker · ${robot}Sonnet`],
+        [ROW(TU, { isRunning: false }), `${icon} ${verb} Subagent → worker · ${robot} Sonnet`],
+        [TASK(agentId as string, { status, taskStatus: status }), `Subagent → worker · ${robot} Sonnet`],
       ] as const
 
     // No request has gone out yet, so the mod knows no effort.

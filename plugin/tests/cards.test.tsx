@@ -749,8 +749,8 @@ test("with BETTER_TUI_NERD_FONT at 0 the cards' heads, the agent rows and the hi
   expect(ran).toBe('⌘  You ran /compact')
   expect(command).toStartWith('⌘  /review ultra')
   expect(tool).toBe('Running ls')
-  // Doofess/better-tui#34: ⬢ (U+2B22) and ↯ (U+21AF), one cell after each, as after the Nerd Font icons.
-  expect(agent).toStartWith('⬢ Running Subagent → worker · Opus ↯ high  ')
+  // Doofess/better-tui#34: ⬢ (U+2B22), ✻ (U+273B) and ↯ (U+21AF), one cell after each, as after the Nerd Font icons.
+  expect(agent).toStartWith('⬢ Running Subagent → worker · ✻ Opus ↯ high  ')
   expect(unknown).toStartWith('⬢ Running Subagent → worker  Do it')
   // ⛊ (U+26CA), one cell after it, as after the Nerd Font shield.
   expect(hint).toBe('⛊ (shift+tab to cycle)')

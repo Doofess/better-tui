@@ -188,8 +188,8 @@ type AgentPlace = 'transcript' | 'taskList'
  * The head of an agent row, the transcript's or the task list's by `place` (#356): the state word bold in the
  * permission colour, the agent's name (`agentName`), then the model after its icon in its family's colour (Fable's in
  * the bar's still gold gradient, bold, running or finished, #467) and the effort level after its icon in the level's,
- * the icons those of `icons` (the Symbol icons have none for the model). In the task list the state word is `Subagent`
- * alone, running or finished, in the text colour as the arrow after it (#369, #408, the owner's).
+ * both icons the status bar's own, of the set `icons`. In the task list the state word is `Subagent` alone, running or
+ * finished, in the text colour as the arrow after it (#369, #408, the owner's).
  */
 function agentHead(ink: Ink, colour: AgentColour | undefined, row: ReturnType<typeof agentRow>, icons: IconSet, place: AgentPlace, nameCut = 0): Run[] {
   const modelRole = (row.model === undefined ? undefined : modelColour(row.model)) ?? 'text'
@@ -199,7 +199,7 @@ function agentHead(ink: Ink, colour: AgentColour | undefined, row: ReturnType<ty
   const gold = row.model !== undefined && familyOf(row.model) === 'fable' ? goldLetters(row.model) : undefined
   const model: Run[] =
     row.model === undefined ? [] : gold === undefined ? [{ text: row.model, color: ink[modelRole], bold: false }] : gold.map(letter => ({ text: letter.text, color: ink[letter.color], bold: true }))
-  const modelIcon: Run = { text: iconText(icons, 'agentModel'), color: gold === undefined ? ink[markOf(modelRole)] : ink[gold[0]?.color ?? modelRole] }
+  const modelIcon: Run = { text: iconText(icons, 'model'), color: gold === undefined ? ink[markOf(modelRole)] : ink[gold[0]?.color ?? modelRole] }
   const effortIcon: Run = { text: ` ${iconText(icons, 'effort')}`, color: ink[markOf(effortRole)] }
 
   return [
@@ -209,7 +209,7 @@ function agentHead(ink: Ink, colour: AgentColour | undefined, row: ReturnType<ty
       ? []
       : [
           { text: ' · ', color: ink.text },
-          ...(modelIcon.text === '' ? [] : [modelIcon]),
+          modelIcon,
           ...model,
         ]),
     ...(row.effort === undefined
