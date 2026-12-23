@@ -11,10 +11,6 @@
     "built-in-browser": "off",
     "chrome-browser": "off",
     "claude-api": "off",
-    "eval-builder": "off",
-    "init": "off",
-    "marshell": "off",
-    "pre-merge-review": "off",
-    "run": "off"
+    "pre-merge-review": "off"
   }
 }
