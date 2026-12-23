@@ -1,6 +1,6 @@
 # better-tui
 
-A Claude Code plugin that displays more information in the status bar and gives the whole terminal window better intuitive visuals. A long session becomes easier to scan.
+A Claude Code plugin that displays more information in the status bar and gives the whole terminal window better, more intuitive visuals. A long session becomes easier to scan.
 
 A session with better-tui, on a dark background:
 
