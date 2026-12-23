@@ -6,7 +6,7 @@
     {
       "name": "better-tui",
       "source": "./plugin",
-      "description": "A Claude Code plugin that puts more information in the status bar and makes the whole terminal window look better."
+      "description": "A Claude Code plugin that displays more information in the status bar and gives the whole terminal window better, more intuitive visuals."
     }
   ]
 }
