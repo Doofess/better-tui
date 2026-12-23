@@ -422,8 +422,22 @@ test('with no Nerd Font on Linux the bar keeps `Repo →` and `Branch →`, two 
   )
 })
 
+// No override (an empty BETTER_TUI_NERD_FONT is none) and no font found. VS Code's terminal on Linux draws Linux's set
+// too (Doofess/better-tui#35).
+for (const [name, env] of [
+  ['a terminal whose font cannot be read', {}],
+  ["VS Code's terminal", { TERM_PROGRAM: 'vscode' }],
+] as const) {
+  test(`with no Nerd Font recognised in ${name} on Linux the bar draws Linux's set`, async ($, on) => {
+    const time = engine(on, { env: { BETTER_TUI_NERD_FONT: '', ...env }, platform: () => 'linux' })
+    await opened($, time)
+
+    expect((await drawn($, 200)).line).toStartWith('Repo →  Doofess/claude-setup │ Branch →  main │ ✻  Opus ↯  high │ ≡  ')
+  })
+}
+
 for (const [platform, place] of [
-  ['wsl', '⚷ Doofess/claude-setup │ ☍ main'],
+  ['wsl','⚷ Doofess/claude-setup │ ☍ main'],
   ['windows', '⚷ Doofess/claude-setup │ ☍ main'],
   ['macos', '⚷ Doofess/claude-setup │ ☍ main'],
 ] as const) {
