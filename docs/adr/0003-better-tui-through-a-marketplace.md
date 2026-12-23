@@ -53,23 +53,27 @@ in both texts above:
 
 - **What makes a release.** A pull request whose diff changes `plugin/` raises `version` in
   `plugin/.claude-plugin/plugin.json` once; one that leaves `plugin/` untouched raises none. The diff decides, whatever
-  a ticket's title says.
+  a ticket's title or the plan says: a review fix that brings `plugin/` into the diff brings the raise with it.
 - **Which part.** The patch part, unless the issue the pull request closes carries the lead's dated line
   `Version: minor, the owner's call of <date>` (or `major`). That issue is the spec's or, for a ticket with no spec,
-  the ticket's own. The newest such line counts, and `Version: patch, the owner's call of <date>` takes a call back. A
-  line counts for one pull request, the first for that issue: a later one for the same issue (a `spec-<n>-fix` branch)
-  raises the patch part unless a new line says otherwise.
+  the ticket's own; where one pull request closes several such tickets, a line on any of them counts. The newest line
+  counts, across them all, and `Version: patch, the owner's call of <date>` takes a call back. A line counts for one
+  pull request, the first to reach `main` for that issue, so one that closes without landing does not use it up. A
+  later one for the same issue (a `spec-<n>-fix` branch) raises the patch part unless a new line says otherwise.
 - **Counting.** One step above the version on `origin/main` when the step is made: a patch step from 1.2.4 is 1.2.5, a
   minor step from 1.2.7 is 1.3.0, and a minor step from 1.3.0 is 1.4.0.
 - **Who writes the number.** The builder of the slice's last ticket, the one the others block, after merging
-  `origin/main`, by the step its brief names; a ticket with no spec is its own last. No other ticket changes the
-  version: tickets are built side by side, so none knows it lands first.
+  `origin/main`, by the step its brief names. A ticket with no spec is its own last; where one pull request holds
+  several, the lead names the last in its brief. No other ticket changes the version: tickets are built side by side,
+  so none knows it lands first.
 - **Changing it before the merge.** When `main` takes the number first, or the owner makes or withdraws a call, the
   last ticket's builder merges `origin/main` and sets the number again, as it would fix a review finding.
 - **After the merge.** A release is out at its merge to `main`, which the marketplace serves. Its number never changes,
   and a call made later changes nothing. Two merges that reach `main` at one number get a new raise, through a ticket
-  for a fresh builder.
+  for a fresh builder, by the part the second release was called at: when both were called minor and reached `main` as
+  1.3.0, the new raise is 1.4.0, not 1.3.1. The lead writes the `Version:` line on the raise ticket, naming the
+  original call.
 - **The lead's part.** It writes the owner's call on the issue, names the step in the last ticket's brief, and names the
   planned number in the summary the owner confirms before a spec, with no separate question. At the review round it
   checks that the number is one step of the right part above the base's, and that a raise is not the only change left in
-  `plugin/`; such a raise is removed.
+  `plugin/`; such a raise is removed, unless the raise is what the ticket itself asks for (the new raise above).
