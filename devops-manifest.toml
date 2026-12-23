@@ -9,7 +9,7 @@
 name = "better-tui animated effects"
 status = "planned"
 area = "mod-dev"
-does = "Moves Fable's gradient, xhigh's shimmer and max's rainbow while a turn runs, and holds them still while the session waits."
+does = "Will move Fable's gradient, xhigh's shimmer and max's rainbow while a turn runs, and hold them still while the session waits."
 decided = "The owner's Q73 and Q74 of 2026-12-23 (wiki better-tui/2026-12-23-first-lead-session.md)"
 
 [feature.better-tui-diff-redraw]
@@ -37,8 +37,8 @@ decided = "Doofess/claude-setup#334, Doofess/claude-setup#480"
 name = "better-tui Nerd Font suggestion"
 status = "planned"
 area = "mod-dev"
-does = "Suggests a Nerd Font in one line at a session's start, once per PC, where the terminal's font can be read and is no Nerd Font, and installs nothing."
-decided = "Doofess/better-tui#28 (its Out of Scope; the owner's answers of 2026-12-23, wiki better-tui/2026-12-23-first-lead-session.md)"
+does = "Will suggest a Nerd Font in one line at a session's start, once per PC, where the terminal's font can be read and is no Nerd Font, and install nothing."
+decided = "Doofess/better-tui#28 (its Out of Scope; the plan the owner confirmed on 2026-12-23, points 1 and 2, wiki better-tui/2026-12-23-first-lead-session.md)"
 
 [feature.better-tui-orange-redraw]
 name = "better-tui welcome orange"
