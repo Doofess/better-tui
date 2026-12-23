@@ -165,7 +165,7 @@ name = "Architecture decision records"
 status = "shipped"
 area = "mod-dev"
 does = "docs/adr/ records the mod's main decisions, each with its reasons and the options weighed."
-decided = "Doofess/claude-setup#317, Doofess/claude-setup#334, Doofess/claude-setup#353, Doofess/claude-setup#409, Doofess/claude-setup#480"
+decided = "Doofess/claude-setup#317, Doofess/claude-setup#334, Doofess/claude-setup#353, Doofess/claude-setup#409, Doofess/claude-setup#480, Doofess/better-tui#28"
 
 [feature.docs-agents-config]
 name = "Matt's per-repo setup docs"
