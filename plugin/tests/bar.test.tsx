@@ -260,12 +260,15 @@ const TWO_CELLS =
 /** What the bar, the cards and the hint line draw past ASCII that is no icon: separators, blocks, arrows. */
 const NO_ICON = new Set([...'│█→·'])
 
+/** A tool of each kind a tool row has an icon for (Doofess/better-tui#33), the last any other tool. */
+const TOOLS = ['Bash', 'Edit', 'NotebookEdit', 'Write', 'Read', 'Grep', 'Skill', 'AskUserQuestion', 'WebFetch', 'WebSearch', 'mcp__docs__query', 'SendMessage']
+
 // The rule for every Symbol icon (Doofess/better-tui#28): one code point, one cell, no Emoji property. Read from the
 // rows each place draws, so an icon the set gains or changes comes under it with no list to keep but the one below.
 for (const [platform, icons] of [
-  ['windows', '⚷☍✻↯≡◷▦◴▲⌘⛊'],
-  ['macos', '⚷☍✻↯≡◷▦◴▲⌘⛊'],
-  ['linux', '✻↯≡◷▦◴▲⌘⛊'],
+  ['windows', '⚷☍✻↯≡◷▦◴▲⌘⛊❯✎↓⌸⌕★?⊕⏚☼'],
+  ['macos', '⚷☍✻↯≡◷▦◴▲⌘⛊❯✎↓⌸⌕★?⊕⏚☼'],
+  ['linux', '✻↯≡◷▦◴▲⌘⛊❯✎↓⌸⌕★?⊕⏚☼'],
 ] as const) {
   test(`on ${platform} every Symbol icon drawn is one code point of one cell with no Emoji property`, async ($, on) => {
     const time = engine(on, { env: { BETTER_TUI_NERD_FONT: '0' }, platform: () => platform, mode: () => 'bypassPermissions' })
@@ -296,9 +299,17 @@ for (const [platform, icons] of [
       }
     }
 
+    // A tool row's icon is its row's first Text, with the cells after it: read whole, as the question's is ASCII.
+    for (const tool of TOOLS) {
+      const props = { tool_use_id: tool, tool, input: {}, isRunning: false, isErrored: false, isInterrupted: false }
+      const ui = await $.ui.mount({ ...terminal, component: 'ToolUse', requestId: tool, props })
+      found.add((await ui.findAll({ type: 'Text' }))[0]?.text.trimEnd() ?? '')
+      await ui.unmount()
+    }
+
     expect([...found].sort()).toEqual([...icons].sort())
     for (const icon of found) {
-      expect([icon, [...icon].length, /^[\u2000-\u2BFF]$/u.test(icon) && !TWO_CELLS.test(icon), /\p{Emoji}/u.test(icon)]).toEqual([icon, 1, true, false])
+      expect([icon, [...icon].length, /^[!-~\u2000-\u2BFF]$/u.test(icon) && !TWO_CELLS.test(icon), /\p{Emoji}/u.test(icon)]).toEqual([icon, 1, true, false])
     }
   })
 }

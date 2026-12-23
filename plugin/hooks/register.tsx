@@ -22,7 +22,7 @@ import {
 } from './bar'
 import { envBackground, fragmentFolders, isSettingsText, readBackground, resolveBackground, terminalBackground, terminalSettings, themeBackground, themeFile, themeKind } from './background'
 import { nerdFont, terminalFont, vscodeFont, vscodeSettings } from './font'
-import { type IconSet, iconAt, iconText, type SymbolSet } from './icons'
+import { type IconSet, iconAt, iconText, type SymbolSet, type ToolSite } from './icons'
 import { type AgentColour, chipFill, chipOf, conversions, correct, type DiffInk, diffInk, kindOf, PILL_COLOUR, palette, REFERENCE, REFERENCE_COLOURS, tracks, type Palette, type Role } from './colour'
 import { addPlugin, colourOf, type Definitions, definitions, keptColour, lookedUpBefore } from './definitions'
 import { diffTree, patchOf } from './diff'
@@ -264,7 +264,7 @@ export function clock(ms: number): string {
   return `${two(at.getHours())}:${two(at.getMinutes())}`
 }
 
-type Described = { icon: string; verb: [string, string]; detail: string }
+type Described = { site: ToolSite; verb: [string, string]; detail: string }
 type RowState = 'running' | 'done' | 'failed' | 'stopped'
 
 const asString = (value: unknown): string => (typeof value === 'string' ? value : '')
@@ -315,7 +315,7 @@ export function capMap(map: Map<string, unknown> | Set<string>, cap: number, liv
   return dropped
 }
 
-/** An icon, a verb pair (present, past) and a detail for one tool call, in plain words. */
+/** The place in the icon set (icons.ts), a verb pair (present, past) and a detail for one tool call, in plain words. */
 export function describeTool(tool: string, input: unknown, cwd: string): Described {
   const path = (value: unknown) => relative(asString(value), cwd)
 
@@ -324,56 +324,56 @@ export function describeTool(tool: string, input: unknown, cwd: string): Describ
     case 'PowerShell': {
       const description = firstLine(asString(field(input, 'description')))
 
-      return { icon: '\u{F120}', verb: ['Running', 'Ran'], detail: description !== '' ? description : firstLine(asString(field(input, 'command'))) }
+      return { site: 'shell', verb: ['Running', 'Ran'], detail: description !== '' ? description : firstLine(asString(field(input, 'command'))) }
     }
     case 'Edit':
     case 'MultiEdit':
-      return { icon: '\u{F040}', verb: ['Editing', 'Edited'], detail: path(field(input, 'file_path')) }
+      return { site: 'edit', verb: ['Editing', 'Edited'], detail: path(field(input, 'file_path')) }
     case 'Write':
-      return { icon: '\u{F15C}', verb: ['Writing', 'Wrote'], detail: path(field(input, 'file_path')) }
+      return { site: 'write', verb: ['Writing', 'Wrote'], detail: path(field(input, 'file_path')) }
     case 'NotebookEdit':
-      return { icon: '\u{F15C}', verb: ['Editing', 'Edited'], detail: path(field(input, 'notebook_path')) }
+      return { site: 'edit', verb: ['Editing', 'Edited'], detail: path(field(input, 'notebook_path')) }
     case 'Read':
-      return { icon: '\u{F0F6}', verb: ['Reading', 'Read'], detail: path(field(input, 'file_path')) }
+      return { site: 'read', verb: ['Reading', 'Read'], detail: path(field(input, 'file_path')) }
     case 'Glob':
     case 'Grep': {
       const where = path(field(input, 'path'))
 
-      return { icon: '\u{F002}', verb: ['Searching', 'Searched'], detail: `${asString(field(input, 'pattern'))}${where === '' ? '' : ` in ${where}`}` }
+      return { site: 'search', verb: ['Searching', 'Searched'], detail: `${asString(field(input, 'pattern'))}${where === '' ? '' : ` in ${where}`}` }
     }
     case 'Skill':
-      return { icon: '\u{F0E7}', verb: ['Using skill', 'Used skill'], detail: asString(field(input, 'skill')) }
+      return { site: 'skill', verb: ['Using skill', 'Used skill'], detail: asString(field(input, 'skill')) }
     case 'AskUserQuestion': {
       const questions = field(input, 'questions')
 
-      return { icon: '\u{F059}', verb: ['Asking you', 'Asked you'], detail: Array.isArray(questions) ? asString(field(questions[0], 'question')) : '' }
+      return { site: 'question', verb: ['Asking you', 'Asked you'], detail: Array.isArray(questions) ? asString(field(questions[0], 'question')) : '' }
     }
     case 'WebFetch':
-      return { icon: '\u{F0AC}', verb: ['Fetching', 'Fetched'], detail: asString(field(input, 'url')) }
+      return { site: 'webFetch', verb: ['Fetching', 'Fetched'], detail: asString(field(input, 'url')) }
     case 'WebSearch':
-      return { icon: '\u{F0AC}', verb: ['Searching', 'Searched'], detail: asString(field(input, 'query')) }
+      return { site: 'webSearch', verb: ['Searching', 'Searched'], detail: asString(field(input, 'query')) }
   }
 
   if (tool.startsWith('mcp__')) {
     const split = tool.indexOf('__', 5)
     const detail = split < 0 ? tool.slice(5) : `${tool.slice(5, split)} ${tool.slice(split + 2)}`
 
-    return { icon: '\u{F1E6}', verb: ['Calling', 'Called'], detail }
+    return { site: 'mcp', verb: ['Calling', 'Called'], detail }
   }
 
   const values = typeof input === 'object' && input !== null ? Object.values(input) : []
   const first = values.find((value): value is string => typeof value === 'string' && value !== '' && value.length < 60)
 
-  return { icon: '\u{F111}', verb: ['Using', 'Used'], detail: first === undefined ? tool : `${tool} ${first}` }
+  return { site: 'tool', verb: ['Using', 'Used'], detail: first === undefined ? tool : `${tool} ${first}` }
 }
 
 const MARK = { running: '', done: '', failed: ' ✗', stopped: ' (stopped)' } as const
 
-/** The row as plain text: `<icon> <Verb> <detail>` plus the mark, cut to `width`. */
-export function rowText(d: Described, state: RowState, width: number): string {
+/** The row as plain text: `<icon> <Verb> <detail>` plus the mark, cut to `width`, its icon `icons`'s. */
+export function rowText(icons: IconSet, d: Described, state: RowState, width: number): string {
   const verb = state === 'running' ? d.verb[0] : d.verb[1]
 
-  return cut(`${d.icon} ${verb} ${d.detail}${MARK[state]}`, width)
+  return cut(`${iconText(icons, d.site)}${verb} ${d.detail}${MARK[state]}`, width)
 }
 
 // Every colour the mod draws is a role of the colour module's palette (./colour.ts), worked out from the terminal
@@ -381,8 +381,8 @@ export function rowText(d: Described, state: RowState, width: number): string {
 // effort level's come from the one map the status bar draws them by (./bar.ts).
 
 /**
- * A tool or agent row's Nerd Font icon and the space after it, or nothing where the font lacks the glyphs (noGlyphsIn):
- * these two rows do not read the shared icon set (icons.ts) yet, and their words say the same as their icons.
+ * An agent row's Nerd Font icon and the space after it, or nothing where the font lacks the glyphs (noGlyphsIn): the
+ * row does not read the shared icon set (icons.ts) yet, and its words say the same as its icon.
  */
 const icon = (none: boolean | undefined, glyph: string) => (none ? '' : `${glyph} `)
 
@@ -2297,7 +2297,8 @@ export const register: Register = on => {
 
     const { Box, Text } = $.ui.resolve(e)
     const ink = await inkOf($, colouring)
-    const none = await drawnGlyphs($, glyphs, waiting)
+    const icons = await drawnIcons($, glyphs, waiting)
+    const none = icons !== 'nerd'
 
     // Every row the mod draws here puts its icon and verb in the permission colour, an Agent row's too. Reads, searches
     // and (in fullscreen) shell commands fold into the engine's ToolGroup count line, which the ToolGroup hook below
@@ -2380,12 +2381,13 @@ export const register: Register = on => {
     const state: RowState = isInterrupted ? 'stopped' : isErrored ? 'failed' : stillRunning ? 'running' : 'done'
     const verb = state === 'running' ? d.verb[0] : d.verb[1]
     const mark = MARK[state]
-    const room = (e.viewport?.columns ?? 120) - `${icon(none, d.icon)}${verb} `.length - mark.length
+    const lead = iconText(icons, d.site)
+    const room = (e.viewport?.columns ?? 120) - `${lead}${verb} `.length - mark.length
 
     // The icon and the verb in the permission colour (lavender on the dark reference), the detail in text.
     return (
       <Box flexDirection="row">
-        {!none && <Text color={ink.permissionMark}>{`${d.icon} `}</Text>}
+        <Text color={ink.permissionMark}>{lead}</Text>
         <Text color={ink.permission} bold>
           {verb}
         </Text>
