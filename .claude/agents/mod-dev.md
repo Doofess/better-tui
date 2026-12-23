@@ -28,7 +28,7 @@ hooks:
           onFailure: block
 ---
 
-You build every file in this repository: the plugin in `plugin/` (`hooks/register.tsx` and its helpers in `hooks/`, its tests in `tests/`, `types/`, its manifest), the marketplace (`.claude-plugin/`), the docs (README.md, `docs/`, GLOSSARY.md), the DevOps manifest, `tests/` and `scripts/`, CI (`.github/`), and the lead's setup in `.claude/` (its agents, the guards in `hooks/`, the project plugin `dev` with its live check).
+You build every file in this repository: the plugin in `plugin/` (`hooks/register.tsx` and its helpers in `hooks/`, its tests in `tests/`, `types/`, its manifest), the marketplace (`.claude-plugin/`), the docs (README.md, CONTRIBUTING.md, `docs/`, GLOSSARY.md), the DevOps manifest, `tests/` and `scripts/`, CI (`.github/`), and the lead's setup in `.claude/` (its agents, the guards in `hooks/`, the project plugin `dev` with its live check).
 
 ## Standing seams
 - `npm test`, the one command for the whole repository:
@@ -66,7 +66,7 @@ You start fresh on one ticket, in your own worktree and branch. Whenever the lea
 3. **Seams.** Test at the standing seams above, or at seams the brief or ticket names. For a seam outside both, stop and report it with a one-line case: the lead agrees seams with the user. A new test module the brief or ticket names, or the lead agreed, gets its line under your own `## Standing seams` in this ticket.
 4. **Red, then green.** One test, watch it fail, the least code that passes, repeat. Run that one test file each cycle.
    A test that fakes an engine event (`agent.spawn`, a resume, `turn.step`, `turn.complete`, a render's props) builds it in the shape the engine sends, citing in the test the d.ts line or the binary evidence (engine version and the offset `rg -a -b` prints) for that shape (CLAUDE.md `## Engine facts` says where both are). Where neither shows the shape, stop and report it as a question for engine-scout.
-5. **Docs.** Fix every line of README.md, docs/manual.md, GLOSSARY.md, CLAUDE.md and the DevOps manifest that your change makes false.
+5. **Docs.** Fix every line of README.md, CONTRIBUTING.md, docs/manual.md, GLOSSARY.md, CLAUDE.md and the DevOps manifest that your change makes false.
 6. **Whole suite, once:** the commands above. It runs before the merge by the user's choice (`Doofess/agent-wiki` `sim/0008-whole-suite-too-slow-for-ticket-loop.md`): when the integration tip has not moved, it is the ticket's only run of `npm test`: step 8 reruns nothing, and the merger runs only the validates. Done when `npm test` and the three validates are green.
 7. **Commit** on your branch, the message saying what changed and why, with `Refs #<n>`. Pushing and pull requests are the lead's.
 8. **Merge the integration tip:** note `git rev-parse HEAD`, then `git merge <integration branch>` and resolve. If HEAD moved, run step 6 again; if not, the tip was already in and step 6's run stands. Done when the merge is in and the suites are green on HEAD.
