@@ -34,10 +34,11 @@ function assertOwnLock(lock) {
   assert.notEqual(resolve(lock).toLowerCase(), resolve(pc).toLowerCase(), "a capture test never takes this PC's lock");
 }
 
-/** Run a capture with `args`; its exit code, output, PNG path, settings file and temp folder. */
-function capture(t, args, { window = true, env = {} } = {}) {
+/** Run a capture with `args`, its picture in `sub` (not made here) of a temp folder; its exit code, output, PNG path,
+ * settings file and temp folder. */
+function capture(t, args, { window = true, env = {}, sub = "" } = {}) {
   const folder = tempFolder(t, "capture test ");
-  const png = join(folder, "a.png");
+  const png = join(folder, sub, "a.png");
   const config = tempFolder(t, "capture config ");
   const temp = tempFolder(t, "capture temp ");
   const wait = args.includes("-Wait") ? "" : "-Wait 2 ";
@@ -76,9 +77,11 @@ function kept(t, args, opts) {
   return { cfg: JSON.parse(readFileSync(run.settings, "utf8")), line: started(run.out), out: run.out };
 }
 
-/** Refused before the demo's settings file, so before any window, with `name` in the message. */
+/** Refused before the demo's settings file, so before any window, with `name` in the message; the picture's missing
+ * folder is not made. */
 function assertRefused(t, args, name, opts) {
-  const { code, out } = capture(t, args, { window: false, ...opts });
+  const { code, out, png } = capture(t, args, { window: false, sub: "new", ...opts });
+  assert.ok(!existsSync(join(png, "..")), `${JSON.stringify(args)} left the picture's folder behind`);
   assert.equal(code, 1, `${JSON.stringify(args)}\n${out}`);
   assert.match(out, /refused/, JSON.stringify(args));
   if (name) assert.ok(out.includes(name), `${JSON.stringify(args)}: no ${name} in\n${out}`);
@@ -118,6 +121,14 @@ describe("capture.ps1, a demo window's screenshot", { skip: SKIP }, () => {
     assert.ok(!existsSync(settings));
     assert.match(out, / --permission-mode bypassPermissions /); // no prompt, no turn
     assert.match(out, / --no-chrome /);
+  });
+
+  test("a picture's missing folder is made, and nothing beside it", (t) => {
+    const { code, out, png } = capture(t, [], { sub: "new [pictures]" });
+    assert.equal(code, 0, out);
+    assert.ok(existsSync(png), out);
+    assert.deepEqual(readdirSync(join(png, "..")), ["a.png"]);
+    assert.deepEqual(readdirSync(join(png, "..", "..")), ["new [pictures]"]);
   });
 
   test("every demo loads the plugin/ of its checkout, by default the one holding the script, and starts there", (t) => {
@@ -297,8 +308,11 @@ describe("capture.ps1, a demo window's screenshot", { skip: SKIP }, () => {
     assert.doesNotMatch(out, /put back|took out/);
   });
 
-  test("a burst saves its frames in order, then stops the demo", (t) => {
-    const { code, out, png } = capture(t, ["-Frames", "3", "-Interval", "100"], { env: { REAL_MS_SLEEP: "1" } });
+  test("a burst saves its frames in order, in a folder it makes, then stops the demo", (t) => {
+    const { code, out, png } = capture(t, ["-Frames", "3", "-Interval", "100"], {
+      env: { REAL_MS_SLEEP: "1" },
+      sub: join("new", "burst"),
+    });
     assert.equal(code, 0, out);
     const frames = [1, 2, 3].map((k) => png.replace(/\.png$/, `-0${k}.png`));
     assert.ok(frames.every((f) => existsSync(f)), out);
