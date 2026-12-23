@@ -1,7 +1,7 @@
 // The DevOps manifest: `devops-manifest.toml` at the root, checked against `devops-manifest.schema.json` (JSON Schema
-// 2020-12), plus what a schema cannot say: its layout, its ids' order and its `feature:` references. Each check has a
-// failing fixture written to a temp folder; the real manifest is only read. The format is Doofess/claude-setup's
-// (Doofess/claude-setup#250), whose entries for the plugin moved here (Doofess/claude-setup#480).
+// 2020-12), plus what a schema cannot say: its layout, its ids' order, its one-sentence `does` and its `feature:`
+// references. Each check has a failing fixture written to a temp folder; the real manifest is only read. The format is
+// Doofess/claude-setup's (Doofess/claude-setup#250), whose entries for the plugin moved here (Doofess/claude-setup#480).
 import assert from "node:assert/strict";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -16,6 +16,7 @@ const SCHEMA = join(ROOT, "devops-manifest.schema.json");
 
 const DIRECTIVE = "#:schema ./devops-manifest.schema.json"; // Taplo checks the file against the schema it names here
 const HEADER = /^\[feature\.[a-z0-9-]+\]$/;
+const SENTENCE_END = /[.!?]\s+\S/; // a sentence's end with more text after it; `lock.mjs` and `2.1.353` are no end
 
 /** Whether `line` is one whole `key = value` by itself. */
 function oneKey(line) {
@@ -77,12 +78,12 @@ function problems(manifest, schema = SCHEMA) {
     if (ids[i - 1] > ids[i]) found.push(`ids out of sorted order: '${ids[i - 1]}' before '${ids[i]}'`);
   }
   for (const [id, entry] of Object.entries(features)) {
-    const needs = Array.isArray(entry.needs) ? entry.needs : [];
-    const pointers = [...needs.map((v, i) => [`needs[${i}]`, v]), ["replaced_by", entry.replaced_by]];
-    for (const [key, value] of pointers) {
-      if (typeof value === "string" && value.startsWith("feature:") && !Object.hasOwn(features, value.slice(8))) {
-        found.push(`$.feature.${id}.${key}: no entry '${value.slice(8)}'`);
-      }
+    if (typeof entry.does === "string" && SENTENCE_END.test(entry.does)) {
+      found.push(`$.feature.${id}.does: more than one sentence`);
+    }
+    const target = entry.replaced_by;
+    if (typeof target === "string" && target.startsWith("feature:") && !Object.hasOwn(features, target.slice(8))) {
+      found.push(`$.feature.${id}.replaced_by: no entry '${target.slice(8)}'`);
     }
   }
   return found;
@@ -140,9 +141,9 @@ test("each schema rule fails its fixture", async (t) => {
     ['decided = "agent-wiki shared/devops-manifest-format.md"',
       'decided = "agent-wiki shared/devops-manifest-format.md"\nreplaced_by = "nothing"',
       "$.feature.beta: must NOT be valid"], // shipped carries no replacement
-    ['needs = ["feature:beta", "python 3.11"]', "needs = []", "$.feature.alpha.needs: must NOT have fewer than 1 items"],
-    ['needs = ["feature:beta", "python 3.11"]', 'needs = ["feature:beta", "feature:beta"]',
-      "$.feature.alpha.needs: must NOT have duplicate items"],
+    // Doofess/better-tui#13: `needs` is dropped, as no rule reads it.
+    ['does = "Does alpha."', 'does = "Does alpha."\nneeds = ["python 3.11"]',
+      `$.feature.alpha: must NOT have additional properties {"additionalProperty":"needs"}`],
     ['name = "Gamma"', 'name = ""', "$.feature.gamma.name: must NOT have fewer than 1 characters"],
     ['name = "Gamma"', "name = 3", "$.feature.gamma.name: must be string"],
   ]) {
@@ -164,13 +165,23 @@ test("a schema keyword the checker does not know fails", (t) => {
   assert.ok(found.some((p) => p.includes('unknown keyword: "minLenght"')), JSON.stringify(found));
 });
 
-test("a feature reference to no entry fails", async (t) => {
+test("a feature reference to no entry fails", (t) => {
   // An entry that stays in Doofess/claude-setup is named there in plain text, as a `feature:` reference resolves here.
-  for (const [old, replacement, expected] of [
-    ['"feature:beta", "python', '"feature:bta", "python', "$.feature.alpha.needs[0]: no entry 'bta'"],
-    ['replaced_by = "feature:beta"', 'replaced_by = "feature:bta"', "$.feature.beta-old.replaced_by: no entry 'bta'"],
+  assertProblem(t, changed('replaced_by = "feature:beta"', 'replaced_by = "feature:bta"'),
+    "$.feature.beta-old.replaced_by: no entry 'bta'");
+});
+
+test("a does of more than one sentence fails", async (t) => {
+  // Why: a lead reads the whole manifest before each task, so a `does` is one sentence on what the feature does; its
+  // history is in `decided` and git (Doofess/better-tui#13).
+  for (const replacement of [
+    'does = "Does alpha. It did more."',
+    'does = "Does alpha! Then more."',
+    'does = "Does alpha (one). Two."',
+    'does = "Does alpha?\\nMore."',
   ]) {
-    await t.test(expected, (t) => assertProblem(t, changed(old, replacement), expected));
+    await t.test(replacement, (t) =>
+      assertProblem(t, changed('does = "Does alpha."', replacement), "$.feature.alpha.does: more than one sentence"));
   }
 });
 
@@ -184,15 +195,14 @@ test("each layout rule fails its fixture", async (t) => {
   // The header comment's rules, which TOML and the schema do not see.
   for (const [old, replacement, expected] of [
     [HEAD, HEAD.replace("#:schema", "# schema"), "line 1: not '#:schema ./devops-manifest.schema.json'"],
-    ['needs = ["feature:beta", "python 3.11"]', 'needs = [\n  "feature:beta",\n  "python 3.11",\n]',
-      "line 10: not one whole key = value"], // one line per key
-    ['decided = "#250"\n\n', 'decided = "#250"\n', "line 12: no blank line before the entry"],
-    ['decided = "#250"\n\n', 'decided = "#250"\n\n\n', "line 13: a blank line after a blank line"],
-    ['does = "Will do gamma."\n', 'does = "Will do gamma."\n\n', "line 41: a blank line inside an entry"],
-    ['does = "Will do gamma."\n', 'does = "Will do gamma."\n# Why: gamma.\n', "line 41: not one whole key = value"],
-    ['does = "Will do gamma."\n', '  does = "Will do gamma."\n', "line 40: not one whole key = value"],
+    ['does = "Does alpha."', 'does = """Does\nalpha."""', "line 9: not one whole key = value"], // one line per key
+    ['decided = "#250"\n\n', 'decided = "#250"\n', "line 11: no blank line before the entry"],
+    ['decided = "#250"\n\n', 'decided = "#250"\n\n\n', "line 12: a blank line after a blank line"],
+    ['does = "Will do gamma."\n', 'does = "Will do gamma."\n\n', "line 40: a blank line inside an entry"],
+    ['does = "Will do gamma."\n', 'does = "Will do gamma."\n# Why: gamma.\n', "line 40: not one whole key = value"],
+    ['does = "Will do gamma."\n', '  does = "Will do gamma."\n', "line 39: not one whole key = value"],
     ["# A fixture.\n\n", "# A fixture.\n", "line 3: no blank line before the entry"],
-    ['replaced_by = "nothing"\n', 'replaced_by = "nothing"\n\n', "line 50: a blank line at the end"],
+    ['replaced_by = "nothing"\n', 'replaced_by = "nothing"\n\n', "line 49: a blank line at the end"],
   ]) {
     await t.test(expected, (t) => assertProblem(t, changed(old, replacement), expected));
   }
@@ -205,21 +215,20 @@ test("a table defined twice is no TOML", (t) => {
 
 const HEAD = "#:schema ./devops-manifest.schema.json\n# A fixture.\n\n";
 const ENTRY_A = '[feature.alpha]\nname = "Alpha"\nstatus = "shipped"\narea = "mod-dev"\ndoes = "Does alpha."\ndecided = "#1"\n';
-// Every key and every status, with a `feature:<id>` in `needs` and in `replaced_by`.
+// Every key and every status, with a `feature:<id>` in `replaced_by`. Beta's `does` holds dots that end no sentence.
 const GOOD = `${HEAD}[feature.alpha]
 name = "Alpha"
 status = "being built"
 spec = "#261"
 area = "mod-dev"
 does = "Does alpha."
-needs = ["feature:beta", "python 3.11"]
 decided = "#250"
 
 [feature.beta]
 name = "Beta"
 status = "shipped"
 area = "mod-dev"
-does = "Does beta."
+does = "Runs lock.mjs from .claude/ on Claude Code 2.1.353 (or later), under npm test."
 decided = "agent-wiki shared/devops-manifest-format.md"
 
 [feature.beta-old]

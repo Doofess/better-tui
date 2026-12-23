@@ -24,13 +24,14 @@ repositories.
   `mod-dev` builder (claude-setup's roster stands at 9), Biome with its pin and config, the mod's sections of
   claude-setup's README, manual and glossary, the four mod ADRs, the mod's DevOps manifest entries, the docs' six
   pictures, and the live check's better-tui parts. The open mod issues are transferred with it. The ADRs keep their
-  claude-setup numbers, 0002, 0003, 0004 and 0006, so every reference to them still holds; 0001 and 0005 are
-  claude-setup's own, and this ADR is 0007 in both repositories.
+  claude-setup numbers, 0002, 0003, 0004 and 0006, so every reference to them still holds, and only this repository
+  holds them now; 0001 and 0005 are claude-setup's own, and this ADR is 0007 in both repositories.
 - **Stayed in claude-setup:** the installer's cleanups of what earlier installs left for the mod (the retired status
   line, the theme file, the mod folders in `CLAUDE_CODE_PLUGIN_DIRS`), the setup check's allowance for the owner's own
   `better-tui@rotemgrinhut` install, the live check for claude-setup's own lead and designer sessions, the glossary
-  terms both repositories use (this repository's glossary lists them under "Building it"), and one README
-  line that links here. Each repository's copy of the live-check code is independent from the day it is copied.
+  terms both repositories use (this repository's glossary lists them under "Building it"; the burst and the guard
+  there are this repository's alone), and one README line that links here. Each repository's copy of the live-check
+  code is independent from the day it is copied.
 - **Shared, not copied:** the global layer every PC already installs: the lead plugin (merge gate, pre-merge review and
   machine-wide lock), the global rules and Matt Pocock's plugin.
 
