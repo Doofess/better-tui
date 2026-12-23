@@ -1285,6 +1285,9 @@ if ($tempProfile -or $addScheme) {
 }
 # Why one try from the settings file on: whatever fails after it, the demo is stopped and the file removed.
 try {
+  # Why the picture's folder is made here (Doofess/better-tui#10): Save fails on a missing one only once the demo has
+  # run; every refusal is above, so a refused capture leaves no folder behind. .NET resolves the path as Save does.
+  [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName([IO.Path]::GetFullPath($Out)))
   # Why --no-chrome (2026-11-30): outside bypass, startup stops on the Claude in Chrome dialog, and its answer is
   # written to the global ~/.claude.json, so a demo could turn Chrome on in the user's own sessions.
   $wtArgs = @('-w', 'new', '--size', "$Columns,$Rows", '--title', $title, '--suppressApplicationTitle', '-d', $dir)
