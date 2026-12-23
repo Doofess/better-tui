@@ -205,9 +205,9 @@ decided = "Doofess/claude-setup#23, Doofess/claude-setup#68, Doofess/claude-setu
 name = "The manual"
 status = "shipped"
 area = "mod-dev"
-does = "docs/manual.md, the mod's full manual: the status bar (each piece, narrow windows and the hint line, the step-aside, the Nerd Font and Symbol icons), the session cards (the welcome logo, prompt and command cards, turn-end lines, tool rows, tool results and notices, diffs, agent rows and the task list), the palette and colour correction, how the terminal background is found, the themes (auto, the theme hint, the generated themes), the status bar details and the dated history, with the bar and a session pictured on a dark and a light background and the narrow bar and the hint line's pieces on a dark one; the README stays short and points here. Its sections came from Doofess/claude-setup's manual as its better-tui-next branch left them, made to stand alone (Doofess/claude-setup#484)."
+does = "docs/manual.md, the mod's full manual: the status bar (each piece, narrow windows and the hint line, the step-aside, the Nerd Font and Symbol icons), the session cards (the welcome logo, prompt and command cards, turn-end lines, tool rows, tool results and notices, diffs, agent rows and the task list), the palette and colour correction, how the terminal background is found, the themes (auto, the theme hint, the generated themes), how updates arrive and turning on auto-update (in /plugin or settings.json; the update commands are the README's), the status bar details and the dated history, with the bar and a session pictured on a dark and a light background and the narrow bar and the hint line's pieces on a dark one; the README stays short and points here. Its sections came from Doofess/claude-setup's manual as its better-tui-next branch left them, made to stand alone (Doofess/claude-setup#484), but for its Update section and where the Nerd Font icons come from, moved word for word from the long README (Doofess/better-tui#12)."
 needs = ["feature:docs-better-tui-readme", "feature:docs-images"]
-decided = "Doofess/claude-setup#68, Doofess/claude-setup#317, Doofess/claude-setup#480"
+decided = "Doofess/claude-setup#68, Doofess/claude-setup#317, Doofess/claude-setup#480, Doofess/better-tui#12"
 
 [feature.session-cards-agent-colours]
 name = "Session cards agent colours"
