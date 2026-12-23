@@ -5,6 +5,13 @@
 # per key; one blank line between entries; a key with no value is left out. The plugin's entries came from
 # Doofess/claude-setup's manifest (Doofess/claude-setup#480), each issue of that repository written Doofess/claude-setup#N.
 
+[feature.better-tui-animated-effects]
+name = "better-tui animated effects"
+status = "planned"
+area = "mod-dev"
+does = "Moves Fable's gradient, xhigh's shimmer and max's rainbow while a turn runs, and holds them still while the session waits."
+decided = "The owner's Q73 and Q74 of 2026-12-23 (wiki better-tui/2026-12-23-first-lead-session.md)"
+
 [feature.better-tui-diff-redraw]
 name = "better-tui diff redraw"
 status = "shipped"
@@ -25,6 +32,13 @@ status = "shipped"
 area = "mod-dev"
 does = "The marketplace `rotemgrinhut` at the repository root lets anyone add Doofess/better-tui in Claude Code and install the plugin better-tui from it."
 decided = "Doofess/claude-setup#334, Doofess/claude-setup#480"
+
+[feature.better-tui-nerd-font-suggestion]
+name = "better-tui Nerd Font suggestion"
+status = "planned"
+area = "mod-dev"
+does = "Suggests a Nerd Font in one line at a session's start, once per PC, where the terminal's font can be read and is no Nerd Font, and installs nothing."
+decided = "Doofess/better-tui#28 (its Out of Scope; the owner's answers of 2026-12-23, wiki better-tui/2026-12-23-first-lead-session.md)"
 
 [feature.better-tui-orange-redraw]
 name = "better-tui welcome orange"
@@ -57,6 +71,7 @@ decided = "Doofess/claude-setup#334, Doofess/claude-setup#400, Doofess/claude-se
 [feature.better-tui-symbol-icons]
 name = "better-tui Symbol icons"
 status = "shipped"
+spec = "#28"
 area = "mod-dev"
 does = "Draws the status bar's icons as ordinary Unicode symbols that any font shows where no Nerd Font is recognised, with word labels for the repo and the branch on Linux."
 decided = "Doofess/claude-setup#409 (the owner's Q1–Q31 of 2026-12-18 and 2026-12-19, wiki claude-setup/2026-12-18-better-tui-bundled-font.md), Doofess/claude-setup#414, Doofess/claude-setup#437, Doofess/claude-setup#466"
@@ -324,6 +339,7 @@ decided = "Doofess/claude-setup#51, Doofess/claude-setup#52, Doofess/claude-setu
 [feature.session-cards-hint-shield]
 name = "Session cards permissions shield"
 status = "shipped"
+spec = "#28"
 area = "mod-dev"
 does = "Puts a dim shield icon after the permission mode's label on the hint line where a Nerd Font is recognised."
 decided = "Doofess/claude-setup#34, Doofess/claude-setup#317, Doofess/claude-setup#321, Doofess/claude-setup#322, Doofess/claude-setup#340"
@@ -337,7 +353,8 @@ decided = "Doofess/claude-setup#334, Doofess/claude-setup#340, Doofess/claude-se
 
 [feature.session-cards-no-nerd-font]
 name = "Session cards words without a Nerd Font"
-status = "shipped"
+status = "being removed"
+spec = "#28"
 area = "mod-dev"
 does = "Draws the cards and rows in words alone, with no icons, where no Nerd Font is recognised, so they read in any font."
 decided = "Doofess/claude-setup#317, Doofess/claude-setup#322, Doofess/claude-setup#340, Doofess/claude-setup#389, Doofess/claude-setup#414"
@@ -388,6 +405,7 @@ replaced_by = "the mod's own prompt card, which draws no grey bar under Claude C
 [feature.session-cards-tool-rows]
 name = "Session cards tool rows"
 status = "shipped"
+spec = "#28"
 area = "mod-dev"
 does = "Shrinks each tool call to one row with an icon, a verb and a short detail, marked when it failed or was stopped."
 decided = "Doofess/claude-setup#17, Doofess/claude-setup#231, Doofess/claude-setup#317, Doofess/claude-setup#321, Doofess/claude-setup#443"
