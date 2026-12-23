@@ -143,7 +143,7 @@ The coloured line that closes each turn, with how long the turn took and when it
 
 ### Building it
 
-The terms this repo shares with Doofess/claude-setup, in the same meaning.
+The terms this repo shares with Doofess/claude-setup, in the same meaning, and two of its own: the burst and the guard.
 
 **Engine**:
 Claude Code itself, as the program this mod builds on and probes.
@@ -209,5 +209,5 @@ A check on a roster agent's tool calls that refuses what its role must not do, s
 _Avoid_: hook (what it runs as), gate (the merge check)
 
 **DevOps manifest**:
-One file in a project's repo that lists every feature with its lifecycle status (planned, being built, shipped, being removed, removed), any spec tied to it, owning area, what it does and needs, where it was decided and what replaces it, in an industry-standard format the project settles by research; every session reads it before proposing or changing a feature, grilling or briefing, and the workflow keeps it current.
+One file in a project's repo that lists every feature with its lifecycle status (planned, being built, shipped, being removed, removed), any spec tied to it, owning area, what it does, where it was decided and what replaces it, in an industry-standard format the project settles by research; every session reads it before proposing or changing a feature, grilling or briefing, and the workflow keeps it current.
 _Avoid_: feature list, roadmap (the manifest records each feature's state, not the plan), glossary (that holds words; the manifest uses them as feature names)
