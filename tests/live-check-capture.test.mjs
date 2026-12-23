@@ -4,7 +4,7 @@
 // claude on PATH, so no test reads or writes the PC's own; one that edits Terminal's settings gets a stand-in Terminal.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { delimiter, join, resolve } from "node:path";
 import { describe, test } from "node:test";
@@ -34,15 +34,17 @@ function assertOwnLock(lock) {
   assert.notEqual(resolve(lock).toLowerCase(), resolve(pc).toLowerCase(), "a capture test never takes this PC's lock");
 }
 
-/** Run a capture with `args`, its picture in `sub` (not made here) of a temp folder; its exit code, output, PNG path,
- * settings file and temp folder. */
-function capture(t, args, { window = true, env = {}, sub = "" } = {}) {
-  const folder = tempFolder(t, "capture test ");
+/** Run a capture with `args`, its picture in `sub` (not made here) of `folder`, by default a new temp folder; its exit
+ * code, output, PNG path, settings file and temp folder. With `cd`, the session moves there and passes -Out relative;
+ * `cwd` is the process's own folder, `shell` the PowerShell it runs. */
+function capture(t, args, { window = true, env = {}, folder = tempFolder(t, "capture test "), sub = "", cd, cwd, shell = "powershell.exe" } = {}) {
   const png = join(folder, sub, "a.png");
+  const move = cd ? `Set-Location -LiteralPath '${cd}'; ` : "";
+  const outArg = cd ? join(sub, "a.png") : png;
   const config = tempFolder(t, "capture config ");
   const temp = tempFolder(t, "capture temp ");
   const wait = args.includes("-Wait") ? "" : "-Wait 2 ";
-  const command = `. '${STAND_IN}'; & '${CAPTURE}' -Out '${png}' ${wait}${args.map(ps).join(" ")}; exit $LASTEXITCODE`;
+  const command = `. '${STAND_IN}'; ${move}& '${CAPTURE}' -Out '${outArg}' ${wait}${args.map(ps).join(" ")}; exit $LASTEXITCODE`;
   const full = {
     ...process.env,
     QUIET_WINDOW: window ? "1" : "",
@@ -57,7 +59,8 @@ function capture(t, args, { window = true, env = {}, sub = "" } = {}) {
   delete full.LEAD_MACHINE_LOCK_HELD;
   // Why: an empty LEAD_MACHINE_LOCK makes machine_lock.py take this PC's own lock, which `npm test` already holds.
   assertOwnLock(full.LEAD_MACHINE_LOCK);
-  const p = spawnSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", command], {
+  const p = spawnSync(shell, ["-NoProfile", "-NonInteractive", "-Command", command], {
+    cwd,
     env: full,
     encoding: "utf8",
     timeout: 400000,
@@ -78,15 +81,24 @@ function kept(t, args, opts) {
 }
 
 /** Refused before the demo's settings file, so before any window, with `name` in the message; the picture's missing
- * folder is not made. */
+ * folder is not made. The run, as capture gives it. */
 function assertRefused(t, args, name, opts) {
-  const { code, out, png } = capture(t, args, { window: false, sub: "new", ...opts });
+  const run = capture(t, args, { window: false, sub: "new", ...opts });
+  const { code, out, png } = run;
   assert.ok(!existsSync(join(png, "..")), `${JSON.stringify(args)} left the picture's folder behind`);
   assert.equal(code, 1, `${JSON.stringify(args)}\n${out}`);
   assert.match(out, /refused/, JSON.stringify(args));
   if (name) assert.ok(out.includes(name), `${JSON.stringify(args)}: no ${name} in\n${out}`);
   assert.doesNotMatch(out, /livecheck-[0-9a-f]{32}\.json/, JSON.stringify(args));
   assert.ok(!out.includes("started:"), JSON.stringify(args));
+  return run;
+}
+
+/** Options for a capture whose picture's folder cannot be made: a file stands where its parent would. */
+function blockedFolder(t) {
+  const folder = tempFolder(t, "capture blocked ");
+  writeFileSync(join(folder, "taken"), "");
+  return { folder, sub: join("taken", "new") };
 }
 
 /** A checkout of the repository in a temp folder, holding only its plugin's manifest (and `themes`, slug to JSON). */
@@ -129,6 +141,37 @@ describe("capture.ps1, a demo window's screenshot", { skip: SKIP }, () => {
     assert.ok(existsSync(png), out);
     assert.deepEqual(readdirSync(join(png, "..")), ["a.png"]);
     assert.deepEqual(readdirSync(join(png, "..", "..")), ["new [pictures]"]);
+  });
+
+  test("a relative -Out is read from the session's location, not the process's folder", (t) => {
+    const cwd = tempFolder(t, "process folder ");
+    for (const [args, names] of [
+      [[], ["a.png"]],
+      [["-Frames", "2"], ["a-01.png", "a-02.png"]],
+    ]) {
+      const folder = tempFolder(t, "session folder ");
+      const { code, out, png } = capture(t, args, { folder, sub: "shots", cd: folder, cwd });
+      assert.deepEqual(readdirSync(cwd), [], out);
+      assert.equal(code, 0, out);
+      assert.deepEqual(readdirSync(join(png, "..")).sort(), names);
+      for (const name of names) assert.ok(out.includes(`saved ${join(png, "..", name)} `), out);
+    }
+  });
+
+  test("a picture's folder that cannot be made is refused, and no demo is said to be kept", (t) => {
+    const { out } = assertRefused(t, ["-Keep"], "folder cannot be made", blockedFolder(t));
+    assert.doesNotMatch(out, /kept/);
+  });
+
+  test("a picture's folder made only in part is taken back", (t) => {
+    // In pwsh, as .NET Framework (5.1) refuses the bad name before it makes the parent, and .NET makes the parent first.
+    const folder = tempFolder(t, "capture half ");
+    assertRefused(t, [], "folder cannot be made", { folder, sub: join("new", "no?name"), shell: "pwsh" });
+    assert.deepEqual(readdirSync(folder), []);
+  });
+
+  test("an -Out that names no file is refused", (t) => {
+    assertRefused(t, [], "it names a place in the Registry", { cd: "HKCU:\\" });
   });
 
   test("every demo loads the plugin/ of its checkout, by default the one holding the script, and starts there", (t) => {
@@ -415,6 +458,18 @@ describe("capture.ps1 in a temporary Terminal profile", { skip: SKIP }, () => {
     assert.equal(run.code, 0, run.out);
     assert.match(run.out, /taking this PC's machine-wide lock first/);
     assert.match(run.out, /lock during the demo: free/);
+  });
+
+  test("a picture's folder that cannot be made is refused before Terminal's settings are written", { skip: !existsSync(PC_LOCK) && "no installed lead plugin lock" }, (t) => {
+    const { file, env } = terminal(t);
+    const before = statSync(file, { bigint: true }).mtimeNs;
+    const { out, temp } = assertRefused(t, ["-Font", "Consolas"], "folder cannot be made", { ...blockedFolder(t), env });
+    assert.equal(statSync(file, { bigint: true }).mtimeNs, before, out);
+    assert.deepEqual(readdirSync(temp).filter((f) => f.startsWith("livecheck-")), [], "no owner note is left");
+  });
+
+  test("a refusal over Terminal's own settings makes no folder for the picture", { skip: !existsSync(PC_LOCK) && "no installed lead plugin lock" }, (t) => {
+    assertRefused(t, ["-Font", "Consolas"], "has no profiles list", { env: terminal(t, '{ "schemes": [] }').env });
   });
 
   test("a tab that reports another profile fails the capture, and no picture is taken", { skip: !existsSync(PC_LOCK) && "no installed lead plugin lock" }, (t) => {

@@ -201,6 +201,18 @@ if ($keyList.Count -and $burstEarly) {
   Write-Output 'refused: -Keys are pressed once the last turn ends, and -BurstAfter captures while it runs: pass one.'
   exit 1
 }
+# Why resolved here, once (Doofess/better-tui#14 review): .NET reads a relative path from the process's folder, which
+# Set-Location does not move, so an in-session call saved its picture in another checkout. Why the provider is checked:
+# from a registry location a relative path names a registry key, and an unknown drive throws.
+$outProvider = $null; $outDrive = $null
+$why = try {
+  $Out = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Out, [ref]$outProvider, [ref]$outDrive)
+  if ($outProvider.Name -cne 'FileSystem') { "it names a place in the $($outProvider.Name), not a file" }
+} catch { $_.Exception.GetBaseException().Message }
+if ($why) {
+  Write-Output "refused: -Out '$Out' is no path to save a picture at: $why"
+  exit 1
+}
 $token = [guid]::NewGuid().ToString('N')
 $scheme = ''
 $ownScheme = "livecheck-$token"
@@ -1172,6 +1184,23 @@ function Get-WtCaptureEntries($doc) {
     $_.Stranded = -not $_.InUse -and @((Get-LeftByNote $_.Name).Left) -ccontains $_.Kind
     $_ })
 }
+# Makes the picture's folder where it is missing: '' once it is there, else why not, with none of it left behind.
+# Why made at all (Doofess/better-tui#10): Save fails on a missing one only once the demo has run. Why as the last
+# refusal, before the write to Terminal's settings and the try (Doofess/better-tui#14 review): a refused capture leaves
+# no folder behind, and one whose folder cannot be made edits no settings and says no demo is kept.
+function New-PictureFolder {
+  $folder = [IO.Path]::GetDirectoryName($Out)
+  $missing = @()   # the folders to make, the deepest first
+  try {
+    for ($at = $folder; $at -and -not [IO.Directory]::Exists($at); $at = [IO.Path]::GetDirectoryName($at)) { $missing += $at }
+    [void][IO.Directory]::CreateDirectory($folder)
+    return ''
+  } catch {
+    $why = $_.Exception.GetBaseException().Message
+    foreach ($at in $missing) { try { [IO.Directory]::Delete($at) } catch { } }   # an empty folder alone, never a file
+    return "refused: the picture's folder cannot be made for -Out '$Out': $why"
+  }
+}
 $tabProfile = $Profile
 $entries = @()   # the records of the temporary entries this capture adds (New-WtRecord)
 if ($tempProfile -or $addScheme) {
@@ -1256,11 +1285,16 @@ if ($tempProfile -or $addScheme) {
     $taken = Remove-WtEntries $t $stranded
     $done = Add-WtEntries $(if ($null -ne $taken.Text) { $taken.Text } else { $t }) $entries
     $done.Taken = $taken
+    if ($null -ne $done.Text) {   # nothing else refuses the capture, and nothing is written yet
+      $done.NoFolder = New-PictureFolder
+      if ($done.NoFolder) { $done.Text = $null }
+    }
     return $done
   }
   if ($null -eq $added.Text) {
     Remove-Item -LiteralPath $ownerNote -ErrorAction SilentlyContinue
     Unlock-Terminal
+    if ($added.NoFolder) { Write-Output $added.NoFolder; exit 1 }
     Write-Output "refused: $wtFile has no $($added.Missing) for $editors to add its temporary entry to; nothing was written."
     exit 1
   }
@@ -1282,12 +1316,12 @@ if ($tempProfile -or $addScheme) {
   }
   if ($addScheme) { Write-Output "temporary scheme $ownScheme, background #D0D0D0, in $wtFile" }
   Unlock-Terminal
+} else {
+  $why = New-PictureFolder
+  if ($why) { Write-Output $why; exit 1 }
 }
 # Why one try from the settings file on: whatever fails after it, the demo is stopped and the file removed.
 try {
-  # Why the picture's folder is made here (Doofess/better-tui#10): Save fails on a missing one only once the demo has
-  # run; every refusal is above, so a refused capture leaves no folder behind. .NET resolves the path as Save does.
-  [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName([IO.Path]::GetFullPath($Out)))
   # Why --no-chrome (2026-11-30): outside bypass, startup stops on the Claude in Chrome dialog, and its answer is
   # written to the global ~/.claude.json, so a demo could turn Chrome on in the user's own sessions.
   $wtArgs = @('-w', 'new', '--size', "$Columns,$Rows", '--title', $title, '--suppressApplicationTitle', '-d', $dir)
