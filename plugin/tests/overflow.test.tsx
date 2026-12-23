@@ -313,17 +313,37 @@ test('other surfaces pass', async ($, on) => {
   expect(await drawnLine($, HINT_ROW(HINT, 124, { surface: 'desktop' }))).toBe(`engine ${HINT}`)
 })
 
-test('a mode label is followed by the permissions shield, dim like the hint', async ($, on) => {
-  // The engine draws `⏵⏵ bypass permissions on` and its own dim ` · ` before the hint; the shield (md-shield_key_outline)
-  // starts the hint, so the row reads `⏵⏵ bypass permissions on · <shield> (shift+tab to cycle)`. The default mode has
-  // no label, so no shield.
-  engine(on, { mode: () => 'bypassPermissions' })
+// The Nerd Font shield (md-shield_key_outline), or ⛊ (U+26CA, Doofess/better-tui#31) where no Nerd Font is recognised:
+// each at one place, one cell before the hint, in one colour.
+for (const [name, env, shield, dim] of [
+  ['with a Nerd Font', { BETTER_TUI_NERD_FONT: '1' }, SHIELD, INK.dim],
+  ['with no Nerd Font', { BETTER_TUI_NERD_FONT: '0' }, '⛊', INK.dim],
+  ['with no Nerd Font on a light background', { BETTER_TUI_NERD_FONT: '0', TERMINAL_BACKGROUND: '#f6f5f3' }, '⛊', palette('#f6f5f3').dim],
+  ['with no Nerd Font under NO_COLOR', { BETTER_TUI_NERD_FONT: '0', NO_COLOR: '1' }, '⛊', undefined],
+] as const) {
+  test(`${name} a mode label is followed by the permissions shield, dim like the hint`, async ($, on) => {
+    // The engine draws `⏵⏵ bypass permissions on` and its own dim ` · ` before the hint; the shield starts the hint, so
+    // the row reads `⏵⏵ bypass permissions on · <shield> (shift+tab to cycle)`.
+    engine(on, { mode: () => 'bypassPermissions', env, usage: () => usage({ rateLimits: [] }) })
+    await start($)
+
+    expect(await drawnLine($, HINT_ROW(BYPASS, 204))).toBe(`engine ${shield} ${BYPASS}`)
+    // At 80 cells the mod draws the row itself: its first run is the shield and the hint, and the dropped cost and time
+    // after the mode label's 27 cells (the engine's) end at the margin, the shield's two cells counted.
+    const ui = await $.ui.mount(HINT_ROW(BYPASS, 80))
+    const [row, hint] = await ui.findAll({ type: 'Text' })
+    expect([hint?.text, hint?.props.color]).toEqual([`${shield} ${BYPASS}`, dim])
+    expect(row?.text).toContain('$ 1.23 │ ')
+    expect(27 + cellsOf(row?.text ?? '')).toBe(80 - MARGIN - HINT_X)
+    await ui.unmount()
+  })
+}
+
+test('with no Nerd Font the default mode, which has no label, has no shield', async ($, on) => {
+  engine(on, { mode: () => 'default', env: { BETTER_TUI_NERD_FONT: '0' } })
   await start($)
 
-  expect(await drawnLine($, HINT_ROW(BYPASS, 204))).toBe(`engine ${SHIELD} ${BYPASS}`)
-  const ui = await $.ui.mount(HINT_ROW(BYPASS, 124))
-  expect((await ui.find({ type: 'Text', text: /^\u{F0BC5} \(shift\+tab to cycle\)$/u }))?.props.color).toBe(INK.dim)
-  await ui.unmount()
+  expect(await drawnLine($, HINT_ROW(HINT, 204))).toBe(`engine ${HINT}`)
 })
 
 const ran = (on: On) => {

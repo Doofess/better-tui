@@ -64,12 +64,12 @@ const ICON = {
 
 test('with BETTER_TUI_NERD_FONT at 0, Symbol icons replace the Nerd Font icons and the rest of the line is the same', async ($, on) => {
   // #414 (spec #409): repo ⚷, model ✻, effort ↯, context ≡, 5-hour ◷, 7-day ▦, session time ◴, each and a space;
-  // #466: branch ⑂, after the bar's separator.
+  // branch ☍ (Doofess/better-tui#31, in place of #466's thinner ⑂), after the bar's separator.
   const time = engine(on, { env: { BETTER_TUI_NERD_FONT: '0' } })
   await opened($, time)
 
   const { line } = await drawn($, 200)
-  expect(line).toBe('⚷ Doofess/claude-setup │ ⑂ main │ ✻ Opus ↯ high │ ≡ ████████ 42%  112k/267k │ ◷ 5H ████████ 23%  → 2h10m │ ▦ 7D ████████ 41%  → 3d4h │ $ 1.23 │ ◴ 1h33m')
+  expect(line).toBe('⚷ Doofess/claude-setup │ ☍ main │ ✻ Opus ↯ high │ ≡ ████████ 42%  112k/267k │ ◷ 5H ████████ 23%  → 2h10m │ ▦ 7D ████████ 41%  → 3d4h │ $ 1.23 │ ◴ 1h33m')
   // No private-use (Nerd Font) code point: it reads the same in Consolas or Cascadia Mono.
   expect(line).toBe(plain(line))
 })
@@ -125,8 +125,8 @@ for (const font of ['1', '0']) {
       '5h meter': '23%',
       effort: 'high',
       model: 'Opus',
-      // The branch's icon, the Nerd Font's (U+E0A0) or ⑂, and its space (#466).
-      branch: font === '1' ? '\u{E0A0} ' : '⑂ ',
+      // The branch's icon, the Nerd Font's (U+E0A0) or ☍, and its space (#466).
+      branch: font === '1' ? '\u{E0A0} ' : '☍ ',
     }
     const goneAt: Record<string, number> = {}
     let repoGone: number | undefined
@@ -225,7 +225,7 @@ test('the repo and its icon are the permission violet, the session time and its 
 /** The Symbol icons (#414, spec #409), each with the palette role its Nerd Font icon is drawn in (the repo's: text). */
 const SYMBOLS = [
   ['⚷', 'text'], // repo, U+26B7
-  ['⑂', 'meterMid'], // branch, U+2442 (#466)
+  ['☍', 'meterMid'], // branch, U+260D (Doofess/better-tui#31)
   ['✻', 'claude'], // model (Opus), U+273B
   ['↯', 'error'], // effort (high), U+21AF
   ['≡', 'meterLow'], // context, U+2261
@@ -249,15 +249,59 @@ for (const background of [REFERENCE, '#f6f5f3']) {
   })
 }
 
-test('each Symbol icon is one code point with no Emoji property', () => {
-  // The mod counts a code point as one cell (cellsOf). The Unicode data gives none of these East Asian Wide width:
-  // ⚷ ⑂ ✻ ↯ ◷ ◴ are Neutral, ≡ and ▦ Ambiguous, as is the → (U+2192) the bar's reset times have drawn since #322,
-  // whose hint-line placements count it as one cell and lined up under their meters in #322's live checks. That
-  // Claude Code counts the seven alike is the live check's (#414).
-  for (const [icon] of SYMBOLS) {
-    expect([icon, [...icon].length, /\p{Emoji}/u.test(icon)]).toEqual([icon, 1, false])
-  }
-})
+/**
+ * The characters from U+2000 to U+2BFF that Bun's `stringWidth` counts as two cells (Unicode's East Asian Wide ones),
+ * asked of each on Bun 1.4.2 on 2026-12-24. Claude Code is a Bun binary and counts with it (agent-wiki
+ * shared/notes/claude-code/2026-12-19-colours-without-custom-theme.md); a test here reaches no width count of its own.
+ */
+const TWO_CELLS =
+  /[\u231A\u231B\u2329\u232A\u23E9-\u23EC\u23F0\u23F3\u25FD\u25FE\u2614\u2615\u2630-\u2637\u2648-\u2653\u267F\u268A-\u268F\u2693\u26A1\u26AA\u26AB\u26BD\u26BE\u26C4\u26C5\u26CE\u26D4\u26EA\u26F2\u26F3\u26F5\u26FA\u26FD\u2705\u270A\u270B\u2728\u274C\u274E\u2753-\u2755\u2757\u2795-\u2797\u27B0\u27BF\u2B1B\u2B1C\u2B50\u2B55]/u
+
+/** What the bar, the cards and the hint line draw past ASCII that is no icon: separators, blocks, arrows. */
+const NO_ICON = new Set([...'│█→·'])
+
+// The rule for every Symbol icon (Doofess/better-tui#28): one code point, one cell, no Emoji property. Read from the
+// rows each place draws, so an icon the set gains or changes comes under it with no list to keep but the one below.
+for (const [platform, icons] of [
+  ['windows', '⚷☍✻↯≡◷▦◴▲⌘⛊'],
+  ['macos', '⚷☍✻↯≡◷▦◴▲⌘⛊'],
+  ['linux', '✻↯≡◷▦◴▲⌘⛊'],
+] as const) {
+  test(`on ${platform} every Symbol icon drawn is one code point of one cell with no Emoji property`, async ($, on) => {
+    const time = engine(on, { env: { BETTER_TUI_NERD_FONT: '0' }, platform: () => platform, mode: () => 'bypassPermissions' })
+    on('command.list', () => ({ value: [{ name: 'compact', description: '', source: 'builtin' as const }] }))
+    await opened($, time)
+
+    const terminal = { plugin: 'better-tui', surface: 'terminal' } as const
+    const prompt = (requestId: string, text: string) => ({ ...terminal, component: 'UserMessage', requestId, props: { text, origin: { kind: 'composer' }, isExpanded: false } }) as const
+    const found = new Set<string>()
+
+    // Each place that draws an icon, in the shapes the cards' tests give them (cards.test.tsx).
+    for (const target of [
+      STATUS(200),
+      prompt('m1', 'hello'),
+      prompt('m2', '/compact'),
+      { ...terminal, component: 'CommandOutput', requestId: 'c1', props: { command: 'review', args: '', text: 'done', isErrored: false } },
+      HINT_ROW('(shift+tab to cycle)', 200),
+    ] as const) {
+      const ui = await $.ui.mount(target)
+      const text = (await ui.findAll({ type: 'Text' })).map(t => t.text).join('')
+      await ui.unmount()
+
+      // An icon and any character of no width joined to it (a variation selector, a mark) are one entry.
+      for (const [icon] of text.matchAll(/[^\p{ASCII}](?:\p{M}|\p{Cf})*/gu)) {
+        if (!NO_ICON.has(icon)) {
+          found.add(icon)
+        }
+      }
+    }
+
+    expect([...found].sort()).toEqual([...icons].sort())
+    for (const icon of found) {
+      expect([icon, [...icon].length, /^[\u2000-\u2BFF]$/u.test(icon) && !TWO_CELLS.test(icon), /\p{Emoji}/u.test(icon)]).toEqual([icon, 1, true, false])
+    }
+  })
+}
 
 test('with no Nerd Font under NO_COLOR the Symbol icons are drawn with no colour', async ($, on) => {
   engine(on, { env: { BETTER_TUI_NERD_FONT: '0', NO_COLOR: '1' } })
@@ -285,20 +329,20 @@ test('with no Nerd Font a GitLab repo takes the one repo icon, ⚷ in the text c
   await start($)
 
   const { line, spans } = await drawn($, 200)
-  expect(line.startsWith('⚷ grp/proj │ ⑂ main │ ')).toBe(true)
+  expect(line.startsWith('⚷ grp/proj │ ☍ main │ ')).toBe(true)
   expect(spanOf(spans, '⚷ ')?.color).toBe(INK.text)
   expect(spanOf(spans, 'grp/proj')?.color).toBe(INK.gitlab)
 })
 
 // Linux's standard font (DejaVu Sans Mono) has no ⚷ (U+26B7); Windows Terminal draws it from Segoe UI Symbol, under WSL
-// too (the Fable agent's DirectWrite probe of 2026-12-19, Cascadia Mono and Consolas alike), and ⑂ (U+2442) with it
-// (the scout's notes of 2026-12-19, icons-without-nerd-font, its branch row). With no icon at all both read as word
-// labels, the bar's separator between them (#466).
+// too (the Fable agent's DirectWrite probe of 2026-12-19, Cascadia Mono and Consolas alike), and the owner picked ☍
+// (U+260D) from pictures taken there (Doofess/better-tui#28). On Linux both read as word labels, the bar's separator
+// between them (#466).
 for (const [platform, place] of [
   ['linux', 'Repo → Doofess/claude-setup │ Branch → main'],
-  ['wsl', '⚷ Doofess/claude-setup │ ⑂ main'],
-  ['windows', '⚷ Doofess/claude-setup │ ⑂ main'],
-  ['macos', '⚷ Doofess/claude-setup │ ⑂ main'],
+  ['wsl', '⚷ Doofess/claude-setup │ ☍ main'],
+  ['windows', '⚷ Doofess/claude-setup │ ☍ main'],
+  ['macos', '⚷ Doofess/claude-setup │ ☍ main'],
 ] as const) {
   test(`with no Nerd Font on ${platform} the repo and branch read \`${place}\``, async ($, on) => {
     engine(on, { env: { BETTER_TUI_NERD_FONT: '0' }, platform: () => platform })
@@ -553,11 +597,11 @@ const steps = async ($: Raise, effort?: string) => {
 }
 
 // #466 (the owner's decisions of 2026-12-20, reversing #414's word label with any font): the branch falls back as the
-// repo does, its Nerd Font icon (U+E0A0, Powerline's branch, as before 1.2.0), else ⑂, each in the meters' yellow,
+// repo does, its Nerd Font icon (U+E0A0, Powerline's branch, as before 1.2.0), else ☍, each in the meters' yellow,
 // else `Branch →`, the word in the meters' yellow; the arrow and the name in the text colour.
 for (const [name, env, platform, marker] of [
   ['with a Nerd Font', { BETTER_TUI_NERD_FONT: '1' }, 'windows', [{ text: '\u{E0A0} ', color: INK.meterMid, bold: false }]],
-  ['with the Symbol icons', { BETTER_TUI_NERD_FONT: '0' }, 'windows', [{ text: '⑂ ', color: INK.meterMid, bold: false }]],
+  ['with the Symbol icons', { BETTER_TUI_NERD_FONT: '0' }, 'windows', [{ text: '☍ ', color: INK.meterMid, bold: false }]],
   [
     'with no icon at all',
     { BETTER_TUI_NERD_FONT: '0' },
@@ -1405,7 +1449,7 @@ const recordWhere = (test: (line: string) => boolean) => {
 const blockAt = (text: string, from = 0) => [...text.slice(0, text.indexOf('█', from))].length
 
 // #466 (the owner's decisions of 2026-12-20, reversing #437's joining arrow): with no icons at all (no Nerd Font, and
-// no ⚷ or ⑂, as on Linux's standard font) the repo and the branch each read after their word label, the bar's
+// no ⚷ or ☍, as on Linux's standard font) the repo and the branch each read after their word label, the bar's
 // separator between them in the text colour.
 test('with no icons at all the repo and the branch each have their word label, the separator between them', () => {
   const { line } = layout(DEMO, BAR_INK, 'words', 200)
@@ -1426,9 +1470,9 @@ test('with no icons at all the repo and the branch each have their word label, t
 for (const [name, data, set, place] of [
   // `textOf` reads the Nerd Font's GitHub and branch icons as spaces.
   ['with the Nerd Font icons', DEMO, 'nerd', '  Doofess/claude-setup │   main'],
-  ['with the Symbol icons', DEMO, 'symbols', '⚷ Doofess/claude-setup │ ⑂ main'],
+  ['with the Symbol icons', DEMO, 'symbols', '⚷ Doofess/claude-setup │ ☍ main'],
   ['with no repo (no origin remote) and no icons', { ...DEMO, repo: undefined }, 'words', 'Branch → main'],
-  ['with no repo (no origin remote) and the Symbol icons', { ...DEMO, repo: undefined }, 'symbols', '⑂ main'],
+  ['with no repo (no origin remote) and the Symbol icons', { ...DEMO, repo: undefined }, 'symbols', '☍ main'],
   ['with no branch and the Nerd Font icons', { ...DEMO, branch: undefined }, 'nerd', '  Doofess/claude-setup'],
 ] as const) {
   test(`${name} the place reads \`${place}\`, then the model`, () => {
@@ -1503,16 +1547,16 @@ test('with no repo and no icons, narrower, `Branch` is cut first, then the label
 })
 
 test('with icons the names alone give up cells: the icons stay, the repo shortens first, then the branch\'s end', () => {
-  // The Symbol icons: ⚷ and ⑂ and a space each, the separator, the repo 20 and the branch 32, and the rest's 47: 106.
+  // The Symbol icons: ⚷ and ☍ and a space each, the separator, the repo 20 and the branch 32, and the rest's 47: 106.
   const rest = ' │ ✻ Opus 5.5 ↯ high │ ≡ ████████ 10%  37k/367k'
   const at = (room: number) => textOf(layout(NARROW, BAR_INK, 'symbols', room).line)
 
-  expect(at(106)).toBe(`⚷ Doofess/claude-setup │ ⑂ worktree-agent-ae6698831d44487a6${rest}`)
-  expect(at(105)).toBe(`⚷ claude-setup │ ⑂ worktree-agent-ae6698831d44487a6${rest}`)
-  expect(at(87)).toBe(`⚷ c… │ ⑂ worktree-agent-ae6698831d44487…${rest}`)
-  expect(at(58)).toBe(`⚷ c… │ ⑂ w…${rest}`)
+  expect(at(106)).toBe(`⚷ Doofess/claude-setup │ ☍ worktree-agent-ae6698831d44487a6${rest}`)
+  expect(at(105)).toBe(`⚷ claude-setup │ ☍ worktree-agent-ae6698831d44487a6${rest}`)
+  expect(at(87)).toBe(`⚷ c… │ ☍ worktree-agent-ae6698831d44487…${rest}`)
+  expect(at(58)).toBe(`⚷ c… │ ☍ w…${rest}`)
   // A cell less, the repo goes and the branch takes its room.
-  expect(at(57)).toBe(`⑂ worktre…${rest}`)
+  expect(at(57)).toBe(`☍ worktre…${rest}`)
 })
 
 test('a dropped meter moves with its reset time, as one bar of its rank; neither is left under a bar or at the margin', () => {

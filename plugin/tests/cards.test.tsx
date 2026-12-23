@@ -18,8 +18,8 @@ const MESSAGE = (requestId: string, text: string, origin: PromptOrigin = { kind:
   }) as const
 
 // Nothing sits beneath the plugin: these hooks stand for the engine and the session's slash commands.
-const engine = (on: Parameters<TestBody>[1], commands: string[] = []) => {
-  mock.env(on, ICONS)
+const engine = (on: Parameters<TestBody>[1], commands: string[] = [], env: Record<string, string> = ICONS) => {
+  mock.env(on, env)
   on('prompt.submit', (_, e) => ({ text: e.text }))
   on('command.list', () => ({ value: commands.map(name => ({ name, description: '', source: 'builtin' as const })) }))
   on('ui.render', ($, e) => {
@@ -739,22 +739,54 @@ async function cardTexts($: Parameters<TestBody>[0], on: Parameters<TestBody>[1]
   return texts
 }
 
-test('with BETTER_TUI_NERD_FONT at 0 the cards draw words and no glyph: the icons go, the bolt is a dot', async ($, on) => {
+test("with BETTER_TUI_NERD_FONT at 0 the cards' heads and the hint line draw their Symbol icons; tool and agent rows draw words, the bolt a dot", async ($, on) => {
   const texts = await cardTexts($, on, { BETTER_TUI_NERD_FONT: '0' })
 
   expect(texts.filter(t => GLYPH.test(t))).toEqual([])
   const [prompt, ran, command, tool, agent, unknown, hint] = texts
-  expect(prompt).toStartWith('You prompted · ')
-  expect(ran).toBe('You ran /compact')
-  expect(command).toStartWith('/review ultra')
+  // Doofess/better-tui#31: ▲ (U+25B2) and ⌘ (U+2318), two cells after each, as after the Nerd Font icons.
+  expect(prompt).toStartWith('▲  You prompted · ')
+  expect(ran).toBe('⌘  You ran /compact')
+  expect(command).toStartWith('⌘  /review ultra')
   expect(tool).toBe('Running ls')
   expect(agent).toStartWith('Running Subagent → worker · Opus · high  ')
   expect(unknown).toStartWith('Running Subagent → worker  Do it')
-  expect(hint).toBe('(shift+tab to cycle)')
+  // ⛊ (U+26CA), one cell after it, as after the Nerd Font shield.
+  expect(hint).toBe('⛊ (shift+tab to cycle)')
 })
 
 test('with the Nerd Font, every card keeps its glyph', async ($, on) => {
   const texts = await cardTexts($, on, ICONS)
 
   expect(texts.map(t => GLYPH.test(t))).toEqual([true, true, true, true, true, true, true])
+  const [prompt, ran, command] = texts
+  expect(prompt).toStartWith(`${HEADER} · `)
+  expect(ran).toBe('\u{F120}  You ran /compact')
+  expect(command).toStartWith('\u{F120}  /review ultra')
 })
+
+// A Symbol icon is in its card's head, so it takes the head's colour, the Nerd Font icon's own; NO_COLOR takes it away.
+for (const [name, env, ink] of [
+  ['on a dark background', {}, INK],
+  ['on a light background', { TERMINAL_BACKGROUND: '#f6f5f3' }, palette('#f6f5f3')],
+  ['under NO_COLOR', { NO_COLOR: '1' }, undefined],
+] as const) {
+  test(`${name} with no Nerd Font the cards' Symbol icons take their head's colour`, async ($, on) => {
+    mock.clock(on)
+    engine(on, ['compact'], { BETTER_TUI_NERD_FONT: '0', ...env })
+    on('session.start', (_, e) => ({ cwd: e.cwd }))
+    await $.session.start({ cwd: 'C:/dev', surface: 'terminal', isInteractive: true })
+
+    for (const [target, icon, colour] of [
+      [MESSAGE('m1', 'hello'), '▲', ink?.claude],
+      [MESSAGE('m2', '/compact'), '⌘', ink?.permission],
+      [COMMAND(), '⌘', ink?.permission],
+      [COMMAND({ isErrored: true }), '⌘', ink?.error],
+    ] as const) {
+      const ui = await $.ui.mount(target)
+      const head = (await ui.findAll({ type: 'Text' })).find(t => t.text.includes(icon))
+      expect([icon, head?.text.startsWith(`${icon}  `), head?.props.color]).toEqual([icon, true, colour])
+      await ui.unmount()
+    }
+  })
+}
