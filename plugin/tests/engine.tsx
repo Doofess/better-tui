@@ -86,6 +86,13 @@ export const STABLE = `${LOCAL}/Packages/Microsoft.WindowsTerminal_8wekyb3d8bbwe
 export const settings = (profile: object, more: object = {}) =>
   JSON.stringify({ profiles: { defaults: {}, list: [{ guid: '{0caa0dad-35be-5f56-a8ff-afceeeaa6101}', name: 'Command Prompt', background: '#123456' }, { guid: ID, name: 'PowerShell', ...profile }] }, ...more })
 
+/**
+ * Where the engine runs, as `$.session.info()` names it (2.1.352 d.ts SessionInfo at 17516, `platform?: 'macos' |
+ * 'windows' | 'wsl' | 'linux' | 'unknown'` at 17549, "the engine always gives it"; `transcriptPath` the one field it
+ * always has; engine 2.1.353). `platform` is read again at every call.
+ */
+export const runsOn = (on: On, platform: () => string) => on('session.info', () => ({ value: { transcriptPath: '', platform: platform() } }) as never)
+
 /** The world beneath the plugin, each answer read again at every call, so a test can change it as it goes. */
 export const engine = (
   on: On,
@@ -122,11 +129,8 @@ export const engine = (
     const label = options.label === undefined ? 'Opus' : options.label()
     return { value: (e.breakdown === undefined ? figures : { ...figures, context: { ...figures.context, breakdown: { modelLabel: label } } }) as never }
   })
-  // Where the engine runs (2.1.352 d.ts SessionInfo at 17516, `platform?: 'macos' | 'windows' | 'wsl' | 'linux' |
-  // 'unknown'` at 17549, "the engine always gives it"; `transcriptPath` the one field it always has; engine 2.1.353).
-  // Unset, Windows, the system the tests' files are, never the host's: on Linux the bar draws words for the repo.
-  const platform = options.platform ?? (() => 'windows')
-  on('session.info', () => ({ value: { transcriptPath: '', platform: platform() } }) as never)
+  // Unset, Windows, the system the tests' files are, never the host's: Linux has Symbol icons of its own.
+  runsOn(on, options.platform ?? (() => 'windows'))
   // The event's own result (d.ts VcsDetectResult: a VcsWorkingCopy, or null outside one). Its folders go back in the
   // form the engine asked in (`ON_WINDOWS`'s why): the engine holds `root` to be absolute on its own system and at or
   // above the folder it asked about.

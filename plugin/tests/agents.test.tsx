@@ -1,7 +1,7 @@
 import { expect, mock, test, type TestBody } from 'claude-code/testing'
 
 import { effortColour, effortLetters, fmtElapsed, fmtTokens, modelColour, palette, REFERENCE } from '../hooks/register'
-import { faked, ICONS } from './engine'
+import { faked, ICONS, runsOn } from './engine'
 
 type On = Parameters<TestBody>[1]
 
@@ -1688,6 +1688,36 @@ for (const [name, env, { icon, robot, bolt }, ink] of [
     await starts(ROW('unseen', { isRunning: false }), 'Ran Subagent')
   })
 }
+
+// Linux's own set (Doofess/better-tui#35): ◆ (U+25C6) for the subagent, and two cells after every icon.
+test('with no Nerd Font on Linux an agent row draws ◆ and two cells after each icon, which its cuts count, in the conversation and the task list', async ($, on) => {
+  const time = mock.clock(on)
+  engine(on, {}, { status: 'completed' }, 'claude-sonnet-5-5', { BETTER_TUI_NERD_FONT: '0' })
+  runsOn(on, () => 'linux')
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  const { agentId } = await spawn($, true)
+  await step($, agentId as string)
+  await time.advance(48_000)
+
+  // The conversation's head takes 48 cells, its three icons' six among them, the gaps 5 and the figures 9: at 70 the
+  // activity keeps 8. The task list's takes 37 (no `◆  ` and no `Running `): at 60 the activity keeps 9.
+  for (const [target, row] of [
+    [ROW(TU, { isRunning: false }), '◆  Running Subagent → worker · ✻  Sonnet ↯  high  Implement Task 1   48s · 72k'],
+    [ROW(TU, { isRunning: false }, { viewport: { columns: 70, rows: 30 } }), '◆  Running Subagent → worker · ✻  Sonnet ↯  high  Impleme…   48s · 72k'],
+    [TASK(agentId as string, {}, 60), 'Subagent → worker · ✻  Sonnet ↯  high  Implemen…   48s · 72k'],
+  ] as const) {
+    const ui = await $.ui.mount(target)
+    expect(await line(ui)).toBe(row)
+    await ui.unmount()
+  }
+
+  // The colours are the Nerd Font icons' own, as in the base set.
+  const ui = await $.ui.mount(ROW(TU, { isRunning: false }))
+  const colourOf = Object.fromEntries((await looks(ui)).map(([text, colour]) => [text, colour]))
+  expect([colourOf['◆  '], colourOf['✻  '], colourOf[' ↯  ']]).toEqual([INK.permissionMark, INK.ideMark, INK.errorMark])
+  await ui.unmount()
+})
 
 test('an agent the mod never saw spawn (as after a hot reload) is drawn from its props, and the draw reads no file', async ($, on) => {
   const time = mock.clock(on)

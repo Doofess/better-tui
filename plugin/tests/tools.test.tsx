@@ -213,6 +213,38 @@ test('with no Nerd Font a failed or stopped tool row keeps its mark after its Sy
   }
 })
 
+// Linux's own set (Doofess/better-tui#35): ⇄ (U+21C4) for an MCP tool, every other tool the base set's symbol.
+test('with no Nerd Font on Linux each kind of tool row draws its Symbol icon, an MCP tool ⇄, and two cells before its verb', async ($, on) => {
+  engine(on, { env: { BETTER_TUI_NERD_FONT: '0' }, platform: () => 'linux' })
+  await start($)
+
+  for (const [tool, input, , symbol, words] of KINDS) {
+    const icon = tool.startsWith('mcp__') ? '⇄' : symbol
+    const ui = await $.ui.mount(TOOL(tool, input))
+    expect([tool, (await ui.find({ type: 'Box' }))?.text]).toEqual([tool, `${icon}  ${words}`])
+    const first = (await ui.findAll({ type: 'Text' }))[0]
+    expect([tool, first?.text, first?.props.color]).toEqual([tool, `${icon}  `, INK.permissionMark])
+    await ui.unmount()
+  }
+
+  // The cut counts both cells.
+  const row = '❯  Ran bbbbbbb… ✗'
+  const cut = await $.ui.mount(TOOL('Bash', { command: 'b'.repeat(300) }, { isErrored: true }, { viewport: { columns: [...row].length, rows: 20 } }))
+  expect((await cut.find({ type: 'Box' }))?.text).toBe(row)
+  await cut.unmount()
+})
+
+test('with a Nerd Font on Linux each kind of tool row draws its Nerd Font icon and one cell, as elsewhere', async ($, on) => {
+  engine(on, { platform: () => 'linux' })
+  await start($)
+
+  for (const [tool, input, nerd, , words] of KINDS) {
+    const ui = await $.ui.mount(TOOL(tool, input))
+    expect([tool, (await ui.find({ type: 'Box' }))?.text]).toEqual([tool, `${nerd} ${words}`])
+    await ui.unmount()
+  }
+})
+
 test('the detail is cut to the viewport width', async ($, on) => {
   toolEngine(on)
 

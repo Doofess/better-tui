@@ -130,7 +130,7 @@ The richer icon set, drawn where a Nerd Font is recognised.
 _Avoid_: NF icons, glyphs
 
 **Word labels**:
-A word with a joined arrow (`Branch →`, `Repo →`), the fallback where no icon can be drawn safely: on the status bar, where neither a Nerd Font icon nor a Symbol icon (`⚷`, `☍`) can be, `Repo → owner/name │ Branch → main`.
+A word with a joined arrow (`Branch →`, `Repo →`), the fallback where no icon can be drawn safely: on the status bar, where neither a Nerd Font icon nor a Symbol icon (`⚷`, `☍`) can be, `Repo →  owner/name │ Branch →  main`.
 
 **Agent row**:
 A subagent's row, drawn in the transcript and the task list: its head (its state in the transcript, the word `Subagent` in the task list), its agent chip, model and effort, what it is doing, how long it has run and the tokens it has used.
