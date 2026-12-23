@@ -1,5 +1,7 @@
 node_modules/
 .claude/worktrees/
+# Per PC (claude-setup's install.ps1 writes it); .worktreeinclude copies it into worktrees only while it is ignored.
+.claude/settings.local.json
 # Written by python when it imports the guards or their tests (tests/guards) outside npm test's -B.
 __pycache__/
 # Written by Claude Code when it loads the plugin (claude plugin test, a session with --plugin-dir).

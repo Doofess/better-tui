@@ -65,6 +65,9 @@ const TURN_LIMITS_WITHOUT_CLAUDE_MD = { "live-checker": "60", merger: "40" };
 // carry. Both levels' overrides apply key by key, so the lead's file repeats none of them.
 const TEMPLATE_OFF = ["docx", "pdf", "pptx", "xlsx", "docs", "dataviz", "computer-use", "anthropic-skills:deep-research",
   "claude-approvals", "fewer-permission-prompts", "artifact-design", "artifact-diagramming", "artifact-capabilities"];
+// The skillOverrides keys of Doofess/claude-setup's own lead (.claude/claude-setup-settings.json) at 48ff06d; this
+// repository's lead turns off the same and no more, by the owner's choice (Doofess/better-tui#9).
+const LEAD_OFF = ["built-in-browser", "chrome-browser", "claude-api", "pre-merge-review"];
 // The skills the lead's own flow uses, and the roster's preloads: none of them may be turned off.
 const IN_USE = ["chief-of-staff", "code-review", "simplify", "plugin-authoring", "loop", "schedule"];
 // What `install.ps1 -Check`'s Lead settings row in Doofess/claude-setup fails in a lead settings file.
@@ -169,6 +172,15 @@ test("the lead runs at high effort and bases each worktree on its HEAD", () => {
   assert.deepEqual(s.worktree, { baseRef: "head" });
 });
 
+test("the clone's local settings are ignored here and listed for the copy into each worktree Claude Code makes", () => {
+  // Doofess/better-tui#8: that file holds autoMemoryDirectory, the shared memory, which a worktree's agents need too.
+  // Only a gitignored file is copied. The files are read, not git asked: a PC's global ignore would answer for ours.
+  for (const file of [".worktreeinclude", ".gitignore"]) {
+    const lines = readFileSync(join(ROOT, file), "utf8").split(/\r?\n/);
+    assert.ok(lines.includes(".claude/settings.local.json"), file);
+  }
+});
+
 test("the TypeScript language server is on for the lead's sessions alone, and its builder holds the tool", () => {
   // Doofess/claude-setup#480: on for this repository only, through the lead's file (install.ps1 -Project installs it
   // at user scope, off there); a plugin set false here would drop Matt's tdd from mod-dev's preloads.
@@ -176,9 +188,9 @@ test("the TypeScript language server is on for the lead's sessions alone, and it
   assert.ok(ROSTER["mod-dev"].tools.split(", ").includes("LSP"));
 });
 
-test("the lead turns off only skills, none the template turns off and none the flow uses", () => {
+test("the lead turns off the skills claude-setup's lead does, none the template turns off and none the flow uses", () => {
   const overrides = settings().skillOverrides;
-  assert.ok(Object.keys(overrides).length > 0);
+  assert.deepEqual(Object.keys(overrides).sort(), LEAD_OFF);
   for (const [name, value] of Object.entries(overrides)) {
     assert.equal(value, "off", name);
     assert.ok(!TEMPLATE_OFF.includes(name), `${name} repeats a template key`);
