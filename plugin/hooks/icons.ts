@@ -7,14 +7,17 @@
 
 import type { Role } from './colour'
 
-/** A place that draws an icon: a card's head, the permission mode's shield on the hint line, a piece of the status bar. */
-export type Site = 'prompt' | 'command' | 'shield' | 'github' | 'gitlab' | 'git' | 'branch' | 'model' | 'effort' | 'ctx' | '5h' | '7d' | 'time'
+/**
+ * A place that draws an icon: a card's head, an agent row's head and its model, the permission mode's shield on the
+ * hint line, a piece of the status bar (its effort's icon is the agent row's too).
+ */
+export type Site = 'prompt' | 'command' | 'agent' | 'agentModel' | 'shield' | 'github' | 'gitlab' | 'git' | 'branch' | 'model' | 'effort' | 'ctx' | '5h' | '7d' | 'time'
 
 /**
  * What a set has at a place: an icon, or a word label where no icon can be drawn safely (`Branch →`). It takes the
- * place's own colour, or the role in `ink` where the set gives it another.
+ * place's own colour, or the role in `ink` where the set gives it another. Null where the set draws nothing there.
  */
-type Mark = string | { icon: string; ink: Role } | { word: string; ink?: Role }
+type Mark = null | string | { icon: string; ink: Role } | { word: string; ink?: Role }
 
 /** A set: its mark at each place, and the cells after a mark (`gap`), but at the places `gaps` names. */
 type Icons = { marks: Record<Site, Mark>; gap: number; gaps?: Partial<Record<Site, number>> }
@@ -27,6 +30,8 @@ const NERD: Icons = {
   marks: {
     prompt: '\u{F007}',
     command: '\u{F120}',
+    agent: '\u{F0C0}',
+    agentModel: '\u{F06A9}', // md-robot, the status bar's
     shield: '\u{F0BC5}', // md-shield_key_outline
     github: '\u{F09B}',
     gitlab: '\u{F296}',
@@ -55,6 +60,8 @@ const SYMBOLS: Icons = {
   marks: {
     prompt: '\u25B2', // ▲
     command: '\u2318', // ⌘
+    agent: '\u2B22', // ⬢
+    agentModel: null, // the owner's picks name none, so the model's name stands alone after its dot
     shield: '\u26CA', // ⛊
     github: REPO,
     gitlab: REPO,
@@ -93,12 +100,17 @@ export type SymbolSet = Exclude<IconSet, 'nerd'>
 
 /**
  * What `set` draws at `site`: `text`, an icon or a word label's word; `after`, what stands between it and what it
- * marks, the set's cells, behind a word label's arrow; and `ink`, its colour where that is not the site's own.
+ * marks, the set's cells, behind a word label's arrow; and `ink`, its colour where that is not the site's own. Both
+ * texts are empty where the set draws nothing.
  */
 export function iconAt(set: IconSet, site: Site): { text: string; after: string; isWord: boolean; ink?: Role } {
   const { marks, gap, gaps }: Icons = SETS[set]
   const mark = marks[site]
   const cells = ' '.repeat(gaps?.[site] ?? gap)
+
+  if (mark === null) {
+    return { text: '', after: '', isWord: false }
+  }
 
   if (typeof mark === 'string') {
     return { text: mark, after: cells, isWord: false }

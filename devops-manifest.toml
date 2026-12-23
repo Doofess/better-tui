@@ -73,7 +73,7 @@ name = "better-tui Symbol icons"
 status = "shipped"
 spec = "#28"
 area = "mod-dev"
-does = "Draws the icons of the status bar, the prompt cards, the command cards and the hint line as ordinary Unicode symbols that any font shows where no Nerd Font is recognised, with word labels for the repo and the branch on Linux."
+does = "Draws the icons of the status bar, the prompt cards, the command cards, the agent rows and the hint line as ordinary Unicode symbols that any font shows where no Nerd Font is recognised, with word labels for the repo and the branch on Linux."
 decided = "Doofess/claude-setup#409 (the owner's Q1–Q31 of 2026-12-18 and 2026-12-19, wiki claude-setup/2026-12-18-better-tui-bundled-font.md), Doofess/claude-setup#414, Doofess/claude-setup#437, Doofess/claude-setup#466, Doofess/better-tui#28"
 
 [feature.better-tui-theme-mismatch-hint]
@@ -356,7 +356,7 @@ name = "Session cards words without a Nerd Font"
 status = "being removed"
 spec = "#28"
 area = "mod-dev"
-does = "Draws the tool rows and the agent rows in words alone, with no icons, where no Nerd Font is recognised, so they read in any font."
+does = "Draws the tool rows in words alone, with no icons, where no Nerd Font is recognised, so they read in any font."
 decided = "Doofess/claude-setup#317, Doofess/claude-setup#322, Doofess/claude-setup#340, Doofess/claude-setup#389, Doofess/claude-setup#414"
 
 [feature.session-cards-pr-badge]
