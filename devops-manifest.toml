@@ -51,8 +51,8 @@ decided = "Doofess/claude-setup#353, Doofess/claude-setup#395, Doofess/claude-se
 name = "better-tui releases"
 status = "shipped"
 area = "mod-dev"
-does = "Gives users each change to the plugin as a numbered release, set with the plugin's licence and minimum Claude Code version in its manifest and raised by every pull request that changes plugin/."
-decided = "Doofess/claude-setup#334, Doofess/claude-setup#400, Doofess/claude-setup#477, Doofess/claude-setup#480"
+does = "Gives users each change to the plugin as a numbered release, set with the plugin's licence and minimum Claude Code version in its manifest, raised by every pull request that changes plugin/ and published by the lead as a GitHub release once merged."
+decided = "Doofess/claude-setup#334, Doofess/claude-setup#400, Doofess/claude-setup#477, Doofess/claude-setup#480, Doofess/better-tui#20"
 
 [feature.better-tui-symbol-icons]
 name = "better-tui Symbol icons"
