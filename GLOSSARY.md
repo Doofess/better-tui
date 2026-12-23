@@ -25,7 +25,7 @@ _Avoid_: build, deploy
 ### The screen
 
 **Status bar**:
-The line along the bottom of Claude Code that shows where you are, who is working, how full the context is, how much plan is left, and what the session has cost and how long it has run.
+The line along the bottom of Claude Code that shows where you are, who is working, how full the context is, how much plan is used, and what the session has cost and how long it has run.
 _Avoid_: status line (Claude Code's name for the slot the status bar fills), statusline
 
 **Piece**:

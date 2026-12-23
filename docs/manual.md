@@ -23,7 +23,7 @@ right:
   really run at, which a settings file need not say: until the logo names one the bar shows none.
 - **How full the context is**: a meter that reaches 100% at the auto-compact point (about 367k of Opus 5.5's 400k auto-compact
   window, in its 1M context; 267k of the 300k auto-compact window other models get), not at the end of the window. When it's full, it's time to `/clear`.
-- **How much plan is left**: the 5-hour and 7-day usage meters, each with the time until it resets. A meter keeps its
+- **How much plan is used**: the 5-hour and 7-day usage meters, each with the time until it resets. A meter keeps its
   last reading until its reset time, then shows 0% with no reset time; in a new session it is blank until a reply
   reports it.
 - **What the session has cost**, after a green `$`.
@@ -44,7 +44,7 @@ name, and past that a long branch name loses letters from its end. Where even on
 back its room (the repo doesn't change in a session; the branch tells worktrees and pull requests apart). Narrower
 still, the effort, then the model, then the branch move whole to the hint line, the branch taking back the room each
 leaves, so Claude Code never cuts a figure at the edge; the context always stays, and only where even it alone is too
-wide (a window under 28 columns) does Claude Code cut it. Once the line fits, any dropped piece that still fits comes
+wide (a window under 30 columns) does Claude Code cut it. Once the line fits, any dropped piece that still fits comes
 back, so no room is wasted. At 40 columns the bar keeps the branch with its icon, then the whole context meter with its figure; the repo, the model and the effort have moved off the bar, and the hint line shows the permission mode (bypass permissions on). The branch keeps its whole name:
 
 <img src="images/statusbar-narrow.png" width="380" alt="The bar at 40 columns: the branch icon and `main`, a `│`, then the context meter at 0% with its figure (0/367k), complete at the window's edge; no repo, model or effort on the bar; the permission mode (bypass permissions on) on the hint line below">
@@ -73,8 +73,9 @@ same layout as the bar:
 While a status line command prints something (another app's, say), the mod's bar steps aside: that line shows as it
 is, and no piece of the bar goes on the hint line.
 
-The bar has two sets of icons. The Nerd Font icons come from a Nerd Font, and the mod draws them only where it
-recognises one in the terminal's font setting: the Windows Terminal profile's font face in a Terminal window (`font.face`, or the older `fontFace`), layered
+The bar has two sets of icons. The Nerd Font icons come from a [Nerd Font](https://www.nerdfonts.com). With another
+font they show as boxes, so better-tui draws them only where it recognises a Nerd Font in the terminal's own font
+setting: the Windows Terminal profile's font face in a Terminal window (`font.face`, or the older `fontFace`), layered
 as the background is below (the profile's entry, `profiles.defaults`, a fragment's), or in VS Code's terminal
 `terminal.integrated.fontFamily` in VS Code's user settings (else `editor.fontFamily`, which that terminal then
 uses). A name with `Nerd Font` in it, or ending in the word `NF`, `NFM` or `NFP`, is a Nerd Font. Both settings take a
@@ -268,7 +269,7 @@ keeps Claude Code's own grey, which no mod can reach. If you use a generated the
 before you uninstall better-tui:
 nothing updates a generated theme afterwards, and a theme whose file is gone draws dark, with no error.
 
-![A real session on a dark background: a prompt card timed 11:36, a folded `Read 1 file` line, a finished foreground `Ran Subagent → researcher` row with the researcher's name in black on a blue chip (Opus, high effort, done, 5s · 16k) and Claude Code's `Done (1 tool use · 16.2k tokens · 5s)` line under it, and the status bar below the prompt](images/session-cards.png)
+![A real session on a dark background: a prompt card timed 23:41, a folded `Read 1 file` line, a finished foreground `Ran Subagent → researcher` row with the researcher's name in black on a blue chip (Opus, high effort, done, 5s · 16k) and Claude Code's `Done (1 tool use · 16.2k tokens · 5s)` line under it, and the status bar below the prompt](images/session-cards.png)
 
 A session like it on a light terminal, a One Half Light window (`#FAFAFA`), the mod drawing
 for `#f6f5f3`:
@@ -276,6 +277,28 @@ for `#f6f5f3`:
 ![A session like it in a One Half Light window, #FAFAFA, the mod drawing for #f6f5f3: the prompt card, the `Read 1 file` folded line, the foreground `Ran Subagent → researcher` row with the researcher's name in black on a blue chip (Opus, high effort, done, 5s · 16k) and the `Done (1 tool use · 16.2k tokens · 5s)` line under it, and the status bar, each in colours worked out for the light background](images/session-cards-light.png)
 
 The status bar in these two has no repo or branch, because the demo's folder is not a git repo.
+
+## Update
+
+You get a change only when a numbered release ships: the version in the plugin's manifest goes up with every change.
+Claude Code does not update a third-party marketplace by itself until you turn that on.
+
+Turn on auto-update for the marketplace: in Claude Code, `/plugin`, the Marketplaces tab, `rotemgrinhut`, then the
+auto-update toggle. Or in `~/.claude/settings.json`:
+
+```json
+{
+  "extraKnownMarketplaces": {
+    "rotemgrinhut": {
+      "source": { "source": "github", "repo": "Doofess/better-tui" },
+      "autoUpdate": true
+    }
+  }
+}
+```
+
+Claude Code then refreshes the marketplace and updates the plugin shortly after a session starts, and says
+`Run /reload-plugins` when it has.
 
 ## Reference
 
@@ -358,7 +381,7 @@ better-tui got one look on any terminal background on 2026-12-16 (spec Doofess/c
 1.1.0). Every colour starts from the reference colours, the ones Claude Code's dark theme draws, and colour correction
 moves each to the terminal's background. The mod writes two generated themes, `better-tui-dark` and
 `better-tui-light`, for you to pick once in `/theme`; a host app picks the other with a `--settings` line. The task
-list's agent rows are drawn as the transcript's agent rows. The mod never changes your settings, and its README says to
+list's agent rows are drawn as the transcript's agent rows. The mod never changes your settings, and this manual says to
 pick another theme before uninstalling.
 
 better-tui needs no setup (spec Doofess/claude-setup#409, ADR 0006, 2026-12-19, better-tui 1.2.0), so it can sit in
