@@ -65,8 +65,8 @@ const TURN_LIMITS_WITHOUT_CLAUDE_MD = { "live-checker": "60", merger: "40" };
 // carry. Both levels' overrides apply key by key, so the lead's file repeats none of them.
 const TEMPLATE_OFF = ["docx", "pdf", "pptx", "xlsx", "docs", "dataviz", "computer-use", "anthropic-skills:deep-research",
   "claude-approvals", "fewer-permission-prompts", "artifact-design", "artifact-diagramming", "artifact-capabilities"];
-// The skills Doofess/claude-setup's own lead turns off; this repository's lead turns off the same and no more, by the
-// owner's choice (Doofess/better-tui#9).
+// The skillOverrides keys of Doofess/claude-setup's own lead (.claude/claude-setup-settings.json) at 48ff06d; this
+// repository's lead turns off the same and no more, by the owner's choice (Doofess/better-tui#9).
 const LEAD_OFF = ["built-in-browser", "chrome-browser", "claude-api", "pre-merge-review"];
 // The skills the lead's own flow uses, and the roster's preloads: none of them may be turned off.
 const IN_USE = ["chief-of-staff", "code-review", "simplify", "plugin-authoring", "loop", "schedule"];
