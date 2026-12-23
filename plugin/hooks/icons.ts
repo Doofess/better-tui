@@ -7,8 +7,11 @@
 
 import type { Role } from './colour'
 
-/** A place that draws an icon: a card's head, the permission mode's shield on the hint line, a piece of the status bar. */
-export type Site = 'prompt' | 'command' | 'shield' | 'github' | 'gitlab' | 'git' | 'branch' | 'model' | 'effort' | 'ctx' | '5h' | '7d' | 'time'
+/** A tool row, by the kind of its tool: `tool` is any other. A web fetch and a web search are two, as a set may part them. */
+export type ToolSite = 'shell' | 'edit' | 'write' | 'read' | 'search' | 'skill' | 'question' | 'webFetch' | 'webSearch' | 'mcp' | 'tool'
+
+/** A place that draws an icon: a card's head, a tool row, the permission mode's shield on the hint line, a piece of the status bar. */
+export type Site = 'prompt' | 'command' | ToolSite | 'shield' | 'github' | 'gitlab' | 'git' | 'branch' | 'model' | 'effort' | 'ctx' | '5h' | '7d' | 'time'
 
 /**
  * What a set has at a place: an icon, or a word label where no icon can be drawn safely (`Branch →`). It takes the
@@ -27,6 +30,17 @@ const NERD: Icons = {
   marks: {
     prompt: '\u{F007}',
     command: '\u{F120}',
+    shell: '\u{F120}',
+    edit: '\u{F040}',
+    write: '\u{F15C}',
+    read: '\u{F0F6}',
+    search: '\u{F002}',
+    skill: '\u{F0E7}',
+    question: '\u{F059}',
+    webFetch: '\u{F0AC}',
+    webSearch: '\u{F0AC}',
+    mcp: '\u{F1E6}',
+    tool: '\u{F111}',
     shield: '\u{F0BC5}', // md-shield_key_outline
     github: '\u{F09B}',
     gitlab: '\u{F296}',
@@ -55,6 +69,17 @@ const SYMBOLS: Icons = {
   marks: {
     prompt: '\u25B2', // ▲
     command: '\u2318', // ⌘
+    shell: '\u276F', // ❯
+    edit: '\u270E', // ✎
+    write: '\u2193', // ↓
+    read: '\u2338', // ⌸
+    search: '\u2315', // ⌕
+    skill: '\u2605', // ★
+    question: '?',
+    webFetch: '\u2295', // ⊕
+    webSearch: '\u2295', // ⊕
+    mcp: '\u23DA', // ⏚
+    tool: '\u263C', // ☼
     shield: '\u26CA', // ⛊
     github: REPO,
     gitlab: REPO,
