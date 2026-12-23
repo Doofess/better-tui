@@ -65,6 +65,9 @@ const TURN_LIMITS_WITHOUT_CLAUDE_MD = { "live-checker": "60", merger: "40" };
 // carry. Both levels' overrides apply key by key, so the lead's file repeats none of them.
 const TEMPLATE_OFF = ["docx", "pdf", "pptx", "xlsx", "docs", "dataviz", "computer-use", "anthropic-skills:deep-research",
   "claude-approvals", "fewer-permission-prompts", "artifact-design", "artifact-diagramming", "artifact-capabilities"];
+// The skills Doofess/claude-setup's own lead turns off; this repository's lead turns off the same and no more, by the
+// owner's choice (Doofess/better-tui#9).
+const LEAD_OFF = ["built-in-browser", "chrome-browser", "claude-api", "pre-merge-review"];
 // The skills the lead's own flow uses, and the roster's preloads: none of them may be turned off.
 const IN_USE = ["chief-of-staff", "code-review", "simplify", "plugin-authoring", "loop", "schedule"];
 // What `install.ps1 -Check`'s Lead settings row in Doofess/claude-setup fails in a lead settings file.
@@ -176,9 +179,9 @@ test("the TypeScript language server is on for the lead's sessions alone, and it
   assert.ok(ROSTER["mod-dev"].tools.split(", ").includes("LSP"));
 });
 
-test("the lead turns off only skills, none the template turns off and none the flow uses", () => {
+test("the lead turns off the skills claude-setup's lead does, none the template turns off and none the flow uses", () => {
   const overrides = settings().skillOverrides;
-  assert.ok(Object.keys(overrides).length > 0);
+  assert.deepEqual(Object.keys(overrides).sort(), LEAD_OFF);
   for (const [name, value] of Object.entries(overrides)) {
     assert.equal(value, "off", name);
     assert.ok(!TEMPLATE_OFF.includes(name), `${name} repeats a template key`);
