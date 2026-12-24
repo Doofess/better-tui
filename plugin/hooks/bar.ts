@@ -121,7 +121,8 @@ const TWO_CELLS = /[\u2630\u2637]/g
  */
 export const cellsOf = (text: string): number => [...text].length + (text.match(TWO_CELLS)?.length ?? 0)
 
-const width = (spans: Span[]) => spans.reduce((sum, span) => sum + cellsOf(span.text), 0)
+/** Cells a run of texts takes, a piece of the bar's or an agent row's head, each counted by `cellsOf`. */
+export const widthOf = (spans: readonly { text: string }[]): number => spans.reduce((sum, span) => sum + cellsOf(span.text), 0)
 
 const halfUp = (x: number) => Math.floor(x + 0.5)
 
@@ -351,7 +352,7 @@ function fit(row: Segment[], room: number, separator: Span): Segment[] {
   let kept = [...row]
   const dropped: Segment[] = []
 
-  while (width(join(kept, separator)) > room) {
+  while (widthOf(join(kept, separator)) > room) {
     const droppable = kept.filter(s => s.priority > 0)
 
     if (droppable.length === 0) {
@@ -372,7 +373,7 @@ function fit(row: Segment[], room: number, separator: Span): Segment[] {
 
     const trial = row.filter(s => kept.includes(s) || s === candidate)
 
-    if (width(join(trial, separator)) <= room) {
+    if (widthOf(join(trial, separator)) <= room) {
       kept = trial
     }
   }
@@ -408,7 +409,7 @@ function overflowOf(row: Segment[], kept: Segment[], separator: Span, pull: stri
   const dropped = row.filter(s => !kept.includes(s))
   const firstBlock = (meter: Segment) => {
     const upto = kept.slice(0, kept.indexOf(meter) + 1) // a meter is its group's first piece, so this line ends with it
-    return STATUS_X + width(join(upto, separator)) - width(meter.spans) + toBlock(meter.spans)
+    return STATUS_X + widthOf(join(upto, separator)) - widthOf(meter.spans) + toBlock(meter.spans)
   }
   const meters = new Map(kept.filter(s => s.role.startsWith('meter:')).map(s => [s.role.split(':')[1], s]))
   const last = [...kept].reverse().find(s => s.role.startsWith('meter:'))
@@ -429,9 +430,9 @@ function overflowOf(row: Segment[], kept: Segment[], separator: Span, pull: stri
       const spans = reset === undefined ? s.spans : [...s.spans, { text: '  ', colour: null, bold: false }, ...reset.spans]
       // The first lines up under the last kept meter, unless that meter's own reset is there: then it starts a
       // separator after the reset times.
-      const clear = Math.max(0, ...under.map(u => u.col + width(u.spans) + 3))
+      const clear = Math.max(0, ...under.map(u => u.col + widthOf(u.spans) + 3))
       const before = bars.at(-1)
-      const col = before !== undefined ? before.col + width(before.spans) + 3 : Math.max(firstBlock(last) - toBlock(s.spans), clear)
+      const col = before !== undefined ? before.col + widthOf(before.spans) + 3 : Math.max(firstBlock(last) - toBlock(s.spans), clear)
       bars.push({ col, rank: s.priority, spans })
     } else if (kind === 'reset' && last !== undefined) {
       // drawn after its meter in bars
@@ -465,14 +466,14 @@ export function layout(data: BarData, ink: BarInk, set: IconSet, room: number): 
     const fitOf = (row: Segment[]) => fit(row.filter(s => !moved.includes(s.role) && (moved.length === 0 || s.priority === 0)), room, separator)
     let row = rowOf(0)
     let kept = fitOf(row)
-    const over = width(join(kept, separator)) - room
+    const over = widthOf(join(kept, separator)) - room
 
     if (over > 0) {
       row = rowOf(over)
       kept = fitOf(row)
     }
 
-    return { row, kept, fits: width(join(kept, separator)) <= room }
+    return { row, kept, fits: widthOf(join(kept, separator)) <= room }
   }
   const noRepo = (shrink: number) => segments({ ...data, repo: undefined }, ink, set, shrink)
   let laid = fitted(shrink => segments(data, ink, set, shrink))

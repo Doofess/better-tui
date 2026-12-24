@@ -61,13 +61,13 @@ const NERD: Icons = {
   gaps: CARD_GAPS,
 }
 
-/** The one repo symbol, whatever the host, in the text colour (#414, the owner's Q2). */
+/** The one repo symbol, whatever the host, in the text colour (Doofess/claude-setup#414, the owner's Q2). */
 const REPO: Mark = { icon: '\u26B7', ink: 'text' } // ⚷
 
 /**
- * The Symbol icons (#414, Doofess/better-tui#28), where no Nerd Font is recognised: plain Unicode any font shows, the
- * owner's picks. Each, in the variants below too, is one code point, one cell in Claude Code's width count (but
- * `VSCODE_WINDOWS`'s ☰ and ☷, two), with no Emoji property (bar.test.tsx holds every one drawn to that).
+ * The Symbol icons (Doofess/claude-setup#414, Doofess/better-tui#28), where no Nerd Font is recognised: plain Unicode
+ * any font shows, the owner's picks. Each, in the variants below too, is one code point, one cell in Claude Code's width
+ * count (but `VSCODE_WINDOWS`'s ☰ and ☷, two), with no Emoji property (bar.test.tsx holds every one drawn to that).
  */
 const SYMBOLS: Icons = {
   marks: {
@@ -105,8 +105,9 @@ const SYMBOLS: Icons = {
 const REPO_WORD: Mark = { word: 'Repo', ink: 'text' }
 
 /**
- * The Symbol icons with word labels for the repo and the branch, `Repo → owner/name │ Branch → main` (#466): drawn on
- * any system after a hot reload, until the environment's own set is found (register.tsx's `drawnIcons`).
+ * The Symbol icons with word labels for the repo and the branch, `Repo → owner/name │ Branch → main`
+ * (Doofess/claude-setup#466): drawn on any system after a hot reload, until the environment's own set is found
+ * (register.tsx's `drawnIcons`).
  */
 const WORDS: Icons = {
   ...SYMBOLS,

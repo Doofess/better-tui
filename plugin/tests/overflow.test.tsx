@@ -349,6 +349,31 @@ test('while a turn runs, a pill hint keeps the engine\'s line and the pieces go 
   expect(tail).not.toContain('█')
 })
 
+// Claude Code draws the tail itself, so one cell follows a symbol there, as after the shield before its hint, where the
+// two variants put two on a row the mod draws (the owner's decision of 2026-12-24, Doofess/better-tui#36).
+// The three widths give the tail each symbol of the bar's a turn: the time's, the plan meters' and the effort's.
+for (const [name, options, tails] of [
+  ['on Linux', { env: { BETTER_TUI_NERD_FONT: '0' }, platform: () => 'linux' }, [
+    [131, '▦ 7D 41% │ → 3d4h │ $ 1.23 │ ◴ 1h33m'],
+    [90, '◷ 5H 23% │ → 2h10m │ ▦ 7D 41% │ → 3d4h'],
+    [50, '↯ high'],
+  ]],
+  ["in VS Code's terminal on Windows", { env: IN_VSCODE }, [
+    [131, '→ 2h10m │ → 3d4h │ $ 1.23 │ ✇ 1h33m'],
+    [90, '⧗ 5H 23% │ → 2h10m │ ☷ 7D 41% │ → 3d4h'],
+    [50, '↯ high'],
+  ]],
+] as const) {
+  test(`with no Nerd Font ${name} one cell follows each symbol in the engine's tail`, async ($, on) => {
+    const time = engine(on, options)
+    await opened($, time)
+
+    for (const [columns, tail] of tails) {
+      expect([columns, await drawnLine($, WORKING('1 shell', columns))]).toEqual([columns, `engine 1 shell · ${tail}`])
+    }
+  })
+}
+
 test('other surfaces pass', async ($, on) => {
   engine(on)
   await start($)

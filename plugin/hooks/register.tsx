@@ -4,7 +4,7 @@ import type { EngineInterface, Register, Timer } from 'claude-code'
 import type { BarData, PromptTimes, TurnRecord } from '../types'
 import {
   barInk,
-  cellsOf as cellsIn,
+  cellsOf,
   compactWindow,
   effortRole,
   familyOf,
@@ -20,6 +20,7 @@ import {
   remoteRepo,
   settingsFiles,
   type Span,
+  widthOf,
 } from './bar'
 import { envBackground, fragmentFolders, isSettingsText, readBackground, resolveBackground, terminalBackground, terminalSettings, themeBackground, themeFile, themeKind } from './background'
 import { nerdFont, terminalFont, vscodeFont, vscodeSettings } from './font'
@@ -129,9 +130,6 @@ const narrowFit = (spare: number, widest: number, nameMax: number, tokenCells: n
 /** One run of an agent row's Text: its words, colours and boldness. */
 type Run = { text: string; color?: string; backgroundColor?: string; bold?: boolean }
 
-/** Cells an agent row's runs take, each counted as the bar's text is (`cellsIn`). */
-const cellsOf = (runs: readonly Run[]): number => runs.reduce((sum, run) => sum + cellsIn(run.text), 0)
-
 /** What an agent row is laid out from (`fitAgentRow`). */
 type AgentRowParts = {
   /** The cells the row has, the task list's after its nesting; infinite where the engine gives none. */
@@ -163,7 +161,7 @@ async function fitAgentRow(parts: AgentRowParts): Promise<{ head: Run[]; activit
   const tokenText = parts.time === undefined ? parts.tokens : ` · ${parts.tokens}`
   const whole = `${parts.time ?? ''}${tokenText}`
   // The row's cells but for the activity, its gap and the gap before the figures.
-  const spare = parts.columns - parts.fixed - cellsOf(parts.head) - whole.length
+  const spare = parts.columns - parts.fixed - widthOf(parts.head) - whole.length
   const room = spare - ACTION_GAP - TAIL_GAP
 
   if (room >= 1) {
@@ -885,9 +883,6 @@ export function hintPieces(hint: string): HintPiece[] {
   return pieces
 }
 
-/** Cells a piece takes, as the bar's layout counts them. */
-const widthOf = (piece: Span[]): number => piece.reduce((sum, span) => sum + cellsIn(span.text), 0)
-
 /**
  * The bar between pieces placeRow joins, and in the hint line's tail. It has no colour of its own: a draw gives it the
  * text colour of the background it draws on (the tail is text alone, in the engine's dim grey).
@@ -1028,7 +1023,7 @@ async function noGlyphsBySetting($: EngineInterface): Promise<boolean | undefine
 }
 
 /**
- * Whether the font lacks the Nerd Font glyphs, and the set of Symbol icons the environment draws where it does
+ * Whether the font lacks the Nerd Font icons, and the set of Symbol icons the environment draws where it does
  * (`symbols`), as last found; each undefined until found.
  */
 type Glyphs = { none?: boolean; symbols?: SymbolSet }
@@ -2433,11 +2428,11 @@ export const register: Register = on => {
         const type = asString(field(input, 'subagent_type')) || 'general-purpose'
         const verb = agentVerb(stillRunning)
         const colour = await drawnColour($, defs, waiting, type)
-        const full = `${agentIcon}${verb}${agentName(ink, colour, type).map(run => run.text).join('')}`
-        const room = columns - full.length - ACTION_GAP
+        const full = cellsOf(`${agentIcon}${verb}`) + widthOf(agentName(ink, colour, type))
+        const room = columns - full - ACTION_GAP
         // With no cell left for the description, it drops whole with its gap, then the name shortens (#408, Q30), as on
         // a seen agent's row.
-        const name = agentName(ink, colour, type, Math.max(0, full.length - columns))
+        const name = agentName(ink, colour, type, Math.max(0, full - columns))
 
         return (
           <Box flexDirection="row">
@@ -2467,7 +2462,7 @@ export const register: Register = on => {
       // columns, and puts nothing before a ToolUse tree, 2.1.353).
       const fit = await fitAgentRow({
         columns,
-        fixed: agentIcon.length + mark.length,
+        fixed: cellsOf(`${agentIcon}${mark}`),
         head: await drawnHead($, ink, defs, waiting, row, icons, 'transcript'),
         cutHead: nameCut => drawnHead($, ink, defs, waiting, row, icons, 'transcript', nameCut),
         type: row.type,
@@ -2494,7 +2489,7 @@ export const register: Register = on => {
     const verb = state === 'running' ? d.verb[0] : d.verb[1]
     const mark = MARK[state]
     const lead = iconText(icons, d.site)
-    const room = (e.viewport?.columns ?? 120) - cellsIn(`${lead}${verb} `) - mark.length
+    const room = (e.viewport?.columns ?? 120) - cellsOf(`${lead}${verb} `) - mark.length
 
     // The icon and the verb in the permission colour (lavender on the dark reference), the detail in text.
     return (
