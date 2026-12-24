@@ -936,8 +936,8 @@ export function placeRow(record: Overflow, hintCells: number, columns: number): 
     const spans = joined(right.map(piece => piece.spans))
     const width = widthOf(spans)
     const start = end - width
-    // Two spaces between a piece before and the right group, as after the hint; before a group that opens with a moved
-    // bar a separator's cells, as where the bar lines up after a reset time (Doofess/better-tui#42).
+    // Two spaces between a piece before and the right group, as after the hint; before a group that opens with a dropped
+    // meter a separator's cells, as where the meter lines up after a reset time (Doofess/better-tui#42).
     const apart = right.some(piece => inGroup.includes(piece)) ? SEPARATOR.length : 2
     const blocking = fixed.filter(piece => endOf(piece) + apart > start)
 
