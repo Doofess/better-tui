@@ -1628,8 +1628,9 @@ export const register: Register = on => {
   })
 
   // The conversation is swapped in the same process (/clear, /resume, /branch, a rewind): once `next` resolves the new
-  // one is bound and the usage is its own (the same note), so the bar is gathered then. One a hook refused (`skip`)
-  // gathers what the bar shows already.
+  // one is bound, so the bar is gathered then. That the usage is its own by then was observed at /resume and /branch
+  // (the same note); for /clear it rests on the d.ts alone (2.1.358, `session.load`: `next` resolves "once the new one
+  // is bound"). One a hook refused (`skip`) gathers what the bar shows already.
   on('session.load', async ($, e, next) => {
     sources.swapping = true
 

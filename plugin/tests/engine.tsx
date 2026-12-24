@@ -219,7 +219,8 @@ export const engine = (
  * and 2026-12-24-resume-branch-mod-state.md, "Order"; the shapes, d.ts 2.1.358 SessionLoadInput at 17672 and
  * SessionStartHookInput at 18455). Two facts of the second note, "Inside a classic.SessionStart hook": a read before
  * the SessionStart hook's `next(e)` can still show the old values, so they are emptied beneath it; and the usage is
- * the session's just left until `session.load`'s `next(e)` resolves, when `bound` makes it the new one's.
+ * the session's just left until `session.load`'s `next(e)` resolves, when `bound` makes it the new one's. Both were
+ * observed at `/resume` and `/branch`; that `/clear` does the same is read from the d.ts, not observed.
  *
  * `begun` is the SessionStart alone, and `wipe` the emptying alone. `on` is the test's, called before the session
  * starts.
