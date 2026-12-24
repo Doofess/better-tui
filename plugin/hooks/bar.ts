@@ -28,14 +28,16 @@ export const barInk = (palette: Palette, levels: Tracks): BarInk => ({ ...palett
 type Window = '5h' | '7d'
 
 /**
- * What a piece of the line is: `layout` moves the effort, the model and the branch to the hint line by it, and the hint
- * line places a meter's reset time under its meter by the window each names.
+ * What a piece of the line is: `layout` moves the effort, the model and the branch to the hint line by it and puts the
+ * session time at the line's right end, and the hint line places a meter's reset time under its meter by the window
+ * each names.
  */
 type PieceRole = 'repo' | 'branch' | 'model' | 'effort' | 'cost' | 'time' | `meter:${'ctx' | Window}` | `reset:${Window}`
 
 /**
  * One piece of the line: priority 0 never drops for room (though `layout` takes some of those off the bar where they
- * cannot fit), a higher number drops sooner; a group's pieces sit together.
+ * cannot fit), a higher number drops sooner, but for the session time, whose number ranks it on the hint line alone
+ * (P_TIME); a group's pieces sit together.
  */
 type Segment = { spans: Span[]; priority: number; group: number; role: PieceRole }
 
@@ -105,22 +107,40 @@ const goldStops = (letters: number): number[] =>
  * to amber along the name, held still; the robot before it takes the first letter's colour.
  */
 export const goldLetters = (name: string): { text: string; color: Role; bold: true }[] => {
-  const stops = goldStops(cellsOf(name))
-  return [...name].map((text, i) => ({ text, color: GOLD[stops[i] as number] as Role, bold: true }))
+  const letters = [...name]
+  const stops = goldStops(letters.length)
+  return letters.map((text, i) => ({ text, color: GOLD[stops[i] as number] as Role, bold: true }))
 }
 
 /**
- * The two icons Claude Code counts as two cells, ☰ (U+2630) and ☷ (U+2637), of the Symbol icons' variant for VS Code's
- * terminal on Windows (icons.ts); it counts every other one the mod draws as one (2.1.357 observed: agent-wiki
- * shared/notes/claude-code/2026-12-24-symbol-icon-cell-widths.md).
+ * A text's characters as a terminal places them, each with the marks and joiners that take no cell after it: a flag's
+ * two letters, a keycap, an emoji with its skin tone and all a joiner ties to it, or any one code point.
  */
-const TWO_CELLS = /[\u2630\u2637]/g
+const CHARACTERS =
+  /(?:\p{RI}{2}|[0-9#*]\uFE0F?\u20E3|\p{ExtPict}[\uFE0F\p{EMod}]?(?:\u200D\p{ExtPict}[\uFE0F\p{EMod}]?)*|.)[\p{Mn}\p{Me}\p{Cf}\u1160-\u11FF]*/gsu
+
+/** A character that is only marks and joiners, with nothing before them to sit on. */
+const NO_CELL = /^[\p{Mn}\p{Me}\p{Cf}\u1160-\u11FF]/u
 
 /**
- * Cells a text takes as Claude Code counts them, which is where it puts what follows: one a code point, as a Nerd Font
- * icon past U+FFFF is two UTF-16 units but one cell, and two for each of TWO_CELLS.
+ * A character Claude Code counts as two cells: an emoji, a keycap, or East Asian wide text, ☰ (U+2630) and ☷ (U+2637)
+ * among it, the only two of the plugin's icons (icons.ts). A hooks module has no width function to ask (claude-code.d.ts
+ * 2.1.358, "The globals of a hooks module's environment"), so the ranges are those Bun 1.4.2's `stringWidth` counts as
+ * two, Claude Code being a Bun binary; its own count was observed for U+2600 to U+27BF alone (2.1.357: agent-wiki
+ * shared/notes/claude-code/2026-12-24-symbol-icon-cell-widths.md), where it adds the emoji a skin tone can follow.
  */
-export const cellsOf = (text: string): number => [...text].length + (text.match(TWO_CELLS)?.length ?? 0)
+const TWO_CELLS =
+  /[\p{EPres}\p{EBase}\u1100-\u115F\u2329\u232A\u2630-\u2637\u268A-\u268F\u2E80-\u303E\u3041-\uA4C6\uA960-\uA97C\uAC00-\uD7A3\uF900-\uFAFF\uFE10-\uFE19\uFE30-\uFE6B\uFF01-\uFF60\uFFE0-\uFFE6\u{16FE0}-\u{18DF2}\u{1AFF0}-\u{1B2FB}\u{1D300}-\u{1D376}\u{1F200}-\u{1F265}\u{20000}-\u{3FFFD}]|\p{ExtPict}\uFE0F|\u20E3/u
+
+const charactersOf = (text: string): string[] => text.match(CHARACTERS) ?? []
+
+/**
+ * Cells a text takes as Claude Code counts them, which is where it puts what follows: two for each of TWO_CELLS, none
+ * for a mark, one for any other, a Nerd Font icon past U+FFFF too. In doubt it counts the more: a cell too many leaves a
+ * blank, one too few has the engine cut the line's end off.
+ */
+export const cellsOf = (text: string): number =>
+  charactersOf(text).reduce((sum, character) => sum + (NO_CELL.test(character) ? 0 : TWO_CELLS.test(character) ? 2 : 1), 0)
 
 /** Cells a run of texts takes, a piece of the bar's or an agent row's head, each counted by `cellsOf`. */
 export const widthOf = (spans: readonly { text: string }[]): number => spans.reduce((sum, span) => sum + cellsOf(span.text), 0)
@@ -192,17 +212,28 @@ export function shortRepo(repo: string, room: number): string {
     return repo
   }
 
-  const name = repo.split('/').at(-1) ?? repo
-
-  if (cellsOf(name) <= room) {
-    return name
-  }
-
-  return `${[...name].slice(0, Math.max(room - 1, 1)).join('')}…`
+  return cutEnd(repo.split('/').at(-1) ?? repo, room)
 }
 
-/** `text` in at most `room` cells, cut with an ellipsis (one letter at least). */
-const cutEnd = (text: string, room: number) => (cellsOf(text) <= room ? text : `${[...text].slice(0, Math.max(room - 1, 1)).join('')}…`)
+/** `text` in at most `room` cells, cut with an ellipsis (one letter at least), no character of it cut in two. */
+function cutEnd(text: string, room: number): string {
+  if (cellsOf(text) <= room) {
+    return text
+  }
+
+  const [first = '', ...rest] = charactersOf(text)
+  let kept = first
+
+  for (const character of rest) {
+    if (cellsOf(kept + character) > room - 1) {
+      break
+    }
+
+    kept += character
+  }
+
+  return `${kept}…`
+}
 
 function segments(data: BarData, ink: BarInk, set: IconSet, shrink: number): Segment[] {
   const out: Segment[] = []
