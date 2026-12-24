@@ -9,9 +9,9 @@
 name = "better-tui animated effects"
 status = "removed"
 area = "mod-dev"
-does = "Was to move Fable's gradient, xhigh's shimmer and max's rainbow while a turn runs, and was never built."
-decided = "The owner's Q73 and Q74 of 2026-12-23, dropped by him on 2026-12-24 for the CPU a moving status bar costs (wiki better-tui/2026-12-23-first-lead-session.md)"
-replaced_by = "the still effects the status bar and the agent rows already draw (session-cards-bar-model, session-cards-bar-effort, session-cards-agent-model-effort)"
+does = "Was to move Fable's gradient, xhigh's shimmer and max's rainbow while a turn runs."
+decided = "Never built: planned by the owner's Q73 and Q74 of 2026-12-23 and dropped by him on 2026-12-24 as too much CPU for what it gives, since Claude Code redraws a mod's whole status line on every frame and 8 frames a second measured 4.7% of one core against 0.6% for the still bar (wiki better-tui/2026-12-23-first-lead-session.md)"
+replaced_by = "the still effects the status bar and the agent rows already draw: Fable's gold gradient, xhigh's lighter middle letter and max's colours"
 
 [feature.better-tui-diff-redraw]
 name = "better-tui diff redraw"
