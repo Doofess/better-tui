@@ -5,9 +5,9 @@
  * share. A layout converts no colour: the colours come in as a built palette.
  *
  * The line reads left to right: repo (owner/name) │ git branch │ model, a bolt, effort │ a context meter with tokens
- * used out of the auto-compact point │ the 5-hour and 7-day plan meters with the time until each resets │ cost │
- * how long the session has run. Each piece has an icon in front, or a word label (`Repo → owner/name │ Branch → main`,
- * #466), from the icon set the whole plugin shares (icons.ts).
+ * used out of the auto-compact point │ the 5-hour and 7-day plan meters with the time until each resets │ cost, and at
+ * the line's right end, after blank cells, how long the session has run. Each piece has an icon in front, or a word
+ * label (`Repo → owner/name │ Branch → main`, #466), from the icon set the whole plugin shares (icons.ts).
  */
 
 import type { BarData } from '../types'
@@ -39,10 +39,11 @@ type PieceRole = 'repo' | 'branch' | 'model' | 'effort' | 'cost' | 'time' | `met
  */
 type Segment = { spans: Span[]; priority: number; group: number; role: PieceRole }
 
-// Drop order, least important first (the owner's call: session time, cost, then reset times, then the meters). The
-// repo, the branch, the model with its effort and the context meter drop for no priority (0); where they cannot fit even
-// so, the repo goes, then the effort, the model and the branch move to the hint line (`layout`), and only the context
-// meter always stays.
+// Drop order, least important first (the owner's call: cost, then reset times, then the meters). The repo, the branch,
+// the model with its effort and the context meter drop for no priority (0); where they cannot fit even so, the repo
+// goes, then the effort, the model and the branch move to the hint line (`layout`), then the session time, and only the
+// context meter always stays. The session time's number is its rank on the hint line alone, where it drops first: on
+// the bar `layout` keeps its room for it.
 const P_TIME = 6
 const P_COST = 5
 const P_7D_RESET = 4
@@ -447,50 +448,74 @@ function overflowOf(row: Segment[], kept: Segment[], separator: Span, pull: stri
 /** The pieces `layout` moves to the hint line where the line is too wide even without the repo, one more each step. */
 const MOVES: readonly (readonly PieceRole[])[] = [[], ['effort'], ['effort', 'model'], ['effort', 'model', 'branch']]
 
+/** Blank cells at least between the bar's other pieces and the session time at its right end. */
+const TIME_GAP = 2
+
 /**
- * The bar at `room` cells: the fitted line and the overflow. Where even the pieces that always stay are too wide,
- * their word labels give up the difference first, the repo's then the branch's, each word cut with an ellipsis, then
- * the label gone (#466); then the repo: its owner first, then its name is cut with an ellipsis; what is left after that
- * comes off the branch's end. Where the line is too wide even then, the repo goes and the branch takes back what room
- * it leaves (the owner's Q89, #317: the repo does not change in a session, and the branch tells worktrees and pull
- * requests apart), so the model, its effort and the context stay whole where they can. Past that, so the engine never
- * cuts a figure at the row's edge (the owner's Q40), the effort, then the model, then the branch move whole to the hint
- * line, the branch taking back the room each leaves; the context alone stays, cut by the engine only where even it is
- * too wide. `set`: the icon set drawn (icons.ts), whose cells after an icon count as its piece's.
+ * The bar at `room` cells: the fitted line and the overflow. The session time ends at the room's last cell, the cells
+ * before it blank (the owner's Q105 to Q108, Doofess/better-tui#43): its own cells and TIME_GAP are taken off the room
+ * first, and the other pieces fit in the rest. Where not even the context meter alone fits beside it, the session time
+ * goes to the hint line and the context meter has the bar to itself: no piece that gave way before comes back.
+ *
+ * Where even the pieces that always stay are too wide, their word labels give up the difference first, the repo's then
+ * the branch's, each word cut with an ellipsis, then the label gone (#466); then the repo: its owner first, then its
+ * name is cut with an ellipsis; what is left after that comes off the branch's end. Where the line is too wide even
+ * then, the repo goes and the branch takes back what room it leaves (the owner's Q89, #317: the repo does not change in
+ * a session, and the branch tells worktrees and pull requests apart), so the model, its effort and the context stay
+ * whole where they can. Past that, so the engine never cuts a figure at the row's edge (the owner's Q40), the effort,
+ * then the model, then the branch move whole to the hint line, the branch taking back the room each leaves; the context
+ * alone stays, cut by the engine only where even it is too wide. `set`: the icon set drawn (icons.ts), whose cells after
+ * an icon count as its piece's.
  */
 export function layout(data: BarData, ink: BarInk, set: IconSet, room: number): Layout {
   const separator: Span = { text: SEPARATOR, colour: ink.text ?? null, bold: false }
-  // The pieces of `rowOf`'s row fitted to the room, those whose role `moved` holds left out (to the hint line), and
-  // with them every piece that drops sooner, so none comes back to the bar in their room.
-  const fitted = (rowOf: (shrink: number) => Segment[], moved: readonly PieceRole[] = []) => {
-    const fitOf = (row: Segment[]) => fit(row.filter(s => !moved.includes(s.role) && (moved.length === 0 || s.priority === 0)), room, separator)
+  // The pieces of `rowOf`'s row but the session time, fitted to `cells`, those whose role `moved` holds left out (to the
+  // hint line), and with them every piece that drops sooner, so none comes back to the bar in their room.
+  const fitted = (rowOf: (shrink: number) => Segment[], cells: number, moved: readonly PieceRole[] = []) => {
+    const stays = (s: Segment) => s.role !== 'time' && !moved.includes(s.role) && (moved.length === 0 || s.priority === 0)
+    const fitOf = (row: Segment[]) => fit(row.filter(stays), cells, separator)
     let row = rowOf(0)
     let kept = fitOf(row)
-    const over = widthOf(join(kept, separator)) - room
+    const over = widthOf(join(kept, separator)) - cells
 
     if (over > 0) {
       row = rowOf(over)
       kept = fitOf(row)
     }
 
-    return { row, kept, fits: widthOf(join(kept, separator)) <= room }
+    return { row, kept, fits: widthOf(join(kept, separator)) <= cells }
   }
+  const whole = (shrink: number) => segments(data, ink, set, shrink)
   const noRepo = (shrink: number) => segments({ ...data, repo: undefined }, ink, set, shrink)
-  let laid = fitted(shrink => segments(data, ink, set, shrink))
+  const timeOf = (row: Segment[]) => row.find(s => s.role === 'time')
+  const timeCells = widthOf(timeOf(whole(0))?.spans ?? [])
+  const beside = timeCells === 0 ? room : room - timeCells - TIME_GAP
+  let laid = fitted(whole, beside)
 
   for (const moved of MOVES) {
     if (laid.fits) {
       break
     }
 
-    laid = fitted(noRepo, moved)
+    laid = fitted(noRepo, beside, moved)
+  }
+
+  const time = laid.fits ? timeOf(laid.row) : undefined
+
+  if (!laid.fits) {
+    laid = fitted(noRepo, room, MOVES.at(-1))
   }
 
   const { row, kept } = laid
-
+  const line = join(kept, separator)
   const pull = data.repo?.kind === 'github' ? `https://github.com/${data.repo.path}/pull/` : undefined
 
-  return { line: join(kept, separator), overflow: overflowOf(row, kept, separator, pull) }
+  if (time === undefined) {
+    return { line, overflow: overflowOf(row, kept, separator, pull) }
+  }
+
+  const blank: Span = { text: ' '.repeat(room - widthOf(line) - timeCells), colour: null, bold: false }
+  return { line: [...line, blank, ...time.spans], overflow: overflowOf(row, [...kept, time], separator, pull) }
 }
 
 // Claude Code compacts at (auto-compact window - 13,000), measured against the context plus the 20,000 tokens it
