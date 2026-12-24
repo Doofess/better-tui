@@ -108,8 +108,18 @@ export const goldLetters = (name: string): { text: string; color: Role; bold: tr
   return [...name].map((text, i) => ({ text, color: GOLD[stops[i] as number] as Role, bold: true }))
 }
 
-/** Cells a text takes: one a code point, as a Nerd Font icon past U+FFFF is two UTF-16 units but one cell. */
-export const cellsOf = (text: string): number => [...text].length
+/**
+ * The two icons Claude Code counts as two cells, ☰ (U+2630) and ☷ (U+2637), of the Symbol icons' variant for VS Code's
+ * terminal on Windows (icons.ts); it counts every other one the mod draws as one (2.1.357 observed: agent-wiki
+ * shared/notes/claude-code/2026-12-24-symbol-icon-cell-widths.md).
+ */
+const TWO_CELLS = /[\u2630\u2637]/g
+
+/**
+ * Cells a text takes as Claude Code counts them, which is where it puts what follows: one a code point, as a Nerd Font
+ * icon past U+FFFF is two UTF-16 units but one cell, and two for each of TWO_CELLS.
+ */
+export const cellsOf = (text: string): number => [...text].length + (text.match(TWO_CELLS)?.length ?? 0)
 
 const width = (spans: Span[]) => spans.reduce((sum, span) => sum + cellsOf(span.text), 0)
 

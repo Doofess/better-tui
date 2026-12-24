@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 import { hintPieces, PILL_COLOUR, palette, placeRow, REFERENCE } from '../hooks/register'
-import { copy, engine, HINT_ROW, measure, NOW, type On, opened, type Raise, STATUS, start, USER_SETTINGS, usage } from './engine'
+import { copy, engine, HINT_ROW, IN_VSCODE, measure, NOW, type On, opened, type Raise, STATUS, start, USER_SETTINGS, usage } from './engine'
 
 /** The palette on the dark reference background, which a session that finds no other draws on. */
 const INK = palette(REFERENCE)
@@ -98,6 +98,21 @@ test('a moved meter lines up on the hint line under the last meter left on the b
 
   const { bar, row } = await widest($, bar => !bar.includes('41%'))
   expect(hintBlock(row, '7D')).toBe(blockColumn(bar, '5H'))
+})
+
+// In VS Code's terminal on Windows the 7-day meter's ☷ is two cells to Claude Code and one character to `cellsOf`
+// (Doofess/better-tui#36), so a column after it on the row is one more than its characters.
+test("in VS Code's terminal on Windows a moved 7-day meter lines up, and the piece after it ends at the margin, ☷'s two cells counted", async ($, on) => {
+  const time = engine(on, { env: IN_VSCODE })
+  await opened($, time)
+
+  const bar = await drawnLine($, STATUS(121))
+  const row = await drawnLine($, HINT_ROW(HINT, 125))
+  expect(bar).toEndWith('⧗  5H ████████ 23%  → 2h10m │ $ 1.23')
+  expect(row).toContain('☷ 7D ████████ 41%  → 3d4h')
+  expect(row).toEndWith('✇  1h33m')
+  expect(hintBlock(row, '7D') + 1).toBe(blockColumn(bar, '5H'))
+  expect(cellsOf(row) + 1).toBe(125 - MARGIN - HINT_X)
 })
 
 // statusbar.py's test_put_back_never_keeps_a_reset_without_its_meter, at every width.

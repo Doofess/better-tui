@@ -757,6 +757,22 @@ test("in VS Code's terminal, its terminal font family: a Nerd Font draws icons, 
   }
 })
 
+test("in VS Code's terminal on Windows a plain font draws that terminal's Symbol icons, and a Nerd Font the Nerd Font icons", async ($, on) => {
+  // Doofess/better-tui#36, chosen by the font alone: no BETTER_TUI_NERD_FONT is set. The session time ends the bar.
+  const files = terminalWindow(on, { TERM_PROGRAM: 'vscode', APPDATA: ROAMING })
+
+  for (const [face, end] of [
+    ['Consolas', '│ ✇  1h33m'],
+    ['JetBrainsMono Nerd Font', '│ \u{F0150} 1h33m'],
+  ] as const) {
+    files[VSCODE] = JSON.stringify({ 'terminal.integrated.fontFamily': face })
+    await start($)
+    const ui = await $.ui.mount(STATUS(200))
+    expect((await ui.findAll({ type: 'Text' }))[0]?.text).toEndWith(end)
+    await ui.unmount()
+  }
+})
+
 test("in VS Code's terminal with no terminal font family set, the editor's font family", async ($, on) => {
   // VS Code's terminal falls back to `editor.fontFamily` where `terminal.integrated.fontFamily` is unset or empty
   // (VS Code's setting description: "Controls the font family of the terminal. Defaults to `editor.fontFamily`'s

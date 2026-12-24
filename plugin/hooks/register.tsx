@@ -4,6 +4,7 @@ import type { EngineInterface, Register, Timer } from 'claude-code'
 import type { BarData, PromptTimes, TurnRecord } from '../types'
 import {
   barInk,
+  cellsOf as cellsIn,
   compactWindow,
   effortRole,
   familyOf,
@@ -127,8 +128,8 @@ const narrowFit = (spare: number, widest: number, nameMax: number, tokenCells: n
 /** One run of an agent row's Text: its words, colours and boldness. */
 type Run = { text: string; color?: string; backgroundColor?: string; bold?: boolean }
 
-/** Cells a run of Text takes, by code point: a Nerd Font icon past U+FFFF (the robot) is two UTF-16 units but one cell. */
-const cellsOf = (runs: readonly Run[]): number => runs.reduce((sum, run) => sum + [...run.text].length, 0)
+/** Cells an agent row's runs take, each counted as the bar's text is (`cellsIn`). */
+const cellsOf = (runs: readonly Run[]): number => runs.reduce((sum, run) => sum + cellsIn(run.text), 0)
 
 /** What an agent row is laid out from (`fitAgentRow`). */
 type AgentRowParts = {
@@ -883,8 +884,8 @@ export function hintPieces(hint: string): HintPiece[] {
   return pieces
 }
 
-// By code point: a Nerd Font icon past U+FFFF (the clock, the robot) is two UTF-16 units but one cell.
-const widthOf = (piece: Span[]): number => piece.reduce((sum, span) => sum + [...span.text].length, 0)
+/** Cells a piece takes, as the bar's layout counts them. */
+const widthOf = (piece: Span[]): number => piece.reduce((sum, span) => sum + cellsIn(span.text), 0)
 
 /**
  * The bar between pieces placeRow joins, and in the hint line's tail. It has no colour of its own: a draw gives it the
@@ -1032,15 +1033,23 @@ async function noGlyphsBySetting($: EngineInterface): Promise<boolean | undefine
 type Glyphs = { none?: boolean; symbols?: SymbolSet }
 
 /**
- * The set of Symbol icons the environment draws, the one place it is chosen: Linux's own on Linux, in VS Code's
- * terminal there too (Doofess/better-tui#35); elsewhere the base set, under WSL too, as Windows Terminal draws ⚷ and ☍
- * from its own fonts (the Fable agent's DirectWrite probe of 2026-12-19 for ⚷; the owner's pictures of 2026-12-23,
- * Doofess/better-tui#28, for ☍). The platform is the engine's (d.ts SessionInfo.platform, 2.1.352); where it cannot be
- * read, the base set.
+ * The set of Symbol icons the environment draws, the one place it is chosen, by the operating system and the terminal:
+ * - Linux's own on Linux, whatever the terminal, VS Code's too (Doofess/better-tui#35);
+ * - the variant for VS Code's terminal in one on Windows, which squeezes some of the base set's symbols
+ *   (Doofess/better-tui#36), and under WSL, whose VS Code window is Windows' own (the owner's Q100);
+ * - elsewhere the base set: on a Mac, and in Windows Terminal, under WSL too, which draws ⚷ and ☍ from its own fonts
+ *   (the Fable agent's DirectWrite probe of 2026-12-19 for ⚷; the owner's pictures of 2026-12-23, Doofess/better-tui#28,
+ *   for ☍).
+ * The platform is the engine's (d.ts SessionInfo.platform, 2.1.352); where it cannot be read, the base set.
  */
 async function symbolsIn($: EngineInterface): Promise<SymbolSet> {
-  const info = await $.session.info().catch(() => undefined)
-  return info?.platform === 'linux' ? 'linux' : 'symbols'
+  const platform = (await $.session.info().catch(() => undefined))?.platform
+
+  if (platform === 'linux') {
+    return 'linux'
+  }
+
+  return (platform === 'windows' || platform === 'wsl') && (await inVscode($)) ? 'vscodeWindows' : 'symbols'
 }
 
 /**
@@ -1094,12 +1103,12 @@ async function findGlyphs($: EngineInterface, glyphs: Glyphs): Promise<void> {
 }
 
 /**
- * The terminal's font setting: in VS Code's terminal (TERM_PROGRAM vscode), its terminal font family; in a Windows
+ * The terminal's font setting: in VS Code's terminal (`inVscode`), its terminal font family; in a Windows
  * Terminal window, the face its files (`terminal`, as read already, else read now) give WT_PROFILE_ID's profile
  * (font.ts's terminalFont). Undefined where it cannot be read.
  */
 async function fontIn($: EngineInterface, terminal?: TerminalFiles): Promise<string | undefined> {
-  if ((await envOf($.env.get('TERM_PROGRAM'))) === 'vscode') {
+  if (await inVscode($)) {
     const appData = (await envOf($.env.get('APPDATA'))) ?? ''
     const text = appData === '' ? undefined : await $.fs.read(vscodeSettings(appData)).catch(() => undefined)
     return text === undefined ? undefined : vscodeFont(text)
@@ -1146,6 +1155,9 @@ async function readSettings($: EngineInterface, sources: Sources): Promise<void>
 
 /** An env value, or undefined where it is unset or the read is refused. */
 const envOf = (value: Promise<string | undefined>) => value.catch(() => undefined)
+
+/** Whether the terminal names itself as VS Code's (TERM_PROGRAM vscode), as Cursor's and Devin Desktop's do too. */
+const inVscode = async ($: EngineInterface): Promise<boolean> => (await envOf($.env.get('TERM_PROGRAM'))) === 'vscode'
 
 /** A path as the engine or the mod may spell it, for comparing: forward slashes, one case (Windows' paths are not cased). */
 const samePath = (a: string, b: string) => a.replace(/\\/g, '/').toLowerCase() === b.replace(/\\/g, '/').toLowerCase()
@@ -2371,7 +2383,7 @@ export const register: Register = on => {
     const verb = state === 'running' ? d.verb[0] : d.verb[1]
     const mark = MARK[state]
     const lead = iconText(icons, d.site)
-    const room = (e.viewport?.columns ?? 120) - `${lead}${verb} `.length - mark.length
+    const room = (e.viewport?.columns ?? 120) - cellsIn(`${lead}${verb} `) - mark.length
 
     // The icon and the verb in the permission colour (lavender on the dark reference), the detail in text.
     return (
