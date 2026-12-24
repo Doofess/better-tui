@@ -1597,6 +1597,43 @@ test('a short repo: whole, then without its owner, then cut with an ellipsis', (
   expect(shortRepo('Doofess/claude-setup', 19)).toBe('claude-setup')
   expect(shortRepo('Doofess/claude-setup', 9)).toBe('claude-s…')
   expect(shortRepo('Doofess/claude-setup', 0)).toBe('c…')
+  // A wide character is two cells, and an emoji is kept or cut whole with what is joined to it.
+  expect(shortRepo('工房/道具箱の家', 10)).toBe('道具箱の家')
+  expect(shortRepo('工房/道具箱の家', 8)).toBe('道具箱…')
+  expect(shortRepo('工房/道具箱の家', 7)).toBe('道具箱…')
+  expect(shortRepo('team/ab👩‍💻cd', 5)).toBe('ab👩‍💻…')
+  expect(shortRepo('team/ab👩‍💻cd', 4)).toBe('ab…')
+  expect(shortRepo('工房/道具箱の家', 0)).toBe('道…')
+})
+
+// Counts of Bun 1.4.2's `stringWidth`, asked on 2026-12-24 (TWO_CELLS above says why Bun's), read here off the blank
+// cells the name leaves before the session time.
+test('a branch\'s name takes the cells Claude Code counts for it', () => {
+  for (const [branch, cells] of [
+    ['café-naïve', 10],
+    ['cafe\u0301', 4],
+    ['feature/日本語-修正', 19],
+    ['한국어', 6],
+    ['ｗｉｄｅ-ｶﾅ', 11],
+    ['fix-🚀-launch', 13],
+    ['👩‍💻-👍🏽-🇫🇷-❤️-1️⃣', 14],
+    ['\u{F0150}', 1],
+    ['☰☷', 4],
+  ] as const) {
+    const text = layout({ ...DEMO, branch }, BAR_INK, 'symbols', 200).line.map(s => s.text).join('')
+    // DEMO's own branch, `main`, leaves 52 blank cells.
+    expect([branch, 56 - (text.match(/ +(?=◴)/)?.[0].length ?? 0)]).toEqual([branch, cells])
+  }
+})
+
+test('a wide branch\'s name is cut to the cells there are, one cell given back where half a character would fit', () => {
+  const at = (room: number) => textOf(layout({ ...NARROW, repo: undefined, branch: '日本語の修正' }, BAR_INK, 'symbols', room).line)
+
+  // The mark and the name take 14 cells, the rest 47.
+  expect(at(61)).toStartWith('☍ 日本語の修正 │ ')
+  expect(at(60)).toStartWith('☍ 日本語の修… │ ')
+  expect(at(59)).toStartWith('☍ 日本語の… │ ')
+  expect(at(58)).toStartWith('☍ 日本語の… │ ')
 })
 
 test('the repo from the remote: its host kind and path', () => {
@@ -1814,6 +1851,33 @@ for (const [name, set, ink, context, time, left] of [
   })
 }
 
+// The engine cuts the end off a line wider than its row, so a wide character counted as one cell costs the session time.
+for (const [name, repo, branch] of [
+  ['Japanese', '工房/道具箱', 'feature/日本語-修正'],
+  ['an emoji', '工房/道具箱', 'fix-🚀-launch-🚀'],
+] as const) {
+  test(`with ${name} in the branch's name, at every width the line with the session time takes the bar's room to the cell`, () => {
+    const data: BarData = { ...DEMO, repo: { kind: 'gitlab', path: repo }, branch }
+    let beside = 0
+
+    for (let room = 200; room > 20; room--) {
+      const text = layout(data, BAR_INK, 'symbols', room).line.map(s => s.text).join('')
+
+      if (!text.includes('◴')) {
+        continue
+      }
+
+      beside++
+      // Each of the names' own wide characters is two cells to Claude Code (Bun's `stringWidth`), every other here one.
+      const wide = text.match(/[工房道具箱日本語修正🚀]/gu)?.length ?? 0
+      expect([room, [...text].length + wide, text.endsWith('  ◴ 1h33m')]).toEqual([room, room, true])
+    }
+
+    // Down to the context meter, two blank cells and the session time: 34 cells.
+    expect(beside).toBe(200 - 33)
+  })
+}
+
 /** The widest room, from 200 cells down, whose fitted line passes `test`, with its line and record. */
 const recordWhere = (test: (line: string) => boolean) => {
   for (let room = 200; room > 24; room--) {
@@ -1975,7 +2039,7 @@ test('a moved meter clears the reset time under the last bar: it starts a separa
   expect(overflow.bars?.[0]?.col).toBe((reset?.col ?? 0) + 10 + 3)
 })
 
-test('the pieces at the right carry their rank: the session time drops before the cost', () => {
+test('the pieces at the hint line\'s right carry their rank: there the session time drops before the cost', () => {
   const { overflow } = recordWhere(line => !line.includes('1.23') && !line.includes('1h33m'))
   const ranks = Object.fromEntries((overflow.right ?? []).map(r => [textOf(r.spans).trim(), r.rank]))
 

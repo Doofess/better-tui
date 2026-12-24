@@ -655,12 +655,11 @@ test('right pieces the margin has no room for go in the gap before the piece the
   const placed = placedText(placeRow(record({ under: [{ col: at(end - 16), rank: 3, spans: [span('5H → 2h10m')] }], right }), 22, 120))
   expect(placed).toEqual([{ col: end - 16 - 3 - 14, text: '$1.23 │ 1h 33m │ 5H → 2h10m' }])
 
-  // Live at 117 columns: the 7D bar lined up under the 5H bar holds the margin, so the cost and the session time go
-  // in the free cells between the hint and the bar.
+  // Live at 117 columns: the 7D bar lined up under the 5H bar holds the margin, so the cost goes in the free cells
+  // between the hint and the bar. The session time is on the status bar.
   const bar = { col: 82, rank: 2, spans: [span(' 7D ████████ 33%  → 4d21h')] }
-  const live = record({ bars: [bar], right: [{ rank: 5, spans: [span('$29.73')] }, { rank: 6, spans: [span(`${CLOCK} 1h49m`)] }] })
-  const pair = `$29.73 │ ${CLOCK} 1h49m`
-  expect(placedText(placeRow(live, 22, 117))).toEqual([{ col: 82 - HINT_X - 27 - 3 - cellsOf(pair), text: `${pair} │  7D ████████ 33%  → 4d21h` }])
+  const live = record({ bars: [bar], right: [{ rank: 5, spans: [span('$29.73')] }] })
+  expect(placedText(placeRow(live, 22, 117))).toEqual([{ col: 82 - HINT_X - 27 - 3 - cellsOf('$29.73'), text: '$29.73 │  7D ████████ 33%  → 4d21h' }])
 })
 
 test('moved bar lines up', () => {
@@ -695,12 +694,12 @@ test('too narrow places nothing', () => {
 })
 
 test('rank decides a collision, reset times included', () => {
-  // At 104 columns: the 5H reset under its meter's name, a 7D bar too wide to line up, the cost and the session time.
+  // At 104 columns: the 5H reset under its meter's name, a 7D bar too wide to line up, and the cost.
   // The moved 7D bar (rank 2) outranks the 5H reset (3), so the reset gives way and the bar shows on the right.
   const r = record({
     under: [{ col: 81, rank: 3, spans: [span('5H → 1h59m')] }],
     bars: [{ col: 94, rank: 2, spans: [span('\u{F073} 7D ████████ 32%  → 4d21h')] }],
-    right: [{ rank: 5, spans: [span('$0.12')] }, { rank: 6, spans: [span(`${CLOCK} 0m`)] }],
+    right: [{ rank: 5, spans: [span('$0.12')] }],
   })
   const end = 104 - 4 - HINT_X - 27
   const bar = '\u{F073} 7D ████████ 32%  → 4d21h'
@@ -708,7 +707,7 @@ test('rank decides a collision, reset times included', () => {
   // With room for both, the reset keeps its place and the bar lines up after it with a separator.
   expect(placedText(placeRow(r, 22, 145))).toEqual([
     { col: 81 - HINT_X - 27, text: `5H → 1h59m │ ${bar}` },
-    { col: 145 - 4 - HINT_X - 27 - cellsOf(`$0.12 │ ${CLOCK} 0m`), text: `$0.12 │ ${CLOCK} 0m` },
+    { col: 145 - 4 - HINT_X - 27 - cellsOf('$0.12'), text: '$0.12' },
   ])
 })
 
