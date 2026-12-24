@@ -36,7 +36,7 @@ function literals(base, folders) {
 }
 
 test("no literal private-use glyph in the hooks or their tests", () => {
-  assert.deepEqual(literals(PLUGIN, FOLDERS), [], "write each as a \\u{...} escape, as ROBOT = '\\u{F06A9}' in register.tsx");
+  assert.deepEqual(literals(PLUGIN, FOLDERS), [], "write each as a \\u{...} escape, as NERD's model: '\\u{F06A9}' in plugin/hooks/icons.ts");
 });
 
 test("the scan finds a literal glyph from each private-use area", (t) => {

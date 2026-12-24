@@ -635,7 +635,7 @@ test('each model family its own colour, as the agent rows draw it', async ($, on
   }
 })
 
-test('the effort has a bolt in its colour, each level its own; the words keep a dot', async ($, on) => {
+test('the effort has a bolt in its colour, each level its own', async ($, on) => {
   let level = 'low'
   engine(on)
   on('turn.step', async function* () {
