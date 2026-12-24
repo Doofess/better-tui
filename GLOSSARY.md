@@ -24,8 +24,12 @@ _Avoid_: build, deploy
 
 ### The screen
 
+**Conversation**:
+One exchange with Claude, with its own context, cost and running time, held inside a session, which is one run of Claude Code from its start to its exit. A session can hold several, one after another: `/clear` begins an empty one, `/resume` takes up an earlier one and `/branch` goes on in a copy, each replacing the last without a new session.
+_Avoid_: session (the run it is held in), chat
+
 **Status bar**:
-The line along the bottom of Claude Code that shows where you are, who is working, how full the context is, how much plan is used, and what the session has cost and how long it has run.
+The line along the bottom of Claude Code that shows where you are, who is working, how full the context is, how much plan is used, and what the conversation has cost and how long it has run.
 _Avoid_: status line (Claude Code's name for the slot the status bar fills), statusline
 
 **Piece**:
@@ -36,7 +40,7 @@ A gauge on the status bar that fills, and turns from green through yellow and or
 _Avoid_: bar, progress bar
 
 **Context meter**:
-The meter for how full the session's context is, full at the auto-compact point rather than at the end of the window.
+The meter for how full the conversation's context is, full at the auto-compact point rather than at the end of the window.
 _Avoid_: ctx bar
 
 **Auto-compact point**:
