@@ -270,7 +270,7 @@ name = "Session cards status bar plan meters"
 status = "shipped"
 area = "mod-dev"
 does = "Shows how much of the plan's 5-hour and 7-day limits is used, each as a meter with the time until it resets."
-decided = "Doofess/claude-setup#317, Doofess/claude-setup#322, Doofess/claude-setup#414"
+decided = "Doofess/claude-setup#317, Doofess/claude-setup#322, Doofess/claude-setup#414, Doofess/better-tui#42 (the owner's Q103 and Q104, 2026-12-24)"
 
 [feature.session-cards-bar-repo]
 name = "Session cards status bar repo"

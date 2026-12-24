@@ -1970,9 +1970,9 @@ test('a moved meter clears the reset time under the last bar: it starts a separa
   const { line, overflow } = recordWhere(line => line.includes('23%') && !line.includes('2h10m') && !line.includes('41%'))
   const [reset] = overflow.under ?? []
 
-  expect(textOf(reset?.spans ?? [])).toBe('2h10m')
-  expect(reset?.col).toBe(STATUS_X + blockAt(line, line.indexOf('5H')))
-  expect(overflow.bars?.[0]?.col).toBe((reset?.col ?? 0) + 5 + 3)
+  expect(textOf(reset?.spans ?? [])).toBe('5H → 2h10m')
+  expect(reset?.col).toBe(STATUS_X + [...line.slice(0, line.indexOf('5H'))].length)
+  expect(overflow.bars?.[0]?.col).toBe((reset?.col ?? 0) + 10 + 3)
 })
 
 test('the pieces at the right carry their rank: the session time drops before the cost', () => {

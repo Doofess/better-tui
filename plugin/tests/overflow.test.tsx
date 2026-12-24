@@ -41,7 +41,7 @@ const hintColumn = (row: string, text: string, label: number) => HINT_X + label 
 // the 121 left the bar drops both reset times and the cost (statusbar.py's
 // test_layout_lists_the_dropped_pieces_in_display_order). The tests that need both reset times dropped draw at 130 and
 // 134 for it; the rest, which need only the cost dropped, at 127 and 131.
-test('the pieces a narrow window drops go on the hint line: each reset time under its bar, the cost at the margin', async ($, on) => {
+test("the pieces a narrow window drops go on the hint line: each reset time after its window's name, the cost at the margin", async ($, on) => {
   const time = engine(on)
   await opened($, time)
 
@@ -49,13 +49,48 @@ test('the pieces a narrow window drops go on the hint line: each reset time unde
   const row = await drawnLine($, HINT_ROW(HINT, 134))
   expect(bar).not.toContain('2h10m')
   expect(bar).toEndWith(`  ${CLOCK} 1h33m`)
-  expect(row).toStartWith(`${HINT}  `)
-  expect(hintColumn(row, '2h10m', 0)).toBe(blockColumn(bar, '5H'))
-  expect(hintColumn(row, '3d4h', 0)).toBe(blockColumn(bar, '7D'))
-  expect(row).toEndWith('  $ 1.23')
+  // The names stand 20 cells apart, as the meters' do (the test below): 10 cells of the first text, then 10 blank.
+  expect(row).toMatch(/^\? for shortcuts {2,}5H → 2h10m {10}7D → 3d4h {2,}\$ 1\.23$/)
   expect(row).not.toContain('1h33m')
   expect(cellsOf(row)).toBe(134 - MARGIN - HINT_X)
 })
+
+// Doofess/better-tui#42 (the owner's Q103, 2026-12-24): a reset time whose meter stays on the bar says whose it is, its
+// window's name right under the meter's own. Each footer width leaves both plan meters on the bar and neither reset
+// time. `wide`: the cells Claude Code counts past the characters before the 7-day name on the bar, ☷'s second.
+for (const [name, options, columns, wide] of [
+  ['the Nerd Font icons', {}, 130, 0],
+  ['the Symbol icons', { env: { BETTER_TUI_NERD_FONT: '0' } }, 130, 0],
+  ["Linux's Symbol icons", { env: { BETTER_TUI_NERD_FONT: '0' }, platform: () => 'linux' }, 148, 0],
+  ["the Symbol icons of VS Code's terminal on Windows", { env: IN_VSCODE }, 136, 1],
+] as const) {
+  test(`with ${name} each moved reset time's name stands under its meter's name on the bar, in its colour`, async ($, on) => {
+    const time = engine(on, options)
+    await opened($, time)
+
+    const status = await $.ui.mount(STATUS(columns))
+    const bar = await line(status as never)
+    expect(bar).toMatch(/5H █{8} 23% │ \S+ +7D █{8} 41% {2,}\S+ +1h33m$/)
+    const ui = await $.ui.mount(HINT_ROW(HINT, columns + MARGIN))
+    const row = await line(ui as never)
+
+    expect(hintColumn(row, '5H → 2h10m  ', 0)).toBe(HINT_X + cellsOf(bar.slice(0, bar.indexOf('5H'))))
+    expect(hintColumn(row, '7D → 3d4h  ', 0)).toBe(HINT_X + cellsOf(bar.slice(0, bar.indexOf('7D'))) + wide)
+    // The meter's icon is not drawn again: blank cells stand before each name.
+    expect(row).toMatch(/ {2}5H → 2h10m {2,}7D → 3d4h {2}/)
+
+    for (const [window, reset] of [['5H', '→ 2h10m'], ['7D', '→ 3d4h']] as const) {
+      const onBar = await status.find({ type: 'Text', text: new RegExp(`^${window}$`) })
+      const moved = await ui.find({ type: 'Text', text: new RegExp(`^${window}$`) })
+      expect([window, moved?.props.color]).toEqual([window, INK.meterLow])
+      expect([window, onBar?.props.color]).toEqual([window, INK.meterLow])
+      expect([reset, (await ui.find({ type: 'Text', text: new RegExp(`^${reset}$`) }))?.props.color]).toEqual([reset, INK.text])
+    }
+
+    await status.unmount()
+    await ui.unmount()
+  })
+}
 
 // Doofess/better-tui#43: the session time leaves the bar last, where the context meter does not fit beside it. The Linux
 // set's 26-cell meter, two blank cells and the time's 8 are 36, a 40-column window's footer. Outside a repo, with no
@@ -226,8 +261,43 @@ test('the live permission mode says how wide the label in front of the hint is',
     mode = now
     const row = await drawnLine($, HINT_ROW(BYPASS, 134))
     expect([now, row.startsWith(`${SHIELD} ${BYPASS}  `)]).toEqual([now, true])
-    expect([now, hintColumn(row, '2h10m', label)]).toEqual([now, blockColumn(bar, '5H')])
+    expect([now, hintColumn(row, '5H → 2h10m', label)]).toEqual([now, HINT_X + cellsOf(bar.slice(0, bar.indexOf('5H')))])
   }
+})
+
+test('where the hint reaches the name of a moved reset time, all of it goes and the next one stays', async ($, on) => {
+  const time = engine(on)
+  await opened($, time)
+  const bar = await drawnLine($, STATUS(130))
+  const before = cellsOf(bar.slice(0, bar.indexOf('5H')))
+
+  // Two blank cells after the hint, the 5-hour name still fits; a cell less, its time alone would, and is not drawn.
+  const fits = await drawnLine($, HINT_ROW(HINT.padEnd(before - 2, '.'), 134))
+  expect(fits).toMatch(/\. {2}5H → 2h10m {10}7D → 3d4h /)
+  const reached = await drawnLine($, HINT_ROW(HINT.padEnd(before - 1, '.'), 134))
+  expect(reached).toMatch(/s\.+ {21}7D → 3d4h /)
+})
+
+// Doofess/better-tui#42: a separator's three cells at least between the two, at every window the hint line may have, as
+// the status line's own width is not the window's less a fixed count (`the hint line lays out at the width ...`, above).
+test("a dropped meter starts at least a separator's width after a moved reset time, wherever the hint line has room for both", async ($, on) => {
+  const time = engine(on)
+  await opened($, time)
+  // The bar keeps the 5-hour meter without its reset time, and drops the 7-day one.
+  const bar = await drawnLine($, STATUS(107))
+  expect(bar).toMatch(/5H █{8} 23% +\S+ 1h33m$/)
+  await time.advance(100)
+  const gaps = new Set<number>()
+
+  for (let columns = 200; columns > 100; columns--) {
+    const between = /5H → 2h10m(.*?)\S 7D █{8} 41% {2}→ 3d4h/u.exec(await drawnLine($, HINT_ROW(HINT, columns)))
+
+    if (between !== null) {
+      gaps.add(cellsOf(between[1] ?? ''))
+    }
+  }
+
+  expect([...gaps]).toEqual([3])
 })
 
 test('the hint line redraws when the figures change, with no file to read', async ($, on) => {
@@ -389,7 +459,8 @@ for (const [name, options, tails] of [
     [50, '✻ Opus'],
   ]],
   ["in VS Code's terminal on Windows", { env: IN_VSCODE }, [
-    [140, '→ 2h10m │ → 3d4h │ $ 1.23'],
+    // Both meters stay on the bar here, so each reset time says whose it is (Doofess/better-tui#42).
+    [140, '5H → 2h10m │ 7D → 3d4h │ $ 1.23'],
     [90, '⧗ 5H 23% │ → 2h10m │ ☷ 7D 41% │ → 3d4h'],
     [60, '↯ high'],
     [50, '✻ Opus'],
