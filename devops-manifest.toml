@@ -283,8 +283,8 @@ decided = "Doofess/claude-setup#317, Doofess/claude-setup#322, Doofess/claude-se
 name = "Session cards status bar session time"
 status = "shipped"
 area = "mod-dev"
-does = "Shows how long the session has run on the status bar, kept up to date while Claude is idle."
-decided = "Doofess/claude-setup#317, Doofess/claude-setup#322, Doofess/claude-setup#328, Doofess/claude-setup#389, Doofess/claude-setup#414"
+does = "Shows how long the session has run at the status bar's right end, where in a narrow window it is the last piece to give way but the context, kept up to date while Claude is idle."
+decided = "Doofess/claude-setup#317, Doofess/claude-setup#322, Doofess/claude-setup#328, Doofess/claude-setup#389, Doofess/claude-setup#414, Doofess/better-tui#43 (the owner's Q105 to Q108, 2026-12-24)"
 
 [feature.session-cards-bar-step-aside]
 name = "Session cards status bar steps aside"
