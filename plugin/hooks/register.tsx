@@ -1602,8 +1602,8 @@ export const register: Register = on => {
   //
   // A new conversation has emptied the state by now (above), seen only after `next`: a read before it can still show the
   // old values (2026-12-24-resume-branch-mod-state.md, "Inside a classic.SessionStart hook"). What is the terminal's is
-  // put back at once, for the conversation's cards. The usage is still that of the session just left (there too), so
-  // the bar waits for `session.load`'s end; a SessionStart outside one fills it here.
+  // put back at once, for the conversation's cards. The usage is still that of the conversation just left (there
+  // too), so the bar waits for `session.load`'s end; a SessionStart outside one fills it here.
   on('classic.SessionStart', async ($, e, next) => {
     const result = await next(e)
 
