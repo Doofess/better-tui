@@ -802,29 +802,40 @@ if ($Profile -or $tempProfile) {
   if ($hooks.Contains('SessionStart')) { $hooks['SessionStart'] += $noteEntry } else { $hooks['SessionStart'] = @($noteEntry) }
 }
 if ($hooks.Count) { $cfg['hooks'] = $hooks }
-# The transcript path of each turn that ended, one line each, as turn-end.mjs wrote them; none while the hook writes.
+# Each line of the marker at $path, which a demo's hook may be writing now; it throws where the file cannot be read.
+# Why shared for writing (Doofess/better-tui#25): [IO.File]::ReadAllLines shares a file for reading alone, so a hook that
+# opened its marker during a poll's read was refused (EBUSY). A hook says nothing of it, so that turn's end or hold was
+# lost for good, and the wait for it ran out.
+function Read-Marker([string]$path) {
+  $fs = [IO.File]::Open($path, 'Open', 'Read', 'ReadWrite')
+  try {
+    $reader = New-Object IO.StreamReader $fs, ([Text.Encoding]::UTF8)
+    while ($null -ne ($line = $reader.ReadLine())) { $line }
+  } finally { $fs.Dispose() }
+}
+# The transcript path of each turn that ended, one line each, as turn-end.mjs wrote them; none where they cannot be read.
 function Read-Turns {
-  try { if (Test-Path -LiteralPath $marker) { return , @([IO.File]::ReadAllLines($marker)) } } catch { }
+  try { if (Test-Path -LiteralPath $marker) { return , @(Read-Marker $marker) } } catch { }
   return , @()
 }
 # How many turns have ended, or -1 when the marker is there but cannot be read, three tries 50 ms apart. Why unknown
-# (PR Doofess/claude-setup#399 review round 2): Read-Turns reads a failed read as none, so a frame taken as the Stop hook wrote its line
-# would count as one where the turn still ran.
+# (PR Doofess/claude-setup#399 review round 2): Read-Turns reads a failed read as none, so a frame taken then would count
+# as one where the turn still ran.
 function Read-TurnCount {
   for ($try = 0; $try -lt 3; $try++) {
     if (-not (Test-Path -LiteralPath $marker)) { return 0 }
-    try { return @([IO.File]::ReadAllLines($marker)).Count } catch { Start-Sleep -Milliseconds 50 }
+    try { return @(Read-Marker $marker).Count } catch { Start-Sleep -Milliseconds 50 }
   }
   return -1
 }
 # How many Reads of livecheck-hold.txt hold.mjs has held.
 function Read-Held {
-  try { if (Test-Path -LiteralPath $holdMarker) { return @([IO.File]::ReadAllLines($holdMarker)).Count } } catch { }
+  try { if (Test-Path -LiteralPath $holdMarker) { return @(Read-Marker $holdMarker).Count } } catch { }
   return 0
 }
 # The transcript path the SessionStart hook noted, or '' while it has none.
 function Read-Started {
-  try { if (Test-Path -LiteralPath $startMarker) { return [string][IO.File]::ReadAllLines($startMarker)[0] } } catch { }
+  try { if (Test-Path -LiteralPath $startMarker) { return [string]@(Read-Marker $startMarker)[0] } } catch { }
   return ''
 }
 # Whether a command's output row (`<local-command-stdout>`, or `-stderr` for one that fails, 2.1.337) reached the
@@ -938,7 +949,10 @@ function Send-Then {
     if ($thenNoTurn -and (Test-CommandOutput $transcript $from)) { Write-Output 'second turn ended: its command output reached the transcript'; $script:thenEnded = $true; return }
     Start-Sleep -Milliseconds 500
   }
-  Write-Output "the second turn did not end within $TurnWait s"
+  $missed = 'no Stop hook of it noted its end'
+  if ($Tools -and -not $stopsItsAgent) { $missed += ', and no agent of it was held' }
+  if ($thenNoTurn) { $missed += ', and no command output reached the transcript' }
+  Write-Output "the second turn did not end within $TurnWait s: $missed"
 }
 # Presses -Keys in the demo once its last turn has ended, or under -Tools its agent is held: the first turn, or with
 # -Then the second. Why a fixed wait after them, and no turn wait (Doofess/claude-setup#444): a key such as ctrl+o redraws the screen and
@@ -1054,7 +1068,7 @@ function Wait-BootCanary {
 }
 # The Terminal profile the demo's tab reported (profile-id.mjs), or '' while it reported none.
 function Read-TabProfile {
-  try { if (Test-Path -LiteralPath $profileMarker) { return ([IO.File]::ReadAllText($profileMarker)).Trim() } } catch { }
+  try { if (Test-Path -LiteralPath $profileMarker) { return "$(@(Read-Marker $profileMarker)[0])".Trim() } } catch { }
   return ''
 }
 # Why a profile of the capture's own (PR Doofess/claude-setup#352 review): -Font adds one entry to the list, a fresh guid with the token as
