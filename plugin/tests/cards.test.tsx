@@ -3,7 +3,7 @@ import { expect, mock, test, type TestBody } from 'claude-code/testing'
 import type { PromptOrigin } from 'claude-code'
 
 import { clock, palette, promptText, REFERENCE } from '../hooks/register'
-import { ICONS, runsOn } from './engine'
+import { ICONS, IN_VSCODE, runsOn } from './engine'
 
 /** The cards' colours: the palette on the dark reference background, which a session that finds no other draws on. */
 const INK = palette(REFERENCE)
@@ -783,6 +783,20 @@ test('with the Nerd Font on Linux every card, row and the hint line draws what i
   expect(agent).toStartWith('\u{F0C0} Running Subagent → worker · \u{F06A9} Opus \u{F0E7} high  ')
   expect(unknown).toStartWith('\u{F0C0} Running Subagent → worker  Do it')
   expect(hint).toBe('\u{F0BC5} (shift+tab to cycle)')
+})
+
+test("in VS Code's terminal on Windows with no Nerd Font the cards, the rows and the hint line draw its stand-ins, two cells after each icon", async ($, on) => {
+  runsOn(on)
+  const [prompt, ran, command, tool, agent, unknown, hint] = await cardTexts($, on, IN_VSCODE)
+
+  // Doofess/better-tui#36: ❖ (U+2756) for ⌘ and ☗ (U+2617) for ⬢; every other icon here is the base set's.
+  expect(prompt).toStartWith('▲  You prompted · ')
+  expect(ran).toBe('❖  You ran /compact')
+  expect(command).toStartWith('❖  /review ultra')
+  expect(tool).toBe('❯  Running ls')
+  expect(agent).toStartWith('☗  Running Subagent → worker · ✻  Opus ↯  high  ')
+  expect(unknown).toStartWith('☗  Running Subagent → worker  Do it')
+  expect(hint).toBe('⛊  (shift+tab to cycle)')
 })
 
 test('with the Nerd Font, every card keeps its glyph', async ($, on) => {
