@@ -3,7 +3,7 @@ import { expect, mock, test, type TestBody } from 'claude-code/testing'
 import type { PromptOrigin } from 'claude-code'
 
 import { clock, palette, promptText, REFERENCE } from '../hooks/register'
-import { ICONS } from './engine'
+import { ICONS, runsOn } from './engine'
 
 /** The cards' colours: the palette on the dark reference background, which a session that finds no other draws on. */
 const INK = palette(REFERENCE)
@@ -755,6 +755,34 @@ test("with BETTER_TUI_NERD_FONT at 0 the cards' heads, the tool rows, the agent 
   expect(unknown).toStartWith('⬢ Running Subagent → worker  Do it')
   // ⛊ (U+26CA), one cell after it, as after the Nerd Font shield.
   expect(hint).toBe('⛊ (shift+tab to cycle)')
+})
+
+// Linux's own set (Doofess/better-tui#35): ◆ (U+25C6) for a subagent and ♜ (U+265C) for the shield, two cells after
+// every icon. An MCP tool's ⇄: tools.test.tsx.
+test('with BETTER_TUI_NERD_FONT at 0 on Linux every card, row and the hint line draws its Symbol icon and two cells', async ($, on) => {
+  runsOn(on, () => 'linux')
+  const [prompt, ran, command, tool, agent, unknown, hint] = await cardTexts($, on, { BETTER_TUI_NERD_FONT: '0' })
+
+  expect(prompt).toStartWith('▲  You prompted · ')
+  expect(ran).toBe('⌘  You ran /compact')
+  expect(command).toStartWith('⌘  /review ultra')
+  expect(tool).toBe('❯  Running ls')
+  expect(agent).toStartWith('◆  Running Subagent → worker · ✻  Opus ↯  high  ')
+  expect(unknown).toStartWith('◆  Running Subagent → worker  Do it')
+  expect(hint).toBe('♜  (shift+tab to cycle)')
+})
+
+test('with the Nerd Font on Linux every card, row and the hint line draws what it draws elsewhere', async ($, on) => {
+  runsOn(on, () => 'linux')
+  const [prompt, ran, command, tool, agent, unknown, hint] = await cardTexts($, on, ICONS)
+
+  expect(prompt).toStartWith(`${HEADER} · `)
+  expect(ran).toBe('\u{F120}  You ran /compact')
+  expect(command).toStartWith('\u{F120}  /review ultra')
+  expect(tool).toBe('\u{F120} Running ls')
+  expect(agent).toStartWith('\u{F0C0} Running Subagent → worker · \u{F06A9} Opus \u{F0E7} high  ')
+  expect(unknown).toStartWith('\u{F0C0} Running Subagent → worker  Do it')
+  expect(hint).toBe('\u{F0BC5} (shift+tab to cycle)')
 })
 
 test('with the Nerd Font, every card keeps its glyph', async ($, on) => {

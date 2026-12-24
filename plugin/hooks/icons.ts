@@ -105,17 +105,32 @@ const SYMBOLS: Icons = {
 const REPO_WORD: Mark = { word: 'Repo', ink: 'text' }
 
 /**
- * The Symbol icons where the terminal's fonts have no symbol for the repo and the branch (Linux's): those two read
- * after word labels, `Repo → owner/name │ Branch → main` (#466).
+ * The Symbol icons with word labels for the repo and the branch, `Repo → owner/name │ Branch → main` (#466): drawn on
+ * any system after a hot reload, until the environment's own set is found (register.tsx's `drawnIcons`).
  */
 const WORDS: Icons = {
   ...SYMBOLS,
   marks: { ...SYMBOLS.marks, github: REPO_WORD, gitlab: REPO_WORD, git: REPO_WORD, branch: { word: 'Branch' } },
 }
 
-const SETS = { nerd: NERD, symbols: SYMBOLS, words: WORDS }
+/**
+ * Linux's Symbol icons (Doofess/better-tui#35, the owner's picks): the word labels, as no symbol for the repo and the
+ * branch is safe in its fonts, and two cells after every mark, as a symbol the terminal takes from a wider font runs
+ * into the cell after it (agent-wiki better-tui/2026-12-23-symbol-fonts-macos-ubuntu.md, its third run).
+ */
+const LINUX: Icons = {
+  marks: {
+    ...WORDS.marks,
+    mcp: '\u21C4', // ⇄
+    agent: '\u25C6', // ◆
+    shield: '\u265C', // ♜
+  },
+  gap: 2,
+}
 
-/** The sets by name: the Nerd Font icons, the Symbol icons, or those with word labels for the repo and the branch. */
+const SETS = { nerd: NERD, symbols: SYMBOLS, words: WORDS, linux: LINUX }
+
+/** The sets by name: the Nerd Font icons, the Symbol icons, those with word labels for the repo and the branch, or Linux's. */
 export type IconSet = keyof typeof SETS
 
 /** A set of Symbol icons: what the environment draws where no Nerd Font is recognised. */

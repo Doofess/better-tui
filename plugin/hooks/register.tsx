@@ -1032,15 +1032,15 @@ async function noGlyphsBySetting($: EngineInterface): Promise<boolean | undefine
 type Glyphs = { none?: boolean; symbols?: SymbolSet }
 
 /**
- * The set of Symbol icons the environment draws: on Linux, whose standard font (DejaVu Sans Mono) has no ⚷ (U+26B7),
- * the one with `Repo →` and `Branch →` (#466); elsewhere the base set, under WSL too, as Windows Terminal draws ⚷ and ☍
+ * The set of Symbol icons the environment draws, the one place it is chosen: Linux's own on Linux, in VS Code's
+ * terminal there too (Doofess/better-tui#35); elsewhere the base set, under WSL too, as Windows Terminal draws ⚷ and ☍
  * from its own fonts (the Fable agent's DirectWrite probe of 2026-12-19 for ⚷; the owner's pictures of 2026-12-23,
  * Doofess/better-tui#28, for ☍). The platform is the engine's (d.ts SessionInfo.platform, 2.1.352); where it cannot be
  * read, the base set.
  */
 async function symbolsIn($: EngineInterface): Promise<SymbolSet> {
   const info = await $.session.info().catch(() => undefined)
-  return info?.platform === 'linux' ? 'words' : 'symbols'
+  return info?.platform === 'linux' ? 'linux' : 'symbols'
 }
 
 /**

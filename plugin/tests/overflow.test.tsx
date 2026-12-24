@@ -339,6 +339,22 @@ for (const [name, env, shield, dim] of [
   })
 }
 
+test('with no Nerd Font on Linux the shield is ♜ and two cells, and the pieces the bar gives up keep their two cells beside it', async ($, on) => {
+  // Doofess/better-tui#35: ♜ is U+265C.
+  const time = engine(on, { mode: () => 'bypassPermissions', env: { BETTER_TUI_NERD_FONT: '0' }, platform: () => 'linux' })
+  await opened($, time)
+
+  expect(await drawnLine($, HINT_ROW(BYPASS, 204))).toBe(`engine ♜  ${BYPASS}`)
+
+  // At 131 columns the bar gives up the cost and the session time at least, and the mod draws the row itself: it ends
+  // at the margin or before it, after the mode label's 27 cells (the engine's), the wider gaps counted.
+  await drawnLine($, STATUS(131 - MARGIN))
+  const row = await drawnLine($, HINT_ROW(BYPASS, 131))
+  expect(row).toStartWith(`♜  ${BYPASS}  `)
+  expect(row).toContain('$ 1.23 │ ◴  1h33m')
+  expect(27 + cellsOf(row)).toBeLessThanOrEqual(131 - MARGIN - HINT_X)
+})
+
 test('with no Nerd Font the default mode, which has no label, has no shield', async ($, on) => {
   engine(on, { mode: () => 'default', env: { BETTER_TUI_NERD_FONT: '0' } })
   await start($)
