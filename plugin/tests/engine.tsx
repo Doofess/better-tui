@@ -46,6 +46,13 @@ export const faked = (path: string) => {
 export const ICONS = { BETTER_TUI_NERD_FONT: '1' } as const
 
 /**
+ * VS Code's terminal with no Nerd Font: it names itself as TERM_PROGRAM vscode, as Cursor's and Devin Desktop's do
+ * (background.test.tsx reads VS Code's font by the same name). On Windows, the operating system unless a test names
+ * another, it draws the Symbol icons' variant for that terminal (Doofess/better-tui#36).
+ */
+export const IN_VSCODE = { BETTER_TUI_NERD_FONT: '0', TERM_PROGRAM: 'vscode' } as const
+
+/**
  * The demo figures (an Opus session 1h33m in, its context at 11%, the plan windows at 23% and 41%, $1.23 spent),
  * as the engine hands them to a mod (2.1.346 d.ts: SessionUsage at its `$.session.usage()`,
  * SessionRateLimit's `kind`, `percentUsed` and ISO `resetsAt`; observed in turn.complete in agent-wiki
@@ -86,6 +93,15 @@ export const STABLE = `${LOCAL}/Packages/Microsoft.WindowsTerminal_8wekyb3d8bbwe
 export const settings = (profile: object, more: object = {}) =>
   JSON.stringify({ profiles: { defaults: {}, list: [{ guid: '{0caa0dad-35be-5f56-a8ff-afceeeaa6101}', name: 'Command Prompt', background: '#123456' }, { guid: ID, name: 'PowerShell', ...profile }] }, ...more })
 
+/**
+ * Where the engine runs, as `$.session.info()` names it (2.1.352 d.ts SessionInfo at 17516, `platform?: 'macos' |
+ * 'windows' | 'wsl' | 'linux' | 'unknown'` at 17549, "the engine always gives it"; `transcriptPath` the one field it
+ * always has; engine 2.1.353). `platform` is read again at every call; unset, Windows, the system the tests' files are,
+ * never the host's, as a system may have Symbol icons of its own.
+ */
+export const runsOn = (on: On, platform: () => string = () => 'windows') =>
+  on('session.info', () => ({ value: { transcriptPath: '', platform: platform() } }) as never)
+
 /** The world beneath the plugin, each answer read again at every call, so a test can change it as it goes. */
 export const engine = (
   on: On,
@@ -122,11 +138,7 @@ export const engine = (
     const label = options.label === undefined ? 'Opus' : options.label()
     return { value: (e.breakdown === undefined ? figures : { ...figures, context: { ...figures.context, breakdown: { modelLabel: label } } }) as never }
   })
-  // Where the engine runs (2.1.352 d.ts SessionInfo at 17516, `platform?: 'macos' | 'windows' | 'wsl' | 'linux' |
-  // 'unknown'` at 17549, "the engine always gives it"; `transcriptPath` the one field it always has; engine 2.1.353).
-  // Unset, Windows, the system the tests' files are, never the host's: on Linux the bar draws words for the repo.
-  const platform = options.platform ?? (() => 'windows')
-  on('session.info', () => ({ value: { transcriptPath: '', platform: platform() } }) as never)
+  runsOn(on, options.platform)
   // The event's own result (d.ts VcsDetectResult: a VcsWorkingCopy, or null outside one). Its folders go back in the
   // form the engine asked in (`ON_WINDOWS`'s why): the engine holds `root` to be absolute on its own system and at or
   // above the folder it asked about.
@@ -197,6 +209,92 @@ export const engine = (
   })
 
   return time
+}
+
+/**
+ * A new conversation in the same process, as `/clear`, `/resume` and `/branch` begin one (`next`): `session.load`
+ * wraps a `classic.SessionStart` of source `clear`, `resume` or `fork`, with no `session.start`, and every value the
+ * plugin wrote to the session state is emptied with no `state.set` to say so; the plugin's module, its hooks and its
+ * timers go on (2.1.357 and 2.1.358, observed: agent-wiki shared/notes/claude-code/2026-12-24-clear-wipes-mod-state.md
+ * and 2026-12-24-resume-branch-mod-state.md, "Order"; the shapes, d.ts 2.1.358 SessionLoadInput at 17672 and
+ * SessionStartHookInput at 18455). Two facts of the second note, "Inside a classic.SessionStart hook": a read before
+ * the SessionStart hook's `next(e)` can still show the old values, so they are emptied beneath it; and the usage is
+ * the conversation's just left until `session.load`'s `next(e)` resolves, when `bound` makes it the new one's. Both were
+ * observed at `/resume` and `/branch`; that `/clear` does the same is read from the d.ts, not observed.
+ *
+ * `begun` is the SessionStart alone, and `wipe` the emptying alone. `on` is the test's, called before the session
+ * starts.
+ *
+ * An emptied value reads undefined at version 0 (the same note), as one never written (d.ts StateRead), and its next
+ * write is version 1. The harness cannot drop a value it holds, so an emptied one is held here from then on, a write to
+ * it kept to its `ifVersion` as the host keeps one (d.ts StateSetResult). A drawing mounted before is not drawn again
+ * at such a write, as the harness does not see it: draw anew.
+ */
+export const conversations = (on: On) => {
+  const written = new Set<string>()
+  const emptied = new Map<string, { value: unknown; version: number }>()
+  on('state.get', { plugin: 'better-tui' }, async (_, e, next) => {
+    const own = emptied.get(e.key)
+    return own === undefined ? next(e) : ({ value: own } as never)
+  })
+  on('state.set', { plugin: 'better-tui' }, async (_, e, next) => {
+    const own = emptied.get(e.key)
+
+    if (own === undefined) {
+      written.add(e.key)
+      return next(e)
+    }
+
+    if (e.ifVersion !== undefined && e.ifVersion !== own.version) {
+      return { value: { isSet: false, version: own.version } } as never
+    }
+
+    emptied.set(e.key, { value: e.value, version: own.version + 1 })
+    return { value: { isSet: true, version: own.version + 1 } } as never
+  })
+
+  const wipe = () => {
+    for (const key of written) {
+      emptied.set(key, { value: undefined, version: 0 })
+    }
+  }
+
+  // No settings hook answers it: it settles with nothing of its own (d.ts ClassicResultOf).
+  let swapping = false
+  on('classic.SessionStart', () => {
+    if (swapping) {
+      swapping = false
+      wipe()
+    }
+
+    return {}
+  })
+
+  const begun = ($: Raise, source: 'clear' | 'resume' | 'fork') => {
+    swapping = true
+    return $.classic.SessionStart({ source })
+  }
+
+  let swap = async () => {}
+  // The engine answers `{ id }`, which the harness lets no test do (2.1.358: "returned neither { skip } nor the { id }
+  // next() answered"), so the swap made is answered as a refused one: the plugin does not tell the two apart.
+  on('session.load', async () => {
+    await swap()
+    return { skip: 'made by the test' }
+  })
+
+  return {
+    wipe,
+    begun,
+    next: ($: Raise, source: 'clear' | 'resume' | 'fork', bound = () => {}) => {
+      swap = async () => {
+        await begun($, source)
+        bound()
+      }
+      // `{ id }` resumes, `{ messages: [] }` clears, `{ messages }` branches (d.ts SessionLoadInput).
+      return $.session.load(source === 'resume' ? { id: 'next' } : { messages: source === 'clear' ? [] : [{ role: 'user', text: 'hello', toolUses: [] }] })
+    },
+  }
 }
 
 export const start = ($: Raise) => $.session.start({ cwd: CWD, surface: 'terminal', isInteractive: true } as never)

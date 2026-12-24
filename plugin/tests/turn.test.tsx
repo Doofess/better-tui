@@ -2,7 +2,7 @@ import { expect, mock, test, type TestBody } from 'claude-code/testing'
 
 import { capMap, fmtElapsed, palette, REFERENCE, turnLine } from '../hooks/register'
 import { ANTHROPIC_ORANGE, contrast, hasAnthropicChroma, hueGap, hueOf } from './colours'
-import { engine, ICONS, start } from './engine'
+import { conversations, engine, ICONS, start } from './engine'
 
 type Raise = Parameters<TestBody>[0]
 type On = Parameters<TestBody>[1]
@@ -110,6 +110,52 @@ test('a turn that ended with a shell running is coloured and says so until the s
   await notify($, 'b2')
   expect(await line(ui)).toBe('✻Brewed for 5s · done 12:34 PM')
   await ui.unmount()
+})
+
+// A new conversation in the same process empties the kept turns (Doofess/better-tui#45); the rows drawn before it had
+// each claimed its own.
+test("a new conversation's turn-end lines are the mod's from the first, each with its own turn", async ($, on) => {
+  const time = mock.clock(on, { now: AT })
+  const talk = conversations(on)
+  turnEngine(on)
+
+  for (const id of ['r1', 'r2']) {
+    await finish($, 5_000)
+    const ui = await $.ui.mount(ROW(id, { durationMs: 5_000 }))
+    expect(await line(ui)).toBe('✻Brewed for 5s · done 12:34 PM')
+    await ui.unmount()
+  }
+
+  await talk.next($, 'clear')
+  await time.advance(60_000)
+  await finish($, 7_000)
+  const first = await $.ui.mount(ROW('r3', { durationMs: 7_000 }))
+  expect(await line(first)).toBe('✻Brewed for 7s · done 12:35 PM')
+  await first.unmount()
+
+  await time.advance(60_000)
+  await finish($, 7_000)
+  const second = await $.ui.mount(ROW('r4', { durationMs: 7_000 }))
+  expect(await line(second)).toBe('✻Brewed for 7s · done 12:36 PM')
+  await second.unmount()
+})
+
+test('a background shell that outlives its conversation still counts on the next one\'s turn-end lines, until it ends', async ($, on) => {
+  mock.clock(on, { now: AT })
+  const talk = conversations(on)
+  turnEngine(on)
+  await background($, 'b1')
+  await talk.next($, 'clear')
+  await finish($, 5_000)
+
+  const ui = await $.ui.mount(ROW('r1', { durationMs: 5_000 }))
+  expect(await line(ui)).toBe('✻Brewed for 5s · done 12:34 PM · 1 shell still running')
+  await ui.unmount()
+
+  await notify($, 'b1')
+  const ended = await $.ui.mount(ROW('r1', { durationMs: 5_000 }))
+  expect(await line(ended)).toBe('✻Brewed for 5s · done 12:34 PM')
+  await ended.unmount()
 })
 
 test("a notification that names no running shell changes nothing", async ($, on) => {

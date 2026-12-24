@@ -2,7 +2,7 @@ import { expect, mock, test, type TestBody } from 'claude-code/testing'
 
 import { describeTool, palette, REFERENCE, rowText } from '../hooks/register'
 import { contrast, distance } from './colours'
-import { engine, ICONS, start } from './engine'
+import { CWD, engine, ICONS, IN_VSCODE, start } from './engine'
 
 /** The cards' colours: the palette on the dark reference background, which a session that finds no other draws on. */
 const INK = palette(REFERENCE)
@@ -31,23 +31,23 @@ const toolEngine = (on: Parameters<TestBody>[1]) => {
 const BASH = { command: 'git status', description: 'Show status' }
 
 test('describeTool names each tool in plain words', () => {
-  expect(describeTool('Bash', BASH, 'C:/dev')).toEqual({ icon: '\uf120', verb: ['Running', 'Ran'], detail: 'Show status' })
+  expect(describeTool('Bash', BASH, 'C:/dev')).toEqual({ site: 'shell', verb: ['Running', 'Ran'], detail: 'Show status' })
   expect(describeTool('Bash', { command: 'git status\nmore' }, 'C:/dev').detail).toBe('git status')
-  expect(describeTool('PowerShell', { command: 'ls' }, 'C:/dev')).toEqual({ icon: '\uf120', verb: ['Running', 'Ran'], detail: 'ls' })
-  expect(describeTool('Edit', { file_path: 'C:/dev/a/b.py' }, 'C:/dev')).toEqual({ icon: '\uf040', verb: ['Editing', 'Edited'], detail: 'a/b.py' })
+  expect(describeTool('PowerShell', { command: 'ls' }, 'C:/dev')).toEqual({ site: 'shell', verb: ['Running', 'Ran'], detail: 'ls' })
+  expect(describeTool('Edit', { file_path: 'C:/dev/a/b.py' }, 'C:/dev')).toEqual({ site: 'edit', verb: ['Editing', 'Edited'], detail: 'a/b.py' })
   expect(describeTool('Edit', { file_path: 'C:\\dev\\a\\b.py' }, 'C:\\dev').detail).toBe('a/b.py')
   expect(describeTool('MultiEdit', { file_path: 'D:\\other\\b.py' }, 'C:/dev').detail).toBe('D:/other/b.py')
-  expect(describeTool('Write', { file_path: 'C:/dev/n.md' }, 'C:/dev')).toEqual({ icon: '\uf15c', verb: ['Writing', 'Wrote'], detail: 'n.md' })
-  expect(describeTool('NotebookEdit', { notebook_path: 'C:/dev/n.ipynb' }, 'C:/dev')).toEqual({ icon: '\uf15c', verb: ['Editing', 'Edited'], detail: 'n.ipynb' })
-  expect(describeTool('Read', { file_path: 'C:/dev/x/y.ts' }, 'C:/dev')).toEqual({ icon: '\uf0f6', verb: ['Reading', 'Read'], detail: 'x/y.ts' })
-  expect(describeTool('Grep', { pattern: 'foo', path: 'src' }, 'C:/dev')).toEqual({ icon: '\uf002', verb: ['Searching', 'Searched'], detail: 'foo in src' })
+  expect(describeTool('Write', { file_path: 'C:/dev/n.md' }, 'C:/dev')).toEqual({ site: 'write', verb: ['Writing', 'Wrote'], detail: 'n.md' })
+  expect(describeTool('NotebookEdit', { notebook_path: 'C:/dev/n.ipynb' }, 'C:/dev')).toEqual({ site: 'edit', verb: ['Editing', 'Edited'], detail: 'n.ipynb' })
+  expect(describeTool('Read', { file_path: 'C:/dev/x/y.ts' }, 'C:/dev')).toEqual({ site: 'read', verb: ['Reading', 'Read'], detail: 'x/y.ts' })
+  expect(describeTool('Grep', { pattern: 'foo', path: 'src' }, 'C:/dev')).toEqual({ site: 'search', verb: ['Searching', 'Searched'], detail: 'foo in src' })
   expect(describeTool('Glob', { pattern: '**/*.ts' }, 'C:/dev').detail).toBe('**/*.ts')
-  expect(describeTool('Skill', { skill: 'plugin-authoring' }, 'C:/dev')).toEqual({ icon: '\uf0e7', verb: ['Using skill', 'Used skill'], detail: 'plugin-authoring' })
-  expect(describeTool('AskUserQuestion', { questions: [{ question: 'Which?' }] }, 'C:/dev')).toEqual({ icon: '\uf059', verb: ['Asking you', 'Asked you'], detail: 'Which?' })
-  expect(describeTool('WebFetch', { url: 'https://a.b/c' }, 'C:/dev')).toEqual({ icon: '\uf0ac', verb: ['Fetching', 'Fetched'], detail: 'https://a.b/c' })
-  expect(describeTool('WebSearch', { query: 'cats' }, 'C:/dev')).toEqual({ icon: '\uf0ac', verb: ['Searching', 'Searched'], detail: 'cats' })
-  expect(describeTool('mcp__plugin_context7_context7__query-docs', {}, 'C:/dev')).toEqual({ icon: '\uf1e6', verb: ['Calling', 'Called'], detail: 'plugin_context7_context7 query-docs' })
-  expect(describeTool('Mystery', { n: 3, s: 'x'.repeat(80), t: 'short' }, 'C:/dev')).toEqual({ icon: '\uf111', verb: ['Using', 'Used'], detail: 'Mystery short' })
+  expect(describeTool('Skill', { skill: 'plugin-authoring' }, 'C:/dev')).toEqual({ site: 'skill', verb: ['Using skill', 'Used skill'], detail: 'plugin-authoring' })
+  expect(describeTool('AskUserQuestion', { questions: [{ question: 'Which?' }] }, 'C:/dev')).toEqual({ site: 'question', verb: ['Asking you', 'Asked you'], detail: 'Which?' })
+  expect(describeTool('WebFetch', { url: 'https://a.b/c' }, 'C:/dev')).toEqual({ site: 'webFetch', verb: ['Fetching', 'Fetched'], detail: 'https://a.b/c' })
+  expect(describeTool('WebSearch', { query: 'cats' }, 'C:/dev')).toEqual({ site: 'webSearch', verb: ['Searching', 'Searched'], detail: 'cats' })
+  expect(describeTool('mcp__plugin_context7_context7__query-docs', {}, 'C:/dev')).toEqual({ site: 'mcp', verb: ['Calling', 'Called'], detail: 'plugin_context7_context7 query-docs' })
+  expect(describeTool('Mystery', { n: 3, s: 'x'.repeat(80), t: 'short' }, 'C:/dev')).toEqual({ site: 'tool', verb: ['Using', 'Used'], detail: 'Mystery short' })
   expect(describeTool('Mystery', null, 'C:/dev').detail).toBe('Mystery')
 })
 
@@ -60,18 +60,18 @@ test('describeTool survives input that is not the expected shape', () => {
 test('rowText: words per state', () => {
   const d = describeTool('Bash', BASH, 'C:/dev')
 
-  expect(rowText(d, 'running', 80)).toBe('\uf120 Running Show status')
-  expect(rowText(d, 'done', 80)).toBe('\uf120 Ran Show status')
-  expect(rowText(d, 'failed', 80)).toBe('\uf120 Ran Show status ✗')
-  expect(rowText(d, 'stopped', 80)).toBe('\uf120 Ran Show status (stopped)')
+  expect(rowText('nerd', d,'running', 80)).toBe('\uf120 Running Show status')
+  expect(rowText('nerd', d,'done', 80)).toBe('\uf120 Ran Show status')
+  expect(rowText('nerd', d,'failed', 80)).toBe('\uf120 Ran Show status ✗')
+  expect(rowText('nerd', d,'stopped', 80)).toBe('\uf120 Ran Show status (stopped)')
 })
 
 test('test_long_command_is_cut_to_the_row', () => {
   const d = describeTool('Bash', { command: 'a'.repeat(200) + '\nsecond' }, 'C:/dev')
 
-  expect(rowText(d, 'done', 40).length).toBeLessThanOrEqual(40)
-  expect(rowText(d, 'done', 40).endsWith('…')).toBe(true)
-  expect(rowText(d, 'done', 40)).not.toContain('second')
+  expect(rowText('nerd', d,'done', 40).length).toBeLessThanOrEqual(40)
+  expect(rowText('nerd', d,'done', 40).endsWith('…')).toBe(true)
+  expect(rowText('nerd', d,'done', 40)).not.toContain('second')
 })
 
 test('a running row and a done row: the icon and the verb in the permission colour, the detail in text', async ($, on) => {
@@ -152,6 +152,149 @@ test('rows that never fold into a count line: the icon and the verb in the permi
     const ui = await $.ui.mount(TOOL(tool, input))
     expect([tool, (await ui.find({ type: 'Text', text: icon }))?.props.color]).toEqual([tool, INK.permissionMark])
     expect([tool, (await ui.find({ type: 'Text', text: verb }))?.props.color]).toEqual([tool, INK.permission])
+    await ui.unmount()
+  }
+})
+
+/**
+ * One call of each kind of tool (d.ts 2.1.357 ToolUse at 15400), its input cut to the fields the row reads, with the
+ * row's Nerd Font icon, its Symbol icon (Doofess/better-tui#33) and its words.
+ */
+const KINDS: [string, unknown, string, string, string][] = [
+  ['Bash', BASH, '\uf120', '❯', 'Ran Show status'],
+  ['PowerShell', { command: 'ls' }, '\uf120', '❯', 'Ran ls'],
+  ['Edit', { file_path: `${CWD}/a.py` }, '\uf040', '✎', 'Edited a.py'],
+  // The pencil Edit has, with a Nerd Font too, where the row drew Write's document.
+  ['NotebookEdit', { notebook_path: `${CWD}/n.ipynb` }, '\uf040', '✎', 'Edited n.ipynb'],
+  ['Write', { file_path: `${CWD}/n.md` }, '\uf15c', '↓', 'Wrote n.md'],
+  ['Read', { file_path: `${CWD}/y.ts` }, '\uf0f6', '⌸', 'Read y.ts'],
+  ['Grep', { pattern: 'foo' }, '\uf002', '⌕', 'Searched foo'],
+  ['Glob', { pattern: '**/*.ts' }, '\uf002', '⌕', 'Searched **/*.ts'],
+  ['Skill', { skill: 'tdd' }, '\uf0e7', '★', 'Used skill tdd'],
+  ['AskUserQuestion', { questions: [{ question: 'Which?' }] }, '\uf059', '?', 'Asked you Which?'],
+  ['WebFetch', { url: 'https://a.b/c' }, '\uf0ac', '⊕', 'Fetched https://a.b/c'],
+  ['WebSearch', { query: 'cats' }, '\uf0ac', '⊕', 'Searched cats'],
+  ['mcp__docs__query', {}, '\uf1e6', '⏚', 'Called docs query'],
+  ['SendMessage', { to: 'worker' }, '\uf111', '☼', 'Used SendMessage worker'],
+]
+
+for (const [name, env, drawn, ink] of [
+  ['with a Nerd Font', { BETTER_TUI_NERD_FONT: '1' }, 'nerd', INK],
+  ['with no Nerd Font', { BETTER_TUI_NERD_FONT: '0' }, 'symbol', INK],
+  ['with no Nerd Font on a light background', { BETTER_TUI_NERD_FONT: '0', TERMINAL_BACKGROUND: '#f6f5f3' }, 'symbol', palette('#f6f5f3')],
+  ['with no Nerd Font under NO_COLOR', { BETTER_TUI_NERD_FONT: '0', NO_COLOR: '1' }, 'symbol', undefined],
+] as const) {
+  test(`${name} each kind of tool row draws its icon and one cell before its verb, in the icon's colour`, async ($, on) => {
+    engine(on, { env })
+    await start($)
+
+    for (const [tool, input, nerd, symbol, words] of KINDS) {
+      const icon = drawn === 'nerd' ? nerd : symbol
+      const ui = await $.ui.mount(TOOL(tool, input))
+      expect([tool, (await ui.find({ type: 'Box' }))?.text]).toEqual([tool, `${icon} ${words}`])
+      const first = (await ui.findAll({ type: 'Text' }))[0]
+      expect([tool, first?.text, first?.props.color]).toEqual([tool, `${icon} `, ink?.permissionMark])
+      await ui.unmount()
+    }
+  })
+}
+
+/**
+ * Each of KINDS' rows in VS Code's terminal on Windows with no Nerd Font (Doofess/better-tui#36): its stand-ins ☰
+ * (U+2630), Φ (U+03A6) and, for a web search, the file search's ⌕ (U+2315), with two spaces after each icon but ☰, which
+ * Claude Code counts as two cells.
+ */
+const VSCODE_ROWS = [
+  '❯  Ran Show status',
+  '❯  Ran ls',
+  '✎  Edited a.py',
+  '✎  Edited n.ipynb',
+  '↓  Wrote n.md',
+  '☰ Read y.ts',
+  '⌕  Searched foo',
+  '⌕  Searched **/*.ts',
+  '★  Used skill tdd',
+  '?  Asked you Which?',
+  'Φ  Fetched https://a.b/c',
+  '⌕  Searched cats',
+  '⏚  Called docs query',
+  '☼  Used SendMessage worker',
+]
+
+test("in VS Code's terminal on Windows with no Nerd Font each kind of tool row draws that terminal's icon, two cells before its verb", async ($, on) => {
+  engine(on, { env: IN_VSCODE })
+  await start($)
+  const rows: (string | undefined)[] = []
+
+  for (const [tool, input] of KINDS) {
+    const ui = await $.ui.mount(TOOL(tool, input))
+    rows.push((await ui.find({ type: 'Box' }))?.text)
+    // The icon keeps the colour every tool row's icon has.
+    expect([tool, (await ui.findAll({ type: 'Text' }))[0]?.props.color]).toEqual([tool, INK.permissionMark])
+    await ui.unmount()
+  }
+
+  expect(rows).toEqual(VSCODE_ROWS)
+})
+
+test("in VS Code's terminal on Windows a read row's detail is cut with ☰'s two cells counted, another row's with its two spaces", async ($, on) => {
+  engine(on, { env: IN_VSCODE })
+  await start($)
+
+  // Each row is 20 cells wide: 19 characters with ☰ among them, 20 without.
+  for (const [tool, input, props, row] of [
+    ['Read', { file_path: 'b'.repeat(300) }, {}, '☰ Read bbbbbbbbbbb…'],
+    ['Read', { file_path: 'b'.repeat(300) }, { isErrored: true }, '☰ Read bbbbbbbbb… ✗'],
+    ['Bash', { command: 'b'.repeat(300) }, {}, '❯  Ran bbbbbbbbbbbb…'],
+  ] as const) {
+    const ui = await $.ui.mount(TOOL(tool, input, props, { viewport: { columns: 20, rows: 20 } }))
+    expect((await ui.find({ type: 'Box' }))?.text).toBe(row)
+    await ui.unmount()
+  }
+})
+
+test('with no Nerd Font a failed or stopped tool row keeps its mark after its Symbol icon, and its cut counts the icon', async ($, on) => {
+  engine(on, { env: { BETTER_TUI_NERD_FONT: '0' } })
+  await start($)
+
+  for (const [props, row] of [
+    [{ isErrored: true }, '❯ Ran bbbbbbb… ✗'],
+    [{ isInterrupted: true }, '❯ Ran bbbbbbbbbbbbb… (stopped)'],
+  ] as const) {
+    const ui = await $.ui.mount(TOOL('Bash', { command: 'b'.repeat(300) }, props, { viewport: { columns: row.length, rows: 20 } }))
+    expect((await ui.find({ type: 'Box' }))?.text).toBe(row)
+    await ui.unmount()
+  }
+})
+
+// Linux's own set (Doofess/better-tui#35): ⇄ (U+21C4) for an MCP tool, every other tool the base set's symbol.
+test('with no Nerd Font on Linux each kind of tool row draws its Symbol icon, an MCP tool ⇄, and two cells before its verb', async ($, on) => {
+  engine(on, { env: { BETTER_TUI_NERD_FONT: '0' }, platform: () => 'linux' })
+  await start($)
+
+  for (const [tool, input, , symbol, words] of KINDS) {
+    const icon = tool.startsWith('mcp__') ? '⇄' : symbol
+    const ui = await $.ui.mount(TOOL(tool, input))
+    expect([tool, (await ui.find({ type: 'Box' }))?.text]).toEqual([tool, `${icon}  ${words}`])
+    const first = (await ui.findAll({ type: 'Text' }))[0]
+    expect([tool, first?.text, first?.props.color]).toEqual([tool, `${icon}  `, INK.permissionMark])
+    await ui.unmount()
+  }
+
+  // The cut counts both cells.
+  const row = '❯  Ran bbbbbbb… ✗'
+  const cut = await $.ui.mount(TOOL('Bash', { command: 'b'.repeat(300) }, { isErrored: true }, { viewport: { columns: [...row].length, rows: 20 } }))
+  expect((await cut.find({ type: 'Box' }))?.text).toBe(row)
+  await cut.unmount()
+})
+
+test('with a Nerd Font on Linux each kind of tool row draws its Nerd Font icon and one cell, as elsewhere', async ($, on) => {
+  engine(on, { platform: () => 'linux' })
+  await start($)
+
+  for (const [tool, input, nerd, , words] of KINDS) {
+    const ui = await $.ui.mount(TOOL(tool, input))
+    expect([tool, (await ui.find({ type: 'Box' }))?.text]).toEqual([tool, `${nerd} ${words}`])
     await ui.unmount()
   }
 })

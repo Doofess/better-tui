@@ -24,8 +24,12 @@ _Avoid_: build, deploy
 
 ### The screen
 
+**Conversation**:
+One exchange with Claude, with its own context, cost and running time, held inside a session, which is one run of Claude Code from its start to its exit. A session can hold several, one after another: `/clear` begins an empty one, `/resume` takes up an earlier one and `/branch` goes on in a copy, each replacing the last without a new session.
+_Avoid_: session (the run it is held in), chat
+
 **Status bar**:
-The line along the bottom of Claude Code that shows where you are, who is working, how full the context is, how much plan is used, and what the session has cost and how long it has run.
+The line along the bottom of Claude Code that shows where you are, who is working, how full the context is, how much plan is used, and what the conversation has cost and how long it has run.
 _Avoid_: status line (Claude Code's name for the slot the status bar fills), statusline
 
 **Piece**:
@@ -36,7 +40,7 @@ A gauge on the status bar that fills, and turns from green through yellow and or
 _Avoid_: bar, progress bar
 
 **Context meter**:
-The meter for how full the session's context is, full at the auto-compact point rather than at the end of the window.
+The meter for how full the conversation's context is, full at the auto-compact point rather than at the end of the window.
 _Avoid_: ctx bar
 
 **Auto-compact point**:
@@ -122,7 +126,7 @@ better-tui's one line on the status bar, shown when the theme is of the other ki
 _Avoid_: the hint, theme warning; not the hint line, which is Claude Code's
 
 **Symbol icons**:
-The icons better-tui draws from ordinary Unicode symbols, which any font shows.
+The icons better-tui draws from ordinary Unicode symbols, which any font shows, on the status bar, the session cards and the hint line where no Nerd Font is recognised (`▲` on a prompt card, `⌘` on a command card, `☍` for the branch). The terminal of VS Code, Cursor and Devin Desktop on Windows has its own variant, with stand-ins for the symbols it squeezes (`❖` on a command card).
 _Avoid_: Unicode set, plain icons
 
 **Nerd Font icons**:
@@ -130,7 +134,7 @@ The richer icon set, drawn where a Nerd Font is recognised.
 _Avoid_: NF icons, glyphs
 
 **Word labels**:
-The words the status bar draws in place of an icon (`Branch →`, `Repo →`), where neither a Nerd Font icon nor a Symbol icon (`⚷`, `⑂`) can be drawn: `Repo → owner/name │ Branch → main`.
+A word with a joined arrow (`Branch →`, `Repo →`), the fallback where no icon can be drawn safely: on the status bar, where neither a Nerd Font icon nor a Symbol icon (`⚷`, `☍`) can be, `Repo →  owner/name │ Branch →  main`.
 
 **Agent row**:
 A subagent's row, drawn in the transcript and the task list: its head (its state in the transcript, the word `Subagent` in the task list), its agent chip, model and effort, what it is doing, how long it has run and the tokens it has used.

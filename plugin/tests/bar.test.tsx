@@ -16,7 +16,7 @@ import {
   shortRepo,
   tracks,
 } from '../hooks/register'
-import { CWD, copy, engine, HINT_ROW, measure, NOW, opened, plain, type Raise, STATUS, start, themeHint, themeSetting, USER_SETTINGS, usage, welcome } from './engine'
+import { CWD, conversations, copy, engine, HINT_ROW, IN_VSCODE, measure, NOW, opened, plain, type Raise, STATUS, start, themeHint, themeSetting, USER_SETTINGS, usage, welcome } from './engine'
 
 /** The palette on the dark reference background, which a session that finds no other draws on. */
 const INK = palette(REFERENCE)
@@ -64,12 +64,12 @@ const ICON = {
 
 test('with BETTER_TUI_NERD_FONT at 0, Symbol icons replace the Nerd Font icons and the rest of the line is the same', async ($, on) => {
   // #414 (spec #409): repo ⚷, model ✻, effort ↯, context ≡, 5-hour ◷, 7-day ▦, session time ◴, each and a space;
-  // #466: branch ⑂, after the bar's separator.
+  // branch ☍ (Doofess/better-tui#31, in place of #466's thinner ⑂), after the bar's separator.
   const time = engine(on, { env: { BETTER_TUI_NERD_FONT: '0' } })
   await opened($, time)
 
   const { line } = await drawn($, 200)
-  expect(line).toBe('⚷ Doofess/claude-setup │ ⑂ main │ ✻ Opus ↯ high │ ≡ ████████ 42%  112k/267k │ ◷ 5H ████████ 23%  → 2h10m │ ▦ 7D ████████ 41%  → 3d4h │ $ 1.23 │ ◴ 1h33m')
+  expect(line).toBe('⚷ Doofess/claude-setup │ ☍ main │ ✻ Opus ↯ high │ ≡ ████████ 42%  112k/267k │ ◷ 5H ████████ 23%  → 2h10m │ ▦ 7D ████████ 41%  → 3d4h │ $ 1.23 │ ◴ 1h33m')
   // No private-use (Nerd Font) code point: it reads the same in Consolas or Cascadia Mono.
   expect(line).toBe(plain(line))
 })
@@ -125,8 +125,8 @@ for (const font of ['1', '0']) {
       '5h meter': '23%',
       effort: 'high',
       model: 'Opus',
-      // The branch's icon, the Nerd Font's (U+E0A0) or ⑂, and its space (#466).
-      branch: font === '1' ? '\u{E0A0} ' : '⑂ ',
+      // The branch's icon, the Nerd Font's (U+E0A0) or ☍, and its space (#466).
+      branch: font === '1' ? '\u{E0A0} ' : '☍ ',
     }
     const goneAt: Record<string, number> = {}
     let repoGone: number | undefined
@@ -165,6 +165,45 @@ for (const font of ['1', '0']) {
     expect(repoGone).toBe(54)
   })
 }
+
+test('on Linux with no Nerd Font the bar narrows in its order, the word labels before any name, and fits its width with the two-cell gaps', async ($, on) => {
+  const time = engine(on, { env: { BETTER_TUI_NERD_FONT: '0' }, platform: () => 'linux' })
+  await opened($, time)
+  // In the order they go, each as it is drawn while whole.
+  const markers = {
+    'session time': '◴  1h33m',
+    cost: '$ 1.23',
+    '7d reset': '→ 3d4h',
+    '5h reset': '→ 2h10m',
+    '7d meter': '▦  7D ████████ 41%',
+    '5h meter': '◷  5H ████████ 23%',
+    'repo label': 'Repo →  ',
+    'branch label': 'Branch →  ',
+    'repo owner': 'Doofess/',
+    'branch name': 'main',
+    effort: '↯  high',
+    model: '✻  Opus',
+  }
+  const goneAt: Record<string, number> = {}
+  // The context meter alone, its symbol and the two cells after it.
+  const context = '≡  ████████ 42%  112k/267k'
+
+  for (let columns = 200; columns >= [...context].length; columns--) {
+    const { line } = await drawn($, columns)
+
+    for (const [name, marker] of Object.entries(markers)) {
+      if (!line.includes(marker) && goneAt[name] === undefined) {
+        goneAt[name] = columns
+      }
+    }
+
+    expect([columns, [...line].length <= columns, line.includes(context)]).toEqual([columns, true, true])
+  }
+
+  expect(Object.keys(goneAt)).toEqual(Object.keys(markers))
+  // The whole line is 171 cells, 8 of them the second cell after its two arrows and six symbols.
+  expect(goneAt['session time']).toBe(170)
+})
 
 test('a 117-cell footer keeps the repo whole', async ($, on) => {
   // 116 before #414's `Branch →`, 123 with it; #466's separator is a cell wider than the two spaces were.
@@ -225,7 +264,7 @@ test('the repo and its icon are the permission violet, the session time and its 
 /** The Symbol icons (#414, spec #409), each with the palette role its Nerd Font icon is drawn in (the repo's: text). */
 const SYMBOLS = [
   ['⚷', 'text'], // repo, U+26B7
-  ['⑂', 'meterMid'], // branch, U+2442 (#466)
+  ['☍', 'meterMid'], // branch, U+260D (Doofess/better-tui#31)
   ['✻', 'claude'], // model (Opus), U+273B
   ['↯', 'error'], // effort (high), U+21AF
   ['≡', 'meterLow'], // context, U+2261
@@ -249,15 +288,114 @@ for (const background of [REFERENCE, '#f6f5f3']) {
   })
 }
 
-test('each Symbol icon is one code point with no Emoji property', () => {
-  // The mod counts a code point as one cell (cellsOf). The Unicode data gives none of these East Asian Wide width:
-  // ⚷ ⑂ ✻ ↯ ◷ ◴ are Neutral, ≡ and ▦ Ambiguous, as is the → (U+2192) the bar's reset times have drawn since #322,
-  // whose hint-line placements count it as one cell and lined up under their meters in #322's live checks. That
-  // Claude Code counts the seven alike is the live check's (#414).
-  for (const [icon] of SYMBOLS) {
-    expect([icon, [...icon].length, /\p{Emoji}/u.test(icon)]).toEqual([icon, 1, false])
-  }
-})
+/**
+ * The characters from U+2000 to U+2BFF that Bun's `stringWidth` counts as two cells (Unicode's East Asian Wide ones),
+ * asked of each on Bun 1.4.2 on 2026-12-24. Claude Code is a Bun binary and counts with it (agent-wiki
+ * shared/notes/claude-code/2026-12-19-colours-without-custom-theme.md); a test here reaches no width count of its own.
+ */
+const TWO_CELLS =
+  /[\u231A\u231B\u2329\u232A\u23E9-\u23EC\u23F0\u23F3\u25FD\u25FE\u2614\u2615\u2630-\u2637\u2648-\u2653\u267F\u268A-\u268F\u2693\u26A1\u26AA\u26AB\u26BD\u26BE\u26C4\u26C5\u26CE\u26D4\u26EA\u26F2\u26F3\u26F5\u26FA\u26FD\u2705\u270A\u270B\u2728\u274C\u274E\u2753-\u2755\u2757\u2795-\u2797\u27B0\u27BF\u2B1B\u2B1C\u2B50\u2B55]/u
+
+/** What the bar, the cards, the agent rows and the hint line draw past ASCII that is no icon: separators, blocks, arrows. */
+const NO_ICON = new Set([...'│█→·'])
+
+/** A tool of each kind a tool row has an icon for (Doofess/better-tui#33), the last any other tool. */
+const TOOLS = ['Bash', 'Edit', 'NotebookEdit', 'Write', 'Read', 'Grep', 'Skill', 'AskUserQuestion', 'WebFetch', 'WebSearch', 'mcp__docs__query', 'SendMessage']
+
+/**
+ * The characters whose count TWO_CELLS settles: ASCII, one cell each, and U+2000 to U+2BFF; and Φ (U+03A6), which
+ * Claude Code 2.1.357 counts as one (agent-wiki shared/notes/claude-code/2026-12-24-symbol-icon-cell-widths.md).
+ */
+const COUNTED = /^[!-~\u03A6\u2000-\u2BFF]$/u
+
+/** Every icon each set of Symbol icons draws, and those of them that are two cells. */
+const BASE_SET = { icons: '⚷☍✻↯≡◷▦◴▲⌘⛊❯✎↓⌸⌕★?⊕⏚☼⬢', twoCells: [] }
+const LINUX_SET = { icons: '✻↯≡◷▦◴▲⌘♜❯✎↓⌸⌕★?⊕⇄☼◆', twoCells: [] }
+const VSCODE_SET = { icons: '⚷☍✻↯≡⧗☷✇▲❖⛊❯✎↓☰⌕★?Φ⏚☼☗', twoCells: ['☰', '☷'] }
+
+// The rule for every Symbol icon (Doofess/better-tui#28): one code point, one cell, no Emoji property. Its only
+// exception is the owner's (Q84, Doofess/better-tui#36): ☰ and ☷ in VS Code's terminal on Windows, two cells each. Read
+// from the rows each place draws, so an icon a set gains or changes comes under it with no list to keep but the sets
+// above. The rows below are each operating system in and out of VS Code's terminal, so they hold which set each draws
+// at every place too: under WSL VS Code's window is Windows' own (Q100).
+for (const [name, platform, env, { icons, twoCells }] of [
+  ['on windows', 'windows', { BETTER_TUI_NERD_FONT: '0' }, BASE_SET],
+  ['on wsl', 'wsl', { BETTER_TUI_NERD_FONT: '0' }, BASE_SET],
+  ['on macos', 'macos', { BETTER_TUI_NERD_FONT: '0' }, BASE_SET],
+  ['on linux', 'linux', { BETTER_TUI_NERD_FONT: '0' }, LINUX_SET],
+  ["in VS Code's terminal on windows", 'windows', IN_VSCODE, VSCODE_SET],
+  ["in VS Code's terminal on wsl", 'wsl', IN_VSCODE, VSCODE_SET],
+  ["in VS Code's terminal on macos", 'macos', IN_VSCODE, BASE_SET],
+  ["in VS Code's terminal on linux", 'linux', IN_VSCODE, LINUX_SET],
+] as const) {
+  test(`${name} every Symbol icon drawn is one code point of one cell${twoCells.length === 0 ? '' : ` (${twoCells.join(' and ')}: two)`} with no Emoji property`, async ($, on) => {
+    const time = engine(on, { env, platform: () => platform, mode: () => 'bypassPermissions' })
+    on('command.list', () => ({ value: [{ name: 'compact', description: '', source: 'builtin' as const }] }))
+    await opened($, time)
+
+    const terminal = { plugin: 'better-tui', surface: 'terminal' } as const
+    const prompt = (requestId: string, text: string) => ({ ...terminal, component: 'UserMessage', requestId, props: { text, origin: { kind: 'composer' }, isExpanded: false } }) as const
+    // A subagent's row in the conversation (its call, never seen to spawn) and in the task list, which draws its model
+    // and effort from the props (agents.test.tsx's ROW and TASK).
+    const agentCall = { tool_use_id: 't1', tool: 'Agent', input: { description: 'Do it', subagent_type: 'worker' }, isRunning: true, isErrored: false, isInterrupted: false }
+    const agentInfo = {
+      id: 'a1',
+      description: 'Do it',
+      type: 'worker',
+      status: 'running' as const,
+      kind: 'local_agent' as const,
+      taskStatus: 'running' as const,
+      label: 'Do it',
+      model: 'claude-opus-5-5',
+      effort: 'high' as const,
+      startTime: 0,
+      cwd: 'C:/dev',
+      tokenCount: 0,
+      tokenSamples: [0],
+      hasRow: true,
+      rowIds: ['a1'],
+      columns: 200,
+      isHidden: false,
+    }
+    const found = new Set<string>()
+
+    // Each place that draws an icon, in the shapes the cards' tests give them (cards.test.tsx).
+    for (const target of [
+      STATUS(200),
+      prompt('m1', 'hello'),
+      prompt('m2', '/compact'),
+      { ...terminal, component: 'CommandOutput', requestId: 'c1', props: { command: 'review', args: '', text: 'done', isErrored: false } },
+      { ...terminal, component: 'ToolUse', requestId: 't1', props: agentCall },
+      { ...terminal, component: 'AgentRow', requestId: 'a1', props: agentInfo },
+      HINT_ROW('(shift+tab to cycle)', 200),
+    ] as const) {
+      const ui = await $.ui.mount(target)
+      const text = (await ui.findAll({ type: 'Text' })).map(t => t.text).join('')
+      await ui.unmount()
+
+      // An icon and any character of no width joined to it (a variation selector, a mark) are one entry.
+      for (const [icon] of text.matchAll(/[^\p{ASCII}](?:\p{M}|\p{Cf})*/gu)) {
+        if (!NO_ICON.has(icon)) {
+          found.add(icon)
+        }
+      }
+    }
+
+    // A tool row's icon is its row's first Text, with the cells after it: read whole, as the question's is ASCII.
+    for (const tool of TOOLS) {
+      const props = { tool_use_id: tool, tool, input: {}, isRunning: false, isErrored: false, isInterrupted: false }
+      const ui = await $.ui.mount({ ...terminal, component: 'ToolUse', requestId: tool, props })
+      found.add((await ui.findAll({ type: 'Text' }))[0]?.text.trimEnd() ?? '')
+      await ui.unmount()
+    }
+
+    expect([...found].sort()).toEqual([...icons].sort())
+    for (const icon of found) {
+      expect([icon, [...icon].length, COUNTED.test(icon), /\p{Emoji}/u.test(icon)]).toEqual([icon, 1, true, false])
+    }
+    expect([...found].filter(icon => TWO_CELLS.test(icon)).sort()).toEqual([...twoCells])
+  })
+}
 
 test('with no Nerd Font under NO_COLOR the Symbol icons are drawn with no colour', async ($, on) => {
   engine(on, { env: { BETTER_TUI_NERD_FONT: '0', NO_COLOR: '1' } })
@@ -285,20 +423,43 @@ test('with no Nerd Font a GitLab repo takes the one repo icon, ⚷ in the text c
   await start($)
 
   const { line, spans } = await drawn($, 200)
-  expect(line.startsWith('⚷ grp/proj │ ⑂ main │ ')).toBe(true)
+  expect(line.startsWith('⚷ grp/proj │ ☍ main │ ')).toBe(true)
   expect(spanOf(spans, '⚷ ')?.color).toBe(INK.text)
   expect(spanOf(spans, 'grp/proj')?.color).toBe(INK.gitlab)
 })
 
 // Linux's standard font (DejaVu Sans Mono) has no ⚷ (U+26B7); Windows Terminal draws it from Segoe UI Symbol, under WSL
-// too (the Fable agent's DirectWrite probe of 2026-12-19, Cascadia Mono and Consolas alike), and ⑂ (U+2442) with it
-// (the scout's notes of 2026-12-19, icons-without-nerd-font, its branch row). With no icon at all both read as word
-// labels, the bar's separator between them (#466).
+// too (the Fable agent's DirectWrite probe of 2026-12-19, Cascadia Mono and Consolas alike), and the owner picked ☍
+// (U+260D) from pictures taken there (Doofess/better-tui#28). On Linux both read as word labels, the bar's separator
+// between them (#466), and two cells follow each arrow and each symbol (Doofess/better-tui#35), so none its terminal
+// takes from a wider font touches the word after it.
+test('with no Nerd Font on Linux the bar keeps `Repo →` and `Branch →`, two cells after each arrow and each symbol', async ($, on) => {
+  const time = engine(on, { env: { BETTER_TUI_NERD_FONT: '0' }, platform: () => 'linux' })
+  await opened($, time)
+
+  expect((await drawn($, 200)).line).toBe(
+    'Repo →  Doofess/claude-setup │ Branch →  main │ ✻  Opus ↯  high │ ≡  ████████ 42%  112k/267k │ ◷  5H ████████ 23%  → 2h10m │ ▦  7D ████████ 41%  → 3d4h │ $ 1.23 │ ◴  1h33m',
+  )
+})
+
+// No override (an empty BETTER_TUI_NERD_FONT is none) and no font found. VS Code's terminal on Linux draws Linux's set
+// too (Doofess/better-tui#35).
+for (const [name, env] of [
+  ['a terminal whose font cannot be read', {}],
+  ["VS Code's terminal", { TERM_PROGRAM: 'vscode' }],
+] as const) {
+  test(`with no Nerd Font recognised in ${name} on Linux the bar draws Linux's set`, async ($, on) => {
+    const time = engine(on, { env: { BETTER_TUI_NERD_FONT: '', ...env }, platform: () => 'linux' })
+    await opened($, time)
+
+    expect((await drawn($, 200)).line).toStartWith('Repo →  Doofess/claude-setup │ Branch →  main │ ✻  Opus ↯  high │ ≡  ')
+  })
+}
+
 for (const [platform, place] of [
-  ['linux', 'Repo → Doofess/claude-setup │ Branch → main'],
-  ['wsl', '⚷ Doofess/claude-setup │ ⑂ main'],
-  ['windows', '⚷ Doofess/claude-setup │ ⑂ main'],
-  ['macos', '⚷ Doofess/claude-setup │ ⑂ main'],
+  ['wsl', '⚷ Doofess/claude-setup │ ☍ main'],
+  ['windows', '⚷ Doofess/claude-setup │ ☍ main'],
+  ['macos', '⚷ Doofess/claude-setup │ ☍ main'],
 ] as const) {
   test(`with no Nerd Font on ${platform} the repo and branch read \`${place}\``, async ($, on) => {
     engine(on, { env: { BETTER_TUI_NERD_FONT: '0' }, platform: () => platform })
@@ -308,13 +469,88 @@ for (const [platform, place] of [
   })
 }
 
+/**
+ * The demo figures in VS Code's terminal on Windows with no Nerd Font (Doofess/better-tui#36): ⧗ (U+29D7), ☷ (U+2637)
+ * and ✇ (U+2707) for the symbols that terminal squeezes, and two spaces after each symbol but ☷, which Claude Code
+ * counts as two cells, so one space after it leaves two blank cells there too.
+ */
+const VSCODE_ROW =
+  '⚷  Doofess/claude-setup │ ☍  main │ ✻  Opus ↯  high │ ≡  ████████ 42%  112k/267k │ ⧗  5H ████████ 23%  → 2h10m │ ☷ 7D ████████ 41%  → 3d4h │ $ 1.23 │ ✇  1h33m'
+
+test("in VS Code's terminal on Windows with no Nerd Font the bar draws that terminal's symbols, two cells after each", async ($, on) => {
+  const time = engine(on, { env: IN_VSCODE })
+  await opened($, time)
+
+  const { line, spans } = await drawn($, 200)
+  expect(line).toBe(VSCODE_ROW)
+  // Each stand-in in the colour of the symbol it stands for.
+  expect(['⧗  ', '☷ ', '✇  '].map(icon => spanOf(spans, icon)?.color)).toEqual([INK.meterLow, INK.meterLow, INK.permission])
+})
+
+test("in VS Code's terminal on Windows the bar gives up its pieces in the same order, its wider gaps and ☷'s two cells counted", async ($, on) => {
+  const time = engine(on, { env: IN_VSCODE })
+  await opened($, time)
+
+  // VSCODE_ROW is 158 characters and 159 cells, ☷ being two: at each width the line that fits, whole at exactly its own
+  // cells and a piece fewer at one less: the session time, the cost, both reset times, then the 7-day meter, whose room
+  // the 5-hour reset and the cost take back.
+  const upTo5h = '⚷  Doofess/claude-setup │ ☍  main │ ✻  Opus ↯  high │ ≡  ████████ 42%  112k/267k │ ⧗  5H ████████ 23%'
+  for (const [columns, row] of [
+    [159, VSCODE_ROW],
+    [158, `${upTo5h}  → 2h10m │ ☷ 7D ████████ 41%  → 3d4h │ $ 1.23`],
+    [148, `${upTo5h}  → 2h10m │ ☷ 7D ████████ 41%  → 3d4h │ $ 1.23`],
+    [147, `${upTo5h}  → 2h10m │ ☷ 7D ████████ 41%  → 3d4h`],
+    [139, `${upTo5h}  → 2h10m │ ☷ 7D ████████ 41%  → 3d4h`],
+    [122, `${upTo5h} │ ☷ 7D ████████ 41%`],
+    [121, `${upTo5h}  → 2h10m │ $ 1.23`],
+  ] as const) {
+    expect([columns, (await drawn($, columns)).line]).toEqual([columns, row])
+  }
+})
+
+// The variant goes by the operating system and the terminal's own name together. Under WSL, VS Code's window and its
+// terminal are Windows' own, as Windows Terminal's are.
+for (const [name, platform, env, start5h, endTime] of [
+  ["VS Code's terminal under WSL", 'wsl', IN_VSCODE, '│ ⧗  5H ', '│ ✇  1h33m'],
+  ["VS Code's terminal on a Mac", 'macos', IN_VSCODE, '│ ◷ 5H ', '│ ◴ 1h33m'],
+  ['Windows Terminal', 'windows', { BETTER_TUI_NERD_FONT: '0' }, '│ ◷ 5H ', '│ ◴ 1h33m'],
+  ['WezTerm on Windows', 'windows', { BETTER_TUI_NERD_FONT: '0', TERM_PROGRAM: 'WezTerm' }, '│ ◷ 5H ', '│ ◴ 1h33m'],
+] as const) {
+  test(`in ${name} with no Nerd Font the bar's 5-hour meter reads \`${start5h.slice(2, -1)}\` and its time \`${endTime.slice(2)}\``, async ($, on) => {
+    engine(on, { env, platform: () => platform })
+    await start($)
+
+    const { line } = await drawn($, 200)
+    expect(line).toContain(start5h)
+    expect(line).toEndWith(endTime)
+  })
+}
+
+test("in VS Code's terminal on Linux with no Nerd Font the bar draws Linux's Symbol icons, no stand-in", async ($, on) => {
+  engine(on, { env: IN_VSCODE, platform: () => 'linux' })
+  await start($)
+
+  const { line } = await drawn($, 200)
+  expect(line).toStartWith('Repo →  Doofess/claude-setup │ Branch →  main │ ✻  Opus ')
+  expect(['◷', '▦', '◴', '⧗', '☷', '✇'].filter(icon => line.includes(icon))).toEqual(['◷', '▦', '◴'])
+})
+
+test("with BETTER_TUI_NERD_FONT at 1 VS Code's terminal on Windows draws the Nerd Font icons", async ($, on) => {
+  const time = engine(on, { env: { ...IN_VSCODE, BETTER_TUI_NERD_FONT: '1' } })
+  await opened($, time)
+
+  const { line } = await drawn($, 200)
+  expect(line).toStartWith(ICON.github)
+  expect(plain(line)).toBe(DEMO_ROW)
+})
+
 test('with no icon at all a detached head in a repo reads as a branch does, its short sha after `Branch →`', async ($, on) => {
   // engine.tsx's `copy`, its branch null where HEAD is detached: d.ts 2.1.353 VcsWorkingCopy.branch (24133), "null
   // where it is on none", with `revision` what is checked out.
   engine(on, { env: { BETTER_TUI_NERD_FONT: '0' }, platform: () => 'linux', vcs: () => copy(undefined, null) })
   await start($)
 
-  expect((await drawn($, 200)).line).toStartWith('Repo → Doofess/claude-setup │ Branch → 0123456 │ ✻ Opus')
+  expect((await drawn($, 200)).line).toStartWith('Repo →  Doofess/claude-setup │ Branch →  0123456 │ ✻  Opus')
 })
 
 test('`Repo →` is in the text colour and the repo keeps its own', async ($, on) => {
@@ -323,7 +559,7 @@ test('`Repo →` is in the text colour and the repo keeps its own', async ($, on
 
   expect((await drawn($, 200)).spans.slice(0, 3)).toEqual([
     { text: 'Repo', color: INK.text, bold: false },
-    { text: ' → ', color: INK.text, bold: false },
+    { text: ' →  ', color: INK.text, bold: false },
     { text: 'Doofess/claude-setup', color: INK.permission, bold: false },
   ])
 })
@@ -399,7 +635,7 @@ test('each model family its own colour, as the agent rows draw it', async ($, on
   }
 })
 
-test('the effort has a bolt in its colour, each level its own; the words keep a dot', async ($, on) => {
+test('the effort has a bolt in its colour, each level its own', async ($, on) => {
   let level = 'low'
   engine(on)
   on('turn.step', async function* () {
@@ -553,18 +789,18 @@ const steps = async ($: Raise, effort?: string) => {
 }
 
 // #466 (the owner's decisions of 2026-12-20, reversing #414's word label with any font): the branch falls back as the
-// repo does, its Nerd Font icon (U+E0A0, Powerline's branch, as before 1.2.0), else ⑂, each in the meters' yellow,
+// repo does, its Nerd Font icon (U+E0A0, Powerline's branch, as before 1.2.0), else ☍, each in the meters' yellow,
 // else `Branch →`, the word in the meters' yellow; the arrow and the name in the text colour.
 for (const [name, env, platform, marker] of [
   ['with a Nerd Font', { BETTER_TUI_NERD_FONT: '1' }, 'windows', [{ text: '\u{E0A0} ', color: INK.meterMid, bold: false }]],
-  ['with the Symbol icons', { BETTER_TUI_NERD_FONT: '0' }, 'windows', [{ text: '⑂ ', color: INK.meterMid, bold: false }]],
+  ['with the Symbol icons', { BETTER_TUI_NERD_FONT: '0' }, 'windows', [{ text: '☍ ', color: INK.meterMid, bold: false }]],
   [
     'with no icon at all',
     { BETTER_TUI_NERD_FONT: '0' },
     'linux',
     [
       { text: 'Branch', color: INK.meterMid, bold: false },
-      { text: ' → ', color: INK.text, bold: false },
+      { text: ' →  ', color: INK.text, bold: false },
     ],
   ],
 ] as const) {
@@ -1168,6 +1404,134 @@ test('idle, the bar runs one timer period a minute', async ($, on) => {
   expect(periods).toEqual(Array(10).fill(60_000))
 })
 
+// A new conversation in the same process empties what the bar is drawn from, and no session.start comes to fill it
+// again (Doofess/better-tui#45; `conversations` holds the engine's order and its source).
+for (const source of ['clear', 'resume', 'fork'] as const) {
+  test(`after the session state is emptied, a SessionStart of source ${source} brings the whole bar back at once`, async ($, on) => {
+    const talk = conversations(on)
+    const time = engine(on)
+    await opened($, time)
+    expect(plain((await drawn($, 200)).line)).toBe(DEMO_ROW)
+
+    talk.wipe()
+    expect((await drawn($, 200)).line).toBe('engine ')
+    await talk.begun($, source)
+    // A moment has passed since the start, so each reset is under the hour it began at.
+    expect(plain((await drawn($, 200)).line)).toBe(DEMO_ROW.replace('2h10m', '2h9m').replace('3d4h', '3d3h'))
+  })
+}
+
+test('a new conversation\'s bar whose writes are refused, as the screen is drawn again just then, comes a moment later in full', async ($, on) => {
+  // The engine refuses a state write made while a draw is being dispatched (2.1.346 observed: agent-wiki
+  // shared/notes/claude-code/2026-12-14-mod-statusline-redraw-text-chain-2.1.346.md, section 2): here the first of
+  // each value's is, so the background lands before the bar does.
+  let refused: Set<string> | undefined
+  on('state.set', (_, e, next) => {
+    const { key } = e as { key: string }
+
+    if (refused !== undefined && !refused.has(key)) {
+      refused.add(key)
+      return { deny: 'it was made while ui.render is being dispatched, and drawing is pure' } as never
+    }
+
+    return next(e)
+  })
+  const talk = conversations(on)
+  const time = engine(on)
+  await opened($, time)
+
+  refused = new Set()
+  await talk.next($, 'clear')
+  await time.advance(500)
+  expect(plain((await drawn($, 200)).line)).toContain('Doofess/claude-setup │   main │   Opus   high │')
+})
+
+test("a SessionStart fills nothing where the session's start has yet to, or where the state still stands (a /compact)", async ($, on) => {
+  conversations(on)
+  let asked = 0
+  engine(on, {
+    usage: () => {
+      asked++
+      return usage()
+    },
+  })
+
+  // A process's own first SessionStart, `resume` from `claude --resume`: session.start does the filling.
+  await $.classic.SessionStart({ source: 'startup' })
+  await $.classic.SessionStart({ source: 'resume' })
+  expect(asked).toBe(0)
+  await start($)
+  const once = asked
+  expect(once).toBeGreaterThan(0)
+
+  // It may come after the session's start too; and `/compact` raises one, the state standing (observed: agent-wiki
+  // shared/notes/claude-code/2026-12-24-prompt-cache-lifetime-for-a-mod.md).
+  await $.classic.SessionStart({ source: 'startup' })
+  await $.classic.SessionStart({ source: 'compact' })
+  expect(asked).toBe(once)
+})
+
+for (const source of ['clear', 'resume', 'fork'] as const) {
+  test(`after a swap of source ${source} the bar never shows the context, cost or time of the session left, and keeps the plan windows and the effort a request said`, async ($, on) => {
+    // Every start time the bar is written with.
+    const began: unknown[] = []
+    on('*', (_, e, next) => {
+      if (next.is('state.set', e) && e.key === 'bar') {
+        began.push((e.value as { startedAt?: number }).startedAt)
+      }
+
+      return next(e as never)
+    })
+    const talk = conversations(on)
+    let figures = usage()
+    const time = engine(on, { usage: () => figures })
+    on('turn.step', async function* () {
+      return { turnId: 't', index: 0, answer: '', toolUses: [], stopReason: 'end_turn', usage: null } as never
+    })
+    await opened($, time)
+    await steps($, 'medium')
+    began.length = 0
+
+    // The new conversation's usage: nothing in its context, no plan window or cost reported yet, begun now.
+    await talk.next($, source, () => {
+      figures = usage({ startedAt: NOW, context: { tokens: 0, window: 1_000_000, percent: 0 }, rateLimits: [], cost: undefined })
+    })
+    expect(began).toEqual([NOW])
+    const line = plain((await drawn($, 200)).line)
+    expect(line).toContain('Opus   medium │')
+    expect(line).toContain('████████ 0%  0/267k │   5H ████████ 23%  → 2h9m │   7D ████████ 41%  → 3d3h │')
+    expect(line).toEndWith('  0m')
+    expect(line).not.toContain('$')
+  })
+}
+
+test("a conversation resumed on another model does not take the last one's effort: it shows the one its logo names", async ($, on) => {
+  const talk = conversations(on)
+  let model = 'claude-opus-5-5'
+  const time = engine(on, { model: () => model, label: () => (model === 'claude-opus-5-5' ? 'Opus 5.5' : 'Fable 5.2') })
+  on('turn.step', async function* () {
+    return { turnId: 't', index: 0, answer: '', toolUses: [], stopReason: 'end_turn', usage: null } as never
+  })
+  await opened($, time)
+  await steps($, 'high')
+
+  model = 'claude-fable-5-2'
+  await talk.next($, 'resume')
+  expect(plain((await drawn($, 200)).line)).toContain('  Fable 5.2 │')
+  await welcome($, time, 'Fable 5.2 with medium effort')
+  expect(plain((await drawn($, 200)).line)).toContain('Fable 5.2   medium │')
+})
+
+test('an emptied state with no SessionStart to say so is filled again at the next minute, effort and all', async ($, on) => {
+  const talk = conversations(on)
+  const time = engine(on)
+  await opened($, time)
+
+  talk.wipe()
+  await time.advance(60_000)
+  expect(plain((await drawn($, 200)).line)).toContain('Doofess/claude-setup │   main │   Opus   high │')
+})
+
 test('a long session keeps the bar\'s state one bounded value', { timeoutMs: 60_000 }, async ($, on) => {
   const sizes: number[] = []
   on('*', (_, e, next) => {
@@ -1404,35 +1768,35 @@ const recordWhere = (test: (line: string) => boolean) => {
 /** Cells to the first meter block in `text` after `from`. */
 const blockAt = (text: string, from = 0) => [...text.slice(0, text.indexOf('█', from))].length
 
-// #466 (the owner's decisions of 2026-12-20, reversing #437's joining arrow): with no icons at all (no Nerd Font, and
-// no ⚷ or ⑂, as on Linux's standard font) the repo and the branch each read after their word label, the bar's
-// separator between them in the text colour.
-test('with no icons at all the repo and the branch each have their word label, the separator between them', () => {
-  const { line } = layout(DEMO, BAR_INK, 'words', 200)
+// #466 (the owner's decisions of 2026-12-20, reversing #437's joining arrow): in Linux's set (no Nerd Font, and no ⚷ or
+// ☍ its fonts draw safely) the repo and the branch each read after their word label, the bar's separator between them in
+// the text colour, two cells after each arrow (Doofess/better-tui#35).
+test('in Linux\'s set the repo and the branch each have their word label, the separator between them', () => {
+  const { line } = layout(DEMO, BAR_INK, 'linux', 200)
 
-  expect(textOf(line)).toStartWith('Repo → Doofess/claude-setup │ Branch → main │ ✻ Opus ↯ high │ ')
+  expect(textOf(line)).toStartWith('Repo →  Doofess/claude-setup │ Branch →  main │ ✻  Opus ↯  high │ ')
   expect(line.slice(0, 7)).toEqual([
     { text: 'Repo', colour: INK.text, bold: false },
-    { text: ' → ', colour: INK.text, bold: false },
+    { text: ' →  ', colour: INK.text, bold: false },
     { text: 'Doofess/claude-setup', colour: INK.permission, bold: false },
     { text: ' │ ', colour: INK.text, bold: false },
     { text: 'Branch', colour: INK.meterMid, bold: false },
-    { text: ' → ', colour: INK.text, bold: false },
+    { text: ' →  ', colour: INK.text, bold: false },
     { text: 'main', colour: INK.text, bold: false },
   ])
 })
 
 // The separator only where both pieces are on the bar (a detached commit, through the harness above).
-for (const [name, data, set, place] of [
-  // `textOf` reads the Nerd Font's GitHub and branch icons as spaces.
-  ['with the Nerd Font icons', DEMO, 'nerd', '  Doofess/claude-setup │   main'],
-  ['with the Symbol icons', DEMO, 'symbols', '⚷ Doofess/claude-setup │ ⑂ main'],
-  ['with no repo (no origin remote) and no icons', { ...DEMO, repo: undefined }, 'words', 'Branch → main'],
-  ['with no repo (no origin remote) and the Symbol icons', { ...DEMO, repo: undefined }, 'symbols', '⑂ main'],
-  ['with no branch and the Nerd Font icons', { ...DEMO, branch: undefined }, 'nerd', '  Doofess/claude-setup'],
+for (const [name, data, set, place, model] of [
+  // `textOf` reads the Nerd Font's icons as spaces.
+  ['with the Nerd Font icons', DEMO, 'nerd', '  Doofess/claude-setup │   main', '  Opus'],
+  ['with the Symbol icons', DEMO, 'symbols', '⚷ Doofess/claude-setup │ ☍ main', '✻ Opus'],
+  ['with no repo (no origin remote) in Linux\'s set', { ...DEMO, repo: undefined }, 'linux', 'Branch →  main', '✻  Opus'],
+  ['with no repo (no origin remote) and the Symbol icons', { ...DEMO, repo: undefined }, 'symbols', '☍ main', '✻ Opus'],
+  ['with no branch and the Nerd Font icons', { ...DEMO, branch: undefined }, 'nerd', '  Doofess/claude-setup', '  Opus'],
 ] as const) {
   test(`${name} the place reads \`${place}\`, then the model`, () => {
-    expect(textOf(layout(data, BAR_INK, set, 200).line)).toStartWith(`${place} │ ${set === 'nerd' ? ' ' : '✻'} Opus`)
+    expect(textOf(layout(data, BAR_INK, set, 200).line)).toStartWith(`${place} │ ${model}`)
   })
 }
 
@@ -1452,67 +1816,67 @@ const NARROW: BarData = {
 // #466, the owner's decision 3 ("shorten Branch instead of main"): a word label's word is cut with an ellipsis before
 // the label goes, and the labels go before any name is cut; the repo's own order (owner, then name) stays, the repo
 // still giving up its cells before the branch, its label too.
-test('with no icons at all, narrower, the labels shorten and go first, then the repo, then the branch\'s end', () => {
-  // The model, the effort and the context take 47 cells with their separators; `Repo → ` 7, the repo 20, the separator
-  // 3, `Branch → ` 9 and the branch 32: 118 in all.
-  const rest = ' │ ✻ Opus 5.5 ↯ high │ ≡ ████████ 10%  37k/367k'
+test('in Linux\'s set, narrower, the labels shorten and go first, then the repo, then the branch\'s end', () => {
+  // The model, the effort and the context take 50 cells with their separators; `Repo →  ` 8, the repo 20, the separator
+  // 3, `Branch →  ` 10 and the branch 32: 123 in all.
+  const rest = ' │ ✻  Opus 5.5 ↯  high │ ≡  ████████ 10%  37k/367k'
   const branch = 'worktree-agent-ae6698831d44487a6'
-  const at = (room: number) => textOf(layout(NARROW, BAR_INK, 'words', room).line)
+  const at = (room: number) => textOf(layout(NARROW, BAR_INK, 'linux', room).line)
 
-  expect(at(118)).toBe(`Repo → Doofess/claude-setup │ Branch → ${branch}${rest}`)
+  expect(at(123)).toBe(`Repo →  Doofess/claude-setup │ Branch →  ${branch}${rest}`)
   // The repo's word is cut, then its label goes, the cells it frees left over.
-  expect(at(117)).toBe(`Re… → Doofess/claude-setup │ Branch → ${branch}${rest}`)
-  expect(at(116)).toBe(`R… → Doofess/claude-setup │ Branch → ${branch}${rest}`)
-  expect(at(115)).toBe(`Doofess/claude-setup │ Branch → ${branch}${rest}`)
+  expect(at(122)).toBe(`Re… →  Doofess/claude-setup │ Branch →  ${branch}${rest}`)
+  expect(at(121)).toBe(`R… →  Doofess/claude-setup │ Branch →  ${branch}${rest}`)
+  expect(at(120)).toBe(`Doofess/claude-setup │ Branch →  ${branch}${rest}`)
   // Then the branch's word, then its label.
-  expect(at(110)).toBe(`Doofess/claude-setup │ Bran… → ${branch}${rest}`)
-  expect(at(107)).toBe(`Doofess/claude-setup │ B… → ${branch}${rest}`)
-  expect(at(106)).toBe(`Doofess/claude-setup │ ${branch}${rest}`)
-  expect(at(102)).toBe(`Doofess/claude-setup │ ${branch}${rest}`)
+  expect(at(114)).toBe(`Doofess/claude-setup │ Bran… →  ${branch}${rest}`)
+  expect(at(111)).toBe(`Doofess/claude-setup │ B… →  ${branch}${rest}`)
+  expect(at(110)).toBe(`Doofess/claude-setup │ ${branch}${rest}`)
+  expect(at(105)).toBe(`Doofess/claude-setup │ ${branch}${rest}`)
   // Only then the names: the repo's owner, then its name cut, then the branch's end.
-  expect(at(101)).toBe(`claude-setup │ ${branch}${rest}`)
-  expect(at(93)).toBe(`claude-set… │ ${branch}${rest}`)
-  expect(at(84)).toBe(`c… │ ${branch}${rest}`)
-  expect(at(83)).toBe(`c… │ worktree-agent-ae6698831d44487…${rest}`)
-  expect(at(54)).toBe(`c… │ w…${rest}`)
+  expect(at(104)).toBe(`claude-setup │ ${branch}${rest}`)
+  expect(at(96)).toBe(`claude-set… │ ${branch}${rest}`)
+  expect(at(87)).toBe(`c… │ ${branch}${rest}`)
+  expect(at(86)).toBe(`c… │ worktree-agent-ae6698831d44487…${rest}`)
+  expect(at(57)).toBe(`c… │ w…${rest}`)
 
-  for (let room = 118; room >= 54; room--) {
+  for (let room = 123; room >= 57; room--) {
     const line = at(room)
-    expect([room, [...line].length <= room, /^(?:R[^ ]* → )?[^ ]+ │ (?:B[^ ]* → )?[^ ]+ │ ✻/.test(line)]).toEqual([room, true, true])
+    expect([room, [...line].length <= room, /^(?:R[^ ]* → {2})?[^ ]+ │ (?:B[^ ]* → {2})?[^ ]+ │ ✻ {2}O/.test(line)]).toEqual([room, true, true])
   }
 })
 
 test('below the repo\'s last width the repo goes and the branch, alone, gives up its label before its name', () => {
-  // At 53 cells the repo and the branch at one letter each are a cell too wide: the repo goes, and the branch takes
+  // At 56 cells the repo and the branch at one letter each are a cell too wide: the repo goes, and the branch takes
   // its room, its label gone as it cannot fit beside one letter of the name.
-  expect(textOf(layout(NARROW, BAR_INK, 'words', 53).line)).toBe('workt… │ ✻ Opus 5.5 ↯ high │ ≡ ████████ 10%  37k/367k')
+  expect(textOf(layout(NARROW, BAR_INK, 'linux', 56).line)).toBe('workt… │ ✻  Opus 5.5 ↯  high │ ≡  ████████ 10%  37k/367k')
 })
 
-test('with no repo and no icons, narrower, `Branch` is cut first, then the label goes, and only then the name', () => {
-  // `Branch → main` and the 47 cells of the rest: 60.
-  const rest = ' │ ✻ Opus 5.5 ↯ high │ ≡ ████████ 10%  37k/367k'
-  const at = (room: number) => textOf(layout({ ...NARROW, repo: undefined, branch: 'main' }, BAR_INK, 'words', room).line)
+test('with no repo in Linux\'s set, narrower, `Branch` is cut first, then the label goes, and only then the name', () => {
+  // `Branch →  main` and the 50 cells of the rest: 64.
+  const rest = ' │ ✻  Opus 5.5 ↯  high │ ≡  ████████ 10%  37k/367k'
+  const at = (room: number) => textOf(layout({ ...NARROW, repo: undefined, branch: 'main' }, BAR_INK, 'linux', room).line)
 
-  expect(at(60)).toBe(`Branch → main${rest}`)
-  expect(at(59)).toBe(`Bran… → main${rest}`)
-  expect(at(57)).toBe(`Br… → main${rest}`)
-  expect(at(56)).toBe(`B… → main${rest}`)
-  expect(at(55)).toBe(`main${rest}`)
-  expect(at(51)).toBe(`main${rest}`)
-  expect(at(50)).toBe(`ma…${rest}`)
+  expect(at(64)).toBe(`Branch →  main${rest}`)
+  expect(at(63)).toBe(`Bran… →  main${rest}`)
+  expect(at(61)).toBe(`Br… →  main${rest}`)
+  expect(at(60)).toBe(`B… →  main${rest}`)
+  expect(at(59)).toBe(`main${rest}`)
+  expect(at(54)).toBe(`main${rest}`)
+  expect(at(53)).toBe(`ma…${rest}`)
 })
 
 test('with icons the names alone give up cells: the icons stay, the repo shortens first, then the branch\'s end', () => {
-  // The Symbol icons: ⚷ and ⑂ and a space each, the separator, the repo 20 and the branch 32, and the rest's 47: 106.
+  // The Symbol icons: ⚷ and ☍ and a space each, the separator, the repo 20 and the branch 32, and the rest's 47: 106.
   const rest = ' │ ✻ Opus 5.5 ↯ high │ ≡ ████████ 10%  37k/367k'
   const at = (room: number) => textOf(layout(NARROW, BAR_INK, 'symbols', room).line)
 
-  expect(at(106)).toBe(`⚷ Doofess/claude-setup │ ⑂ worktree-agent-ae6698831d44487a6${rest}`)
-  expect(at(105)).toBe(`⚷ claude-setup │ ⑂ worktree-agent-ae6698831d44487a6${rest}`)
-  expect(at(87)).toBe(`⚷ c… │ ⑂ worktree-agent-ae6698831d44487…${rest}`)
-  expect(at(58)).toBe(`⚷ c… │ ⑂ w…${rest}`)
+  expect(at(106)).toBe(`⚷ Doofess/claude-setup │ ☍ worktree-agent-ae6698831d44487a6${rest}`)
+  expect(at(105)).toBe(`⚷ claude-setup │ ☍ worktree-agent-ae6698831d44487a6${rest}`)
+  expect(at(87)).toBe(`⚷ c… │ ☍ worktree-agent-ae6698831d44487…${rest}`)
+  expect(at(58)).toBe(`⚷ c… │ ☍ w…${rest}`)
   // A cell less, the repo goes and the branch takes its room.
-  expect(at(57)).toBe(`⑂ worktre…${rest}`)
+  expect(at(57)).toBe(`☍ worktre…${rest}`)
 })
 
 test('a dropped meter moves with its reset time, as one bar of its rank; neither is left under a bar or at the margin', () => {

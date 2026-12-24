@@ -72,10 +72,9 @@ decided = "Doofess/claude-setup#334, Doofess/claude-setup#400, Doofess/claude-se
 [feature.better-tui-symbol-icons]
 name = "better-tui Symbol icons"
 status = "shipped"
-spec = "#28"
 area = "mod-dev"
-does = "Draws the status bar's icons as ordinary Unicode symbols that any font shows where no Nerd Font is recognised, with word labels for the repo and the branch on Linux."
-decided = "Doofess/claude-setup#409 (the owner's Q1–Q31 of 2026-12-18 and 2026-12-19, wiki claude-setup/2026-12-18-better-tui-bundled-font.md), Doofess/claude-setup#414, Doofess/claude-setup#437, Doofess/claude-setup#466"
+does = "Draws the icons of the status bar, the cards, the tool and agent rows and the hint line as ordinary Unicode symbols any font shows where no Nerd Font is recognised, with a variant for Linux and one for the terminal of VS Code, Cursor and Devin Desktop on Windows."
+decided = "Doofess/claude-setup#409 (the owner's Q1–Q31 of 2026-12-18 and 2026-12-19, wiki claude-setup/2026-12-18-better-tui-bundled-font.md), Doofess/claude-setup#414, Doofess/claude-setup#437, Doofess/claude-setup#466, Doofess/better-tui#28"
 
 [feature.better-tui-theme-mismatch-hint]
 name = "better-tui theme mismatch hint"
@@ -166,7 +165,7 @@ name = "Architecture decision records"
 status = "shipped"
 area = "mod-dev"
 does = "docs/adr/ records the mod's main decisions, each with its reasons and the options weighed."
-decided = "Doofess/claude-setup#317, Doofess/claude-setup#334, Doofess/claude-setup#353, Doofess/claude-setup#409, Doofess/claude-setup#480"
+decided = "Doofess/claude-setup#317, Doofess/claude-setup#334, Doofess/claude-setup#353, Doofess/claude-setup#409, Doofess/claude-setup#480, Doofess/better-tui#28"
 
 [feature.docs-agents-config]
 name = "Matt's per-repo setup docs"
@@ -340,10 +339,9 @@ decided = "Doofess/claude-setup#51, Doofess/claude-setup#52, Doofess/claude-setu
 [feature.session-cards-hint-shield]
 name = "Session cards permissions shield"
 status = "shipped"
-spec = "#28"
 area = "mod-dev"
-does = "Puts a dim shield icon after the permission mode's label on the hint line where a Nerd Font is recognised."
-decided = "Doofess/claude-setup#34, Doofess/claude-setup#317, Doofess/claude-setup#321, Doofess/claude-setup#322, Doofess/claude-setup#340"
+does = "Puts a dim shield icon after the permission mode's label on the hint line, with or without a Nerd Font."
+decided = "Doofess/claude-setup#34, Doofess/claude-setup#317, Doofess/claude-setup#321, Doofess/claude-setup#322, Doofess/claude-setup#340, Doofess/better-tui#28"
 
 [feature.session-cards-nerd-font-detection]
 name = "Session cards Nerd Font recognition"
@@ -354,11 +352,11 @@ decided = "Doofess/claude-setup#334, Doofess/claude-setup#340, Doofess/claude-se
 
 [feature.session-cards-no-nerd-font]
 name = "Session cards words without a Nerd Font"
-status = "being removed"
-spec = "#28"
+status = "removed"
 area = "mod-dev"
-does = "Draws the cards and rows in words alone, with no icons, where no Nerd Font is recognised, so they read in any font."
-decided = "Doofess/claude-setup#317, Doofess/claude-setup#322, Doofess/claude-setup#340, Doofess/claude-setup#389, Doofess/claude-setup#414"
+does = "Drew the cards and rows in words alone, with no icons, where no Nerd Font was recognised, so they read in any font, until each took its Symbol icons."
+decided = "Doofess/claude-setup#317, Doofess/claude-setup#322, Doofess/claude-setup#340, Doofess/claude-setup#389, Doofess/claude-setup#414, Doofess/better-tui#28"
+replaced_by = "feature:better-tui-symbol-icons"
 
 [feature.session-cards-pr-badge]
 name = "Session cards PR badge"
@@ -406,10 +404,9 @@ replaced_by = "the mod's own prompt card, which draws no grey bar under Claude C
 [feature.session-cards-tool-rows]
 name = "Session cards tool rows"
 status = "shipped"
-spec = "#28"
 area = "mod-dev"
-does = "Shrinks each tool call to one row with an icon, a verb and a short detail, marked when it failed or was stopped."
-decided = "Doofess/claude-setup#17, Doofess/claude-setup#231, Doofess/claude-setup#317, Doofess/claude-setup#321, Doofess/claude-setup#443"
+does = "Shrinks each tool call to one row with an icon for its kind of tool, whether or not a Nerd Font is recognised, a verb and a short detail, marked when it failed or was stopped."
+decided = "Doofess/claude-setup#17, Doofess/claude-setup#231, Doofess/claude-setup#317, Doofess/claude-setup#321, Doofess/claude-setup#443, Doofess/better-tui#28"
 
 [feature.session-cards-turn-line]
 name = "Session cards turn-end line"
@@ -472,7 +469,7 @@ status = "removed"
 area = "mod-dev"
 does = "Swapped the old statusbar.py line's icons for short words, for a font without the glyphs."
 decided = "Doofess/claude-setup#13, Doofess/claude-setup#317"
-replaced_by = "feature:session-cards-no-nerd-font"
+replaced_by = "feature:better-tui-symbol-icons"
 
 [feature.statusbar-model]
 name = "Status bar model"

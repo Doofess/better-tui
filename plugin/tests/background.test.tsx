@@ -1,7 +1,7 @@
 import { expect, test } from 'claude-code/testing'
 
 import { envBackground, palette, resolveBackground, terminalBackground, terminalSettings, themeBackground, themeFile } from '../hooks/register'
-import { CWD, engine, faked, HINT_ROW, HOME, ID, LOCAL, plain, type Raise, STABLE, STATUS, settings, start, themeHint } from './engine'
+import { CWD, conversations, engine, faked, HINT_ROW, HOME, ID, LOCAL, plain, type Raise, STABLE, STATUS, settings, start, themeHint } from './engine'
 
 test('TERMINAL_BACKGROUND takes #rrggbb or rrggbb in any case; anything else moves on', () => {
   expect(envBackground('#F6F5F3')).toBe('#f6f5f3')
@@ -352,6 +352,66 @@ test("a Terminal scheme change redraws the mod in the new colours with no restar
   await ui.unmount()
 })
 
+// The background belongs to the terminal, not to the conversation: emptied with the rest of the session state, it is in
+// force again with the new conversation (Doofess/better-tui#45).
+for (const [scheme, background] of [
+  ['One Half Dark', '#282c34'],
+  ['One Half Light', '#fafafa'],
+] as const) {
+  for (const source of ['clear', 'resume'] as const) {
+    test(`on ${background}, after a SessionStart of source ${source} the bar, its hint line pieces and the cards keep their colours`, async ($, on) => {
+      const talk = conversations(on)
+      engine(on, { env: { WT_PROFILE_ID: ID, LOCALAPPDATA: LOCAL }, files: { [STABLE]: settings({ colorScheme: scheme }) } })
+      await start($)
+      await talk.begun($, source)
+
+      const ink = palette(background)
+      expect(await separator($)).toBe(ink.text)
+      const hint = await $.ui.mount(HINT_ROW('? for shortcuts', 124))
+      expect((await hint.findAll({ type: 'Text' })).find(t => t.text === ' │ ')?.props.color).toBe(ink.text)
+      await hint.unmount()
+      // A command's output card (d.ts CommandOutput's props, 15488).
+      const card = await $.ui.mount({
+        plugin: 'better-tui',
+        surface: 'terminal',
+        component: 'CommandOutput',
+        requestId: 'c1',
+        props: { command: 'review', args: '', text: 'done', isErrored: false },
+      })
+      expect((await card.findAll({ type: 'Box' })).find(b => b.props.borderColor !== undefined)?.props.borderColor).toBe(ink.permissionMark)
+      await card.unmount()
+    })
+  }
+}
+
+test("a new conversation keeps the background as last found, though Terminal's settings cannot be read when it begins, from before its swap ends", async ($, on) => {
+  const written: unknown[] = []
+  on('*', (_, e, next) => {
+    if (next.is('state.set', e) && e.key === 'background') {
+      written.push(e.value)
+    }
+
+    return next(e as never)
+  })
+  const talk = conversations(on)
+  const files: Record<string, string> = { [STABLE]: settings({ colorScheme: 'Campbell' }) }
+  engine(on, { env: { WT_PROFILE_ID: ID, LOCALAPPDATA: LOCAL }, files })
+  on('classic.FileChanged', () => ({}))
+  await start($)
+  files[STABLE] = settings({ colorScheme: 'Solarized Light' })
+  await $.classic.FileChanged({ file_path: STABLE, event: 'change' })
+
+  delete files[STABLE]
+  written.length = 0
+  // The new conversation's cards may be drawn before `session.load` ends: the background is there by then.
+  let atSwapEnd: unknown[] = []
+  await talk.next($, 'resume', () => {
+    atSwapEnd = [...written]
+  })
+  expect(atSwapEnd).toEqual(['#fdf6e3'])
+  expect(await separator($)).toBe(palette('#fdf6e3').text)
+})
+
 /** What a SessionStart asks the session to watch, in a Terminal window with `env` set too. */
 const watchedWith = async ($: Raise, on: Parameters<typeof engine>[0], env: Record<string, string>) => {
   engine(on, { env: { WT_PROFILE_ID: ID, LOCALAPPDATA: LOCAL, ...env }, files: { [STABLE]: settings({ colorScheme: 'Campbell' }) } })
@@ -359,10 +419,7 @@ const watchedWith = async ($: Raise, on: Parameters<typeof engine>[0], env: Reco
   return (await $.classic.SessionStart({ source: 'startup' })).watchPaths ?? []
 }
 
-/**
- * Whether the status bar draws its Nerd Font icons (a private-use code point). The tests here say "words" for the other
- * set: the bar's Symbol icons since #414, the cards' words.
- */
+/** Whether the status bar draws its Nerd Font icons (a private-use code point) rather than Symbol icons. */
 const drawsIcons = async ($: Raise) => {
   const ui = await $.ui.mount(STATUS(200))
   const line = (await ui.findAll({ type: 'Text' }))[0]?.text ?? ''
@@ -381,7 +438,7 @@ const terminalWindow = (on: Parameters<typeof engine>[0], env: Record<string, st
   return files
 }
 
-test("a Windows Terminal profile in a plain font draws words", async ($, on) => {
+test("a Windows Terminal profile in a plain font draws Symbol icons", async ($, on) => {
   const files = terminalWindow(on)
   // Terminal 1.25's settings name a profile's font as `font: { face }` (this PC's settings.json, profiles.defaults).
   files[STABLE] = settings({ font: { face: 'Cascadia Mono' } })
@@ -398,7 +455,7 @@ const NERD_FONTS = ['JetBrainsMono Nerd Font', 'JetBrainsMono Nerd Font Mono', '
 /** Fonts without the glyphs, Terminal's default among them; a name that only ends in the letters is no Nerd Font. */
 const PLAIN_FONTS = ['Cascadia Mono', 'Consolas', 'Courier New', 'CONF', 'Nerdy Mono', 'NF Sans']
 
-test('a Windows Terminal profile in a Nerd Font draws icons; one in a plain font words', async ($, on) => {
+test('a Windows Terminal profile in a Nerd Font draws Nerd Font icons; one in a plain font Symbol icons', async ($, on) => {
   const files = terminalWindow(on)
 
   for (const [face, icons] of [...NERD_FONTS.map(f => [f, true] as const), ...PLAIN_FONTS.map(f => [f, false] as const)]) {
@@ -411,7 +468,7 @@ test('a Windows Terminal profile in a Nerd Font draws icons; one in a plain font
 test('the cards and the hint line follow the font the bar does', async ($, on) => {
   const files = terminalWindow(on, {}, () => 'acceptEdits')
   // A command's output card (d.ts CommandOutput's props, 15488) and the hint line in a mode with a label (the engine's
-  // live mode, EngineState.mode, 7312), whose shield only a Nerd Font draws.
+  // live mode, EngineState.mode, 7312), with its shield.
   const drawn = async () => {
     const texts: string[] = []
 
@@ -424,21 +481,21 @@ test('the cards and the hint line follow the font the bar does', async ($, on) =
       await ui.unmount()
     }
 
-    return texts.map(t => t !== plain(t))
+    return texts
   }
 
   files[STABLE] = settings({ font: { face: 'JetBrainsMono Nerd Font' } })
   await start($)
-  expect(await drawn()).toEqual([true, true])
+  expect(await drawn()).toEqual(['\u{F120}  /reviewengine', 'engine \u{F0BC5} (shift+tab to cycle)'])
 
   files[STABLE] = settings({ font: { face: 'Consolas' } })
   await start($)
-  expect(await drawn()).toEqual([false, false])
+  expect(await drawn()).toEqual(['⌘  /reviewengine', 'engine ⛊ (shift+tab to cycle)'])
 })
 
 // A hot reload runs `register` again with no session.start (bar.test.tsx's hot-reload tests), so nothing has read the
 // font when the rows draw again. #353: no file is read in a draw.
-test('after a hot reload a card reads no font file while it draws: words, then icons once the font is read after the draw', async ($, on) => {
+test('after a hot reload a card reads no font file while it draws: Symbol icons, then Nerd Font icons once the font is read after the draw', async ($, on) => {
   const calls: string[] = []
   const time = engine(on, {
     env: { BETTER_TUI_NERD_FONT: '', WT_PROFILE_ID: ID, LOCALAPPDATA: LOCAL },
@@ -643,7 +700,7 @@ test("a fragment file in %ProgramData%'s fragment folder is read as one in %LOCA
   expect([await drawsIcons($), await separator($)]).toEqual([true, palette('#300a24').text])
 })
 
-test("a fragment's profile whose fragment file is not found: what the entry and the defaults set, else words and the fallback", async ($, on) => {
+test("a fragment's profile whose fragment file is not found: what the entry and the defaults set, else Symbol icons and the fallback", async ($, on) => {
   // A light theme, so the fallback (#f6f5f3) is told apart from Campbell.
   on('config.list', () => ({ value: [themeRow('light')] as never }))
   const files = terminalWindow(on, { WT_PROFILE_ID: UBUNTU })
@@ -667,7 +724,7 @@ test("a fragment's profile whose fragment file is not found: what the entry and 
 /** Terminal Preview's settings file (terminalSettings' second). */
 const PREVIEW = `${LOCAL}/Packages/Microsoft.WindowsTerminalPreview_8wekyb3d8bbwe/LocalState/settings.json`
 
-test("a font the mod cannot read draws words: an unreadable or missing file, two files that differ, a fragment's profile", async ($, on) => {
+test("a font the mod cannot read draws Symbol icons: an unreadable or missing file, two files that differ, a fragment's profile", async ($, on) => {
   const files = terminalWindow(on)
   const nerd = settings({ font: { face: 'JetBrainsMono Nerd Font' } })
 
@@ -729,7 +786,7 @@ test("the font is read where TERMINAL_BACKGROUND sets the colour, and not where 
 const ROAMING = `${HOME}/AppData/Roaming`
 const VSCODE = `${ROAMING}/Code/User/settings.json`
 
-test("in VS Code's terminal, its terminal font family: a Nerd Font draws icons, a plain one or none words", async ($, on) => {
+test("in VS Code's terminal, its terminal font family: a Nerd Font draws Nerd Font icons, a plain one or none Symbol icons", async ($, on) => {
   // VS Code's terminal sets TERM_PROGRAM to vscode; one opened from a Terminal tab keeps WT_PROFILE_ID, whose profile
   // here is in a plain font, so only VS Code's own setting gives the icons.
   const files = terminalWindow(on, { TERM_PROGRAM: 'vscode', APPDATA: ROAMING })
@@ -754,6 +811,22 @@ test("in VS Code's terminal, its terminal font family: a Nerd Font draws icons, 
 
     await start($)
     expect([name, await drawsIcons($)]).toEqual([name, icons])
+  }
+})
+
+test("in VS Code's terminal on Windows a plain font draws that terminal's Symbol icons, and a Nerd Font the Nerd Font icons", async ($, on) => {
+  // Doofess/better-tui#36, chosen by the font alone: no BETTER_TUI_NERD_FONT is set. The session time ends the bar.
+  const files = terminalWindow(on, { TERM_PROGRAM: 'vscode', APPDATA: ROAMING })
+
+  for (const [face, end] of [
+    ['Consolas', '│ ✇  1h33m'],
+    ['JetBrainsMono Nerd Font', '│ \u{F0150} 1h33m'],
+  ] as const) {
+    files[VSCODE] = JSON.stringify({ 'terminal.integrated.fontFamily': face })
+    await start($)
+    const ui = await $.ui.mount(STATUS(200))
+    expect((await ui.findAll({ type: 'Text' }))[0]?.text).toEndWith(end)
+    await ui.unmount()
   }
 })
 
@@ -800,14 +873,14 @@ const FONT_LISTS = [
 ] as const
 
 for (const [list, icons] of FONT_LISTS) {
-  test(`the font list ${JSON.stringify(list)} draws ${icons ? 'icons' : 'words'} in a Windows Terminal profile`, async ($, on) => {
+  test(`the font list ${JSON.stringify(list)} draws ${icons ? 'Nerd Font icons' : 'Symbol icons'} in a Windows Terminal profile`, async ($, on) => {
     const terminal = terminalWindow(on)
     terminal[STABLE] = settings({ font: { face: list } })
     await start($)
     expect(['Terminal', await drawsIcons($)]).toEqual(['Terminal', icons])
   })
 
-  test(`the font list ${JSON.stringify(list)} draws ${icons ? 'icons' : 'words'} in VS Code's terminal`, async ($, on) => {
+  test(`the font list ${JSON.stringify(list)} draws ${icons ? 'Nerd Font icons' : 'Symbol icons'} in VS Code's terminal`, async ($, on) => {
     const files = terminalWindow(on, { TERM_PROGRAM: 'vscode', APPDATA: ROAMING })
     files[VSCODE] = JSON.stringify({ 'terminal.integrated.fontFamily': list })
     await start($)
@@ -820,7 +893,7 @@ for (const [list, icons] of FONT_LISTS) {
   })
 }
 
-test('a terminal TERM_PROGRAM names but VS Code is not read: words', async ($, on) => {
+test('a terminal TERM_PROGRAM names but VS Code is not read: Symbol icons', async ($, on) => {
   // WezTerm sets TERM_PROGRAM, and a shell started in it from a Terminal tab keeps WT_PROFILE_ID.
   const files = terminalWindow(on, { TERM_PROGRAM: 'WezTerm' })
   files[STABLE] = settings({ font: { face: 'JetBrainsMono Nerd Font' } })
@@ -828,7 +901,7 @@ test('a terminal TERM_PROGRAM names but VS Code is not read: words', async ($, o
   expect(await drawsIcons($)).toBe(false)
 })
 
-// BETTER_TUI_NERD_FONT at 1 draws icons and at 0 words, whatever the font; any other value is no override.
+// BETTER_TUI_NERD_FONT at 1 draws Nerd Font icons and at 0 Symbol icons, whatever the font; any other value is no override.
 for (const [face, value, icons] of [
   ['Consolas', '1', true],
   ['JetBrainsMono Nerd Font', '0', false],
@@ -836,7 +909,7 @@ for (const [face, value, icons] of [
   ['JetBrainsMono Nerd Font', 'no', true],
   ['JetBrainsMono Nerd Font', ' 0', true],
 ] as const) {
-  test(`BETTER_TUI_NERD_FONT=${JSON.stringify(value)} in a profile in ${face} draws ${icons ? 'icons' : 'words'}`, async ($, on) => {
+  test(`BETTER_TUI_NERD_FONT=${JSON.stringify(value)} in a profile in ${face} draws ${icons ? 'Nerd Font icons' : 'Symbol icons'}`, async ($, on) => {
     const files = terminalWindow(on, { BETTER_TUI_NERD_FONT: value })
     files[STABLE] = settings({ font: { face } })
     await start($)

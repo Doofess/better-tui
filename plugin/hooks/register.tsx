@@ -4,14 +4,13 @@ import type { EngineInterface, Register, Timer } from 'claude-code'
 import type { BarData, PromptTimes, TurnRecord } from '../types'
 import {
   barInk,
+  cellsOf,
   compactWindow,
   effortRole,
   familyOf,
   goldLetters,
   modelRole,
-  ROBOT,
   type BarInk,
-  type IconSet,
   layout,
   type Layout,
   MARGIN,
@@ -21,9 +20,11 @@ import {
   remoteRepo,
   settingsFiles,
   type Span,
+  widthOf,
 } from './bar'
 import { envBackground, fragmentFolders, isSettingsText, readBackground, resolveBackground, terminalBackground, terminalSettings, themeBackground, themeFile, themeKind } from './background'
 import { nerdFont, terminalFont, vscodeFont, vscodeSettings } from './font'
+import { type IconSet, iconText, type SymbolSet, type ToolSite } from './icons'
 import { type AgentColour, chipFill, chipOf, conversions, correct, type DiffInk, diffInk, kindOf, PILL_COLOUR, palette, REFERENCE, REFERENCE_COLOURS, tracks, type Palette, type Role } from './colour'
 import { addPlugin, colourOf, type Definitions, definitions, keptColour, lookedUpBefore } from './definitions'
 import { diffTree, patchOf } from './diff'
@@ -39,7 +40,8 @@ export { LIGHT_REFERENCE } from './background'
 
 /**
  * The terminal background the mod draws on (background.ts finds it): every draw reads it, so a new one draws every
- * row again in its colours. REFERENCE, today's dark background, until the session's start finds the terminal's.
+ * row again in its colours. REFERENCE, today's dark background, until the session's start finds the terminal's; a new
+ * conversation in the same process empties it, and `putBack` writes it again.
  */
 const backgroundAtom = atom({ plugin: 'better-tui', key: 'background' } as const, REFERENCE)
 
@@ -128,9 +130,6 @@ const narrowFit = (spare: number, widest: number, nameMax: number, tokenCells: n
 /** One run of an agent row's Text: its words, colours and boldness. */
 type Run = { text: string; color?: string; backgroundColor?: string; bold?: boolean }
 
-/** Cells a run of Text takes, by code point: a Nerd Font icon past U+FFFF (the robot) is two UTF-16 units but one cell. */
-const cellsOf = (runs: readonly Run[]): number => runs.reduce((sum, run) => sum + [...run.text].length, 0)
-
 /** What an agent row is laid out from (`fitAgentRow`). */
 type AgentRowParts = {
   /** The cells the row has, the task list's after its nesting; infinite where the engine gives none. */
@@ -162,7 +161,7 @@ async function fitAgentRow(parts: AgentRowParts): Promise<{ head: Run[]; activit
   const tokenText = parts.time === undefined ? parts.tokens : ` · ${parts.tokens}`
   const whole = `${parts.time ?? ''}${tokenText}`
   // The row's cells but for the activity, its gap and the gap before the figures.
-  const spare = parts.columns - parts.fixed - cellsOf(parts.head) - whole.length
+  const spare = parts.columns - parts.fixed - widthOf(parts.head) - whole.length
   const room = spare - ACTION_GAP - TAIL_GAP
 
   if (room >= 1) {
@@ -187,23 +186,21 @@ type AgentPlace = 'transcript' | 'taskList'
 
 /**
  * The head of an agent row, the transcript's or the task list's by `place` (#356): the state word bold in the
- * permission colour, the agent's name (`agentName`), then the robot and the model in its family's colour (Fable's in
- * the bar's still gold gradient, bold, running or finished, #467) and the bolt and the effort level in the level's (without the
- * font the bolt is a dot in the text colour, #389). In the task list the state word is `Subagent` alone, running or
+ * permission colour, the agent's name (`agentName`), then the model after its icon in its family's colour (Fable's in
+ * the bar's still gold gradient, bold, running or finished, #467) and the effort level after its icon in the level's,
+ * both icons the status bar's own, of the set `icons`. In the task list the state word is `Subagent` alone, running or
  * finished, in the text colour as the arrow after it (#369, #408, the owner's).
  */
-function agentHead(ink: Ink, colour: AgentColour | undefined, row: ReturnType<typeof agentRow>, none: boolean, place: AgentPlace, nameCut = 0): Run[] {
+function agentHead(ink: Ink, colour: AgentColour | undefined, row: ReturnType<typeof agentRow>, icons: IconSet, place: AgentPlace, nameCut = 0): Run[] {
   const modelRole = (row.model === undefined ? undefined : modelColour(row.model)) ?? 'text'
   const effortRole = (row.effort === undefined ? undefined : effortColour(row.effort)) ?? 'text'
-  // Fable's name in the bar's gold gradient, its robot in the first letter's colour, the bar's word colour (#467);
-  // every other model's name in its family's colour, its robot in that colour's mark.
+  // Fable's name in the bar's gold gradient, its icon in the first letter's colour, the bar's word colour (#467);
+  // every other model's name in its family's colour, its icon in that colour's mark.
   const gold = row.model !== undefined && familyOf(row.model) === 'fable' ? goldLetters(row.model) : undefined
   const model: Run[] =
     row.model === undefined ? [] : gold === undefined ? [{ text: row.model, color: ink[modelRole], bold: false }] : gold.map(letter => ({ text: letter.text, color: ink[letter.color], bold: true }))
-  const robot = gold === undefined ? ink[markOf(modelRole)] : ink[gold[0]?.color ?? modelRole]
-  // The bolt between model and effort takes the level's colour; without the font it is the bar's dot, in the text
-  // colour as the bar's (#389, the owner's).
-  const bolt: Run = none ? { text: ' · ', color: ink.text } : { text: ' \u{F0E7} ', color: ink[markOf(effortRole)] }
+  const modelIcon: Run = { text: iconText(icons, 'model'), color: gold === undefined ? ink[markOf(modelRole)] : ink[gold[0]?.color ?? modelRole] }
+  const effortIcon: Run = { text: ` ${iconText(icons, 'effort')}`, color: ink[markOf(effortRole)] }
 
   return [
     place === 'taskList' ? { text: 'Subagent', color: ink.text, bold: true } : { text: row.verb, color: ink.permission, bold: true },
@@ -212,12 +209,12 @@ function agentHead(ink: Ink, colour: AgentColour | undefined, row: ReturnType<ty
       ? []
       : [
           { text: ' · ', color: ink.text },
-          ...(none ? [] : [{ text: `${ROBOT} `, color: robot }]),
+          modelIcon,
           ...model,
         ]),
     ...(row.effort === undefined
       ? []
-      : [bolt, ...effortLetters(row.effort).map(run => ({ text: run.text, color: ink[run.color], bold: run.bold }))]),
+      : [effortIcon, ...effortLetters(row.effort).map(run => ({ text: run.text, color: ink[run.color], bold: run.bold }))]),
   ]
 }
 
@@ -262,7 +259,7 @@ export function clock(ms: number): string {
   return `${two(at.getHours())}:${two(at.getMinutes())}`
 }
 
-type Described = { icon: string; verb: [string, string]; detail: string }
+type Described = { site: ToolSite; verb: [string, string]; detail: string }
 type RowState = 'running' | 'done' | 'failed' | 'stopped'
 
 const asString = (value: unknown): string => (typeof value === 'string' ? value : '')
@@ -313,7 +310,7 @@ export function capMap(map: Map<string, unknown> | Set<string>, cap: number, liv
   return dropped
 }
 
-/** An icon, a verb pair (present, past) and a detail for one tool call, in plain words. */
+/** The place in the icon set (icons.ts), a verb pair (present, past) and a detail for one tool call, in plain words. */
 export function describeTool(tool: string, input: unknown, cwd: string): Described {
   const path = (value: unknown) => relative(asString(value), cwd)
 
@@ -322,71 +319,66 @@ export function describeTool(tool: string, input: unknown, cwd: string): Describ
     case 'PowerShell': {
       const description = firstLine(asString(field(input, 'description')))
 
-      return { icon: '\u{F120}', verb: ['Running', 'Ran'], detail: description !== '' ? description : firstLine(asString(field(input, 'command'))) }
+      return { site: 'shell', verb: ['Running', 'Ran'], detail: description !== '' ? description : firstLine(asString(field(input, 'command'))) }
     }
     case 'Edit':
     case 'MultiEdit':
-      return { icon: '\u{F040}', verb: ['Editing', 'Edited'], detail: path(field(input, 'file_path')) }
+      return { site: 'edit', verb: ['Editing', 'Edited'], detail: path(field(input, 'file_path')) }
     case 'Write':
-      return { icon: '\u{F15C}', verb: ['Writing', 'Wrote'], detail: path(field(input, 'file_path')) }
+      return { site: 'write', verb: ['Writing', 'Wrote'], detail: path(field(input, 'file_path')) }
     case 'NotebookEdit':
-      return { icon: '\u{F15C}', verb: ['Editing', 'Edited'], detail: path(field(input, 'notebook_path')) }
+      return { site: 'edit', verb: ['Editing', 'Edited'], detail: path(field(input, 'notebook_path')) }
     case 'Read':
-      return { icon: '\u{F0F6}', verb: ['Reading', 'Read'], detail: path(field(input, 'file_path')) }
+      return { site: 'read', verb: ['Reading', 'Read'], detail: path(field(input, 'file_path')) }
     case 'Glob':
     case 'Grep': {
       const where = path(field(input, 'path'))
 
-      return { icon: '\u{F002}', verb: ['Searching', 'Searched'], detail: `${asString(field(input, 'pattern'))}${where === '' ? '' : ` in ${where}`}` }
+      return { site: 'search', verb: ['Searching', 'Searched'], detail: `${asString(field(input, 'pattern'))}${where === '' ? '' : ` in ${where}`}` }
     }
     case 'Skill':
-      return { icon: '\u{F0E7}', verb: ['Using skill', 'Used skill'], detail: asString(field(input, 'skill')) }
+      return { site: 'skill', verb: ['Using skill', 'Used skill'], detail: asString(field(input, 'skill')) }
     case 'AskUserQuestion': {
       const questions = field(input, 'questions')
 
-      return { icon: '\u{F059}', verb: ['Asking you', 'Asked you'], detail: Array.isArray(questions) ? asString(field(questions[0], 'question')) : '' }
+      return { site: 'question', verb: ['Asking you', 'Asked you'], detail: Array.isArray(questions) ? asString(field(questions[0], 'question')) : '' }
     }
     case 'WebFetch':
-      return { icon: '\u{F0AC}', verb: ['Fetching', 'Fetched'], detail: asString(field(input, 'url')) }
+      return { site: 'webFetch', verb: ['Fetching', 'Fetched'], detail: asString(field(input, 'url')) }
     case 'WebSearch':
-      return { icon: '\u{F0AC}', verb: ['Searching', 'Searched'], detail: asString(field(input, 'query')) }
+      return { site: 'webSearch', verb: ['Searching', 'Searched'], detail: asString(field(input, 'query')) }
   }
 
   if (tool.startsWith('mcp__')) {
     const split = tool.indexOf('__', 5)
     const detail = split < 0 ? tool.slice(5) : `${tool.slice(5, split)} ${tool.slice(split + 2)}`
 
-    return { icon: '\u{F1E6}', verb: ['Calling', 'Called'], detail }
+    return { site: 'mcp', verb: ['Calling', 'Called'], detail }
   }
 
   const values = typeof input === 'object' && input !== null ? Object.values(input) : []
   const first = values.find((value): value is string => typeof value === 'string' && value !== '' && value.length < 60)
 
-  return { icon: '\u{F111}', verb: ['Using', 'Used'], detail: first === undefined ? tool : `${tool} ${first}` }
+  return { site: 'tool', verb: ['Using', 'Used'], detail: first === undefined ? tool : `${tool} ${first}` }
 }
 
 const MARK = { running: '', done: '', failed: ' ✗', stopped: ' (stopped)' } as const
 
-/** The row as plain text: `<icon> <Verb> <detail>` plus the mark, cut to `width`. */
-export function rowText(d: Described, state: RowState, width: number): string {
+/** The row as plain text: `<icon> <Verb> <detail>` plus the mark, cut to `width`, its icon `icons`'s. */
+export function rowText(icons: IconSet, d: Described, state: RowState, width: number): string {
   const verb = state === 'running' ? d.verb[0] : d.verb[1]
 
-  return cut(`${d.icon} ${verb} ${d.detail}${MARK[state]}`, width)
+  return cut(`${iconText(icons, d.site)}${verb} ${d.detail}${MARK[state]}`, width)
 }
 
 // Every colour the mod draws is a role of the colour module's palette (./colour.ts), worked out from the terminal
 // background; the roles are named after the theme keys whose dark colours they keep on REFERENCE. A model's and an
 // effort level's come from the one map the status bar draws them by (./bar.ts).
 
-/**
- * A Nerd Font icon and the gap after it, or nothing where the font lacks the glyphs (noGlyphsIn): on
- * the cards each icon stands before words that say the same, so the words alone are the row (#317, user story 33).
- */
-const icon = (none: boolean | undefined, glyph: string, gap = ' ') => (none ? '' : `${glyph}${gap}`)
-// An agent row's max: yellow and green in turn, after the bolt's red, or in words after the dot in the text colour
-// (#389). The row draws every effort colour apart from every model's but Fable's (palette.test.tsx), so its rainbow
-// leaves out the bar's orange (Opus's). Fable's name is the bar's gold gradient (#467), the owner's gold kept, whose
-// second stop, #ffc400, is all but medium's `warning`, #ffc107, as on the bar.
+// An agent row's max: yellow and green in turn, after its icon's red. The row draws every effort colour apart from
+// every model's but Fable's (palette.test.tsx), so its rainbow leaves out the bar's orange (Opus's). Fable's name is
+// the bar's gold gradient (#467), the owner's gold kept, whose second stop, #ffc400, is all but medium's `warning`,
+// #ffc107, as on the bar.
 const RAINBOW: Role[] = ['warning', 'success']
 
 /** The palette role for a model name or id, undefined when unknown. */
@@ -716,11 +708,11 @@ async function drawnHead(
   defs: Definitions,
   pending: Set<string>,
   row: ReturnType<typeof agentRow>,
-  none: boolean,
+  icons: IconSet,
   place: AgentPlace,
   nameCut = 0,
 ): Promise<Run[]> {
-  return agentHead(ink, await drawnColour($, defs, pending, row.type), row, none, place, nameCut)
+  return agentHead(ink, await drawnColour($, defs, pending, row.type), row, icons, place, nameCut)
 }
 
 /** The ids of the background shells that run now: the turn-end lines read it, so they redraw as one starts or ends. */
@@ -744,18 +736,8 @@ const themeHintAtom = atom({ plugin: 'better-tui', key: 'themeHint' } as const, 
 /** How long the theme mismatch hint shows: it shows as the session starts, maybe before anyone looks. */
 const HINT_MS = 15_000
 
-/**
- * The bar's layout at a footer width, drawn in colour or not, in an icon set: the Nerd Font icons, the Symbol icons, or
- * those with `Repo →` and `Branch →` for the repo's ⚷ and the branch's ⑂ (#466).
- */
+/** The bar's layout at a footer width, drawn in colour or not, in an icon set (icons.ts). */
 type LayoutAt = (columns: number, colourless: boolean, set: IconSet) => Layout
-
-/**
- * The icon set a bar draw takes, from whether the font lacks the Nerd Font glyphs (`none`) and whether it draws ⚷
- * and ⑂ (`repoSymbol`): the Nerd Font icons where it has them, else the Symbol icons, with word labels where it lacks
- * those two.
- */
-const iconSet = (none: boolean, repoSymbol: boolean): IconSet => (!none ? 'nerd' : repoSymbol ? 'symbols' : 'words')
 
 /**
  * The bar laid out from the figures and the background, the one layout the status line and the hint line both draw:
@@ -833,13 +815,6 @@ const HINT_X = 2
 const MODE_LABEL = 27
 
 /**
- * The permissions shield (md-shield_key_outline) that starts the hint behind a mode label. The engine draws the
- * label's ` · ` itself, outside this hook, so the shield follows the dot: `⏵⏵ bypass permissions on · <shield> (…)`.
- * The mode is not on the event, so it is dim like the hint rather than in the mode's colour.
- */
-const SHIELD = '\u{F0BC5}'
-
-/**
  * The hints the engine draws as plain text, which the hook may rewrite. Any other hint may hold live pills (`1 shell`,
  * monitors, agents) that the user clicks to see what runs; a rewritten hint or a tree of the hook's own turns them
  * into dead text, so beside those the engine keeps its line and the pieces go in its dim `tail`.
@@ -907,9 +882,6 @@ export function hintPieces(hint: string): HintPiece[] {
 
   return pieces
 }
-
-// By code point: a Nerd Font icon past U+FFFF (the clock, the robot) is two UTF-16 units but one cell.
-const widthOf = (piece: Span[]): number => piece.reduce((sum, span) => sum + [...span.text].length, 0)
 
 /**
  * The bar between pieces placeRow joins, and in the hint line's tail. It has no colour of its own: a draw gives it the
@@ -1051,48 +1023,62 @@ async function noGlyphsBySetting($: EngineInterface): Promise<boolean | undefine
 }
 
 /**
- * Whether the font lacks the Nerd Font glyphs, and whether it draws the repo's and the branch's Symbol icons ⚷ and ⑂
- * (`repoSymbol`), as last found; each undefined until found.
+ * Whether the font lacks the Nerd Font icons, and the set of Symbol icons the environment draws where it does
+ * (`symbols`), as last found; each undefined until found.
  */
-type Glyphs = { none?: boolean; repoSymbol?: boolean }
+type Glyphs = { none?: boolean; symbols?: SymbolSet }
 
 /**
- * Whether the terminal's fonts draw ⚷ (U+26B7), the repo's Symbol icon (#414), and with it ⑂ (U+2442), the branch's
- * (#466): not on Linux, whose standard font (DejaVu Sans Mono) has no ⚷, the bar drawing `Repo →` and `Branch →`
- * there; Windows Terminal draws both from Segoe UI Symbol, under WSL too (the Fable agent's DirectWrite probe of
- * 2026-12-19, and the scout's notes of that day, icons-without-nerd-font, for ⑂). The platform is the engine's (d.ts
- * SessionInfo.platform, 2.1.352); where it cannot be read, ⚷ and ⑂.
+ * The set of Symbol icons the environment draws, the one place it is chosen, by the operating system and the terminal:
+ * - Linux's own on Linux, whatever the terminal, VS Code's too (Doofess/better-tui#35);
+ * - the variant for VS Code's terminal in one on Windows, which squeezes some of the base set's symbols
+ *   (Doofess/better-tui#36), and under WSL, whose VS Code window is Windows' own (the owner's Q100);
+ * - elsewhere the base set: on a Mac, and in Windows Terminal, under WSL too, which draws ⚷ and ☍ from its own fonts
+ *   (the Fable agent's DirectWrite probe of 2026-12-19 for ⚷; the owner's pictures of 2026-12-23, Doofess/better-tui#28,
+ *   for ☍).
+ * The platform is the engine's (d.ts SessionInfo.platform, 2.1.352); where it cannot be read, the base set.
  */
-async function repoSymbolIn($: EngineInterface): Promise<boolean> {
-  const info = await $.session.info().catch(() => undefined)
-  return info?.platform !== 'linux'
+async function symbolsIn($: EngineInterface): Promise<SymbolSet> {
+  const platform = (await $.session.info().catch(() => undefined))?.platform
+
+  if (platform === 'linux') {
+    return 'linux'
+  }
+
+  return (platform === 'windows' || platform === 'wsl') && (await inVscode($)) ? 'vscodeWindows' : 'symbols'
 }
 
 /**
- * Whether a bar draw has ⚷ and ⑂: as the session's start found it. After a hot reload, until found, the word labels,
- * which any font draws; it is found after the draw, as the font is (drawnGlyphs), and the bar drawn again.
+ * The one icon set every draw takes its icons from (icons.ts): the Nerd Font icons where the font has them
+ * (`drawnGlyphs`), else the environment's Symbol icons, as the session's start found them. After a hot reload, until
+ * they are found, the set with word labels, which any font draws; they are found after the draw, as the font is, and
+ * the rows drawn again.
  */
-async function drawnRepoSymbol($: EngineInterface, glyphs: Glyphs, pending: Set<string>): Promise<boolean> {
-  if (glyphs.repoSymbol !== undefined) {
-    return glyphs.repoSymbol
+async function drawnIcons($: EngineInterface, glyphs: Glyphs, pending: Set<string>): Promise<IconSet> {
+  if (!(await drawnGlyphs($, glyphs, pending))) {
+    return 'nerd'
+  }
+
+  if (glyphs.symbols !== undefined) {
+    return glyphs.symbols
   }
 
   await read($, fontFound)
-  afterDraw($, pending, 'repoSymbol', async () => {
-    glyphs.repoSymbol ??= await repoSymbolIn($)
+  afterDraw($, pending, 'symbols', async () => {
+    glyphs.symbols ??= await symbolsIn($)
     await update($, fontFound, n => n + 1)
   })
 
-  return false
+  return 'words'
 }
 
-/** Bumped when the font is found after a draw that drew words for want of it (after a hot reload): those rows redraw. */
+/** Bumped when the font or the Symbol icons are found after a draw that wanted them (after a hot reload): those rows redraw. */
 const fontFound = atom({ plugin: 'better-tui', key: 'fontFound' } as const, 0)
 
 /**
  * Whether a draw goes without the glyphs: as the session's start found it, or BETTER_TUI_NERD_FONT says. Where neither
- * has (after a hot reload, which raises no session.start), words, as a draw reads no file (#353): the font is found
- * after the draw (`afterDraw`), and the rows that drew words are drawn again with it.
+ * has (after a hot reload, which raises no session.start), without them, as a draw reads no file (#353): the font is
+ * found after the draw (`afterDraw`), and the rows are drawn again with it.
  */
 async function drawnGlyphs($: EngineInterface, glyphs: Glyphs, pending: Set<string>): Promise<boolean> {
   glyphs.none ??= await noGlyphsBySetting($)
@@ -1113,12 +1099,12 @@ async function findGlyphs($: EngineInterface, glyphs: Glyphs): Promise<void> {
 }
 
 /**
- * The terminal's font setting: in VS Code's terminal (TERM_PROGRAM vscode), its terminal font family; in a Windows
+ * The terminal's font setting: in VS Code's terminal (`inVscode`), its terminal font family; in a Windows
  * Terminal window, the face its files (`terminal`, as read already, else read now) give WT_PROFILE_ID's profile
  * (font.ts's terminalFont). Undefined where it cannot be read.
  */
 async function fontIn($: EngineInterface, terminal?: TerminalFiles): Promise<string | undefined> {
-  if ((await envOf($.env.get('TERM_PROGRAM'))) === 'vscode') {
+  if (await inVscode($)) {
     const appData = (await envOf($.env.get('APPDATA'))) ?? ''
     const text = appData === '' ? undefined : await $.fs.read(vscodeSettings(appData)).catch(() => undefined)
     return text === undefined ? undefined : vscodeFont(text)
@@ -1141,10 +1127,37 @@ async function inkOf($: EngineInterface, colouring: Colouring): Promise<Ink> {
 /**
  * What a gather does not ask the engine for each time: the settings files as last read (at the session's start and
  * each minute), the model whose display name was last asked for, whether anything draws the session, the minute, the
- * last gather asked for (`queue`), which the next waits for, and the live welcome logo's model line last heard (`logo`,
- * `heardWelcome`).
+ * last gather asked for (`queue`), which the next waits for, the live welcome logo's model line last heard (`logo`,
+ * `heardWelcome`), whether the engine is swapping the conversation (`swapping`, inside `session.load`), and the bar,
+ * the terminal background and the status line's width as last found (`bar`, `background`, `footer`): the module's own
+ * copies, which outlive the session state where a new conversation in the same process empties it (`carried`,
+ * `putBack`).
  */
-type Sources = { settings?: unknown[]; labelled?: { id: string; label: string }; interactive?: boolean; minute: Ticker; queue?: Promise<void>; logo?: string }
+type Sources = {
+  settings?: unknown[]
+  labelled?: { id: string; label: string }
+  interactive?: boolean
+  minute: Ticker
+  queue?: Promise<void>
+  logo?: string
+  swapping?: boolean
+  bar?: BarData
+  background?: string
+  footer?: { columns: number; aside: boolean }
+}
+
+/**
+ * What the bar keeps from `last`, its last figures, where a new conversation emptied the session state (`/clear`): what
+ * no engine call answers and is not the old conversation's. That is the plan windows' last report, the account's, and
+ * the effort, the session's; for another model's conversation (a resume) not the effort, which was said for the last.
+ */
+function carried(last: BarData | undefined, model: string): Partial<BarData> | undefined {
+  if (last === undefined || last.model?.id === model) {
+    return last
+  }
+
+  return { plans: last.plans }
+}
 
 /** Reads the settings files again: user, project, local and managed, lowest precedence first (an unreadable one: none). */
 async function readSettings($: EngineInterface, sources: Sources): Promise<void> {
@@ -1165,6 +1178,9 @@ async function readSettings($: EngineInterface, sources: Sources): Promise<void>
 
 /** An env value, or undefined where it is unset or the read is refused. */
 const envOf = (value: Promise<string | undefined>) => value.catch(() => undefined)
+
+/** Whether the terminal names itself as VS Code's (TERM_PROGRAM vscode), as Cursor's and Devin Desktop's do too. */
+const inVscode = async ($: EngineInterface): Promise<boolean> => (await envOf($.env.get('TERM_PROGRAM'))) === 'vscode'
 
 /** A path as the engine or the mod may spell it, for comparing: forward slashes, one case (Windows' paths are not cased). */
 const samePath = (a: string, b: string) => a.replace(/\\/g, '/').toLowerCase() === b.replace(/\\/g, '/').toLowerCase()
@@ -1308,7 +1324,7 @@ const endHint = ($: EngineInterface, until: number): Promise<void> =>
   })
 
 /** Draws the mod on `background`: its colours built first, so the draws the change sets off only read them. */
-async function useBackground($: EngineInterface, background: string | undefined): Promise<void> {
+async function useBackground($: EngineInterface, sources: Sources, background: string | undefined): Promise<void> {
   if (background === undefined) {
     return
   }
@@ -1319,6 +1335,47 @@ async function useBackground($: EngineInterface, background: string | undefined)
   if (value !== background) {
     await update($, backgroundAtom, () => background)
   }
+
+  // Last, so a state with no background while the module holds one is an emptied one, never one being filled.
+  sources.background = background
+}
+
+/**
+ * Whether a new conversation emptied the session state (`/clear` among them): it holds no background, though the
+ * module has written one. The background tells, as the session's start always writes it and little else does.
+ */
+async function isEmptied($: EngineInterface, sources: Sources): Promise<boolean> {
+  return sources.background !== undefined && (await $.state.get({ plugin: 'better-tui', key: 'background' })).value === undefined
+}
+
+/**
+ * Puts back what is the terminal's where a new conversation emptied the session state, from the module's own copies:
+ * what the status line's draw saw, unless one has drawn since, then the background, last, as its lack is what tells.
+ * A state that still stands (a `/compact`) is left, and so is one the session's start has yet to fill.
+ */
+async function putBack($: EngineInterface, sources: Sources): Promise<void> {
+  if (!(await isEmptied($, sources))) {
+    return
+  }
+
+  const { footer } = sources
+
+  if (footer !== undefined) {
+    await update($, footerAtom, now => now ?? footer)
+  }
+
+  await useBackground($, sources, sources.background)
+}
+
+/**
+ * Gathers the bar of a new conversation in the same process. The settings files are read again, as a resumed one may
+ * be another project's. The screen is drawn again as the conversation changes, and a write refused then is tried again
+ * (`written`).
+ */
+const regather = ($: EngineInterface, sources: Sources): Promise<void> => {
+  sources.settings = undefined
+
+  return written($, () => gather($, sources))
 }
 
 /**
@@ -1350,9 +1407,14 @@ async function gatherNow($: EngineInterface, sources: Sources, effort?: string |
     })
   }
 
-  const { value: before } = await $.state.get({ plugin: 'better-tui', key: 'bar' })
+  // Before the bar, so an emptied state's bar is not drawn first in the reference background's colours. Every gather
+  // does it, so the state is whole again by the next minute's whatever event said, or did not say, that it was emptied.
+  await putBack($, sources)
+
+  const { value: shown } = await $.state.get({ plugin: 'better-tui', key: 'bar' })
   const figures = await $.session.usage().catch(() => undefined)
   const id = await $.session.model().catch(() => '')
+  const before = shown ?? carried(sources.bar, id)
 
   if (sources.labelled?.id !== id) {
     const named = await $.session.usage({ breakdown: 'summary' }).catch(() => undefined)
@@ -1403,7 +1465,10 @@ async function gatherNow($: EngineInterface, sources: Sources, effort?: string |
     now: await $.clock.now(),
   }
 
-  if (JSON.stringify(data) !== JSON.stringify(before)) {
+  sources.bar = data
+
+  // Against what the state holds, not `before`: an emptied state is written even where the figures are the last ones.
+  if (JSON.stringify(data) !== JSON.stringify(shown)) {
     await update($, barAtom, () => data)
   }
 }
@@ -1494,7 +1559,11 @@ export const register: Register = on => {
 
   // The session's slash command names, asked for at most once a turn: the first row that needs them asks, and they
   // go stale at the main loop's turn end (or a session start), as commands come and go between turns (a skill
-  // written, a plugin turned off; /clear, /resume and /branch raise no session.start).
+  // written, a plugin turned off). /clear, /resume and /branch raise no session.start, and empty every value the mod
+  // keeps in $.state, while this module, its hooks and its timers go on; they raise session.load around a
+  // classic.SessionStart of source `clear`, `resume` or `fork`, which fill the state again (2.1.358, observed:
+  // agent-wiki shared/notes/claude-code/2026-12-24-clear-wipes-mod-state.md and 2026-12-24-resume-branch-mod-state.md).
+  // /compact empties nothing.
   let commandNames = new Set<string>()
   let commandsFresh = false
 
@@ -1511,9 +1580,9 @@ export const register: Register = on => {
     // from which every colour the mod draws comes.
     const terminal = await readTerminal($)
     glyphs.none = await noGlyphsIn($, terminal)
-    glyphs.repoSymbol = await repoSymbolIn($)
+    glyphs.symbols = await symbolsIn($)
     const found = await findBackground($, defs.roots, undefined, terminal)
-    await useBackground($, found?.background)
+    await useBackground($, sources, found?.background)
     themed.background = undefined
     themed.read = undefined
     await themeFor($, themed, found)
@@ -1530,8 +1599,18 @@ export const register: Register = on => {
   // The session watches Windows Terminal's settings files that are there, where the background comes from them: a
   // SessionStart's `watchPaths`, after which each change raises FileChanged (2.1.346, observed for a file outside the
   // folder: agent-wiki shared/notes/claude-code/2026-12-13-mod-bg-colour-sources-2.1.346.md, section 2).
+  //
+  // A new conversation has emptied the state by now (above), seen only after `next`: a read before it can still show the
+  // old values (2026-12-24-resume-branch-mod-state.md, "Inside a classic.SessionStart hook"). What is the terminal's is
+  // put back at once, for the conversation's cards. The usage is still that of the conversation just left (there
+  // too), so the bar waits for `session.load`'s end; a SessionStart outside one fills it here.
   on('classic.SessionStart', async ($, e, next) => {
     const result = await next(e)
+
+    if (await isEmptied($, sources)) {
+      await (sources.swapping === true ? written($, () => putBack($, sources)) : regather($, sources))
+    }
+
     const watched: string[] = []
 
     for (const path of await backgroundFiles($)) {
@@ -1543,6 +1622,21 @@ export const register: Register = on => {
     return watched.length === 0 ? result : { ...result, watchPaths: [...(result.watchPaths ?? []), ...watched] }
   })
 
+  // The conversation is swapped in the same process (/clear, /resume, /branch, a rewind): once `next` resolves the new
+  // one is bound, so the bar is gathered then. That the usage is its own by then was observed at /resume and /branch
+  // (the same note); for /clear it rests on the d.ts alone (2.1.358, `session.load`: `next` resolves "once the new one
+  // is bound"). One a hook refused (`skip`) gathers what the bar shows already.
+  on('session.load', async ($, e, next) => {
+    sources.swapping = true
+
+    try {
+      return await next(e)
+    } finally {
+      sources.swapping = false
+      await regather($, sources)
+    }
+  })
+
   // Terminal's settings changed (a scheme picked, a profile's colours): the background again, and the mod drawn in its
   // colours; a file that cannot be read now keeps the last.
   on('classic.FileChanged', async ($, e, next) => {
@@ -1550,7 +1644,7 @@ export const register: Register = on => {
 
     if ((await backgroundFiles($)).some(path => samePath(path, e.file_path))) {
       const found = await findBackground($, defs.roots, e.file_path)
-      await useBackground($, found?.background)
+      await useBackground($, sources, found?.background)
       await themeFor($, themed, found)
     }
 
@@ -1798,6 +1892,10 @@ export const register: Register = on => {
     return result
   })
 
+  // The next turn's number, at least: a new conversation empties `turns` but not the rows' claims on them
+  // (`claimedTurns`), so a number that began again would be one an old row holds, and its own row would find no turn.
+  let nextTurn = 0
+
   on('turn.complete', async ($, e, next) => {
     // A subagent's turn is not the main loop's: no turn-end line, so no record.
     if (e.agentId === undefined) {
@@ -1805,7 +1903,8 @@ export const register: Register = on => {
 
       const key = { plugin: 'better-tui', key: 'turns' } as const
       const { value = [] } = await $.state.get(key)
-      const seq = (value.at(-1)?.seq ?? -1) + 1
+      const seq = Math.max(nextTurn, (value.at(-1)?.seq ?? -1) + 1)
+      nextTurn = seq + 1
       const kept = [...value, { seq, durationMs: e.durationMs, endedAt: await $.clock.now() }].slice(-TURNS_KEPT)
       await $.state.set(key, kept)
 
@@ -2221,13 +2320,13 @@ export const register: Register = on => {
       commandsFresh = true
     }
 
-    const none = await drawnGlyphs($, glyphs, waiting)
+    const icons = await drawnIcons($, glyphs, waiting)
 
     if (name !== undefined && commandNames.has(name)) {
       return (
         <Box borderStyle="round" borderColor={ink.permissionMark} paddingX={1}>
           <Text color={ink.permission} bold>
-            {`${icon(none, '\u{F120}', '  ')}You ran ${text}`}
+            {`${iconText(icons, 'command')}You ran ${text}`}
           </Text>
         </Box>
       )
@@ -2236,7 +2335,7 @@ export const register: Register = on => {
     // Read at every draw, so a row the screen showed before its `session.append` draws its time once bound.
     const { value } = await $.state.get({ plugin: 'better-tui', key: 'promptTimes' })
     const at = rowTime(Array.isArray(value) ? value : [], e.requestId, promptKey(text))
-    const header = `${icon(none, '\u{F007}', '  ')}You prompted${at === null ? '' : ` · ${clock(at)}`}`
+    const header = `${iconText(icons, 'prompt')}You prompted${at === null ? '' : ` · ${clock(at)}`}`
 
     return (
       <Box flexDirection="column" borderStyle="round" borderColor={ink.claudeMark} paddingX={1}>
@@ -2265,12 +2364,12 @@ export const register: Register = on => {
     const { command, args, isErrored } = e.props
     const role: Role = isErrored ? 'error' : 'permission'
     const colour = ink[role]
-    const none = await drawnGlyphs($, glyphs, waiting)
+    const icons = await drawnIcons($, glyphs, waiting)
 
     return (
       <Box flexDirection="column" borderStyle="round" borderColor={ink[markOf(role)]} paddingX={1}>
         <Text color={colour} bold>
-          {`${icon(none, '\u{F120}', '  ')}/${command}${args === '' ? '' : ` ${args}`}`}
+          {`${iconText(icons, 'command')}/${command}${args === '' ? '' : ` ${args}`}`}
         </Text>
         {inner}
       </Box>
@@ -2305,7 +2404,7 @@ export const register: Register = on => {
 
     const { Box, Text } = $.ui.resolve(e)
     const ink = await inkOf($, colouring)
-    const none = await drawnGlyphs($, glyphs, waiting)
+    const icons = await drawnIcons($, glyphs, waiting)
 
     // Every row the mod draws here puts its icon and verb in the permission colour, an Agent row's too. Reads, searches
     // and (in fullscreen) shell commands fold into the engine's ToolGroup count line, which the ToolGroup hook below
@@ -2313,6 +2412,7 @@ export const register: Register = on => {
     if (tool === 'Agent') {
       const columns = e.viewport?.columns ?? 120
       const record = agents.get(e.props.tool_use_id)
+      const agentIcon = iconText(icons, 'agent')
 
       // Only a running row reads the tick, so a finished one is not drawn again each second. A finished row with a
       // record reads agentChange: its end, and any change after it (a SendMessage resume), draw it again.
@@ -2328,15 +2428,15 @@ export const register: Register = on => {
         const type = asString(field(input, 'subagent_type')) || 'general-purpose'
         const verb = agentVerb(stillRunning)
         const colour = await drawnColour($, defs, waiting, type)
-        const full = `${icon(none, '\u{F0C0}')}${verb}${agentName(ink, colour, type).map(run => run.text).join('')}`
-        const room = columns - full.length - ACTION_GAP
+        const full = cellsOf(`${agentIcon}${verb}`) + widthOf(agentName(ink, colour, type))
+        const room = columns - full - ACTION_GAP
         // With no cell left for the description, it drops whole with its gap, then the name shortens (#408, Q30), as on
         // a seen agent's row.
-        const name = agentName(ink, colour, type, Math.max(0, full.length - columns))
+        const name = agentName(ink, colour, type, Math.max(0, full - columns))
 
         return (
           <Box flexDirection="row">
-            {!none && <Text color={ink.permissionMark}>{'\u{F0C0} '}</Text>}
+            <Text color={ink.permissionMark}>{agentIcon}</Text>
             <Text color={ink.permission} bold>
               {verb}
             </Text>
@@ -2362,9 +2462,9 @@ export const register: Register = on => {
       // columns, and puts nothing before a ToolUse tree, 2.1.353).
       const fit = await fitAgentRow({
         columns,
-        fixed: icon(none, '\u{F0C0}').length + mark.length,
-        head: await drawnHead($, ink, defs, waiting, row, none, 'transcript'),
-        cutHead: nameCut => drawnHead($, ink, defs, waiting, row, none, 'transcript', nameCut),
+        fixed: cellsOf(`${agentIcon}${mark}`),
+        head: await drawnHead($, ink, defs, waiting, row, icons, 'transcript'),
+        cutHead: nameCut => drawnHead($, ink, defs, waiting, row, icons, 'transcript', nameCut),
         type: row.type,
         activity: row.action,
         time: row.elapsed,
@@ -2374,7 +2474,7 @@ export const register: Register = on => {
 
       return (
         <Box flexDirection="row">
-          {!none && <Text color={ink.permissionMark}>{'\u{F0C0} '}</Text>}
+          <Text color={ink.permissionMark}>{agentIcon}</Text>
           {fit.head.map(run => <Text color={run.color} backgroundColor={run.backgroundColor} bold={run.bold}>{run.text}</Text>)}
           {fit.activity !== '' && <Text color={ink.text}>{fit.activity}</Text>}
           {mark === ' ✗' && <Text color={ink.errorMark}>{mark}</Text>}
@@ -2388,12 +2488,13 @@ export const register: Register = on => {
     const state: RowState = isInterrupted ? 'stopped' : isErrored ? 'failed' : stillRunning ? 'running' : 'done'
     const verb = state === 'running' ? d.verb[0] : d.verb[1]
     const mark = MARK[state]
-    const room = (e.viewport?.columns ?? 120) - `${icon(none, d.icon)}${verb} `.length - mark.length
+    const lead = iconText(icons, d.site)
+    const room = (e.viewport?.columns ?? 120) - cellsOf(`${lead}${verb} `) - mark.length
 
     // The icon and the verb in the permission colour (lavender on the dark reference), the detail in text.
     return (
       <Box flexDirection="row">
-        {!none && <Text color={ink.permissionMark}>{`${d.icon} `}</Text>}
+        <Text color={ink.permissionMark}>{lead}</Text>
         <Text color={ink.permission} bold>
           {verb}
         </Text>
@@ -2519,9 +2620,9 @@ export const register: Register = on => {
 
     const { Box, Text } = $.ui.resolve(e)
     const ink = await inkOf($, colouring)
-    // Whether the font has the icons, as the session's start found it; a draw reads no font setting, so before that
-    // (after a hot reload) words, until the font is found after the draw.
-    const none = await drawnGlyphs($, glyphs, waiting)
+    // The set the session's start chose; a draw reads no font setting, so before that (after a hot reload) the Symbol
+    // icons, until the font is found after the draw.
+    const icons = await drawnIcons($, glyphs, waiting)
     const now = await $.clock.now()
     // The agent's record; for one the mod never saw spawn (after a hot reload), the same words from its props, whose
     // finished agent's end is not among them.
@@ -2573,8 +2674,8 @@ export const register: Register = on => {
     const fit = await fitAgentRow({
       columns: props.columns === undefined ? Number.POSITIVE_INFINITY : props.columns - NEST_CELLS * depth,
       fixed: mark.length,
-      head: await drawnHead($, ink, defs, waiting, row, none, 'taskList'),
-      cutHead: nameCut => drawnHead($, ink, defs, waiting, row, none, 'taskList', nameCut),
+      head: await drawnHead($, ink, defs, waiting, row, icons, 'taskList'),
+      cutHead: nameCut => drawnHead($, ink, defs, waiting, row, icons, 'taskList', nameCut),
       type: row.type,
       activity: row.action,
       time: record === undefined && !running ? undefined : row.elapsed,
@@ -2603,6 +2704,7 @@ export const register: Register = on => {
     // What this draw sees goes to the hint line through `footerAtom`, written by a timer once the draw has ended.
     const seen = { columns: e.props.columns, aside: e.props.text !== null }
     const told = await read($, footerAtom)
+    sources.footer = seen
 
     if (told?.columns !== seen.columns || told.aside !== seen.aside) {
       $.clock.after(0, () => void tell($, seen))
@@ -2615,7 +2717,7 @@ export const register: Register = on => {
     }
 
     colouring.none ??= await noColourIn($)
-    const { line } = at(e.props.columns, colouring.none, iconSet(await drawnGlyphs($, glyphs, waiting), await drawnRepoSymbol($, glyphs, waiting)))
+    const { line } = at(e.props.columns, colouring.none, await drawnIcons($, glyphs, waiting))
     const { Box, Text } = $.ui.resolve(e)
 
     // One Text, so a row narrower than the layout cuts its end instead of wrapping onto a second line.
@@ -2658,12 +2760,15 @@ export const register: Register = on => {
     const footer = await read($, footerAtom)
     // The live permission mode: a get while drawing redraws the line on Shift+Tab (2.1.346, observed within 4 ms).
     const { value: mode } = await $.state.get({ plugin: 'engine', key: 'mode' })
-    const none = await drawnGlyphs($, glyphs, waiting)
+    const icons = await drawnIcons($, glyphs, waiting)
 
     const { hint } = e.props
     const defaultHint = hint.startsWith('? for shortcuts')
     const plain = isPlainHint(hint)
-    const withShield = (label: number) => (label === 0 || !plain || none ? hint : `${SHIELD} ${hint}`)
+    // The permissions shield starts the hint behind a mode label. The engine draws the label's ` · ` itself, outside this
+    // hook, so the shield follows the dot: `⏵⏵ bypass permissions on · <shield> (…)`. The mode is not on the event, so the
+    // shield is dim like the hint rather than in the mode's colour.
+    const withShield = (label: number) => (label === 0 || !plain ? hint : `${iconText(icons, 'shield')}${hint}`)
     const pass = (shown: string) => next(shown === hint ? e : { ...e, props: { ...e.props, hint: shown } })
     // The default mode's own hint never has a label in front; where no mode is served, the widest one is reserved.
     const label = defaultHint ? 0 : typeof mode === 'string' ? (LABEL_CELLS[mode] ?? MODE_LABEL) : MODE_LABEL
@@ -2676,8 +2781,7 @@ export const register: Register = on => {
     const columns = e.viewport?.columns ?? 80
     colouring.none ??= await noColourIn($)
     // The status line's own width, as its last draw found it; before that draw, the footer's as the engine keeps it.
-    const repoSymbol = await drawnRepoSymbol($, glyphs, waiting)
-    const record: Overflow = { ...laidAt(footer?.columns ?? columns - MARGIN, colouring.none, iconSet(none, repoSymbol)).overflow, label }
+    const record: Overflow = { ...laidAt(footer?.columns ?? columns - MARGIN, colouring.none, icons).overflow, label }
     const cells = [...shown].length
 
     const overflow: Overflow = record // for the closures below

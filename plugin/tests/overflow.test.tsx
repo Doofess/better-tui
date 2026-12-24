@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 import { hintPieces, PILL_COLOUR, palette, placeRow, REFERENCE } from '../hooks/register'
-import { copy, engine, HINT_ROW, measure, NOW, type On, opened, type Raise, STATUS, start, USER_SETTINGS, usage } from './engine'
+import { conversations, copy, engine, HINT_ROW, IN_VSCODE, measure, NOW, type On, opened, type Raise, STATUS, start, USER_SETTINGS, usage } from './engine'
 
 /** The palette on the dark reference background, which a session that finds no other draws on. */
 const INK = palette(REFERENCE)
@@ -98,6 +98,21 @@ test('a moved meter lines up on the hint line under the last meter left on the b
 
   const { bar, row } = await widest($, bar => !bar.includes('41%'))
   expect(hintBlock(row, '7D')).toBe(blockColumn(bar, '5H'))
+})
+
+// In VS Code's terminal on Windows the 7-day meter's ☷ is two cells to Claude Code and one character to `cellsOf`
+// (Doofess/better-tui#36), so a column after it on the row is one more than its characters.
+test("in VS Code's terminal on Windows a moved 7-day meter lines up, and the piece after it ends at the margin, ☷'s two cells counted", async ($, on) => {
+  const time = engine(on, { env: IN_VSCODE })
+  await opened($, time)
+
+  const bar = await drawnLine($, STATUS(121))
+  const row = await drawnLine($, HINT_ROW(HINT, 125))
+  expect(bar).toEndWith('⧗  5H ████████ 23%  → 2h10m │ $ 1.23')
+  expect(row).toContain('☷ 7D ████████ 41%  → 3d4h')
+  expect(row).toEndWith('✇  1h33m')
+  expect(hintBlock(row, '7D') + 1).toBe(blockColumn(bar, '5H'))
+  expect(cellsOf(row) + 1).toBe(125 - MARGIN - HINT_X)
 })
 
 // statusbar.py's test_put_back_never_keeps_a_reset_without_its_meter, at every width.
@@ -270,6 +285,34 @@ test('a hint line already drawn loses the pieces as soon as a status line comman
   await hint.unmount()
 })
 
+for (const source of ['clear', 'fork'] as const) {
+  test(`after a new conversation empties the session state, a SessionStart of source ${source} brings the hint line's pieces back with the bar`, async ($, on) => {
+    const talk = conversations(on)
+    const time = engine(on)
+    await opened($, time)
+    // The figures gathered at the moment the refill gathers them, so the countdowns read the same.
+    await measure($)
+    const before = await drawnLine($, HINT_ROW(HINT, 131))
+    expect(before).toContain('$ 1.23')
+
+    talk.wipe()
+    expect(await drawnLine($, HINT_ROW(HINT, 131))).toBe(`engine ${HINT}`)
+    await talk.next($, source)
+    expect(await drawnLine($, HINT_ROW(HINT, 131))).toBe(before)
+  })
+}
+
+test("where a status line command prints, a new conversation's hint line draws none of the pieces from its first draw", async ($, on) => {
+  const talk = conversations(on)
+  const time = engine(on)
+  await start($)
+  await drawnLine($, STATUS(127, 'cmd-out'))
+  await time.advance(100)
+
+  await talk.next($, 'clear')
+  expect(await drawnLine($, HINT_ROW(HINT, 131))).toBe(`engine ${HINT}`)
+})
+
 test('a write refused while a draw still runs is made again a moment later', async ($, on) => {
   const time = engine(on)
   // The engine refuses a state write made while a draw is being dispatched (2.1.346 observed, the note above,
@@ -306,6 +349,31 @@ test('while a turn runs, a pill hint keeps the engine\'s line and the pieces go 
   expect(tail).not.toContain('█')
 })
 
+// Claude Code draws the tail itself, so one cell follows a symbol there, as after the shield before its hint, where the
+// two variants put two on a row the mod draws (the owner's decision of 2026-12-24, Doofess/better-tui#36).
+// The three widths give the tail each symbol of the bar's a turn: the time's, the plan meters' and the effort's.
+for (const [name, options, tails] of [
+  ['on Linux', { env: { BETTER_TUI_NERD_FONT: '0' }, platform: () => 'linux' }, [
+    [131, '▦ 7D 41% │ → 3d4h │ $ 1.23 │ ◴ 1h33m'],
+    [90, '◷ 5H 23% │ → 2h10m │ ▦ 7D 41% │ → 3d4h'],
+    [50, '↯ high'],
+  ]],
+  ["in VS Code's terminal on Windows", { env: IN_VSCODE }, [
+    [131, '→ 2h10m │ → 3d4h │ $ 1.23 │ ✇ 1h33m'],
+    [90, '⧗ 5H 23% │ → 2h10m │ ☷ 7D 41% │ → 3d4h'],
+    [50, '↯ high'],
+  ]],
+] as const) {
+  test(`with no Nerd Font ${name} one cell follows each symbol in the engine's tail`, async ($, on) => {
+    const time = engine(on, options)
+    await opened($, time)
+
+    for (const [columns, tail] of tails) {
+      expect([columns, await drawnLine($, WORKING('1 shell', columns))]).toEqual([columns, `engine 1 shell · ${tail}`])
+    }
+  })
+}
+
 test('other surfaces pass', async ($, on) => {
   engine(on)
   await start($)
@@ -313,17 +381,53 @@ test('other surfaces pass', async ($, on) => {
   expect(await drawnLine($, HINT_ROW(HINT, 124, { surface: 'desktop' }))).toBe(`engine ${HINT}`)
 })
 
-test('a mode label is followed by the permissions shield, dim like the hint', async ($, on) => {
-  // The engine draws `⏵⏵ bypass permissions on` and its own dim ` · ` before the hint; the shield (md-shield_key_outline)
-  // starts the hint, so the row reads `⏵⏵ bypass permissions on · <shield> (shift+tab to cycle)`. The default mode has
-  // no label, so no shield.
-  engine(on, { mode: () => 'bypassPermissions' })
+// The Nerd Font shield (md-shield_key_outline), or ⛊ (U+26CA, Doofess/better-tui#31) where no Nerd Font is recognised:
+// each at one place, one cell before the hint, in one colour.
+for (const [name, env, shield, dim] of [
+  ['with a Nerd Font', { BETTER_TUI_NERD_FONT: '1' }, SHIELD, INK.dim],
+  ['with no Nerd Font', { BETTER_TUI_NERD_FONT: '0' }, '⛊', INK.dim],
+  ['with no Nerd Font on a light background', { BETTER_TUI_NERD_FONT: '0', TERMINAL_BACKGROUND: '#f6f5f3' }, '⛊', palette('#f6f5f3').dim],
+  ['with no Nerd Font under NO_COLOR', { BETTER_TUI_NERD_FONT: '0', NO_COLOR: '1' }, '⛊', undefined],
+] as const) {
+  test(`${name} a mode label is followed by the permissions shield, dim like the hint`, async ($, on) => {
+    // The engine draws `⏵⏵ bypass permissions on` and its own dim ` · ` before the hint; the shield starts the hint, so
+    // the row reads `⏵⏵ bypass permissions on · <shield> (shift+tab to cycle)`.
+    engine(on, { mode: () => 'bypassPermissions', env, usage: () => usage({ rateLimits: [] }) })
+    await start($)
+
+    expect(await drawnLine($, HINT_ROW(BYPASS, 204))).toBe(`engine ${shield} ${BYPASS}`)
+    // At 80 cells the mod draws the row itself: its first run is the shield and the hint, and the dropped cost and time
+    // after the mode label's 27 cells (the engine's) end at the margin, the shield's two cells counted.
+    const ui = await $.ui.mount(HINT_ROW(BYPASS, 80))
+    const [row, hint] = await ui.findAll({ type: 'Text' })
+    expect([hint?.text, hint?.props.color]).toEqual([`${shield} ${BYPASS}`, dim])
+    expect(row?.text).toContain('$ 1.23 │ ')
+    expect(27 + cellsOf(row?.text ?? '')).toBe(80 - MARGIN - HINT_X)
+    await ui.unmount()
+  })
+}
+
+test('with no Nerd Font on Linux the shield is ♜ and two cells, and the pieces the bar gives up keep their two cells beside it', async ($, on) => {
+  // Doofess/better-tui#35: ♜ is U+265C.
+  const time = engine(on, { mode: () => 'bypassPermissions', env: { BETTER_TUI_NERD_FONT: '0' }, platform: () => 'linux' })
+  await opened($, time)
+
+  expect(await drawnLine($, HINT_ROW(BYPASS, 204))).toBe(`engine ♜  ${BYPASS}`)
+
+  // At 131 columns the bar gives up the cost and the session time at least, and the mod draws the row itself: it ends
+  // at the margin or before it, after the mode label's 27 cells (the engine's), the wider gaps counted.
+  await drawnLine($, STATUS(131 - MARGIN))
+  const row = await drawnLine($, HINT_ROW(BYPASS, 131))
+  expect(row).toStartWith(`♜  ${BYPASS}  `)
+  expect(row).toContain('$ 1.23 │ ◴  1h33m')
+  expect(27 + cellsOf(row)).toBeLessThanOrEqual(131 - MARGIN - HINT_X)
+})
+
+test('with no Nerd Font the default mode, which has no label, has no shield', async ($, on) => {
+  engine(on, { mode: () => 'default', env: { BETTER_TUI_NERD_FONT: '0' } })
   await start($)
 
-  expect(await drawnLine($, HINT_ROW(BYPASS, 204))).toBe(`engine ${SHIELD} ${BYPASS}`)
-  const ui = await $.ui.mount(HINT_ROW(BYPASS, 124))
-  expect((await ui.find({ type: 'Text', text: /^\u{F0BC5} \(shift\+tab to cycle\)$/u }))?.props.color).toBe(INK.dim)
-  await ui.unmount()
+  expect(await drawnLine($, HINT_ROW(HINT, 204))).toBe(`engine ${HINT}`)
 })
 
 const ran = (on: On) => {
