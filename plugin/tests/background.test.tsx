@@ -1,7 +1,7 @@
 import { expect, test } from 'claude-code/testing'
 
 import { envBackground, palette, resolveBackground, terminalBackground, terminalSettings, themeBackground, themeFile } from '../hooks/register'
-import { CWD, engine, faked, HINT_ROW, HOME, ID, LOCAL, plain, type Raise, STABLE, STATUS, settings, start, themeHint } from './engine'
+import { CWD, conversations, engine, faked, HINT_ROW, HOME, ID, LOCAL, plain, type Raise, STABLE, STATUS, settings, start, themeHint } from './engine'
 
 test('TERMINAL_BACKGROUND takes #rrggbb or rrggbb in any case; anything else moves on', () => {
   expect(envBackground('#F6F5F3')).toBe('#f6f5f3')
@@ -350,6 +350,66 @@ test("a Terminal scheme change redraws the mod in the new colours with no restar
   await $.classic.FileChanged({ file_path: STABLE, event: 'add' })
   expect(await colour()).toBe(palette('#0c0c0c').text)
   await ui.unmount()
+})
+
+// The background belongs to the terminal, not to the conversation: emptied with the rest of the session state, it is in
+// force again with the new conversation (Doofess/better-tui#45).
+for (const [scheme, background] of [
+  ['One Half Dark', '#282c34'],
+  ['One Half Light', '#fafafa'],
+] as const) {
+  for (const source of ['clear', 'resume'] as const) {
+    test(`on ${background}, after a SessionStart of source ${source} the bar, its hint line pieces and the cards keep their colours`, async ($, on) => {
+      const talk = conversations(on)
+      engine(on, { env: { WT_PROFILE_ID: ID, LOCALAPPDATA: LOCAL }, files: { [STABLE]: settings({ colorScheme: scheme }) } })
+      await start($)
+      await talk.begun($, source)
+
+      const ink = palette(background)
+      expect(await separator($)).toBe(ink.text)
+      const hint = await $.ui.mount(HINT_ROW('? for shortcuts', 124))
+      expect((await hint.findAll({ type: 'Text' })).find(t => t.text === ' │ ')?.props.color).toBe(ink.text)
+      await hint.unmount()
+      // A command's output card (d.ts CommandOutput's props, 15488).
+      const card = await $.ui.mount({
+        plugin: 'better-tui',
+        surface: 'terminal',
+        component: 'CommandOutput',
+        requestId: 'c1',
+        props: { command: 'review', args: '', text: 'done', isErrored: false },
+      })
+      expect((await card.findAll({ type: 'Box' })).find(b => b.props.borderColor !== undefined)?.props.borderColor).toBe(ink.permissionMark)
+      await card.unmount()
+    })
+  }
+}
+
+test("a new conversation keeps the background as last found, though Terminal's settings cannot be read when it begins, from before its swap ends", async ($, on) => {
+  const written: unknown[] = []
+  on('*', (_, e, next) => {
+    if (next.is('state.set', e) && e.key === 'background') {
+      written.push(e.value)
+    }
+
+    return next(e as never)
+  })
+  const talk = conversations(on)
+  const files: Record<string, string> = { [STABLE]: settings({ colorScheme: 'Campbell' }) }
+  engine(on, { env: { WT_PROFILE_ID: ID, LOCALAPPDATA: LOCAL }, files })
+  on('classic.FileChanged', () => ({}))
+  await start($)
+  files[STABLE] = settings({ colorScheme: 'Solarized Light' })
+  await $.classic.FileChanged({ file_path: STABLE, event: 'change' })
+
+  delete files[STABLE]
+  written.length = 0
+  // The new conversation's cards may be drawn before `session.load` ends: the background is there by then.
+  let atSwapEnd: unknown[] = []
+  await talk.next($, 'resume', () => {
+    atSwapEnd = [...written]
+  })
+  expect(atSwapEnd).toEqual(['#fdf6e3'])
+  expect(await separator($)).toBe(palette('#fdf6e3').text)
 })
 
 /** What a SessionStart asks the session to watch, in a Terminal window with `env` set too. */

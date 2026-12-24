@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 import { hintPieces, PILL_COLOUR, palette, placeRow, REFERENCE } from '../hooks/register'
-import { copy, engine, HINT_ROW, IN_VSCODE, measure, NOW, type On, opened, type Raise, STATUS, start, USER_SETTINGS, usage } from './engine'
+import { conversations, copy, engine, HINT_ROW, IN_VSCODE, measure, NOW, type On, opened, type Raise, STATUS, start, USER_SETTINGS, usage } from './engine'
 
 /** The palette on the dark reference background, which a session that finds no other draws on. */
 const INK = palette(REFERENCE)
@@ -283,6 +283,34 @@ test('a hint line already drawn loses the pieces as soon as a status line comman
   await time.advance(100)
   expect(await line(hint as never)).toContain('$ 1.23')
   await hint.unmount()
+})
+
+for (const source of ['clear', 'fork'] as const) {
+  test(`after a new conversation empties the session state, a SessionStart of source ${source} brings the hint line's pieces back with the bar`, async ($, on) => {
+    const talk = conversations(on)
+    const time = engine(on)
+    await opened($, time)
+    // The figures gathered at the moment the refill gathers them, so the countdowns read the same.
+    await measure($)
+    const before = await drawnLine($, HINT_ROW(HINT, 131))
+    expect(before).toContain('$ 1.23')
+
+    talk.wipe()
+    expect(await drawnLine($, HINT_ROW(HINT, 131))).toBe(`engine ${HINT}`)
+    await talk.next($, source)
+    expect(await drawnLine($, HINT_ROW(HINT, 131))).toBe(before)
+  })
+}
+
+test("where a status line command prints, a new conversation's hint line draws none of the pieces from its first draw", async ($, on) => {
+  const talk = conversations(on)
+  const time = engine(on)
+  await start($)
+  await drawnLine($, STATUS(127, 'cmd-out'))
+  await time.advance(100)
+
+  await talk.next($, 'clear')
+  expect(await drawnLine($, HINT_ROW(HINT, 131))).toBe(`engine ${HINT}`)
 })
 
 test('a write refused while a draw still runs is made again a moment later', async ($, on) => {
