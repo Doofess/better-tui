@@ -807,7 +807,7 @@ if ($hooks.Count) { $cfg['hooks'] = $hooks }
 # opened its marker during a poll's read was refused (EBUSY). A hook says nothing of it, so that turn's end or hold was
 # lost for good, and the wait for it ran out.
 function Read-Marker([string]$path) {
-  $fs = [IO.File]::Open($path, 'Open', 'Read', 'ReadWrite, Delete')
+  $fs = [IO.File]::Open($path, 'Open', 'Read', 'ReadWrite')
   try {
     $reader = New-Object IO.StreamReader $fs, ([Text.Encoding]::UTF8)
     while ($null -ne ($line = $reader.ReadLine())) { $line }

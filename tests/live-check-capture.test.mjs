@@ -409,17 +409,33 @@ describe("capture.ps1, a demo window's screenshot", { skip: SKIP }, () => {
     const { env } = fakeEngine(t);
     const run = capture(t, ["-Prompt", "hello there", "-Then", "rem no hook runs", "-TurnWait", "3"], { env });
     assert.equal(run.code, 1, run.out);
-    assert.match(run.out, /the second turn did not end within 3 s: no Stop hook of it noted its end/);
+    assert.match(run.out, /the second turn did not end within 3 s: no Stop hook of it noted its end$/m);
     assert.doesNotMatch(run.out, /second turn ended/);
     assert.match(run.out, /stopped claude\.exe \d+, the demo with /);
     assertCleanedUp(run);
+  });
+
+  test("a wait that runs out names a tool demo's hold, or a command's output, where it waited for one too", (t) => {
+    const tools = ["-Tools", "-Lead", "better-tui-lead-485", "-Project", "lc"];
+    for (const [args, missed] of [
+      [["-Then", "rem no hook runs", ...tools], ", and no agent of it was held"],
+      [["-Then", "/context"], ", and no command output reached the transcript"], // cmd.exe knows no /context
+    ]) {
+      const { env } = fakeEngine(t);
+      const run = capture(t, ["-Prompt", "hello there", ...args, "-TurnWait", "3"], { env: { ...env, FAKE_SCRATCH: "1" } });
+      assert.equal(run.code, 1, run.out);
+      const said = /^the second turn did not end within .*$/m.exec(run.out)?.[0];
+      assert.equal(said, `the second turn did not end within 3 s: no Stop hook of it noted its end${missed}`, run.out);
+      assertCleanedUp(run);
+    }
   });
 
   test("the wait for a turn's end never refuses the Stop hook its write", (t) => {
     // Why (Doofess/better-tui#25): a poll that opened the turn marker for itself alone refused a Stop hook that ended
     // the turn at that moment (EBUSY). The hook says nothing, so the turn's end was lost and the wait ran out. The
     // second turn here opens the marker as the hook does, again and again for 2 s while the capture polls it, writing
-    // nothing, then ends.
+    // nothing, then ends. It reads the marker's path out of stop.cmd, the command file the stand-in writes, as the path
+    // holds the capture's token, which is not known before the run.
     const { folder, stop, env } = fakeEngine(t);
     const seen = join(folder, "seen.json");
     writeFileSync(
@@ -440,12 +456,14 @@ writeFileSync(${JSON.stringify(seen)}, JSON.stringify(seen));
     );
     const turn = join(folder, "turn.cmd");
     writeFileSync(turn, `@node "${join(folder, "opens.mjs")}"\r\n@call "${stop}"\r\n`);
-    const { out } = capture(t, ["-Prompt", "hello there", "-Then", `call "${turn}" & exit`, "-TurnWait", "30"], { env });
-    assert.ok(existsSync(seen), out);
+    const run = capture(t, ["-Prompt", "hello there", "-Then", `call "${turn}" & exit`, "-TurnWait", "30"], { env });
+    assert.ok(existsSync(seen), run.out);
     const { opened, refused } = JSON.parse(readFileSync(seen, "utf8"));
-    assert.ok(opened > 0, out);
-    assert.equal(refused, 0, `${refused} of ${opened + refused} opens refused while the capture polled\n${out}`);
-    assert.match(out, /second turn ended: its Stop hook ran/);
+    assert.ok(opened > 0, run.out);
+    assert.equal(refused, 0, `${refused} of ${opened + refused} opens refused while the capture polled\n${run.out}`);
+    assert.equal(run.code, 0, run.out);
+    assert.match(run.out, /second turn ended: its Stop hook ran/);
+    assertCleanedUp(run);
   });
 });
 
