@@ -894,12 +894,12 @@ const joined = (pieces: Span[][]): Span[] => pieces.flatMap((piece, i) => (i ===
 
 /**
  * Where the second row's pieces go, as offsets inside the hook's tree, which starts after the mode label at screen
- * column `HINT_X + record.label` and opens with `hintCells` of hint and two spaces. Reset times go under their bar
- * (one the hint reaches is not drawn); moved bars go where the record lines them up, or join the right group when
- * one would start inside the hint or run past the margin; the right group ends at the margin of `columns - 4`, or,
- * when a piece there blocks it and it holds no moved bar, in the rightmost gap that fits, a separator before a piece.
- * While the right group reaches the hint or a piece before it, the highest rank among those pieces drops, so a
- * moved bar outranks a reset time it collides with. Null when nothing is left to draw.
+ * column `HINT_X + record.label` and opens with `hintCells` of hint and two spaces. Reset times go under their
+ * meter, name under name (one the hint reaches is not drawn); moved bars go where the record lines them up, or join
+ * the right group when one would start inside the hint or run past the margin; the right group ends at the margin of
+ * `columns - 4`, or, when a piece there blocks it and it holds no moved bar, in the rightmost gap that fits, a
+ * separator before a piece. While the right group reaches the hint or a piece before it, the highest rank among those
+ * pieces drops, so a moved bar outranks a reset time it collides with. Null when nothing is left to draw.
  */
 export function placeRow(record: Overflow, hintCells: number, columns: number): Placed[] | null {
   const origin = HINT_X + (record.label ?? 0)
@@ -922,11 +922,12 @@ export function placeRow(record: Overflow, hintCells: number, columns: number): 
   const clear = (bar: Placed) => fixed.every(piece => endOf(piece) <= bar.col || endOf(bar) <= piece.col)
   let right: Ranked[] = record.right ?? []
   const barsLinedUp = bars.every(bar => inRow(bar) && clear(bar))
+  const inGroup: Ranked[] = barsLinedUp ? [] : bars.map(({ rank, spans }) => ({ rank, spans }))
 
   if (barsLinedUp) {
     fixed = [...fixed, ...bars]
   } else {
-    right = [...bars.map(({ rank, spans }) => ({ rank, spans })), ...right]
+    right = [...inGroup, ...right]
   }
 
   let group: Placed | null = null
@@ -935,8 +936,10 @@ export function placeRow(record: Overflow, hintCells: number, columns: number): 
     const spans = joined(right.map(piece => piece.spans))
     const width = widthOf(spans)
     const start = end - width
-    // Two spaces between a piece before and the right group, as after the hint.
-    const blocking = fixed.filter(piece => endOf(piece) + 2 > start)
+    // Two spaces between a piece before and the right group, as after the hint; before a group that opens with a moved
+    // bar a separator's cells, as where the bar lines up after a reset time (Doofess/better-tui#42).
+    const apart = right.some(piece => inGroup.includes(piece)) ? SEPARATOR.length : 2
+    const blocking = fixed.filter(piece => endOf(piece) + apart > start)
 
     if (start >= left && blocking.length === 0) {
       group = { col: start, spans }

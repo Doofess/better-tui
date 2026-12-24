@@ -387,10 +387,11 @@ export type Placed = { col: number; spans: Span[] }
 export type Ranked = { rank: number; spans: Span[] }
 
 /**
- * The pieces a narrow window dropped, and where the hint line draws each: `under` a kept meter (its reset time without
- * the arrow, at the screen column of the meter's first block), `bars` (a dropped meter with its reset, the first one's
- * first block under the last kept meter's, each next a separator after the one before), `right` (the rest). `pieces`
- * is the flat list, for the engine's dim tail. `pull` is where a pull request's number goes after, in a GitHub repo.
+ * The pieces a narrow window dropped, and where the hint line draws each: `under` a kept meter (its reset time after its
+ * window's name, `7D → 3d4h`, at the screen column of the meter's own name: Doofess/better-tui#42), `bars` (a dropped
+ * meter with its reset, the first one's first block under the last kept meter's, each next a separator after the one
+ * before), `right` (the rest). `pieces` is the flat list, for the engine's dim tail. `pull` is where a pull request's
+ * number goes after, in a GitHub repo.
  */
 export type Overflow = {
   pieces: Span[][]
@@ -408,25 +409,35 @@ const toBlock = (spans: Span[]) => cellsOf(spans.map(s => s.text).join('').split
 
 function overflowOf(row: Segment[], kept: Segment[], separator: Span, pull: string | undefined): Overflow {
   const dropped = row.filter(s => !kept.includes(s))
-  const firstBlock = (meter: Segment) => {
+  const startOf = (meter: Segment) => {
     const upto = kept.slice(0, kept.indexOf(meter) + 1) // a meter is its group's first piece, so this line ends with it
-    return STATUS_X + widthOf(join(upto, separator)) - widthOf(meter.spans) + toBlock(meter.spans)
+    return STATUS_X + widthOf(join(upto, separator)) - widthOf(meter.spans)
   }
+  const firstBlock = (meter: Segment) => startOf(meter) + toBlock(meter.spans)
   const meters = new Map(kept.filter(s => s.role.startsWith('meter:')).map(s => [s.role.split(':')[1], s]))
   const last = [...kept].reverse().find(s => s.role.startsWith('meter:'))
   const resets = new Map(dropped.filter(s => s.role.startsWith('reset:')).map(s => [s.role.split(':')[1], s]))
   const under: (Placed & Ranked)[] = []
   const bars: (Placed & Ranked)[] = []
   const right: Ranked[] = []
+  const pieces: Span[][] = []
 
   for (const s of dropped) {
     const [kind, window = ''] = s.role.split(':')
     const meter = meters.get(window)
 
     if (kind === 'reset' && meter !== undefined) {
-      const spans = s.spans.map(span => ({ ...span, text: span.text.replace(/→ ?/, '') }))
-      under.push({ col: firstBlock(meter), rank: s.priority, spans })
-    } else if (kind === 'meter' && last !== undefined) {
+      // The name as the meter on the bar draws it, a space, then the reset time as the bar writes it.
+      const at = meter.spans.findIndex(span => span.text === WINDOWS[window as Window])
+      const spans = [...meter.spans.slice(at, at + 1), { text: ' ', colour: null, bold: false }, ...s.spans]
+      under.push({ col: startOf(meter) + widthOf(meter.spans.slice(0, at)), rank: s.priority, spans })
+      pieces.push(spans)
+      continue
+    }
+
+    pieces.push(s.spans)
+
+    if (kind === 'meter' && last !== undefined) {
       const reset = resets.get(window)
       const spans = reset === undefined ? s.spans : [...s.spans, { text: '  ', colour: null, bold: false }, ...reset.spans]
       // The first lines up under the last kept meter, unless that meter's own reset is there: then it starts a
@@ -442,7 +453,7 @@ function overflowOf(row: Segment[], kept: Segment[], separator: Span, pull: stri
     }
   }
 
-  return { pieces: dropped.map(s => s.spans), under, bars, right, ...(pull === undefined ? {} : { pull }) }
+  return { pieces, under, bars, right, ...(pull === undefined ? {} : { pull }) }
 }
 
 /** The pieces `layout` moves to the hint line where the line is too wide even without the repo, one more each step. */
