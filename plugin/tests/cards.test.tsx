@@ -739,7 +739,7 @@ async function cardTexts($: Parameters<TestBody>[0], on: Parameters<TestBody>[1]
   return texts
 }
 
-test("with BETTER_TUI_NERD_FONT at 0 the cards' heads, the tool rows and the hint line draw their Symbol icons; agent rows draw words, the bolt a dot", async ($, on) => {
+test("with BETTER_TUI_NERD_FONT at 0 the cards' heads, the tool rows, the agent rows and the hint line draw their Symbol icons", async ($, on) => {
   const texts = await cardTexts($, on, { BETTER_TUI_NERD_FONT: '0' })
 
   expect(texts.filter(t => GLYPH.test(t))).toEqual([])
@@ -750,8 +750,9 @@ test("with BETTER_TUI_NERD_FONT at 0 the cards' heads, the tool rows and the hin
   expect(command).toStartWith('⌘  /review ultra')
   // Doofess/better-tui#33: ❯ (U+276F), one cell after it. Every kind of tool: tools.test.tsx.
   expect(tool).toBe('❯ Running ls')
-  expect(agent).toStartWith('Running Subagent → worker · Opus · high  ')
-  expect(unknown).toStartWith('Running Subagent → worker  Do it')
+  // Doofess/better-tui#34: ⬢ (U+2B22), ✻ (U+273B) and ↯ (U+21AF), one cell after each, as after the Nerd Font icons.
+  expect(agent).toStartWith('⬢ Running Subagent → worker · ✻ Opus ↯ high  ')
+  expect(unknown).toStartWith('⬢ Running Subagent → worker  Do it')
   // ⛊ (U+26CA), one cell after it, as after the Nerd Font shield.
   expect(hint).toBe('⛊ (shift+tab to cycle)')
 })

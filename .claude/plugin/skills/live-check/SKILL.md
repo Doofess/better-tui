@@ -95,7 +95,7 @@ A demo's Agent calls run in the background (fork mode). `-ForegroundAgents`, bes
 
 ## A plain-font demo: -Font
 
-better-tui draws words in place of glyphs in a font that is no Nerd Font, so that check captures with `-Font Consolas` beside its other options (`-NoStatusLine`, `-Background`, `-Checkout`).
+better-tui draws Symbol icons in place of the Nerd Font icons in a font that is no Nerd Font, so that check captures with `-Font Consolas` beside its other options (`-NoStatusLine`, `-Background`, `-Checkout`).
 
 - `capture.ps1` adds one profile to the settings file of the Terminal `wt` starts: a fresh guid, `livecheck-<token>` as its name, that `font.face`, the `-Background` scheme, the window's title as `tabTitle`, and `suppressApplicationTitle`. A `-Background` capture without `-Font` gets the same profile, holding no font. Once the demo is stopped, however the capture ended, it takes that entry out by its guid, as text, so the file's comments and anyone's edits meanwhile stay. It prints the file, the add and the removal.
 - The scheme and title are in the profile because each write to Terminal's settings reloads every open tab from its profile, dropping the `--colorScheme` and `--suppressApplicationTitle` its `wt` gave it (Terminal 1.25.3131.0): a tab that lost its title's suppression is not found. A plain tab, a `-Profile` tab and a `-Keep` one keep wt's flags alone, so while other captures or an install run, give the capture a `-Background`.

@@ -361,7 +361,7 @@ const watchedWith = async ($: Raise, on: Parameters<typeof engine>[0], env: Reco
 
 /**
  * Whether the status bar draws its Nerd Font icons (a private-use code point). The tests here say "words" for the rest:
- * the Symbol icons (the bar's since #414, the cards' heads' since Doofess/better-tui#31) and the rows with no icon.
+ * the Symbol icons (the bar's since #414, the cards' and rows' since Doofess/better-tui#28).
  */
 const drawsIcons = async ($: Raise) => {
   const ui = await $.ui.mount(STATUS(200))

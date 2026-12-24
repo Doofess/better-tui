@@ -22,7 +22,7 @@ import {
 } from './bar'
 import { envBackground, fragmentFolders, isSettingsText, readBackground, resolveBackground, terminalBackground, terminalSettings, themeBackground, themeFile, themeKind } from './background'
 import { nerdFont, terminalFont, vscodeFont, vscodeSettings } from './font'
-import { type IconSet, iconAt, iconText, type SymbolSet, type ToolSite } from './icons'
+import { type IconSet, iconText, type SymbolSet, type ToolSite } from './icons'
 import { type AgentColour, chipFill, chipOf, conversions, correct, type DiffInk, diffInk, kindOf, PILL_COLOUR, palette, REFERENCE, REFERENCE_COLOURS, tracks, type Palette, type Role } from './colour'
 import { addPlugin, colourOf, type Definitions, definitions, keptColour, lookedUpBefore } from './definitions'
 import { diffTree, patchOf } from './diff'
@@ -181,31 +181,26 @@ async function fitAgentRow(parts: AgentRowParts): Promise<{ head: Run[]; activit
   }
 }
 
-/** The robot before an agent's model on its row, the status bar's own model icon. */
-const ROBOT = iconAt('nerd', 'model').text
-
 /** Where an agent row is drawn: the transcript's tool row, or the task list under the hint line. */
 type AgentPlace = 'transcript' | 'taskList'
 
 /**
  * The head of an agent row, the transcript's or the task list's by `place` (#356): the state word bold in the
- * permission colour, the agent's name (`agentName`), then the robot and the model in its family's colour (Fable's in
- * the bar's still gold gradient, bold, running or finished, #467) and the bolt and the effort level in the level's (without the
- * font the bolt is a dot in the text colour, #389). In the task list the state word is `Subagent` alone, running or
+ * permission colour, the agent's name (`agentName`), then the model after its icon in its family's colour (Fable's in
+ * the bar's still gold gradient, bold, running or finished, #467) and the effort level after its icon in the level's,
+ * both icons the status bar's own, of the set `icons`. In the task list the state word is `Subagent` alone, running or
  * finished, in the text colour as the arrow after it (#369, #408, the owner's).
  */
-function agentHead(ink: Ink, colour: AgentColour | undefined, row: ReturnType<typeof agentRow>, none: boolean, place: AgentPlace, nameCut = 0): Run[] {
+function agentHead(ink: Ink, colour: AgentColour | undefined, row: ReturnType<typeof agentRow>, icons: IconSet, place: AgentPlace, nameCut = 0): Run[] {
   const modelRole = (row.model === undefined ? undefined : modelColour(row.model)) ?? 'text'
   const effortRole = (row.effort === undefined ? undefined : effortColour(row.effort)) ?? 'text'
-  // Fable's name in the bar's gold gradient, its robot in the first letter's colour, the bar's word colour (#467);
-  // every other model's name in its family's colour, its robot in that colour's mark.
+  // Fable's name in the bar's gold gradient, its icon in the first letter's colour, the bar's word colour (#467);
+  // every other model's name in its family's colour, its icon in that colour's mark.
   const gold = row.model !== undefined && familyOf(row.model) === 'fable' ? goldLetters(row.model) : undefined
   const model: Run[] =
     row.model === undefined ? [] : gold === undefined ? [{ text: row.model, color: ink[modelRole], bold: false }] : gold.map(letter => ({ text: letter.text, color: ink[letter.color], bold: true }))
-  const robot = gold === undefined ? ink[markOf(modelRole)] : ink[gold[0]?.color ?? modelRole]
-  // The bolt between model and effort takes the level's colour; without the font it is the bar's dot, in the text
-  // colour as the bar's (#389, the owner's).
-  const bolt: Run = none ? { text: ' · ', color: ink.text } : { text: ' \u{F0E7} ', color: ink[markOf(effortRole)] }
+  const modelIcon: Run = { text: iconText(icons, 'model'), color: gold === undefined ? ink[markOf(modelRole)] : ink[gold[0]?.color ?? modelRole] }
+  const effortIcon: Run = { text: ` ${iconText(icons, 'effort')}`, color: ink[markOf(effortRole)] }
 
   return [
     place === 'taskList' ? { text: 'Subagent', color: ink.text, bold: true } : { text: row.verb, color: ink.permission, bold: true },
@@ -214,12 +209,12 @@ function agentHead(ink: Ink, colour: AgentColour | undefined, row: ReturnType<ty
       ? []
       : [
           { text: ' · ', color: ink.text },
-          ...(none ? [] : [{ text: `${ROBOT} `, color: robot }]),
+          modelIcon,
           ...model,
         ]),
     ...(row.effort === undefined
       ? []
-      : [bolt, ...effortLetters(row.effort).map(run => ({ text: run.text, color: ink[run.color], bold: run.bold }))]),
+      : [effortIcon, ...effortLetters(row.effort).map(run => ({ text: run.text, color: ink[run.color], bold: run.bold }))]),
   ]
 }
 
@@ -380,16 +375,10 @@ export function rowText(icons: IconSet, d: Described, state: RowState, width: nu
 // background; the roles are named after the theme keys whose dark colours they keep on REFERENCE. A model's and an
 // effort level's come from the one map the status bar draws them by (./bar.ts).
 
-/**
- * An agent row's Nerd Font icon and the space after it, or nothing where the font lacks the glyphs (noGlyphsIn): the
- * row does not read the shared icon set (icons.ts) yet, and its words say the same as its icon.
- */
-const icon = (none: boolean | undefined, glyph: string) => (none ? '' : `${glyph} `)
-
-// An agent row's max: yellow and green in turn, after the bolt's red, or in words after the dot in the text colour
-// (#389). The row draws every effort colour apart from every model's but Fable's (palette.test.tsx), so its rainbow
-// leaves out the bar's orange (Opus's). Fable's name is the bar's gold gradient (#467), the owner's gold kept, whose
-// second stop, #ffc400, is all but medium's `warning`, #ffc107, as on the bar.
+// An agent row's max: yellow and green in turn, after its icon's red. The row draws every effort colour apart from
+// every model's but Fable's (palette.test.tsx), so its rainbow leaves out the bar's orange (Opus's). Fable's name is
+// the bar's gold gradient (#467), the owner's gold kept, whose second stop, #ffc400, is all but medium's `warning`,
+// #ffc107, as on the bar.
 const RAINBOW: Role[] = ['warning', 'success']
 
 /** The palette role for a model name or id, undefined when unknown. */
@@ -719,11 +708,11 @@ async function drawnHead(
   defs: Definitions,
   pending: Set<string>,
   row: ReturnType<typeof agentRow>,
-  none: boolean,
+  icons: IconSet,
   place: AgentPlace,
   nameCut = 0,
 ): Promise<Run[]> {
-  return agentHead(ink, await drawnColour($, defs, pending, row.type), row, none, place, nameCut)
+  return agentHead(ink, await drawnColour($, defs, pending, row.type), row, icons, place, nameCut)
 }
 
 /** The ids of the background shells that run now: the turn-end lines read it, so they redraw as one starts or ends. */
@@ -2298,7 +2287,6 @@ export const register: Register = on => {
     const { Box, Text } = $.ui.resolve(e)
     const ink = await inkOf($, colouring)
     const icons = await drawnIcons($, glyphs, waiting)
-    const none = icons !== 'nerd'
 
     // Every row the mod draws here puts its icon and verb in the permission colour, an Agent row's too. Reads, searches
     // and (in fullscreen) shell commands fold into the engine's ToolGroup count line, which the ToolGroup hook below
@@ -2306,6 +2294,7 @@ export const register: Register = on => {
     if (tool === 'Agent') {
       const columns = e.viewport?.columns ?? 120
       const record = agents.get(e.props.tool_use_id)
+      const agentIcon = iconText(icons, 'agent')
 
       // Only a running row reads the tick, so a finished one is not drawn again each second. A finished row with a
       // record reads agentChange: its end, and any change after it (a SendMessage resume), draw it again.
@@ -2321,7 +2310,7 @@ export const register: Register = on => {
         const type = asString(field(input, 'subagent_type')) || 'general-purpose'
         const verb = agentVerb(stillRunning)
         const colour = await drawnColour($, defs, waiting, type)
-        const full = `${icon(none, '\u{F0C0}')}${verb}${agentName(ink, colour, type).map(run => run.text).join('')}`
+        const full = `${agentIcon}${verb}${agentName(ink, colour, type).map(run => run.text).join('')}`
         const room = columns - full.length - ACTION_GAP
         // With no cell left for the description, it drops whole with its gap, then the name shortens (#408, Q30), as on
         // a seen agent's row.
@@ -2329,7 +2318,7 @@ export const register: Register = on => {
 
         return (
           <Box flexDirection="row">
-            {!none && <Text color={ink.permissionMark}>{'\u{F0C0} '}</Text>}
+            <Text color={ink.permissionMark}>{agentIcon}</Text>
             <Text color={ink.permission} bold>
               {verb}
             </Text>
@@ -2355,9 +2344,9 @@ export const register: Register = on => {
       // columns, and puts nothing before a ToolUse tree, 2.1.353).
       const fit = await fitAgentRow({
         columns,
-        fixed: icon(none, '\u{F0C0}').length + mark.length,
-        head: await drawnHead($, ink, defs, waiting, row, none, 'transcript'),
-        cutHead: nameCut => drawnHead($, ink, defs, waiting, row, none, 'transcript', nameCut),
+        fixed: agentIcon.length + mark.length,
+        head: await drawnHead($, ink, defs, waiting, row, icons, 'transcript'),
+        cutHead: nameCut => drawnHead($, ink, defs, waiting, row, icons, 'transcript', nameCut),
         type: row.type,
         activity: row.action,
         time: row.elapsed,
@@ -2367,7 +2356,7 @@ export const register: Register = on => {
 
       return (
         <Box flexDirection="row">
-          {!none && <Text color={ink.permissionMark}>{'\u{F0C0} '}</Text>}
+          <Text color={ink.permissionMark}>{agentIcon}</Text>
           {fit.head.map(run => <Text color={run.color} backgroundColor={run.backgroundColor} bold={run.bold}>{run.text}</Text>)}
           {fit.activity !== '' && <Text color={ink.text}>{fit.activity}</Text>}
           {mark === ' ✗' && <Text color={ink.errorMark}>{mark}</Text>}
@@ -2513,9 +2502,9 @@ export const register: Register = on => {
 
     const { Box, Text } = $.ui.resolve(e)
     const ink = await inkOf($, colouring)
-    // Whether the font has the icons, as the session's start found it; a draw reads no font setting, so before that
-    // (after a hot reload) words, until the font is found after the draw.
-    const none = await drawnGlyphs($, glyphs, waiting)
+    // The set the session's start chose; a draw reads no font setting, so before that (after a hot reload) the Symbol
+    // icons, until the font is found after the draw.
+    const icons = await drawnIcons($, glyphs, waiting)
     const now = await $.clock.now()
     // The agent's record; for one the mod never saw spawn (after a hot reload), the same words from its props, whose
     // finished agent's end is not among them.
@@ -2567,8 +2556,8 @@ export const register: Register = on => {
     const fit = await fitAgentRow({
       columns: props.columns === undefined ? Number.POSITIVE_INFINITY : props.columns - NEST_CELLS * depth,
       fixed: mark.length,
-      head: await drawnHead($, ink, defs, waiting, row, none, 'taskList'),
-      cutHead: nameCut => drawnHead($, ink, defs, waiting, row, none, 'taskList', nameCut),
+      head: await drawnHead($, ink, defs, waiting, row, icons, 'taskList'),
+      cutHead: nameCut => drawnHead($, ink, defs, waiting, row, icons, 'taskList', nameCut),
       type: row.type,
       activity: row.action,
       time: record === undefined && !running ? undefined : row.elapsed,

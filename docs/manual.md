@@ -162,8 +162,7 @@ install and update lines):
   are drawn in the mod's own colours, as on its status bar and held still: Opus, Sonnet and Haiku each in a
   colour of its own, Fable's name bold in the bar's gold gradient, gold to amber along the name, its robot in the
   first letter's gold, the same running or finished and the same colours as the bar's on any background, Mythos in the text colour; each level in its own colour, the bolt before it too, with xhigh violet and its middle letter bold,
-  and max a red bolt and letters in yellow and green by turns. Where words replace the icons, the `·` that stands for
-  the bolt is in the text colour, in the transcript and the task list alike. The agent type is a chip
+  and max a red bolt and letters in yellow and green by turns. The agent type is a chip
   of the colour the agent's definition sets (`color:` in its frontmatter: red, blue, green, yellow, purple, orange,
   pink or cyan): the name in black, a space each side, on a block of that colour, the same block on a dark or a light
   terminal, the colour Claude Code's own chip for that agent takes in the conversation (its dark theme's), so the

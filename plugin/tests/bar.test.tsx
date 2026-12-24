@@ -257,7 +257,7 @@ for (const background of [REFERENCE, '#f6f5f3']) {
 const TWO_CELLS =
   /[\u231A\u231B\u2329\u232A\u23E9-\u23EC\u23F0\u23F3\u25FD\u25FE\u2614\u2615\u2630-\u2637\u2648-\u2653\u267F\u268A-\u268F\u2693\u26A1\u26AA\u26AB\u26BD\u26BE\u26C4\u26C5\u26CE\u26D4\u26EA\u26F2\u26F3\u26F5\u26FA\u26FD\u2705\u270A\u270B\u2728\u274C\u274E\u2753-\u2755\u2757\u2795-\u2797\u27B0\u27BF\u2B1B\u2B1C\u2B50\u2B55]/u
 
-/** What the bar, the cards and the hint line draw past ASCII that is no icon: separators, blocks, arrows. */
+/** What the bar, the cards, the agent rows and the hint line draw past ASCII that is no icon: separators, blocks, arrows. */
 const NO_ICON = new Set([...'│█→·'])
 
 /** A tool of each kind a tool row has an icon for (Doofess/better-tui#33), the last any other tool. */
@@ -266,9 +266,9 @@ const TOOLS = ['Bash', 'Edit', 'NotebookEdit', 'Write', 'Read', 'Grep', 'Skill',
 // The rule for every Symbol icon (Doofess/better-tui#28): one code point, one cell, no Emoji property. Read from the
 // rows each place draws, so an icon the set gains or changes comes under it with no list to keep but the one below.
 for (const [platform, icons] of [
-  ['windows', '⚷☍✻↯≡◷▦◴▲⌘⛊❯✎↓⌸⌕★?⊕⏚☼'],
-  ['macos', '⚷☍✻↯≡◷▦◴▲⌘⛊❯✎↓⌸⌕★?⊕⏚☼'],
-  ['linux', '✻↯≡◷▦◴▲⌘⛊❯✎↓⌸⌕★?⊕⏚☼'],
+  ['windows', '⚷☍✻↯≡◷▦◴▲⌘⛊❯✎↓⌸⌕★?⊕⏚☼⬢'],
+  ['macos', '⚷☍✻↯≡◷▦◴▲⌘⛊❯✎↓⌸⌕★?⊕⏚☼⬢'],
+  ['linux', '✻↯≡◷▦◴▲⌘⛊❯✎↓⌸⌕★?⊕⏚☼⬢'],
 ] as const) {
   test(`on ${platform} every Symbol icon drawn is one code point of one cell with no Emoji property`, async ($, on) => {
     const time = engine(on, { env: { BETTER_TUI_NERD_FONT: '0' }, platform: () => platform, mode: () => 'bypassPermissions' })
@@ -277,6 +277,28 @@ for (const [platform, icons] of [
 
     const terminal = { plugin: 'better-tui', surface: 'terminal' } as const
     const prompt = (requestId: string, text: string) => ({ ...terminal, component: 'UserMessage', requestId, props: { text, origin: { kind: 'composer' }, isExpanded: false } }) as const
+    // A subagent's row in the conversation (its call, never seen to spawn) and in the task list, which draws its model
+    // and effort from the props (agents.test.tsx's ROW and TASK).
+    const agentCall = { tool_use_id: 't1', tool: 'Agent', input: { description: 'Do it', subagent_type: 'worker' }, isRunning: true, isErrored: false, isInterrupted: false }
+    const agentInfo = {
+      id: 'a1',
+      description: 'Do it',
+      type: 'worker',
+      status: 'running' as const,
+      kind: 'local_agent' as const,
+      taskStatus: 'running' as const,
+      label: 'Do it',
+      model: 'claude-opus-5-5',
+      effort: 'high' as const,
+      startTime: 0,
+      cwd: 'C:/dev',
+      tokenCount: 0,
+      tokenSamples: [0],
+      hasRow: true,
+      rowIds: ['a1'],
+      columns: 200,
+      isHidden: false,
+    }
     const found = new Set<string>()
 
     // Each place that draws an icon, in the shapes the cards' tests give them (cards.test.tsx).
@@ -285,6 +307,8 @@ for (const [platform, icons] of [
       prompt('m1', 'hello'),
       prompt('m2', '/compact'),
       { ...terminal, component: 'CommandOutput', requestId: 'c1', props: { command: 'review', args: '', text: 'done', isErrored: false } },
+      { ...terminal, component: 'ToolUse', requestId: 't1', props: agentCall },
+      { ...terminal, component: 'AgentRow', requestId: 'a1', props: agentInfo },
       HINT_ROW('(shift+tab to cycle)', 200),
     ] as const) {
       const ui = await $.ui.mount(target)
