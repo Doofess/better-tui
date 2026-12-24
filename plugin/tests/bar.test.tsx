@@ -16,7 +16,7 @@ import {
   shortRepo,
   tracks,
 } from '../hooks/register'
-import { CWD, copy, engine, HINT_ROW, IN_VSCODE, measure, NOW, opened, plain, type Raise, STATUS, start, themeHint, themeSetting, USER_SETTINGS, usage, welcome } from './engine'
+import { CWD, conversations, copy, engine, HINT_ROW, IN_VSCODE, measure, NOW, opened, plain, type Raise, STATUS, start, themeHint, themeSetting, USER_SETTINGS, usage, welcome } from './engine'
 
 /** The palette on the dark reference background, which a session that finds no other draws on. */
 const INK = palette(REFERENCE)
@@ -1402,6 +1402,134 @@ test('idle, the bar runs one timer period a minute', async ($, on) => {
 
   await time.advance(10 * 60_000)
   expect(periods).toEqual(Array(10).fill(60_000))
+})
+
+// A new conversation in the same process empties what the bar is drawn from, and no session.start comes to fill it
+// again (Doofess/better-tui#45; `conversations` holds the engine's order and its source).
+for (const source of ['clear', 'resume', 'fork'] as const) {
+  test(`after the session state is emptied, a SessionStart of source ${source} brings the whole bar back at once`, async ($, on) => {
+    const talk = conversations(on)
+    const time = engine(on)
+    await opened($, time)
+    expect(plain((await drawn($, 200)).line)).toBe(DEMO_ROW)
+
+    talk.wipe()
+    expect((await drawn($, 200)).line).toBe('engine ')
+    await talk.begun($, source)
+    // A moment has passed since the start, so each reset is under the hour it began at.
+    expect(plain((await drawn($, 200)).line)).toBe(DEMO_ROW.replace('2h10m', '2h9m').replace('3d4h', '3d3h'))
+  })
+}
+
+test('a new conversation\'s bar whose writes are refused, as the screen is drawn again just then, comes a moment later in full', async ($, on) => {
+  // The engine refuses a state write made while a draw is being dispatched (2.1.346 observed: agent-wiki
+  // shared/notes/claude-code/2026-12-14-mod-statusline-redraw-text-chain-2.1.346.md, section 2): here the first of
+  // each value's is, so the background lands before the bar does.
+  let refused: Set<string> | undefined
+  on('state.set', (_, e, next) => {
+    const { key } = e as { key: string }
+
+    if (refused !== undefined && !refused.has(key)) {
+      refused.add(key)
+      return { deny: 'it was made while ui.render is being dispatched, and drawing is pure' } as never
+    }
+
+    return next(e)
+  })
+  const talk = conversations(on)
+  const time = engine(on)
+  await opened($, time)
+
+  refused = new Set()
+  await talk.next($, 'clear')
+  await time.advance(500)
+  expect(plain((await drawn($, 200)).line)).toContain('Doofess/claude-setup │   main │   Opus   high │')
+})
+
+test("a SessionStart fills nothing where the session's start has yet to, or where the state still stands (a /compact)", async ($, on) => {
+  conversations(on)
+  let asked = 0
+  engine(on, {
+    usage: () => {
+      asked++
+      return usage()
+    },
+  })
+
+  // A process's own first SessionStart, `resume` from `claude --resume`: session.start does the filling.
+  await $.classic.SessionStart({ source: 'startup' })
+  await $.classic.SessionStart({ source: 'resume' })
+  expect(asked).toBe(0)
+  await start($)
+  const once = asked
+  expect(once).toBeGreaterThan(0)
+
+  // It may come after the session's start too; and `/compact` raises one, the state standing (observed: agent-wiki
+  // shared/notes/claude-code/2026-12-24-prompt-cache-lifetime-for-a-mod.md).
+  await $.classic.SessionStart({ source: 'startup' })
+  await $.classic.SessionStart({ source: 'compact' })
+  expect(asked).toBe(once)
+})
+
+for (const source of ['clear', 'resume', 'fork'] as const) {
+  test(`after a swap of source ${source} the bar never shows the context, cost or time of the session left, and keeps the plan windows and the effort a request said`, async ($, on) => {
+    // Every start time the bar is written with.
+    const began: unknown[] = []
+    on('*', (_, e, next) => {
+      if (next.is('state.set', e) && e.key === 'bar') {
+        began.push((e.value as { startedAt?: number }).startedAt)
+      }
+
+      return next(e as never)
+    })
+    const talk = conversations(on)
+    let figures = usage()
+    const time = engine(on, { usage: () => figures })
+    on('turn.step', async function* () {
+      return { turnId: 't', index: 0, answer: '', toolUses: [], stopReason: 'end_turn', usage: null } as never
+    })
+    await opened($, time)
+    await steps($, 'medium')
+    began.length = 0
+
+    // The new conversation's usage: nothing in its context, no plan window or cost reported yet, begun now.
+    await talk.next($, source, () => {
+      figures = usage({ startedAt: NOW, context: { tokens: 0, window: 1_000_000, percent: 0 }, rateLimits: [], cost: undefined })
+    })
+    expect(began).toEqual([NOW])
+    const line = plain((await drawn($, 200)).line)
+    expect(line).toContain('Opus   medium │')
+    expect(line).toContain('████████ 0%  0/267k │   5H ████████ 23%  → 2h9m │   7D ████████ 41%  → 3d3h │')
+    expect(line).toEndWith('  0m')
+    expect(line).not.toContain('$')
+  })
+}
+
+test("a conversation resumed on another model does not take the last one's effort: it shows the one its logo names", async ($, on) => {
+  const talk = conversations(on)
+  let model = 'claude-opus-5-5'
+  const time = engine(on, { model: () => model, label: () => (model === 'claude-opus-5-5' ? 'Opus 5.5' : 'Fable 5.2') })
+  on('turn.step', async function* () {
+    return { turnId: 't', index: 0, answer: '', toolUses: [], stopReason: 'end_turn', usage: null } as never
+  })
+  await opened($, time)
+  await steps($, 'high')
+
+  model = 'claude-fable-5-2'
+  await talk.next($, 'resume')
+  expect(plain((await drawn($, 200)).line)).toContain('  Fable 5.2 │')
+  await welcome($, time, 'Fable 5.2 with medium effort')
+  expect(plain((await drawn($, 200)).line)).toContain('Fable 5.2   medium │')
+})
+
+test('an emptied state with no SessionStart to say so is filled again at the next minute, effort and all', async ($, on) => {
+  const talk = conversations(on)
+  const time = engine(on)
+  await opened($, time)
+
+  talk.wipe()
+  await time.advance(60_000)
+  expect(plain((await drawn($, 200)).line)).toContain('Doofess/claude-setup │   main │   Opus   high │')
 })
 
 test('a long session keeps the bar\'s state one bounded value', { timeoutMs: 60_000 }, async ($, on) => {

@@ -211,6 +211,91 @@ export const engine = (
   return time
 }
 
+/**
+ * A new conversation in the same process, as `/clear`, `/resume` and `/branch` begin one (`next`): `session.load`
+ * wraps a `classic.SessionStart` of source `clear`, `resume` or `fork`, with no `session.start`, and every value the
+ * plugin wrote to the session state is emptied with no `state.set` to say so; the plugin's module, its hooks and its
+ * timers go on (2.1.357 and 2.1.358, observed: agent-wiki shared/notes/claude-code/2026-12-24-clear-wipes-mod-state.md
+ * and 2026-12-24-resume-branch-mod-state.md, "Order"; the shapes, d.ts 2.1.358 SessionLoadInput at 17672 and
+ * SessionStartHookInput at 18455). Two facts of the second note, "Inside a classic.SessionStart hook": a read before
+ * the SessionStart hook's `next(e)` can still show the old values, so they are emptied beneath it; and the usage is
+ * the session's just left until `session.load`'s `next(e)` resolves, when `bound` makes it the new one's.
+ *
+ * `begun` is the SessionStart alone, and `wipe` the emptying alone. `on` is the test's, called before the session
+ * starts.
+ *
+ * An emptied value reads undefined at version 0 (the same note), as one never written (d.ts StateRead), and its next
+ * write is version 1. The harness cannot drop a value it holds, so an emptied one is held here from then on, a write to
+ * it kept to its `ifVersion` as the host keeps one (d.ts StateSetResult). A drawing mounted before is not drawn again
+ * at such a write, as the harness does not see it: draw anew.
+ */
+export const conversations = (on: On) => {
+  const written = new Set<string>()
+  const emptied = new Map<string, { value: unknown; version: number }>()
+  on('state.get', { plugin: 'better-tui' }, async (_, e, next) => {
+    const own = emptied.get(e.key)
+    return own === undefined ? next(e) : ({ value: own } as never)
+  })
+  on('state.set', { plugin: 'better-tui' }, async (_, e, next) => {
+    const own = emptied.get(e.key)
+
+    if (own === undefined) {
+      written.add(e.key)
+      return next(e)
+    }
+
+    if (e.ifVersion !== undefined && e.ifVersion !== own.version) {
+      return { value: { isSet: false, version: own.version } } as never
+    }
+
+    emptied.set(e.key, { value: e.value, version: own.version + 1 })
+    return { value: { isSet: true, version: own.version + 1 } } as never
+  })
+
+  const wipe = () => {
+    for (const key of written) {
+      emptied.set(key, { value: undefined, version: 0 })
+    }
+  }
+
+  // No settings hook answers it: it settles with nothing of its own (d.ts ClassicResultOf).
+  let swapping = false
+  on('classic.SessionStart', () => {
+    if (swapping) {
+      swapping = false
+      wipe()
+    }
+
+    return {}
+  })
+
+  const begun = ($: Raise, source: 'clear' | 'resume' | 'fork') => {
+    swapping = true
+    return $.classic.SessionStart({ source })
+  }
+
+  let swap = async () => {}
+  // The engine answers `{ id }`, which the harness lets no test do (2.1.358: "returned neither { skip } nor the { id }
+  // next() answered"), so the swap made is answered as a refused one: the plugin does not tell the two apart.
+  on('session.load', async () => {
+    await swap()
+    return { skip: 'made by the test' }
+  })
+
+  return {
+    wipe,
+    begun,
+    next: ($: Raise, source: 'clear' | 'resume' | 'fork', bound = () => {}) => {
+      swap = async () => {
+        await begun($, source)
+        bound()
+      }
+      // `{ id }` resumes, `{ messages: [] }` clears, `{ messages }` branches (d.ts SessionLoadInput).
+      return $.session.load(source === 'resume' ? { id: 'next' } : { messages: source === 'clear' ? [] : [{ role: 'user', text: 'hello', toolUses: [] }] })
+    },
+  }
+}
+
 export const start = ($: Raise) => $.session.start({ cwd: CWD, surface: 'terminal', isInteractive: true } as never)
 
 /**

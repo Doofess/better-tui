@@ -39,7 +39,8 @@ export { LIGHT_REFERENCE } from './background'
 
 /**
  * The terminal background the mod draws on (background.ts finds it): every draw reads it, so a new one draws every
- * row again in its colours. REFERENCE, today's dark background, until the session's start finds the terminal's.
+ * row again in its colours. REFERENCE, today's dark background, until the session's start finds the terminal's; a new
+ * conversation in the same process empties it, and `putBack` writes it again.
  */
 const backgroundAtom = atom({ plugin: 'better-tui', key: 'background' } as const, REFERENCE)
 
@@ -1131,10 +1132,37 @@ async function inkOf($: EngineInterface, colouring: Colouring): Promise<Ink> {
 /**
  * What a gather does not ask the engine for each time: the settings files as last read (at the session's start and
  * each minute), the model whose display name was last asked for, whether anything draws the session, the minute, the
- * last gather asked for (`queue`), which the next waits for, and the live welcome logo's model line last heard (`logo`,
- * `heardWelcome`).
+ * last gather asked for (`queue`), which the next waits for, the live welcome logo's model line last heard (`logo`,
+ * `heardWelcome`), whether the engine is swapping the conversation (`swapping`, inside `session.load`), and the bar,
+ * the terminal background and the status line's width as last found (`bar`, `background`, `footer`): the module's own
+ * copies, which outlive the session state where a new conversation in the same process empties it (`carried`,
+ * `putBack`).
  */
-type Sources = { settings?: unknown[]; labelled?: { id: string; label: string }; interactive?: boolean; minute: Ticker; queue?: Promise<void>; logo?: string }
+type Sources = {
+  settings?: unknown[]
+  labelled?: { id: string; label: string }
+  interactive?: boolean
+  minute: Ticker
+  queue?: Promise<void>
+  logo?: string
+  swapping?: boolean
+  bar?: BarData
+  background?: string
+  footer?: { columns: number; aside: boolean }
+}
+
+/**
+ * What the bar keeps from `last`, its last figures, where a new conversation emptied the session state (`/clear`): what
+ * no engine call answers and is not the old conversation's. That is the plan windows' last report, the account's, and
+ * the effort, the session's; for another model's conversation (a resume) not the effort, which was said for the last.
+ */
+function carried(last: BarData | undefined, model: string): Partial<BarData> | undefined {
+  if (last === undefined || last.model?.id === model) {
+    return last
+  }
+
+  return { plans: last.plans }
+}
 
 /** Reads the settings files again: user, project, local and managed, lowest precedence first (an unreadable one: none). */
 async function readSettings($: EngineInterface, sources: Sources): Promise<void> {
@@ -1301,7 +1329,7 @@ const endHint = ($: EngineInterface, until: number): Promise<void> =>
   })
 
 /** Draws the mod on `background`: its colours built first, so the draws the change sets off only read them. */
-async function useBackground($: EngineInterface, background: string | undefined): Promise<void> {
+async function useBackground($: EngineInterface, sources: Sources, background: string | undefined): Promise<void> {
   if (background === undefined) {
     return
   }
@@ -1312,6 +1340,47 @@ async function useBackground($: EngineInterface, background: string | undefined)
   if (value !== background) {
     await update($, backgroundAtom, () => background)
   }
+
+  // Last, so a state with no background while the module holds one is an emptied one, never one being filled.
+  sources.background = background
+}
+
+/**
+ * Whether a new conversation emptied the session state (`/clear` among them): it holds no background, though the
+ * module has written one. The background tells, as the session's start always writes it and little else does.
+ */
+async function isEmptied($: EngineInterface, sources: Sources): Promise<boolean> {
+  return sources.background !== undefined && (await $.state.get({ plugin: 'better-tui', key: 'background' })).value === undefined
+}
+
+/**
+ * Puts back what is the terminal's where a new conversation emptied the session state, from the module's own copies:
+ * what the status line's draw saw, unless one has drawn since, then the background, last, as its lack is what tells.
+ * A state that still stands (a `/compact`) is left, and so is one the session's start has yet to fill.
+ */
+async function putBack($: EngineInterface, sources: Sources): Promise<void> {
+  if (!(await isEmptied($, sources))) {
+    return
+  }
+
+  const { footer } = sources
+
+  if (footer !== undefined) {
+    await update($, footerAtom, now => now ?? footer)
+  }
+
+  await useBackground($, sources, sources.background)
+}
+
+/**
+ * Gathers the bar of a new conversation in the same process. The settings files are read again, as a resumed one may
+ * be another project's. The screen is drawn again as the conversation changes, and a write refused then is tried again
+ * (`written`).
+ */
+const regather = ($: EngineInterface, sources: Sources): Promise<void> => {
+  sources.settings = undefined
+
+  return written($, () => gather($, sources))
 }
 
 /**
@@ -1343,9 +1412,14 @@ async function gatherNow($: EngineInterface, sources: Sources, effort?: string |
     })
   }
 
-  const { value: before } = await $.state.get({ plugin: 'better-tui', key: 'bar' })
+  // Before the bar, so an emptied state's bar is not drawn first in the reference background's colours. Every gather
+  // does it, so the state is whole again by the next minute's whatever event said, or did not say, that it was emptied.
+  await putBack($, sources)
+
+  const { value: shown } = await $.state.get({ plugin: 'better-tui', key: 'bar' })
   const figures = await $.session.usage().catch(() => undefined)
   const id = await $.session.model().catch(() => '')
+  const before = shown ?? carried(sources.bar, id)
 
   if (sources.labelled?.id !== id) {
     const named = await $.session.usage({ breakdown: 'summary' }).catch(() => undefined)
@@ -1396,7 +1470,10 @@ async function gatherNow($: EngineInterface, sources: Sources, effort?: string |
     now: await $.clock.now(),
   }
 
-  if (JSON.stringify(data) !== JSON.stringify(before)) {
+  sources.bar = data
+
+  // Against what the state holds, not `before`: an emptied state is written even where the figures are the last ones.
+  if (JSON.stringify(data) !== JSON.stringify(shown)) {
     await update($, barAtom, () => data)
   }
 }
@@ -1487,7 +1564,11 @@ export const register: Register = on => {
 
   // The session's slash command names, asked for at most once a turn: the first row that needs them asks, and they
   // go stale at the main loop's turn end (or a session start), as commands come and go between turns (a skill
-  // written, a plugin turned off; /clear, /resume and /branch raise no session.start).
+  // written, a plugin turned off). /clear, /resume and /branch raise no session.start, and empty every value the mod
+  // keeps in $.state, while this module, its hooks and its timers go on; they raise session.load around a
+  // classic.SessionStart of source `clear`, `resume` or `fork`, which fill the state again (2.1.358, observed:
+  // agent-wiki shared/notes/claude-code/2026-12-24-clear-wipes-mod-state.md and 2026-12-24-resume-branch-mod-state.md).
+  // /compact empties nothing.
   let commandNames = new Set<string>()
   let commandsFresh = false
 
@@ -1506,7 +1587,7 @@ export const register: Register = on => {
     glyphs.none = await noGlyphsIn($, terminal)
     glyphs.symbols = await symbolsIn($)
     const found = await findBackground($, defs.roots, undefined, terminal)
-    await useBackground($, found?.background)
+    await useBackground($, sources, found?.background)
     themed.background = undefined
     themed.read = undefined
     await themeFor($, themed, found)
@@ -1523,8 +1604,18 @@ export const register: Register = on => {
   // The session watches Windows Terminal's settings files that are there, where the background comes from them: a
   // SessionStart's `watchPaths`, after which each change raises FileChanged (2.1.346, observed for a file outside the
   // folder: agent-wiki shared/notes/claude-code/2026-12-13-mod-bg-colour-sources-2.1.346.md, section 2).
+  //
+  // A new conversation has emptied the state by now (above), seen only after `next`: a read before it can still show the
+  // old values (2026-12-24-resume-branch-mod-state.md, "Inside a classic.SessionStart hook"). What is the terminal's is
+  // put back at once, for the conversation's cards. The usage is still that of the session just left (there too), so
+  // the bar waits for `session.load`'s end; a SessionStart outside one fills it here.
   on('classic.SessionStart', async ($, e, next) => {
     const result = await next(e)
+
+    if (await isEmptied($, sources)) {
+      await (sources.swapping === true ? written($, () => putBack($, sources)) : regather($, sources))
+    }
+
     const watched: string[] = []
 
     for (const path of await backgroundFiles($)) {
@@ -1536,6 +1627,20 @@ export const register: Register = on => {
     return watched.length === 0 ? result : { ...result, watchPaths: [...(result.watchPaths ?? []), ...watched] }
   })
 
+  // The conversation is swapped in the same process (/clear, /resume, /branch, a rewind): once `next` resolves the new
+  // one is bound and the usage is its own (the same note), so the bar is gathered then. One a hook refused (`skip`)
+  // gathers what the bar shows already.
+  on('session.load', async ($, e, next) => {
+    sources.swapping = true
+
+    try {
+      return await next(e)
+    } finally {
+      sources.swapping = false
+      await regather($, sources)
+    }
+  })
+
   // Terminal's settings changed (a scheme picked, a profile's colours): the background again, and the mod drawn in its
   // colours; a file that cannot be read now keeps the last.
   on('classic.FileChanged', async ($, e, next) => {
@@ -1543,7 +1648,7 @@ export const register: Register = on => {
 
     if ((await backgroundFiles($)).some(path => samePath(path, e.file_path))) {
       const found = await findBackground($, defs.roots, e.file_path)
-      await useBackground($, found?.background)
+      await useBackground($, sources, found?.background)
       await themeFor($, themed, found)
     }
 
@@ -1791,6 +1896,10 @@ export const register: Register = on => {
     return result
   })
 
+  // The next turn's number, at least: a new conversation empties `turns` but not the rows' claims on them
+  // (`claimedTurns`), so a number that began again would be one an old row holds, and its own row would find no turn.
+  let nextTurn = 0
+
   on('turn.complete', async ($, e, next) => {
     // A subagent's turn is not the main loop's: no turn-end line, so no record.
     if (e.agentId === undefined) {
@@ -1798,7 +1907,8 @@ export const register: Register = on => {
 
       const key = { plugin: 'better-tui', key: 'turns' } as const
       const { value = [] } = await $.state.get(key)
-      const seq = (value.at(-1)?.seq ?? -1) + 1
+      const seq = Math.max(nextTurn, (value.at(-1)?.seq ?? -1) + 1)
+      nextTurn = seq + 1
       const kept = [...value, { seq, durationMs: e.durationMs, endedAt: await $.clock.now() }].slice(-TURNS_KEPT)
       await $.state.set(key, kept)
 
@@ -2598,6 +2708,7 @@ export const register: Register = on => {
     // What this draw sees goes to the hint line through `footerAtom`, written by a timer once the draw has ended.
     const seen = { columns: e.props.columns, aside: e.props.text !== null }
     const told = await read($, footerAtom)
+    sources.footer = seen
 
     if (told?.columns !== seen.columns || told.aside !== seen.aside) {
       $.clock.after(0, () => void tell($, seen))
