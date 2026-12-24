@@ -618,7 +618,7 @@ test('the PR badge comes from Claude Code\'s own hint, so a branch with an open 
   expect(await drawnLine($, HINT_ROW(BYPASS, 80))).not.toContain('PR #')
 })
 
-// placeRow lays a layout's overflow out on the hint line: `under` reset times at their bar's screen column, moved
+// placeRow lays a layout's overflow out on the hint line: `under` reset times at their meter's name's screen column, moved
 // `bars` lined up under the top row, the `right` group ending at the margin.
 const span = (text: string, colour: string | null = null, bold = false) => ({ text, colour, bold })
 const record = (extra: object) => ({ pieces: [], label: 27, under: [], bars: [], right: [], ...extra })
@@ -652,8 +652,8 @@ test('right pieces the margin has no room for go in the gap before the piece the
   const end = 120 - 4 - HINT_X - 27
   const at = (offset: number) => offset + HINT_X + 27
   // A reset time 16 cells before the margin: the pair ends a separator before it and is drawn with the separator.
-  const placed = placedText(placeRow(record({ under: [{ col: at(end - 16), rank: 3, spans: [span('2h10m')] }], right }), 22, 120))
-  expect(placed).toEqual([{ col: end - 16 - 3 - 14, text: '$1.23 │ 1h 33m │ 2h10m' }])
+  const placed = placedText(placeRow(record({ under: [{ col: at(end - 16), rank: 3, spans: [span('5H → 2h10m')] }], right }), 22, 120))
+  expect(placed).toEqual([{ col: end - 16 - 3 - 14, text: '$1.23 │ 1h 33m │ 5H → 2h10m' }])
 
   // Live at 117 columns: the 7D bar lined up under the 5H bar holds the margin, so the cost and the session time go
   // in the free cells between the hint and the bar.
@@ -695,11 +695,11 @@ test('too narrow places nothing', () => {
 })
 
 test('rank decides a collision, reset times included', () => {
-  // Live at 104 columns: the 5H reset under its bar, a 7D bar too wide to line up, the cost and the session time.
+  // At 104 columns: the 5H reset under its meter's name, a 7D bar too wide to line up, the cost and the session time.
   // The moved 7D bar (rank 2) outranks the 5H reset (3), so the reset gives way and the bar shows on the right.
   const r = record({
-    under: [{ col: 87, rank: 3, spans: [span('1h59m')] }],
-    bars: [{ col: 95, rank: 2, spans: [span('\u{F073} 7D ████████ 32%  → 4d21h')] }],
+    under: [{ col: 81, rank: 3, spans: [span('5H → 1h59m')] }],
+    bars: [{ col: 94, rank: 2, spans: [span('\u{F073} 7D ████████ 32%  → 4d21h')] }],
     right: [{ rank: 5, spans: [span('$0.12')] }, { rank: 6, spans: [span(`${CLOCK} 0m`)] }],
   })
   const end = 104 - 4 - HINT_X - 27
@@ -707,7 +707,7 @@ test('rank decides a collision, reset times included', () => {
   expect(placedText(placeRow(r, 22, 104))).toEqual([{ col: end - cellsOf(bar), text: bar }])
   // With room for both, the reset keeps its place and the bar lines up after it with a separator.
   expect(placedText(placeRow(r, 22, 145))).toEqual([
-    { col: 87 - HINT_X - 27, text: `1h59m │ ${bar}` },
+    { col: 81 - HINT_X - 27, text: `5H → 1h59m │ ${bar}` },
     { col: 145 - 4 - HINT_X - 27 - cellsOf(`$0.12 │ ${CLOCK} 0m`), text: `$0.12 │ ${CLOCK} 0m` },
   ])
 })
