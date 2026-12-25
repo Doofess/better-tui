@@ -53,6 +53,10 @@ Scroll back and see at a glance who said what, and when:
 - **Diffs** – Edit and Write diffs are drawn in colours that read on your background.
 - **Subagents** – one row each, live, with the name on a coloured chip if the agent has a colour.
 
+Subagents at work in a real session, one live row each:
+
+![The status bar and the task list in a real session: the repo `Doofess/marshell`, the branch, Opus 5.6 at high effort, the context meter in orange at 74% (199k/267k) and the cost ($44.83), and below it the task list with five subagents in view, one row each, with the name on a coloured chip, the model, the effort, the current step, the time and the tokens](docs/images/subagents.png)
+
 ## Readable on Any Background
 
 Dark or light, every text colour better-tui picks has 4.5:1 contrast or more against the background it finds. It reads that background from Windows Terminal. In any other terminal, VS Code's included, set `TERMINAL_BACKGROUND` to your background colour.
