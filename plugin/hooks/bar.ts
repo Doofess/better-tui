@@ -5,9 +5,9 @@
  * share. A layout converts no colour: the colours come in as a built palette.
  *
  * The line reads left to right: repo (owner/name) │ git branch │ model, a bolt, effort │ a context meter with tokens
- * used out of the auto-compact point │ the 5-hour and 7-day plan meters with the time until each resets │ cost │
- * how long the session has run. Each piece has an icon in front, or a word label (`Repo → owner/name │ Branch → main`,
- * #466), from the icon set the whole plugin shares (icons.ts).
+ * used out of the auto-compact point │ the 5-hour and 7-day plan meters with the time until each resets │ cost, and at
+ * the line's right end, after blank cells, how long the session has run. Each piece has an icon in front, or a word
+ * label (`Repo → owner/name │ Branch → main`, #466), from the icon set the whole plugin shares (icons.ts).
  */
 
 import type { BarData } from '../types'
@@ -28,21 +28,24 @@ export const barInk = (palette: Palette, levels: Tracks): BarInk => ({ ...palett
 type Window = '5h' | '7d'
 
 /**
- * What a piece of the line is: `layout` moves the effort, the model and the branch to the hint line by it, and the hint
- * line places a meter's reset time under its meter by the window each names.
+ * What a piece of the line is: `layout` moves the effort, the model and the branch to the hint line by it and puts the
+ * session time at the line's right end, and the hint line places a meter's reset time under its meter by the window
+ * each names.
  */
 type PieceRole = 'repo' | 'branch' | 'model' | 'effort' | 'cost' | 'time' | `meter:${'ctx' | Window}` | `reset:${Window}`
 
 /**
  * One piece of the line: priority 0 never drops for room (though `layout` takes some of those off the bar where they
- * cannot fit), a higher number drops sooner; a group's pieces sit together.
+ * cannot fit), a higher number drops sooner, but for the session time, whose number ranks it on the hint line alone
+ * (P_TIME); a group's pieces sit together.
  */
 type Segment = { spans: Span[]; priority: number; group: number; role: PieceRole }
 
-// Drop order, least important first (the owner's call: session time, cost, then reset times, then the meters). The
-// repo, the branch, the model with its effort and the context meter drop for no priority (0); where they cannot fit even
-// so, the repo goes, then the effort, the model and the branch move to the hint line (`layout`), and only the context
-// meter always stays.
+// Drop order, least important first (the owner's call: cost, then reset times, then the meters). The repo, the branch,
+// the model with its effort and the context meter drop for no priority (0); where they cannot fit even so, the repo
+// goes, then the effort, the model and the branch move to the hint line (`layout`), then the session time, and only the
+// context meter always stays. The session time's number is its rank on the hint line alone, where it drops first: on
+// the bar `layout` keeps its room for it.
 const P_TIME = 6
 const P_COST = 5
 const P_7D_RESET = 4
@@ -104,22 +107,40 @@ const goldStops = (letters: number): number[] =>
  * to amber along the name, held still; the robot before it takes the first letter's colour.
  */
 export const goldLetters = (name: string): { text: string; color: Role; bold: true }[] => {
-  const stops = goldStops(cellsOf(name))
-  return [...name].map((text, i) => ({ text, color: GOLD[stops[i] as number] as Role, bold: true }))
+  const letters = [...name]
+  const stops = goldStops(letters.length)
+  return letters.map((text, i) => ({ text, color: GOLD[stops[i] as number] as Role, bold: true }))
 }
 
 /**
- * The two icons Claude Code counts as two cells, ☰ (U+2630) and ☷ (U+2637), of the Symbol icons' variant for VS Code's
- * terminal on Windows (icons.ts); it counts every other one the mod draws as one (2.1.357 observed: agent-wiki
- * shared/notes/claude-code/2026-12-24-symbol-icon-cell-widths.md).
+ * A text's characters as a terminal places them, each with the marks and joiners that take no cell after it: a flag's
+ * two letters, a keycap, an emoji with its skin tone and all a joiner ties to it, or any one code point.
  */
-const TWO_CELLS = /[\u2630\u2637]/g
+const CHARACTERS =
+  /(?:\p{RI}{2}|[0-9#*]\uFE0F?\u20E3|\p{ExtPict}[\uFE0F\p{EMod}]?(?:\u200D\p{ExtPict}[\uFE0F\p{EMod}]?)*|.)[\p{Mn}\p{Me}\p{Cf}\u1160-\u11FF]*/gsu
+
+/** A character that is only marks and joiners, with nothing before them to sit on. */
+const NO_CELL = /^[\p{Mn}\p{Me}\p{Cf}\u1160-\u11FF]/u
 
 /**
- * Cells a text takes as Claude Code counts them, which is where it puts what follows: one a code point, as a Nerd Font
- * icon past U+FFFF is two UTF-16 units but one cell, and two for each of TWO_CELLS.
+ * A character Claude Code counts as two cells: an emoji, a keycap, or East Asian wide text, ☰ (U+2630) and ☷ (U+2637)
+ * among it, the only two of the plugin's icons (icons.ts). A hooks module has no width function to ask (claude-code.d.ts
+ * 2.1.358, "The globals of a hooks module's environment"), so the ranges are those Bun 1.4.2's `stringWidth` counts as
+ * two, Claude Code being a Bun binary; its own count was observed for U+2600 to U+27BF alone (2.1.357: agent-wiki
+ * shared/notes/claude-code/2026-12-24-symbol-icon-cell-widths.md), where it adds the emoji a skin tone can follow.
  */
-export const cellsOf = (text: string): number => [...text].length + (text.match(TWO_CELLS)?.length ?? 0)
+const TWO_CELLS =
+  /[\p{EPres}\p{EBase}\u1100-\u115F\u2329\u232A\u2630-\u2637\u268A-\u268F\u2E80-\u303E\u3041-\uA4C6\uA960-\uA97C\uAC00-\uD7A3\uF900-\uFAFF\uFE10-\uFE19\uFE30-\uFE6B\uFF01-\uFF60\uFFE0-\uFFE6\u{16FE0}-\u{18DF2}\u{1AFF0}-\u{1B2FB}\u{1D300}-\u{1D376}\u{1F200}-\u{1F265}\u{20000}-\u{3FFFD}]|\p{ExtPict}\uFE0F|\u20E3/u
+
+const charactersOf = (text: string): string[] => text.match(CHARACTERS) ?? []
+
+/**
+ * Cells a text takes as Claude Code counts them, which is where it puts what follows: two for each of TWO_CELLS, none
+ * for a mark, one for any other, a Nerd Font icon past U+FFFF too. In doubt it counts the more: a cell too many leaves a
+ * blank, one too few has the engine cut the line's end off.
+ */
+export const cellsOf = (text: string): number =>
+  charactersOf(text).reduce((sum, character) => sum + (NO_CELL.test(character) ? 0 : TWO_CELLS.test(character) ? 2 : 1), 0)
 
 /** Cells a run of texts takes, a piece of the bar's or an agent row's head, each counted by `cellsOf`. */
 export const widthOf = (spans: readonly { text: string }[]): number => spans.reduce((sum, span) => sum + cellsOf(span.text), 0)
@@ -191,17 +212,28 @@ export function shortRepo(repo: string, room: number): string {
     return repo
   }
 
-  const name = repo.split('/').at(-1) ?? repo
-
-  if (cellsOf(name) <= room) {
-    return name
-  }
-
-  return `${[...name].slice(0, Math.max(room - 1, 1)).join('')}…`
+  return cutEnd(repo.split('/').at(-1) ?? repo, room)
 }
 
-/** `text` in at most `room` cells, cut with an ellipsis (one letter at least). */
-const cutEnd = (text: string, room: number) => (cellsOf(text) <= room ? text : `${[...text].slice(0, Math.max(room - 1, 1)).join('')}…`)
+/** `text` in at most `room` cells, cut with an ellipsis (one letter at least), no character of it cut in two. */
+function cutEnd(text: string, room: number): string {
+  if (cellsOf(text) <= room) {
+    return text
+  }
+
+  const [first = '', ...rest] = charactersOf(text)
+  let kept = first
+
+  for (const character of rest) {
+    if (cellsOf(kept + character) > room - 1) {
+      break
+    }
+
+    kept += character
+  }
+
+  return `${kept}…`
+}
 
 function segments(data: BarData, ink: BarInk, set: IconSet, shrink: number): Segment[] {
   const out: Segment[] = []
@@ -386,10 +418,11 @@ export type Placed = { col: number; spans: Span[] }
 export type Ranked = { rank: number; spans: Span[] }
 
 /**
- * The pieces a narrow window dropped, and where the hint line draws each: `under` a kept meter (its reset time without
- * the arrow, at the screen column of the meter's first block), `bars` (a dropped meter with its reset, the first one's
- * first block under the last kept meter's, each next a separator after the one before), `right` (the rest). `pieces`
- * is the flat list, for the engine's dim tail. `pull` is where a pull request's number goes after, in a GitHub repo.
+ * The pieces a narrow window dropped, and where the hint line draws each: `under` a kept meter (its reset time after its
+ * window's name, `7D → 3d4h`, at the screen column of the meter's own name: Doofess/better-tui#42), `bars` (a dropped
+ * meter with its reset, the first one's first block under the last kept meter's, each next a separator after the one
+ * before), `right` (the rest). `pieces` is the flat list, for the engine's dim tail. `pull` is where a pull request's
+ * number goes after, in a GitHub repo.
  */
 export type Overflow = {
   pieces: Span[][]
@@ -407,25 +440,35 @@ const toBlock = (spans: Span[]) => cellsOf(spans.map(s => s.text).join('').split
 
 function overflowOf(row: Segment[], kept: Segment[], separator: Span, pull: string | undefined): Overflow {
   const dropped = row.filter(s => !kept.includes(s))
-  const firstBlock = (meter: Segment) => {
+  const startOf = (meter: Segment) => {
     const upto = kept.slice(0, kept.indexOf(meter) + 1) // a meter is its group's first piece, so this line ends with it
-    return STATUS_X + widthOf(join(upto, separator)) - widthOf(meter.spans) + toBlock(meter.spans)
+    return STATUS_X + widthOf(join(upto, separator)) - widthOf(meter.spans)
   }
+  const firstBlock = (meter: Segment) => startOf(meter) + toBlock(meter.spans)
   const meters = new Map(kept.filter(s => s.role.startsWith('meter:')).map(s => [s.role.split(':')[1], s]))
   const last = [...kept].reverse().find(s => s.role.startsWith('meter:'))
   const resets = new Map(dropped.filter(s => s.role.startsWith('reset:')).map(s => [s.role.split(':')[1], s]))
   const under: (Placed & Ranked)[] = []
   const bars: (Placed & Ranked)[] = []
   const right: Ranked[] = []
+  const pieces: Span[][] = []
 
   for (const s of dropped) {
     const [kind, window = ''] = s.role.split(':')
     const meter = meters.get(window)
 
     if (kind === 'reset' && meter !== undefined) {
-      const spans = s.spans.map(span => ({ ...span, text: span.text.replace(/→ ?/, '') }))
-      under.push({ col: firstBlock(meter), rank: s.priority, spans })
-    } else if (kind === 'meter' && last !== undefined) {
+      // The name as the meter on the bar draws it, a space, then the reset time as the bar writes it.
+      const at = meter.spans.findIndex(span => span.text === WINDOWS[window as Window])
+      const spans = [...meter.spans.slice(at, at + 1), { text: ' ', colour: null, bold: false }, ...s.spans]
+      under.push({ col: startOf(meter) + widthOf(meter.spans.slice(0, at)), rank: s.priority, spans })
+      pieces.push(spans)
+      continue
+    }
+
+    pieces.push(s.spans)
+
+    if (kind === 'meter' && last !== undefined) {
       const reset = resets.get(window)
       const spans = reset === undefined ? s.spans : [...s.spans, { text: '  ', colour: null, bold: false }, ...reset.spans]
       // The first lines up under the last kept meter, unless that meter's own reset is there: then it starts a
@@ -441,56 +484,80 @@ function overflowOf(row: Segment[], kept: Segment[], separator: Span, pull: stri
     }
   }
 
-  return { pieces: dropped.map(s => s.spans), under, bars, right, ...(pull === undefined ? {} : { pull }) }
+  return { pieces, under, bars, right, ...(pull === undefined ? {} : { pull }) }
 }
 
 /** The pieces `layout` moves to the hint line where the line is too wide even without the repo, one more each step. */
 const MOVES: readonly (readonly PieceRole[])[] = [[], ['effort'], ['effort', 'model'], ['effort', 'model', 'branch']]
 
+/** Blank cells at least between the bar's other pieces and the session time at its right end. */
+const TIME_GAP = 2
+
 /**
- * The bar at `room` cells: the fitted line and the overflow. Where even the pieces that always stay are too wide,
- * their word labels give up the difference first, the repo's then the branch's, each word cut with an ellipsis, then
- * the label gone (#466); then the repo: its owner first, then its name is cut with an ellipsis; what is left after that
- * comes off the branch's end. Where the line is too wide even then, the repo goes and the branch takes back what room
- * it leaves (the owner's Q89, #317: the repo does not change in a session, and the branch tells worktrees and pull
- * requests apart), so the model, its effort and the context stay whole where they can. Past that, so the engine never
- * cuts a figure at the row's edge (the owner's Q40), the effort, then the model, then the branch move whole to the hint
- * line, the branch taking back the room each leaves; the context alone stays, cut by the engine only where even it is
- * too wide. `set`: the icon set drawn (icons.ts), whose cells after an icon count as its piece's.
+ * The bar at `room` cells: the fitted line and the overflow. The session time ends at the room's last cell, the cells
+ * before it blank (the owner's Q105 to Q108, Doofess/better-tui#43): its own cells and TIME_GAP are taken off the room
+ * first, and the other pieces fit in the rest. Where not even the context meter alone fits beside it, the session time
+ * goes to the hint line and the context meter has the bar to itself: no piece that gave way before comes back.
+ *
+ * Where even the pieces that always stay are too wide, their word labels give up the difference first, the repo's then
+ * the branch's, each word cut with an ellipsis, then the label gone (#466); then the repo: its owner first, then its
+ * name is cut with an ellipsis; what is left after that comes off the branch's end. Where the line is too wide even
+ * then, the repo goes and the branch takes back what room it leaves (the owner's Q89, #317: the repo does not change in
+ * a session, and the branch tells worktrees and pull requests apart), so the model, its effort and the context stay
+ * whole where they can. Past that, so the engine never cuts a figure at the row's edge (the owner's Q40), the effort,
+ * then the model, then the branch move whole to the hint line, the branch taking back the room each leaves; the context
+ * alone stays, cut by the engine only where even it is too wide. `set`: the icon set drawn (icons.ts), whose cells after
+ * an icon count as its piece's.
  */
 export function layout(data: BarData, ink: BarInk, set: IconSet, room: number): Layout {
   const separator: Span = { text: SEPARATOR, colour: ink.text ?? null, bold: false }
-  // The pieces of `rowOf`'s row fitted to the room, those whose role `moved` holds left out (to the hint line), and
-  // with them every piece that drops sooner, so none comes back to the bar in their room.
-  const fitted = (rowOf: (shrink: number) => Segment[], moved: readonly PieceRole[] = []) => {
-    const fitOf = (row: Segment[]) => fit(row.filter(s => !moved.includes(s.role) && (moved.length === 0 || s.priority === 0)), room, separator)
+  // The pieces of `rowOf`'s row but the session time, fitted to `cells`, those whose role `moved` holds left out (to the
+  // hint line), and with them every piece that drops sooner, so none comes back to the bar in their room.
+  const fitted = (rowOf: (shrink: number) => Segment[], cells: number, moved: readonly PieceRole[] = []) => {
+    const stays = (s: Segment) => s.role !== 'time' && !moved.includes(s.role) && (moved.length === 0 || s.priority === 0)
+    const fitOf = (row: Segment[]) => fit(row.filter(stays), cells, separator)
     let row = rowOf(0)
     let kept = fitOf(row)
-    const over = widthOf(join(kept, separator)) - room
+    const over = widthOf(join(kept, separator)) - cells
 
     if (over > 0) {
       row = rowOf(over)
       kept = fitOf(row)
     }
 
-    return { row, kept, fits: widthOf(join(kept, separator)) <= room }
+    return { row, kept, fits: widthOf(join(kept, separator)) <= cells }
   }
+  const whole = (shrink: number) => segments(data, ink, set, shrink)
   const noRepo = (shrink: number) => segments({ ...data, repo: undefined }, ink, set, shrink)
-  let laid = fitted(shrink => segments(data, ink, set, shrink))
+  const timeOf = (row: Segment[]) => row.find(s => s.role === 'time')
+  const timeCells = widthOf(timeOf(whole(0))?.spans ?? [])
+  const beside = timeCells === 0 ? room : room - timeCells - TIME_GAP
+  let laid = fitted(whole, beside)
 
   for (const moved of MOVES) {
     if (laid.fits) {
       break
     }
 
-    laid = fitted(noRepo, moved)
+    laid = fitted(noRepo, beside, moved)
+  }
+
+  const time = laid.fits ? timeOf(laid.row) : undefined
+
+  if (!laid.fits) {
+    laid = fitted(noRepo, room, MOVES.at(-1))
   }
 
   const { row, kept } = laid
-
+  const line = join(kept, separator)
   const pull = data.repo?.kind === 'github' ? `https://github.com/${data.repo.path}/pull/` : undefined
 
-  return { line: join(kept, separator), overflow: overflowOf(row, kept, separator, pull) }
+  if (time === undefined) {
+    return { line, overflow: overflowOf(row, kept, separator, pull) }
+  }
+
+  const blank: Span = { text: ' '.repeat(room - widthOf(line) - timeCells), colour: null, bold: false }
+  return { line: [...line, blank, ...time.spans], overflow: overflowOf(row, [...kept, time], separator, pull) }
 }
 
 // Claude Code compacts at (auto-compact window - 13,000), measured against the context plus the 20,000 tokens it
