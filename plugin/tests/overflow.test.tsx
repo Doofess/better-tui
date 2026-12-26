@@ -260,6 +260,7 @@ for (const [name, options, label, shield, gap] of [
     await opened($, time, 'Opus 5.6 with high effort')
     const forms = [`${shield}${gap}(shift+tab to cycle)`, `${shield}${gap}(shift+tab)`, shield]
     const seen = new Set<string>()
+    const costs = new Set<string>()
 
     for (let columns = 125; columns > 60; columns--) {
       const { bar, row: line } = await stacked($, time, columns)
@@ -281,11 +282,39 @@ for (const [name, options, label, shield, gap] of [
         const before = row.slice(0, row.indexOf(meter))
         expect([columns, endColumn(before, label)]).toEqual([columns, icon])
         seen.add(fits)
+
+        // The cost, where it has room after the meter, ends under the session time (Doofess/better-tui#52).
+        if (row.endsWith('  $ 0.00')) {
+          expect([columns, endColumn(row, label)]).toEqual([columns, endColumn(bar)])
+          costs.add(fits)
+        }
       }
     }
 
+    // A short form had the cost at the row's end in some window, so that check ran beside one.
+    expect([...costs].some(form => form !== forms[0])).toBe(true)
+
     // Both short forms are drawn in some window, so the loop above has not passed by drawing neither.
     expect([...seen].filter(form => form !== forms[0])).toEqual(forms.slice(1))
+  })
+}
+
+// The fifth icon set, the word labels: drawn after a hot reload, which runs `register` with no session.start, until the
+// environment's own set is found after the draw (bar.test.tsx's hot-reload test), so no time passes here.
+for (const [columns, hint] of [
+  [84, '⛊ (shift+tab)'],
+  [70, '⛊'],
+] as const) {
+  test(`with word labels, before a hot reload has found the icons, the meter stands under the context meter at ${columns} columns`, async ($, on) => {
+    owners(on)
+    await measure($)
+
+    const bar = await drawnLine($, STATUS(columns - MARGIN))
+    const row = await drawnLine($, HINT_ROW(BYPASS, columns))
+    // This set's branch has a word label or, where the room is short, none: never the ☍ of the Symbol icons.
+    expect(bar).toMatch(/ │ (?:Branch → )?main │ ✻ Opus 5\.6 │ /)
+    expect(row.split(/ {2,}/)[0]).toBe(hint)
+    expect(hintBlock(row, '7D') + 27).toBe(blockColumn(bar, '≡'))
   })
 }
 
