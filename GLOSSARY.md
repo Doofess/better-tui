@@ -36,18 +36,18 @@ _Avoid_: status line (Claude Code's name for the slot the status bar fills), sta
 One item on the status bar, such as the repo, the branch, the model with its effort, a meter or the cost.
 
 **Meter**:
-A gauge on the status bar that fills, and turns from green through yellow and orange to red, as its quantity grows.
+A gauge on the status bar whose blocks fill, and turn from green through yellow and orange to red, as its quantity grows. Where full and empty blocks look the same, with no colour or in the grey of Claude Code's own hint line, it says the percentage.
 _Avoid_: bar, progress bar
 
 **Context meter**:
-The meter for how full the conversation's context is, full at the auto-compact point, or at the end of the model's window where auto-compact is off.
+The meter for how full the conversation's context is, full at the auto-compact point, or at the end of the model's window where auto-compact is off; an arrow leads from it to the tokens used and that limit.
 _Avoid_: ctx bar
 
 **Auto-compact point**:
-The context size at which Claude Code compacts the conversation by itself, the context meter's 100%; there is none where auto-compact is off.
+The context size at which Claude Code compacts the conversation by itself, where the context meter is full; there is none where auto-compact is off.
 
 **Plan meters**:
-The 5-hour and 7-day meters: how much of the subscription's two usage windows is used.
+The 5-hour and 7-day meters: how much of the subscription's two usage windows is used, each followed by its reset time.
 _Avoid_: usage bars, rate limits
 
 **Reset time**:

@@ -241,8 +241,8 @@ decided = "Doofess/claude-setup#317, Doofess/claude-setup#322, Doofess/better-tu
 name = "Session cards status bar context meter"
 status = "shipped"
 area = "mod-dev"
-does = "Shows how full the context is as a meter that goes from green to red and reaches 100% at the auto-compact point, or at the end of the model's window where auto-compact is off."
-decided = "Doofess/claude-setup#317, Doofess/claude-setup#322, Doofess/claude-setup#414, Doofess/better-tui#51"
+does = "Shows how full the context is as a meter that goes from green to red and is full at the auto-compact point, or at the end of the model's window where auto-compact is off, with an arrow to the tokens used and that limit, and its percentage only where no colour is drawn."
+decided = "Doofess/claude-setup#317, Doofess/claude-setup#322, Doofess/claude-setup#414, Doofess/better-tui#51, Doofess/better-tui#61 (the owner, 2026-12-26)"
 
 [feature.session-cards-bar-cost]
 name = "Session cards status bar cost"
@@ -269,8 +269,8 @@ decided = "Doofess/claude-setup#317, Doofess/claude-setup#322, Doofess/claude-se
 name = "Session cards status bar plan meters"
 status = "shipped"
 area = "mod-dev"
-does = "Shows how much of the plan's 5-hour and 7-day limits is used, each as a meter with the time until it resets."
-decided = "Doofess/claude-setup#317, Doofess/claude-setup#322, Doofess/claude-setup#414, Doofess/better-tui#42 (the owner's Q103 and Q104, 2026-12-24)"
+does = "Shows how much of the plan's 5-hour and 7-day limits is used, each as a meter with the time until it resets, and its percentage only where no colour is drawn or in the grey of Claude Code's own hint line."
+decided = "Doofess/claude-setup#317, Doofess/claude-setup#322, Doofess/claude-setup#414, Doofess/better-tui#42 (the owner's Q103 and Q104, 2026-12-24), Doofess/better-tui#61 (the owner, 2026-12-26)"
 
 [feature.session-cards-bar-repo]
 name = "Session cards status bar repo"
