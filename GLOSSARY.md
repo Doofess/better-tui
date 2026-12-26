@@ -40,11 +40,11 @@ A gauge on the status bar that fills, and turns from green through yellow and or
 _Avoid_: bar, progress bar
 
 **Context meter**:
-The meter for how full the conversation's context is, full at the auto-compact point rather than at the end of the window.
+The meter for how full the conversation's context is, full at the auto-compact point, or at the end of the model's window where auto-compact is off.
 _Avoid_: ctx bar
 
 **Auto-compact point**:
-The context size at which Claude Code compacts the conversation by itself; the context meter's 100%.
+The context size at which Claude Code compacts the conversation by itself, the context meter's 100%; there is none where auto-compact is off.
 
 **Plan meters**:
 The 5-hour and 7-day meters: how much of the subscription's two usage windows is used.

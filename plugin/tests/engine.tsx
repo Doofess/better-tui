@@ -2,6 +2,7 @@
 // (bar.test.tsx, overflow.test.tsx, background.test.tsx, palette.test.tsx, theme.test.tsx): what the engine answers the
 // mod's reads and writes with, and
 // the events it raises, each in the shape the engine sends.
+import type { SessionContextBreakdown } from 'claude-code'
 import { mock, type TestBody } from 'claude-code/testing'
 
 export type On = Parameters<TestBody>[1]
@@ -69,6 +70,30 @@ export const usage = (over: Record<string, unknown> = {}) => ({
   ...over,
 })
 
+/**
+ * What a summary breakdown adds to the usage's `context` (d.ts 2.1.358 SessionContextBreakdown at 17193, its rows and
+ * lists left empty): the auto-compact window as `rawMaxTokens` and `threshold`, where Claude Code compacts, as
+ * `autoCompactThreshold`. With no threshold auto-compact is off, and the window is the model's whole one, its source
+ * `auto` (observed: agent-wiki shared/notes/claude-code/
+ * 2026-12-25-session-usage-breakdown-auto-compact-point-2.1.358.md, "Settled cases").
+ */
+export const breakdown = (window: number, threshold?: number): SessionContextBreakdown => ({
+  categories: [],
+  totalTokens: 112_003,
+  maxTokens: window,
+  rawMaxTokens: window,
+  autocompactSource: threshold === undefined ? 'auto' : 'settings',
+  percentage: Math.round((112_003 / window) * 100),
+  gridRows: [],
+  model: 'claude-opus-5-5',
+  memoryFiles: [],
+  mcpTools: [],
+  agents: [],
+  ...(threshold === undefined ? {} : { autoCompactThreshold: threshold }),
+  isAutoCompactEnabled: threshold !== undefined,
+  apiUsage: { input_tokens: 2, output_tokens: 5, cache_read_input_tokens: 111_000, cache_creation_input_tokens: 998 },
+})
+
 /** A working copy as `vcs.detect` answers (d.ts VcsWorkingCopy; the engine takes any credential out of `remote`). */
 export const copy = (remote: string | null = 'https://github.com/Doofess/claude-setup.git', branch: string | null = 'main') => ({
   vcs: 'git',
@@ -109,6 +134,8 @@ export const engine = (
     usage?: () => object
     model?: () => string
     label?: () => string | undefined
+    /** The summary breakdown (`breakdown`), less its model and label; undefined, the answer holds none. */
+    breakdown?: () => SessionContextBreakdown | undefined
     vcs?: () => object | null
     /**
      * Each file's JSON, or its text as a string; read again at every call, so a test may change or drop one. A write
@@ -136,7 +163,14 @@ export const engine = (
   on('session.usage', (_, e) => {
     const figures = (options.usage ?? usage)() as { context: object }
     const label = options.label === undefined ? 'Opus' : options.label()
-    return { value: (e.breakdown === undefined ? figures : { ...figures, context: { ...figures.context, breakdown: { modelLabel: label } } }) as never }
+    const parts = options.breakdown === undefined ? breakdown(300_000, 267_000) : options.breakdown()
+
+    if (e.breakdown === undefined || parts === undefined) {
+      return { value: figures as never }
+    }
+
+    const named = { ...parts, model: options.model?.() ?? parts.model, ...(label === undefined ? {} : { modelLabel: label }) }
+    return { value: { ...figures, context: { ...figures.context, breakdown: named } } as never }
   })
   runsOn(on, options.platform)
   // The event's own result (d.ts VcsDetectResult: a VcsWorkingCopy, or null outside one). Its folders go back in the
@@ -154,7 +188,7 @@ export const engine = (
     const at = e as { plugin: string; key: string }
     return at.plugin === 'engine' && at.key === 'mode' && options.mode !== undefined ? { value: { value: options.mode(), version: 1 } as never } : next(e)
   })
-  const files: Record<string, object | string> = options.files ?? { [USER_SETTINGS]: { autoCompactWindow: 300_000, effortLevel: 'high' } }
+  const files: Record<string, object | string> = options.files ?? { [USER_SETTINGS]: { effortLevel: 'high' } }
   const at = (event: string, path: string) => {
     const slashed = faked(path)
     options.calls?.push(`${event} ${slashed}`)

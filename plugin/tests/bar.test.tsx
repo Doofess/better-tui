@@ -3,20 +3,17 @@ import { expect, test } from 'claude-code/testing'
 import {
   type BarData,
   barInk,
-  compactWindow,
   fmtReset,
   fmtSession,
   fmtTokens,
-  HEADROOM,
   layout,
   palette,
   REFERENCE,
   remoteRepo,
-  settingsFiles,
   shortRepo,
   tracks,
 } from '../hooks/register'
-import { CWD, conversations, copy, engine, HINT_ROW, IN_VSCODE, measure, NOW, opened, plain, type Raise, STATUS, start, themeHint, themeSetting, USER_SETTINGS, usage, welcome } from './engine'
+import { breakdown, CWD, conversations, copy, engine, HINT_ROW, IN_VSCODE, measure, NOW, type On, opened, plain, type Raise, STATUS, start, themeHint, themeSetting, USER_SETTINGS, usage, welcome } from './engine'
 
 /** The palette on the dark reference background, which a session that finds no other draws on. */
 const INK = palette(REFERENCE)
@@ -238,7 +235,6 @@ test('a 66-cell footer keeps the context, the model and the session time, and th
 test('absent figures leave their pieces out', async ($, on) => {
   engine(on, {
     usage: () => usage({ rateLimits: [], cost: undefined, startedAt: NOW + 1, context: { tokens: 0, window: 300_000 } }),
-    files: { [USER_SETTINGS]: { autoCompactWindow: 300_000 } },
   })
   await start($)
 
@@ -909,7 +905,7 @@ const narrow = (on: Parameters<typeof engine>[0], branch: string, env: Record<st
     usage: () => usage({ context: { tokens: 37_000, window: 1_000_000 }, rateLimits: [], cost: undefined }),
     label: () => 'Opus 5.5',
     vcs: () => copy('https://github.com/Doofess/claude-setup.git', branch),
-    files: { [USER_SETTINGS]: { autoCompactWindow: 400_000, effortLevel: 'high' } },
+    breakdown: () => breakdown(400_000, 367_000),
     env,
   })
 
@@ -1368,6 +1364,163 @@ test('the bar redraws when usage moves, and each minute for the clock', async ($
   await ui.unmount()
 })
 
+// Doofess/better-tui#51: the context meter's 100% is where Claude Code itself says it compacts (its usage's summary
+// breakdown), whatever the settings files hold.
+test('the context meter runs to the point where Claude Code says it compacts, not to one worked out from the settings', async ($, on) => {
+  // The owner's case of 2026-12-25: an `opus` entry sets 400k, the top level 300k, and Claude Code compacts at 367,000.
+  engine(on, {
+    model: () => 'claude-opus-5-6',
+    usage: () => usage({ context: { tokens: 125_000, window: 1_000_000, percent: 13 } }),
+    breakdown: () => breakdown(400_000, 367_000),
+    files: {
+      [USER_SETTINGS]: {
+        autoCompactWindow: 300_000,
+        modelSettings: { 'claude-opus-5-6': { effortLevel: 'high' }, opus: { effortLevel: 'high', autoCompactWindow: 400_000 } },
+      },
+    },
+  })
+  await start($)
+
+  expect(plain((await drawn($, 200)).line)).toContain('████████ 34%  125k/367k │')
+})
+
+test("with auto-compact off the context meter runs to the model's whole window", async ($, on) => {
+  // The owner's Q123 (2026-12-25): the total `/context` prints, nothing taken off it.
+  engine(on, { breakdown: () => breakdown(1_000_000) })
+  await start($)
+
+  expect(plain((await drawn($, 200)).line)).toContain('████████ 11%  112k/1M │')
+})
+
+/**
+ * Refuses the usage's calls while `refused` says so, by whether each asks for a breakdown; every other call goes on to
+ * the engine beneath (d.ts OpEventResult `{ deny }`: the call rejects).
+ */
+const refusing = (on: On, refused: (summary: boolean) => boolean) =>
+  on('*', (_, e, next) => (next.is('session.usage', e) && refused(e.breakdown !== undefined) ? ({ deny: 'refused by the test' } as never) : next(e as never)))
+
+test('where the breakdown is refused the bare usage gives the figures, and the limit is the model\'s window less 33,000', async ($, on) => {
+  refusing(on, summary => summary)
+  engine(on, { breakdown: () => breakdown(400_000, 367_000) })
+  await start($)
+
+  expect(plain((await drawn($, 200)).line)).toContain('████████ 12%  112k/967k │   5H ████████ 23%  → 2h10m │   7D ████████ 41%  → 3d4h │ $ 1.23 ')
+})
+
+for (const [name, summaryOnly, holds] of [
+  ['the breakdown is refused', true, true],
+  ['every usage call is refused', false, true],
+  ['the usage comes with no breakdown', true, false],
+] as const) {
+  test(`where ${name}, the model keeps the limit and the name last known for it`, async ($, on) => {
+    let failing = false
+    refusing(on, summary => failing && holds && (summary || !summaryOnly))
+    engine(on, { breakdown: () => (failing ? undefined : breakdown(400_000, 367_000)) })
+    await start($)
+
+    failing = true
+    await measure($)
+    expect(plain((await drawn($, 200)).line)).toContain(`  Opus │   ████████ ${summaryOnly ? '31%  112k' : '0%  0'}/367k`)
+  })
+}
+
+test('with no breakdown another model does not take the limit known for the last, which has it again once it is back', async ($, on) => {
+  let model = 'claude-opus-5-5'
+  let failing = false
+  refusing(on, summary => failing && summary)
+  engine(on, { model: () => model, breakdown: () => breakdown(400_000, 367_000) })
+  await start($)
+
+  failing = true
+  model = 'claude-haiku-5-5'
+  await measure($)
+  expect(plain((await drawn($, 200)).line)).toContain('  claude-haiku-5-5 │   ████████ 12%  112k/967k │')
+
+  model = 'claude-opus-5-5'
+  await measure($)
+  expect(plain((await drawn($, 200)).line)).toContain('████████ 31%  112k/367k │')
+})
+
+test('a limit worked out while every usage call was refused does not stand as a known one', async ($, on) => {
+  let bareToo = true
+  refusing(on, summary => summary || bareToo)
+  engine(on)
+  await start($)
+  // No call says the model's window: 200,000, less 33,000.
+  expect(plain((await drawn($, 200)).line)).toContain('████████ 0%  0/167k')
+
+  bareToo = false
+  await measure($)
+  expect(plain((await drawn($, 200)).line)).toContain('████████ 12%  112k/967k │')
+})
+
+test('after a hot reload over the state of better-tui 1.2.6, whose `compact` is a window and no limit, the bar draws no limit until a gather asks for it, at once and with no event', async ($, on) => {
+  // A hot reload keeps `$.state` and raises no session.start (the plugin-authoring skill, 2.1.358), so the bar's state
+  // is what 1.2.6 wrote: these figures, the fields its `BarData` had.
+  let held: { value: unknown; version: number } = {
+    value: {
+      model: { id: 'claude-opus-5-5', label: 'Opus 5.5' },
+      effort: 'high',
+      stepped: true,
+      tokens: 112_000,
+      window: 1_000_000,
+      compact: 300_000,
+      plans: { five_hour: { percent: 23 } },
+      now: NOW,
+    },
+    version: 1,
+  }
+  // Held here, as a test cannot write the session state (d.ts StateRead and StateSetResult).
+  on('*', (_, e, next) => {
+    if (next.is('state.get', e) && e.plugin === 'better-tui' && e.key === 'bar') {
+      return { value: held } as never
+    }
+
+    if (next.is('state.set', e) && e.plugin === 'better-tui' && e.key === 'bar') {
+      held = { value: e.value, version: held.version + 1 }
+      return { value: { isSet: true, version: held.version } } as never
+    }
+
+    return next(e as never)
+  })
+  const time = engine(on, { label: () => 'Opus 5.5', breakdown: () => breakdown(400_000, 367_000) })
+
+  expect((await drawn($, 200)).line).toBe('engine ')
+  await time.advance(1)
+  // The effort a request said, which no engine call answers, stays.
+  expect(plain((await drawn($, 200)).line)).toContain('  Opus 5.5   high │   ████████ 31%  112k/367k │')
+})
+
+test('the limit is asked for again at every gather, each with one usage call', async ($, on) => {
+  const calls: unknown[] = []
+  on('*', (_, e, next) => {
+    if (next.is('session.usage', e)) {
+      calls.push(e.breakdown)
+    }
+
+    return next(e as never)
+  })
+  // With no window set Claude Code says the model's own until the first turn, then the one it uses (2.1.358, observed:
+  // the 2026-12-25 note's "none" case).
+  let parts = breakdown(1_000_000, 967_000)
+  const time = engine(on, { breakdown: () => parts })
+  on('turn.step', async function* () {
+    return { turnId: 't', index: 0, answer: '', toolUses: [], stopReason: 'end_turn', usage: null } as never
+  })
+  await start($)
+  expect(plain((await drawn($, 200)).line)).toContain('112k/967k │')
+
+  parts = breakdown(400_000, 367_000)
+  await steps($, 'high')
+  expect(plain((await drawn($, 200)).line)).toContain('31%  112k/367k │')
+
+  // `/autocompact 200k`, which the next call shows (the same note, "Changes mid-session"): here the minute's.
+  parts = breakdown(200_000, 167_000)
+  await time.advance(60_000)
+  expect(plain((await drawn($, 200)).line)).toContain('67%  112k/167k │')
+  expect(calls).toEqual(['summary', 'summary', 'summary'])
+})
+
 // A hot reload runs `register` again with no session.start, so the bar asks the session where it draws: "Empty in a
 // plain -p run" (d.ts 2.1.346, `$.session.surfaces`), `terminal` under the REPL.
 for (const [where, surfaces, ticks] of [
@@ -1645,141 +1798,8 @@ test('the repo from the remote: its host kind and path', () => {
   expect(remoteRepo('https://github.com/')).toBeUndefined()
 })
 
-test('the settings files in precedence order on Windows', () => {
-  expect(settingsFiles('C:/u', 'C:\\p')).toEqual([
-    'C:/u/.claude/settings.json',
-    'C:/p/.claude/settings.json',
-    'C:/p/.claude/settings.local.json',
-    'C:/ProgramData/ClaudeCode/managed-settings.json',
-  ])
-})
-
-// statusbar.py's CompactWindowTest, its engine sources cited there: agent-wiki notes/claude-code/
-// 2026-12-04-auto-compact-window-parsing*.md (engine 2.1.336) and the owner's #168 rule.
-const modelWindow = (key: string, model = 'claude-opus-5-5', others: Record<string, object> = {}) =>
-  compactWindow(model, 1_000_000, undefined, [{ modelSettings: { [key]: { autoCompactWindow: 200_000 }, ...others } }])
-const fromFiles = (...files: object[]) => compactWindow('m', 1_000_000, undefined, files)
-const fromEnv = (text: string) => compactWindow('m', 2_000_000, text, [{ autoCompactWindow: 300_000 }])
-
-test('the compact window: a model entry under another spelling of the running model applies', () => {
-  for (const [key, model] of [
-    ['claude-opus-5-5[1m]', 'claude-opus-5-5'], ['claude-opus-5-5', 'claude-opus-5-5[1m]'], ['[1m]', '[1m]'],
-    ['claude-opus-5-5[1M]', 'claude-opus-5-5'], ['claude-opus-5-5', 'claude-opus-5-5[1M]'], ['[1M]', '[1m]'],
-    ['claude-opus-5-5[2m]', 'claude-opus-5-5'], ['claude-opus-5-5[1m', 'claude-opus-5-5'],
-    ['CLAUDE-OPUS-5-5', 'claude-opus-5-5'], ['Claude-Opus-5-5[1m]', 'claude-opus-5-5'], ['claude-opus-5-5', 'Claude-Opus-5-5'],
-    ['claude-opus-5-5-20251101', 'claude-opus-5-5'], ['claude-opus-5-5-20991231', 'claude-opus-5-5'], ['claude-opus-5-5-2099123', 'claude-opus-5-5'],
-    ['claude-opus-5-5-209912311', 'claude-opus-5-5'], ['claude-opus-5-5-２０９９１２３１', 'claude-opus-5-5'], ['claude-opus-5-5-foo', 'claude-opus-5-5'],
-    ['my-claude-opus-5-5', 'claude-opus-5-5'], ['claude-opus-5-5', 'claude-opus-5-5-20251101'], ['claude-opus-5-5-20991231', 'claude-opus-5-5-20251101[1m]'],
-    ['claude-opus-5-5', 'claude-opus-5-5-٢٠٢٥١١٠١'], ['claude-opus-4-20250514', 'claude-opus-4'], ['claude-opus-4-x', 'claude-opus-4'],
-    ['claude-opus-5.5', 'claude-opus-5-5'], ['claude-opus-5-5', 'claude-opus-5.5'], ['claude-sonnet-5.5', 'claude-sonnet-5-5'],
-    ['claude-sonnet-5-5', 'claude-sonnet-5.5'], ['claude-opus-5.5[1m]', 'claude-opus-5-5'], ['claude-opus-5.5-20251101', 'claude-opus-5.5'],
-    ['claude-sonnet-5[1m].5', 'claude-sonnet-5'], ['claude-sonnet-5.[1m]5', 'claude-sonnet-5'], ['claude-sonnet-5[1M].5', 'claude-sonnet-5'],
-    ['claude-opus-5-[1m]5', 'claude-opus-5-5'], ['claude-sonnet-[1m]5.5', 'claude-sonnet-5'], ['claude-opus-5.٥', 'claude-opus-5-٥'],
-    ['', ''], ['[1m]', ''],
-    ...['claude-opus-5-5.1', 'claude-opus-5-5.1[1m]', 'claude-opus-5-5_5', 'claude-opus-5-5-x', 'claude-opus-5-5-latest', 'claude-opus-5-5x',
-      'claude-opus-5-5-v2', 'claude-opus-5-5@20251101', 'xclaude-opus-5-5', 'x-claude-opus-5-5', 'anthropic/claude-opus-5-5'].map(k => [k, 'claude-opus-5-5']),
-  ] as const) {
-    expect([key, model, modelWindow(key, model)]).toEqual([key, model, 200_000])
-  }
-})
-
-test('the compact window: an entry for another model, or with a digit or version segment after the id, does not apply', () => {
-  for (const [key, model] of [
-    ...['claude-opus-4-5', 'claude-opus-5', 'claude-opus-5-50', 'sonnet', 'opus'].map(k => [k, 'claude-opus-5-5']),
-    ['claude-opus-4-1', 'claude-opus-4'], ['claude-sonnet-4-5', 'claude-sonnet-4'], ['claude-sonnet-5-5', 'claude-sonnet-5'],
-    ['claude-opus-5-5', 'claude-opus-5'], ['claude-opus-5-5[1m]', 'claude-opus-5'], ['claude-opus-5-12', 'claude-opus-5'],
-    ['claude-sonnet-5.5', 'claude-sonnet-5'], ['claude-sonnet-5.1', 'claude-sonnet-5'], ['claude-sonnet-5.5[1m]', 'claude-sonnet-5'],
-    ['claude-sonnet-5-5.5', 'claude-sonnet-5'], ['claude-sonnet-5-5', 'claude-sonnet-5'], ['claude-opus-5-[1m]5', 'claude-opus-5'],
-    ['claude-opus-٥.5', 'claude-opus-٥'], ['claude-opus-5-5', ''],
-  ] as const) {
-    expect([key, model, modelWindow(key, model)]).toEqual([key, model, 1_000_000])
-  }
-})
-
-test('the compact window: the canonical key wins, else the first variant in file order; a later file overrides', () => {
-  const variant = { autoCompactWindow: 200_000 }
-  const canonicalKey = { autoCompactWindow: 300_000 }
-  for (const entries of [{ 'claude-opus-5-5[1m]': variant, 'claude-opus-5-5': canonicalKey }, { 'claude-opus-5-5': canonicalKey, 'claude-opus-5-5[1m]': variant }]) {
-    expect(compactWindow('claude-opus-5-5[1m]', 1_000_000, undefined, [{ modelSettings: entries }])).toBe(300_000)
-  }
-  const others = { 'my-claude-opus-5-5': { autoCompactWindow: 150_000 }, 'claude-opus-5-5-20251101': { autoCompactWindow: 250_000 } }
-  expect(modelWindow('claude-opus-5-5', 'claude-opus-5-5', others)).toBe(200_000)
-  expect(modelWindow('claude-opus-5-5', 'claude-opus-5-5-20251101', others)).toBe(200_000)
-
-  const mine = { autoCompactWindow: 150_000 }
-  const dated = { autoCompactWindow: 250_000 }
-  expect(compactWindow('claude-opus-5-5-20251101', 1_000_000, undefined, [{ modelSettings: { 'my-claude-opus-5-5': mine, 'Claude-Opus-5-5-20251101': dated } }])).toBe(150_000)
-  expect(compactWindow('claude-opus-5-5-20251101', 1_000_000, undefined, [{ modelSettings: { 'Claude-Opus-5-5-20251101': dated, 'my-claude-opus-5-5': mine } }])).toBe(250_000)
-
-  for (const [earlier, later, expected] of [['claude-opus-5-5', 'claude-opus-5-5[1m]', 200_000], ['my-claude-opus-5-5', 'claude-opus-5-5-20251101', 250_000]] as const) {
-    const files = [{ modelSettings: { [earlier]: { autoCompactWindow: expected === 200_000 ? 400_000 : 150_000 } } }, { modelSettings: { [later]: { autoCompactWindow: expected } } }]
-    expect(compactWindow('claude-opus-5-5', 1_000_000, undefined, files)).toBe(expected)
-  }
-  const files = [{ modelSettings: { 'claude-opus-5-5[1m]': { autoCompactWindow: 200_000 } } }, { modelSettings: { 'claude-sonnet-5-5': { autoCompactWindow: 150_000 } } }]
-  expect(compactWindow('claude-opus-5-5', 1_000_000, undefined, files)).toBe(200_000)
-})
-
-test('the compact window from the settings files: an integer of 100k or more; a top-level value resets per-model ones', () => {
-  expect(compactWindow('m', 200_000, '150000', [{ autoCompactWindow: 300_000 }])).toBe(150_000)
-  expect(compactWindow('m', 200_000, '500000', [])).toBe(200_000)
-  expect(fromFiles({ modelSettings: { m: { autoCompactWindow: 150_000 } } }, { autoCompactWindow: 300_000 })).toBe(300_000)
-  expect(fromFiles({ autoCompactWindow: 300_000 }, { modelSettings: { m: { autoCompactWindow: 150_000 } } })).toBe(150_000)
-  expect(compactWindow('m', 200_000, undefined, [{ modelSettings: { m: { autoCompactWindow: 'auto' } } }])).toBe(200_000)
-  expect(compactWindow('m', 200_000, undefined, [])).toBe(200_000)
-  for (const w of [350_000, 150_000, 100_000]) {
-    expect(fromFiles({ autoCompactWindow: w })).toBe(w)
-  }
-  for (const dropped of ['400k', '0.4M', '400000', 'auto', 400, 99_999, 0, true, null]) {
-    expect([dropped, fromFiles({ autoCompactWindow: 300_000 }, { autoCompactWindow: dropped })]).toEqual([dropped, 300_000])
-  }
-  expect(fromFiles({ modelSettings: { m: { autoCompactWindow: 150_000 } } }, { autoCompactWindow: 'auto' })).toBe(150_000)
-  for (const dropped of ['400k', 'auto', 400]) {
-    expect(fromFiles({ autoCompactWindow: dropped })).toBe(1_000_000)
-  }
-  expect(fromFiles({ autoCompactWindow: 300_000, modelSettings: { m: { autoCompactWindow: 400_000 } } })).toBe(400_000)
-  expect(fromFiles({ autoCompactWindow: 300_000, modelSettings: { m: { autoCompactWindow: 'auto' } } })).toBe(1_000_000)
-  for (const dropped of ['400k', '0.4M', '400000', 400, 99_999]) {
-    expect(fromFiles({ autoCompactWindow: 350_000, modelSettings: { m: { autoCompactWindow: dropped } } })).toBe(350_000)
-  }
-  // Past JavaScript's Number.MAX_SAFE_INTEGER, which the engine's settings schema keeps. The figures come as the
-  // settings file's text, as `fs.read` hands them over.
-  const read = (text: string) => JSON.parse(text) as object
-  expect(fromFiles({ autoCompactWindow: 300_000 }, read('{"autoCompactWindow": 9007199254740991}'))).toBe(1_000_000)
-  expect(fromFiles({ autoCompactWindow: 300_000 }, read('{"autoCompactWindow": 9007199254740993}'))).toBe(300_000)
-  expect(fromFiles({ autoCompactWindow: 300_000 }, read('{"autoCompactWindow": 1e20}'))).toBe(300_000)
-  expect(fromFiles(read('{"autoCompactWindow": 300000, "modelSettings": {"m": {"autoCompactWindow": 9007199254740993}}}'))).toBe(300_000)
-})
-
-test('the compact window from CLAUDE_CODE_AUTO_COMPACT_WINDOW, as the engine reads it', () => {
-  for (const [text, tokens] of [['400k', 400_000], ['0.4M', 400_000], ['400K', 400_000], ['1m', 1_000_000], ['150000', 150_000], ['1000000.0', 1_000_000]] as const) {
-    expect([text, compactWindow('m', 1_000_000, text, [])]).toEqual([text, tokens])
-  }
-  for (const [text, tokens] of [
-    ['400_000', 400_000], ['400,000', 400_000], ['400 000', 400_000], ['400\u00a0000', 400_000], ['1,000,000', 1_000_000],
-    ['+400000', 400_000], ['4e5', 400_000], ['1e6', 1_000_000], ['1.5e5', 150_000],
-    ['400 k', 400_000], ['400K', 400_000], ['0.4M', 400_000], ['  400k  ', 400_000], ['100.0006k', 100_001],
-    // The leading digits of trailing text are tokens, raised to 100,000; exactly 1 token is usable.
-    ['400abc', 100_000], ['1,5', 100_000], ['0.001k', 100_000],
-    // Below one token, unusable, or not an integer exponent form: the settings stand.
-    ['0.5', 300_000], ['auto', 300_000], ['', 300_000], ['-400000', 300_000], ['1e999k', 300_000],
-    ['1.5e0', 300_000], ['4.00005e4', 300_000], ['1e-1', 300_000], ['0.0007k', 300_000], ['0.0004k', 300_000],
-  ] as const) {
-    expect([text, fromEnv(text)]).toEqual([text, tokens])
-  }
-  for (const text of ['400', '99999', '1000']) {
-    expect(compactWindow('m', 1_000_000, text, [{ autoCompactWindow: 300_000 }])).toBe(100_000)
-  }
-  for (const text of ['abc', '0']) {
-    expect(compactWindow('m', 1_000_000, text, [{ autoCompactWindow: 300_000 }])).toBe(300_000)
-  }
-})
-
-test('the context meter is full 33k below the compact window', () => {
-  expect(300_000 - HEADROOM).toBe(267_000)
-})
-
 // The overflow record the bar's layout gives the hint line, from statusbar.py's DEMO figures (the figures the gather
-// above makes of `usage()`, settings and the working copy): statusbar.py's record tests, at `layout`.
+// above makes of `usage()`, `breakdown()` and the working copy): statusbar.py's record tests, at `layout`.
 const DEMO: BarData = {
   repo: { kind: 'github', path: 'Doofess/claude-setup' },
   branch: 'main',
@@ -1787,7 +1807,7 @@ const DEMO: BarData = {
   effort: 'high',
   tokens: 112_000,
   window: 1_000_000,
-  compact: 300_000,
+  limit: 267_000,
   plans: {
     five_hour: { percent: 23, resetsAt: NOW + (2 * 3600 + 10 * 60) * 1000 },
     seven_day: { percent: 41, resetsAt: NOW + (3 * 86400 + 4 * 3600) * 1000 },
@@ -1934,7 +1954,7 @@ const NARROW: BarData = {
   effort: 'high',
   tokens: 37_000,
   window: 1_000_000,
-  compact: 400_000,
+  limit: 367_000,
   plans: {},
   now: NOW,
 }

@@ -1,14 +1,14 @@
 import { atom, derive, read, update } from 'claude-code'
-import type { EngineInterface, Register, Timer } from 'claude-code'
+import type { EngineInterface, Register, SessionContextBreakdown, Timer } from 'claude-code'
 
 import type { BarData, PromptTimes, TurnRecord } from '../types'
 import {
   barInk,
   cellsOf,
-  compactWindow,
   effortRole,
   familyOf,
   goldLetters,
+  HEADROOM,
   modelRole,
   type BarInk,
   layout,
@@ -18,7 +18,6 @@ import {
   type Placed,
   type Ranked,
   remoteRepo,
-  settingsFiles,
   type Span,
   widthOf,
 } from './bar'
@@ -33,8 +32,8 @@ import { folders, noColourIn } from './home'
 import { type Found, themeFor, type Themed } from './theme'
 
 export type { BarData, Overflow, Palette, Role, TurnRecord }
-export { chipFill, compactWindow, conversions, correct, kindOf, PILL_COLOUR, palette, REFERENCE, REFERENCE_COLOURS, tracks }
-export { barInk, fmtReset, fmtSession, HEADROOM, layout, remoteRepo, settingsFiles, shortRepo } from './bar'
+export { chipFill, conversions, correct, kindOf, PILL_COLOUR, palette, REFERENCE, REFERENCE_COLOURS, tracks }
+export { barInk, fmtReset, fmtSession, layout, remoteRepo, shortRepo } from './bar'
 export { envBackground, resolveBackground, terminalBackground, terminalSettings, themeBackground, themeFile }
 export { LIGHT_REFERENCE } from './background'
 
@@ -743,10 +742,11 @@ type LayoutAt = (columns: number, colourless: boolean, set: IconSet) => Layout
  * The bar laid out from the figures and the background, the one layout the status line and the hint line both draw:
  * derived from both atoms, so a gather or a new background draws both lines again. The width is a draw's alone (no
  * other event carries it but `command.run`), so the layout is made once per width asked, and both lines asking at the
- * status line's width share it. Null until the figures are first gathered.
+ * status line's width share it. Null until the figures are first gathered, and for figures a better-tui before 1.2.7
+ * left (a hot reload keeps them), which hold no `limit`: the status line's draw then asks for a gather.
  */
 const barLayout = derive([barAtom, backgroundAtom], (data, background): LayoutAt | null => {
-  if (data === null) {
+  if (typeof data?.limit !== 'number') {
     return null
   }
 
@@ -1128,17 +1128,14 @@ async function inkOf($: EngineInterface, colouring: Colouring): Promise<Ink> {
 }
 
 /**
- * What a gather does not ask the engine for each time: the settings files as last read (at the session's start and
- * each minute), the model whose display name was last asked for, whether anything draws the session, the minute, the
- * last gather asked for (`queue`), which the next waits for, the live welcome logo's model line last heard (`logo`,
+ * What a gather does not ask the engine for each time: whether anything draws the session, the minute, the last gather
+ * asked for (`queue`), which the next waits for, the live welcome logo's model line last heard (`logo`,
  * `heardWelcome`), whether the engine is swapping the conversation (`swapping`, inside `session.load`), and the bar,
  * the terminal background and the status line's width as last found (`bar`, `background`, `footer`): the module's own
  * copies, which outlive the session state where a new conversation in the same process empties it (`carried`,
  * `putBack`).
  */
 type Sources = {
-  settings?: unknown[]
-  labelled?: { id: string; label: string }
   interactive?: boolean
   minute: Ticker
   queue?: Promise<void>
@@ -1160,23 +1157,6 @@ function carried(last: BarData | undefined, model: string): Partial<BarData> | u
   }
 
   return { plans: last.plans }
-}
-
-/** Reads the settings files again: user, project, local and managed, lowest precedence first (an unreadable one: none). */
-async function readSettings($: EngineInterface, sources: Sources): Promise<void> {
-  const { home } = await folders($)
-  const project = await $.session.root().catch(() => '')
-  const files: unknown[] = []
-
-  for (const path of home === '' ? [] : settingsFiles(home, project === '' ? home : project)) {
-    try {
-      files.push(JSON.parse(await $.fs.read(path)))
-    } catch {
-      files.push({})
-    }
-  }
-
-  sources.settings = files
 }
 
 /** An env value, or undefined where it is unset or the read is refused. */
@@ -1371,19 +1351,21 @@ async function putBack($: EngineInterface, sources: Sources): Promise<void> {
 }
 
 /**
- * Gathers the bar of a new conversation in the same process. The settings files are read again, as a resumed one may
- * be another project's. The screen is drawn again as the conversation changes, and a write refused then is tried again
- * (`written`).
+ * The tokens the context meter is full at, as Claude Code's own breakdown says them: where it compacts, or with
+ * auto-compact off the model's whole window (the owner's Q123 on Doofess/better-tui#51). Undefined where it says neither.
  */
-const regather = ($: EngineInterface, sources: Sources): Promise<void> => {
-  sources.settings = undefined
+const limitIn = (breakdown: SessionContextBreakdown | undefined): number | undefined =>
+  breakdown?.autoCompactThreshold ?? (breakdown?.isAutoCompactEnabled === false ? breakdown.rawMaxTokens : undefined)
 
-  return written($, () => gather($, sources))
-}
+/**
+ * Gathers the bar where the screen may be drawn at that moment (a new conversation in the same process begins): a write
+ * refused then is tried again (`written`).
+ */
+const regather = ($: EngineInterface, sources: Sources): Promise<void> => written($, () => gather($, sources))
 
 /**
  * Gathers the bar's figures and writes them to `barAtom` when they changed: usage, the model and its display name,
- * the working copy, the auto-compact window, and the effort (`effort` given: a request or `/effort` said it, null for
+ * the working copy, the context meter's limit, and the effort (`effort` given: a request or `/effort` said it, null for
  * none; not given, the last one, or before any said it the welcome logo's, `welcome` given when the logo said one, null
  * for none). A plan window keeps its last report. While the session is drawn it keeps one timer going, each minute:
  * the session time and the reset times move with the clock.
@@ -1404,10 +1386,7 @@ async function gatherNow($: EngineInterface, sources: Sources, effort?: string |
   sources.interactive ??= (await $.session.surfaces().catch(() => [])).length > 0
 
   if (sources.interactive) {
-    await keepTicking($, sources.minute, 60_000, () => true, async () => {
-      await readSettings($, sources)
-      await gather($, sources)
-    })
+    await keepTicking($, sources.minute, 60_000, () => true, () => gather($, sources))
   }
 
   // Before the bar, so an emptied state's bar is not drawn first in the reference background's colours. Every gather
@@ -1415,30 +1394,26 @@ async function gatherNow($: EngineInterface, sources: Sources, effort?: string |
   await putBack($, sources)
 
   const { value: shown } = await $.state.get({ plugin: 'better-tui', key: 'bar' })
-  const figures = await $.session.usage().catch(() => undefined)
+  // The summary holds all the bare usage does and the breakdown beside it, estimated with no request (d.ts 2.1.358
+  // SessionUsageArgs), so the bare one is asked for only where the summary fails.
+  const figures = await $.session.usage({ breakdown: 'summary' }).catch(() => $.session.usage().catch(() => undefined))
   const id = await $.session.model().catch(() => '')
   const before = shown ?? carried(sources.bar, id)
-
-  if (sources.labelled?.id !== id) {
-    const named = await $.session.usage({ breakdown: 'summary' }).catch(() => undefined)
-    sources.labelled = { id, label: named?.context.breakdown?.modelLabel ?? id }
-  }
-
+  const breakdown = figures?.context.breakdown
   const cwd = await $.session.cwd().catch(() => '')
   const copy = cwd === '' ? null : await $.vcs.detect({ path: cwd }).catch(() => null)
-
-  if (sources.settings === undefined) {
-    await readSettings($, sources)
-  }
-
-  const files = sources.settings ?? []
   const window = figures?.context.window || 200_000
+  // With no breakdown the model keeps the name and the limit it last had one for; a limit worked out here is no known one.
+  const lastLabel = before?.model?.id === id ? before.model.label : id
+  const said = limitIn(breakdown)
+  const known = said === undefined ? before?.known : { model: id, limit: said }
+  const limit = known?.model === id ? known.limit : window - HEADROOM
   const plans = { ...before?.plans }
 
-  for (const limit of figures?.rateLimits ?? []) {
-    if (limit.kind === 'five_hour' || limit.kind === 'seven_day') {
-      const resetsAt = limit.resetsAt === undefined ? Number.NaN : Date.parse(limit.resetsAt)
-      plans[limit.kind] = Number.isFinite(resetsAt) ? { percent: limit.percentUsed, resetsAt } : { percent: limit.percentUsed }
+  for (const plan of figures?.rateLimits ?? []) {
+    if (plan.kind === 'five_hour' || plan.kind === 'seven_day') {
+      const resetsAt = plan.resetsAt === undefined ? Number.NaN : Date.parse(plan.resetsAt)
+      plans[plan.kind] = Number.isFinite(resetsAt) ? { percent: plan.percentUsed, resetsAt } : { percent: plan.percentUsed }
     }
   }
 
@@ -1454,13 +1429,14 @@ async function gatherNow($: EngineInterface, sources: Sources, effort?: string |
   const data: BarData = {
     ...(repo === undefined ? {} : { repo }),
     ...(branch === undefined ? {} : { branch }),
-    ...(id === '' ? {} : { model: sources.labelled }),
+    ...(id === '' ? {} : { model: { id, label: breakdown === undefined ? lastLabel : (breakdown.modelLabel ?? id) } }),
     ...(level === undefined ? {} : { effort: level }),
     ...(stepped ? { stepped } : {}),
     ...(heard === undefined ? {} : { welcome: heard }),
     tokens: figures?.context.tokens ?? 0,
     window,
-    compact: compactWindow(id, window, await $.env.get('CLAUDE_CODE_AUTO_COMPACT_WINDOW').catch(() => undefined), files),
+    limit,
+    ...(known === undefined ? {} : { known }),
     plans,
     ...(figures?.cost === undefined ? {} : { cost: figures.cost.usd }),
     // Only a time: NaN would reach the state as null (JSON), and an infinite start is none.
@@ -1593,7 +1569,6 @@ export const register: Register = on => {
 
     // The bar's figures, and from now on each minute: its session time and reset times move with the clock.
     sources.interactive = interactive
-    await readSettings($, sources)
     await gather($, sources)
 
     return result
@@ -1945,7 +1920,7 @@ export const register: Register = on => {
 
     const result = await next(e)
 
-    // The main turn's end: its tools may have moved the branch or the files the bar reads.
+    // The main turn's end: its tools may have moved the branch.
     if (e.agentId === undefined) {
       await gather($, sources)
     }
@@ -2714,6 +2689,11 @@ export const register: Register = on => {
     }
 
     const at = await read($, barLayout)
+
+    // Figures an earlier version left (`barLayout`): gathered again at once, as no event may come in an idle session.
+    if (at === null && (await read($, barAtom)) !== null) {
+      afterDraw($, waiting, 'bar', () => regather($, sources))
+    }
 
     if (seen.aside || at === null) {
       return next(e)
