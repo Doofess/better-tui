@@ -441,10 +441,10 @@ export type Placed = { col: number; spans: Span[] }
 export type Ranked = { rank: number; spans: Span[] }
 
 /**
- * The pieces a narrow window dropped, and where the hint line draws each: `under` a kept meter (its reset time after its
- * window's name, `7D → 3d4h`, at the screen column of the meter's own name: Doofess/better-tui#42), `bars` (a dropped
+ * The pieces a narrow window dropped, and the place the hint line has for each: `under` a kept meter (its reset time after
+ * its window's name, `7D → 3d4h`, at the screen column of the meter's own name: Doofess/better-tui#42), `bars` (a dropped
  * meter with its reset, the first one's first block under the last kept meter's, each next a separator after the one
- * before), `right` (the rest). `pieces` is the flat list, for the engine's dim tail: a meter with its percentage and
+ * before), `right` (the rest). One with no room in its place goes to the row's end (`placeRow`). `pieces` is the flat list, for the engine's dim tail: a meter with its percentage and
  * without its blocks (Segment's `tail`). `pull` is where a pull request's number goes after, in a GitHub repo.
  */
 export type Overflow = {
