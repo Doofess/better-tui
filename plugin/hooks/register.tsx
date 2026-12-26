@@ -2862,13 +2862,12 @@ export const register: Register = on => {
     const overflow: Overflow = record // for the closures below
     const withTail = () => {
       // The engine squeezes the tail's spaces, so the pieces cannot line up under their bars: the flat list packs left,
-      // each piece squeezed before it is counted. The tail is one dim grey, so a meter's full and empty blocks look
-      // alike: they are left out and its percentage stays.
+      // each piece squeezed before it is counted. The tail is one dim grey, so the list has each meter's percentage for
+      // its blocks.
       const pieces = overflow.pieces.map(piece =>
         piece
           .map(span => span.text)
           .join('')
-          .replace(/█+/g, '')
           .replace(/ {2,}/g, ' '),
       )
       // The engine draws a ` · ` of its own between the hint and the tail; with an empty hint the tail comes right after
