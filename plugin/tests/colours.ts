@@ -53,23 +53,53 @@ export const chromaOf = (hex: string): number => {
 export const isGrey = (hex: string): boolean => chromaOf(hex) < 0.01
 
 /**
- * Where a word's colour stands on a dark background, by the owner's rule of 2026-12-26 (Doofess/better-tui#59, Q140):
- * `held` at the contrast its `reference` colour has on #0C0C0C (a grey at white's, where that is less), with 60% of the
- * reference's chroma or more; `limit` short of that contrast, at 60% of the chroma; else what it measures. One step of
- * an 8-bit channel moves the contrast by up to about 1%, and the chroma share of a pale colour by up to about 3%.
+ * The words 1.2.7 already drew past the limit `standsOnDark` tells of, by reference colour on each of the tests' dark
+ * backgrounds that has any: #636363's as 1.1.2's colour module worked them out in this test kit (2026-12-17; no release
+ * to 1.2.7 changed them), the others' as 1.2.7's did (its colour.ts at a0c9a89). #636363's are the palette's alone.
+ */
+const PALE: Record<string, Record<string, string>> = {
+  '#464646': { '#ff6b80': '#ff9ca5' },
+  '#505050': {
+    '#ff6b80': '#ffabb2', '#af87ff': '#cbb7ff', '#888888': '#c2c2c2', '#fd5db1': '#ffa8cf', '#ff7814': '#ffaf85', '#eb5f57': '#ffada4',
+    '#fc6d26': '#ffaf8e',
+  },
+  '#636363': {
+    '#a8a8a8': '#dfdfde', '#d77757': '#ffd7c9', '#ff6b80': '#ffd5d7', '#ffc107': '#ffdc93', '#b1b9f9': '#d8deff', '#af87ff': '#e3daff',
+    '#4c8ad1': '#c9e2ff', '#fc6d26': '#ffd7c6', '#d0b4ff': '#e6d9ff', '#eb5f57': '#ffd6d0', '#f58b57': '#ffd7c4', '#ffd700': '#ffe993',
+    '#ffc400': '#ffde93', '#ffb200': '#ffdaa1', '#ff9f00': '#ffd9b1', '#ff8c00': '#ffd8ba',
+  },
+}
+
+/**
+ * Where a word's colour stands on a dark background (Doofess/better-tui#59, the owner's Q140 of 2026-12-26, and pull
+ * request 63's review): `held` at the contrast its `reference` colour has on #0C0C0C, white at white; `limit` short of
+ * that contrast, where it would lose too much of its colour: at 60% of the reference's chroma, 70% for `error`'s, or
+ * for a grey at 60% of the reference's lightness distance from white; `stays` as 1.2.7 drew it, where that was past the
+ * limit already (PALE); else what it measures. One step of an 8-bit channel moves the contrast by up to about 1%, and
+ * the share of a pale colour by up to about 3%.
  */
 export const standsOnDark = (hex: string, reference: string, background: string): string => {
-  const grey = isGrey(reference)
-  const target = Math.min(contrast(reference, '#0c0c0c'), grey ? contrast('#ffffff', background) : 21)
-  const here = contrast(hex, background)
-  const share = grey ? 1 : chromaOf(hex) / chromaOf(reference)
+  const pale = PALE[background]?.[reference]
 
-  if (share >= 0.6 && Math.abs(here / target - 1) < 0.012) {
+  if (pale !== undefined || reference === '#ffffff') {
+    return hex === (pale ?? reference) ? (pale === undefined ? 'held' : 'stays') : `${hex} for ${pale ?? reference}`
+  }
+
+  const target = contrast(reference, '#0c0c0c')
+  const here = contrast(hex, background)
+  const fromWhite = (colour: string) => 1 - oklab(colour)[0]
+  const share = isGrey(reference) ? fromWhite(hex) / fromWhite(reference) : chromaOf(hex) / chromaOf(reference)
+  const least = reference === '#ff6b80' ? 0.7 : 0.6
+
+  if (share >= least && Math.abs(here / target - 1) < 0.012) {
     return 'held'
   }
 
-  return share >= 0.6 && share < 0.63 && here < target ? 'limit' : `${here} for ${target}, chroma ${share}`
+  return share >= least && share < least + 0.03 && here < target ? 'limit' : `${here} for ${target}, keeping ${share}`
 }
+
+/** Whether `standsOnDark` finds a colour where the rule puts it, not a measure. */
+export const isPlaced = (stands: string): boolean => ['held', 'limit', 'stays'].includes(stands)
 
 /** Degrees between two hues, either way round. */
 export const hueGap = (a: number, b: number): number => Math.abs(((a - b + 540) % 360) - 180)

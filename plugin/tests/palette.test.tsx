@@ -1,7 +1,7 @@
 import { expect, mock, test, type TestBody } from 'claude-code/testing'
 
 import { chipFill, conversions, correct, kindOf, palette, REFERENCE, REFERENCE_COLOURS, tracks } from '../hooks/register'
-import { ANTHROPIC_ORANGE, chromaOf, contrast, distance, hasAnthropicChroma, hueGap, hueOf, isGrey, luminance, oklab, rgb, standsOnDark } from './colours'
+import { ANTHROPIC_ORANGE, chromaOf, contrast, distance, hasAnthropicChroma, hueGap, hueOf, isGrey, isPlaced, luminance, oklab, rgb, standsOnDark } from './colours'
 import { engine, faked, ICONS, start, themeHint, themeSetting } from './engine'
 
 /**
@@ -163,49 +163,40 @@ test('on each other background every colour reads at 4.5:1 or more', () => {
 
 /**
  * Dark backgrounds lighter than #0C0C0C: Dark+, the owner's dark grey (Doofess/better-tui#59), One Half Dark,
- * Solarized dark, Nord and two mid-dark greys, on the last three of which white itself reads below the brightest
- * colours' contrast on #0C0C0C.
+ * Solarized dark, Nord and four mid-dark greys. On Nord and the greys white itself reads below the brightest colours'
+ * contrast on #0C0C0C.
  */
-const LIGHTER_DARKS = ['#1e1e1e', '#242424', '#282c34', '#002b36', '#2e3440', '#3a3a3a', '#636363'] as const
-
-/**
- * The words 1.2.7 drew on #636363 at or below 60% of their chroma on #0C0C0C, as 1.1.2's colour module worked them out
- * in this test kit (2026-12-17; no release to 1.2.7 changed them). On the other LIGHTER_DARKS it drew none so pale.
- */
-const PALE_ON_636363: Record<string, string> = {
-  claude: '#ffd7c9', error: '#ffd5d7', warning: '#ffdc93', permission: '#d8deff', autoAccept: '#e3daff', ide: '#c9e2ff', gitlab: '#ffd7c6',
-  autoAcceptShimmer: '#e6d9ff', rainbowRed: '#ffd6d0', rainbowOrange: '#ffd7c4', fableGold1: '#ffe993', fableGold2: '#ffde93', fableGold3: '#ffdaa1',
-  fableGold4: '#ffd9b1', fableGold5: '#ffd8ba',
-}
+const LIGHTER_DARKS = ['#1e1e1e', '#242424', '#282c34', '#002b36', '#2e3440', '#3a3a3a', '#464646', '#505050', '#636363'] as const
 
 for (const background of LIGHTER_DARKS) {
-  test(`on ${background} every word and mark keeps the contrast it has on #0C0C0C, its hue held, or stops at 60% of its chroma there`, () => {
+  test(`on ${background} every word and mark keeps the contrast it has on #0C0C0C, its hue held, or stops before it turns pale`, () => {
     // Doofess/better-tui#59, the owner's Q131 and Q140 of 2026-12-26: the same contrast as on black, not a ceiling on
-    // it, as long as the colour stays a colour; one 1.2.7 drew paler than that already stays as it was.
+    // it, as long as the colour stays a colour and dimmed text dim (`standsOnDark` says how far that is).
     const there = palette(REFERENCE) as Record<string, string>
 
     for (const [role, hex] of onBackground(background)) {
-      const pale = background === '#636363' ? PALE_ON_636363[role.replace(/Mark$/, '')] : undefined
-
-      if (pale !== undefined) {
-        expect([role, hex]).toEqual([role, pale])
-        continue
-      }
-
       const reference = there[role] as string
       const stands = standsOnDark(hex, reference, background)
-      expect([role, hex, stands]).toEqual([role, hex, stands === 'limit' ? 'limit' : 'held'])
+      expect([role, hex, isPlaced(stands) ? 'placed' : stands]).toEqual([role, hex, 'placed'])
 
-      if (!isGrey(reference)) {
+      // A colour 1.2.7 drew past the limit is held by its hex.
+      if (!isGrey(reference) && stands !== 'stays') {
         const off = hueGap(hueOf(hex), hueOf(reference))
         expect([role, hex, off <= 2 ? 'hue' : off]).toEqual([role, hex, 'hue'])
       }
     }
 
-    // White is the most there is, on any of them.
-    expect(palette(background).text).toBe('#ffffff')
+    // White is the most there is, on any of them, and dimmed text is no white.
+    const p = palette(background)
+    const d = distance(p.text, p.dim)
+    expect([p.text, p.dim, d >= APART ? 'dimmer' : d]).toEqual(['#ffffff', p.dim, 'dimmer'])
   })
 }
+
+test('on #242424 dimmed text keeps the contrast it has on #0C0C0C: no limit reaches it there', () => {
+  // Pull request 63's review: the hex the owner has seen.
+  expect(palette('#242424').dim).toBe('#bdbdbc')
+})
 
 test('on #242424 only medium effort and the first two golds stop at 60% of their chroma, short of their contrast on #0C0C0C', () => {
   // The three the owner's comment on Doofess/better-tui#59 names (2026-12-26, Q140).
@@ -343,6 +334,25 @@ test("no model but Fable is drawn near an effort colour or another model, and Fa
         expect([background, tier, a, b, d >= apart ? 'apart' : d]).toEqual([background, tier, a, b, 'apart'])
       }
     }
+  }
+})
+
+test("on every dark background with room for them, Claude orange and error's red stay apart", () => {
+  // Pull request 63's review: the two stand side by side on the bar, the meters' 70% and 90%. Room is white at 8:1 or
+  // more, #505050 the lightest grey with it: past that the two reach 4.5:1 only as pale colours, in 1.2.7 too.
+  const greys = Array.from({ length: 0x51 - 0x0c }, (_, i) => `#${(i + 0x0c).toString(16).padStart(2, '0').repeat(3)}`)
+  const tints = Array.from({ length: 4096 }, (_, i) => `#${[...i.toString(16).padStart(3, '0')].map(c => c + c).join('')}`)
+  const roomy = [...LIGHTER_DARKS, ...greys, ...tints].filter(background => contrast('#ffffff', background) >= 8)
+  expect([greys.at(-1), roomy.includes('#505050'), roomy.length > 600]).toEqual(['#505050', true, true])
+
+  // The two alone, as the palette draws them on dark: whole palettes on so many backgrounds take the test past its time.
+  const pair = (background: string) => [correct(REFERENCE_COLOURS.claude, background), correct(REFERENCE_COLOURS.error, background)] as const
+  expect(pair('#3a3a3a')).toEqual([palette('#3a3a3a').claude, palette('#3a3a3a').error])
+
+  for (const background of roomy) {
+    const [claude, error] = pair(background)
+    const d = distance(claude, error)
+    expect([background, claude, error, d >= APART ? 'apart' : d]).toEqual([background, claude, error, 'apart'])
   }
 })
 
@@ -496,8 +506,9 @@ const RELEASED: Record<string, Record<string, string>> = {
 }
 
 test("on a light background 1.1.2's colours stay but the orange family's, Fable's and the pill's", () => {
-  // #385: only the orange family changes there (TODAY holds #0C0C0C's); #407 made Fable's magenta a red, and #467 drops
-  // it, the rows drawing the bar's gold (whose stops stay); #420 makes the pill's white grey the engine's cyan.
+  // Doofess/claude-setup#385: only the orange family changes there (TODAY holds #0C0C0C's). Doofess/claude-setup#407
+  // made Fable's magenta a red, and Doofess/claude-setup#467 drops it, the rows drawing the bar's gold (whose stops
+  // stay). Doofess/claude-setup#420 makes the pill's white grey the engine's cyan.
   for (const [background, colours] of Object.entries(RELEASED)) {
     const p = palette(background) as Record<string, string>
     const changed = ['fable', 'fableMark', 'pill', 'claude', 'claudeMark']

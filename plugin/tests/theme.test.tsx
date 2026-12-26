@@ -3,7 +3,7 @@
 import { expect, test } from 'claude-code/testing'
 
 import { palette, REFERENCE_COLOURS } from '../hooks/register'
-import { ANTHROPIC_ORANGE, chromaOf, contrast, distance, hasAnthropicChroma, hueGap, hueOf, luminance, standsOnDark } from './colours'
+import { ANTHROPIC_ORANGE, chromaOf, contrast, distance, hasAnthropicChroma, hueGap, hueOf, isPlaced, luminance, rgb, standsOnDark } from './colours'
 import { engine, HINT_ROW, HOME, ID, LOCAL, STABLE, STATUS, settings, start } from './engine'
 
 /** The config folder with no CLAUDE_CONFIG_DIR: `.claude` in the home folder, as Claude Code finds it. */
@@ -441,36 +441,42 @@ const RELEASED: Record<string, Record<string, string>> = {
  * further on a dark background; these five, all below 4.5:1 on #0C0C0C, are at their own contrast already.) No word is
  * drawn in any of the five now: each is below 4.5:1 on #0C0C0C (diffAddedWord's #147d19 at 3.70:1, its #38a660 was at
  * 6.33:1), so each keeps its own contrast. But on light the two changed-word fills, which colour
- * correction alone made #2f9130 and #d86975 there (1.1.5), are then lightened under the diff's text (#403,
- * DIFF_WORDS_ON).
+ * correction alone made #2f9130 and #d86975 there (1.1.5), are then lightened under the diff's text
+ * (Doofess/claude-setup#403, DIFF_WORDS_ON).
  */
 const CHANGED_352: Record<keyof typeof RELEASED, Record<string, string>> = {
   '#1e1e1e': { diffAdded: '#235623', diffAddedWord: '#258827', diffRemovedWord: '#b24755', bashMessageBackgroundColor: '#3c3c3c', selectionBg: '#24568a' },
   '#f6f5f3': { diffAdded: '#89c087', diffAddedWord: '#4eae4d', diffRemovedWord: '#e97884', bashMessageBackgroundColor: '#c9c9c9', selectionBg: '#76abe4' },
 }
 
-/** Whether a word is drawn in a key: its reference colour reads at 4.5:1 or more on #0C0C0C; a fill or a border's does not. */
+/**
+ * Whether colour correction moves a key as a word: its reference colour reads at 4.5:1 or more on #0C0C0C, as every
+ * word's does, and so do a few borders' and a fill's (`promptBorder`, `bashBorder`, `rate_limit_fill`).
+ */
 const isWord = (key: string) => contrast(REFERENCE_COLOURS[key as keyof typeof REFERENCE_COLOURS], '#0c0c0c') >= 4.5
 
-for (const background of ['#1e1e1e', '#242424', '#002b36', '#2e3440']) {
-  test(`on ${background} better-tui-dark keeps each word colour's contrast on #0C0C0C, or stops at 60% of its chroma, and takes no fill above its own`, async ($, on) => {
+for (const background of ['#1e1e1e', '#242424', '#002b36', '#2e3440', '#3a3a3a', '#464646', '#505050']) {
+  test(`on ${background} better-tui-dark keeps each word colour's contrast on #0C0C0C, or stops before it turns pale, and takes no fill above its own`, async ($, on) => {
     // Doofess/better-tui#59: Claude's own text by the same correction as the mod's rows, the palette's.
     const files: Record<string, object | string> = {}
     engine(on, { files, env: { TERMINAL_BACKGROUND: background } })
     await start($)
     const overrides = theme(files[DARK])?.overrides ?? {}
 
-    // The agent chips are the same on every background (#395; CHIP_KEYS' test).
+    // The agent chips are the same on every background (Doofess/claude-setup#395; CHIP_KEYS' test).
     for (const [key, hex] of Object.entries(REFERENCE_COLOURS).filter(([key]) => !(key in CHIP_KEYS))) {
       const own = overrides[key] ?? ''
 
       if (isWord(key)) {
         const stands = standsOnDark(own, hex, background)
-        expect([key, own, stands]).toEqual([key, own, stands === 'limit' ? 'limit' : 'held'])
+        expect([key, own, isPlaced(stands) ? 'placed' : stands]).toEqual([key, own, 'placed'])
       } else {
-        // One step of an 8-bit channel moves the contrast by up to about 1%.
-        const share = contrast(own, background) / contrast(hex, '#0c0c0c')
-        expect([key, own, share < 1.012 ? 'no higher' : share]).toEqual([key, own, 'no higher'])
+        // No higher but for the rounding to 8 bits: one step darker in each channel is below it. The two blacks, darker
+        // than the background, are one step nearer it when lighter.
+        const step = luminance(own) < luminance(background) ? 1 : -1
+        const nearer = `#${rgb(own).map(c => (c + step).toString(16).padStart(2, '0')).join('')}`
+        const [here, there] = [contrast(nearer, background), contrast(hex, '#0c0c0c')]
+        expect([key, own, here < there ? 'no higher' : `${here} for ${there}`]).toEqual([key, own, 'no higher'])
       }
     }
 
@@ -484,7 +490,7 @@ for (const [background, colours] of Object.entries(RELEASED)) {
     // #385: the orange family on a light background changes; #398: so do the five keys 2.1.352 changed; #395: the eight
     // agent chips are the dark theme's on every background (CHIP_KEYS' test); #403: on light the diff's fills take
     // their own rule (DIFF_WORDS_ON's test); Doofess/better-tui#59: on dark a word keeps its contrast on #0C0C0C (the
-    // better-tui-dark test below). Every colour drawn from the other keys stays.
+    // better-tui-dark test above). Every colour drawn from the other keys stays.
     const files: Record<string, object | string> = {}
     engine(on, { files, env: { TERMINAL_BACKGROUND: background } })
     await start($)
