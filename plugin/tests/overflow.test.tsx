@@ -89,6 +89,27 @@ for (const [name, options] of [
   })
 }
 
+// The fifth icon set, the word labels, is drawn after a hot reload until the environment's own set is found after the
+// draw, so here `register` runs with no session.start and no time passes between the draws.
+test("with word labels, before a hot reload has found the icons, the hint line's right end is the session time's column, in a wide, a middling and a narrow window", async ($, on) => {
+  engine(on, { env: { BETTER_TUI_NERD_FONT: '0' }, mode: () => 'bypassPermissions' })
+  await measure($)
+
+  // At 70 the labels have given up their room: the names stand alone, with no ⚷ or ☍ of the Symbol icons.
+  for (const [columns, names] of [
+    [136, 'Repo → Doofess/claude-setup │ Branch → main │ '],
+    [100, 'Repo → Doofess/claude-setup │ Branch → main │ '],
+    [70, 'claude-setup │ main │ '],
+  ] as const) {
+    const bar = await drawnLine($, STATUS(columns - MARGIN))
+    const row = await drawnLine($, HINT_ROW(BYPASS, columns))
+    expect([columns, bar.slice(0, names.length)]).toEqual([columns, names])
+    expect([columns, bar]).toEqual([columns, expect.stringMatching(/1h33m$/)])
+    expect([columns, row]).toEqual([columns, expect.stringMatching(/cycle\) {2,}\S.*\S$/)])
+    expect([columns, endColumn(row, 27)]).toEqual([columns, endColumn(bar)])
+  }
+})
+
 // Doofess/better-tui#42 (the owner's Q103, 2026-12-24): a reset time whose meter stays on the bar says whose it is, its
 // window's name right under the meter's own. Each footer width leaves both plan meters on the bar and neither reset
 // time. `wide`: the cells Claude Code counts past the characters before the 7-day name on the bar, ☷'s second.
