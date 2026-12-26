@@ -49,6 +49,28 @@ export const chromaOf = (hex: string): number => {
   return Math.hypot(a, b)
 }
 
+/** Whether a colour is a grey, with no chroma but its rounding's. */
+export const isGrey = (hex: string): boolean => chromaOf(hex) < 0.01
+
+/**
+ * Where a word's colour stands on a dark background, by the owner's rule of 2026-12-26 (Doofess/better-tui#59, Q140):
+ * `held` at the contrast its `reference` colour has on #0C0C0C (a grey at white's, where that is less), with 60% of the
+ * reference's chroma or more; `limit` short of that contrast, at 60% of the chroma; else what it measures. One step of
+ * an 8-bit channel moves the contrast by up to about 1%, and the chroma share of a pale colour by up to about 3%.
+ */
+export const standsOnDark = (hex: string, reference: string, background: string): string => {
+  const grey = isGrey(reference)
+  const target = Math.min(contrast(reference, '#0c0c0c'), grey ? contrast('#ffffff', background) : 21)
+  const here = contrast(hex, background)
+  const share = grey ? 1 : chromaOf(hex) / chromaOf(reference)
+
+  if (share >= 0.6 && Math.abs(here / target - 1) < 0.012) {
+    return 'held'
+  }
+
+  return share >= 0.6 && share < 0.63 && here < target ? 'limit' : `${here} for ${target}, chroma ${share}`
+}
+
 /** Degrees between two hues, either way round. */
 export const hueGap = (a: number, b: number): number => Math.abs(((a - b + 540) % 360) - 180)
 
