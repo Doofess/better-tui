@@ -958,8 +958,8 @@ const cacheMeter = async ($: Raise) => {
 }
 
 // The colours by the share left as the bar says it: green from 50%, yellow under 50, orange under 30, red under 10. The
-// blocks are eighths of it, rounded, and one at least while the cache is warm, as is 1%. The last three have a share that
-// is no whole percent: 49.6, 93.6 and 0.01.
+// blocks are eighths of it, rounded, and one at least while the cache is warm, as is 1%. Three before the last have a
+// share that is no whole percent: 49.6, 93.6 and 0.01.
 test('the cache meter drains from green through yellow and orange to red, its blocks the eighths of the percentage beside them', async ($, on) => {
   let left = 0
   engine(on, { env: { BETTER_TUI_NERD_FONT: '0' }, usage: () => usage({ promptCache: promptCache(left) }) })

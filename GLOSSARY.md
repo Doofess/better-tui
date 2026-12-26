@@ -29,7 +29,7 @@ One exchange with Claude, with its own context, cost and running time, held insi
 _Avoid_: session (the run it is held in), chat
 
 **Status bar**:
-The line along the bottom of Claude Code that shows where you are, who is working, how full the context is, how much plan is used, and what the conversation has cost and how long it has run.
+The line along the bottom of Claude Code that shows where you are, who is working, how full the context is, how long the prompt cache still lives, how much plan is used, and what the conversation has cost and how long it has run.
 _Avoid_: status line (Claude Code's name for the slot the status bar fills), statusline
 
 **Piece**:
