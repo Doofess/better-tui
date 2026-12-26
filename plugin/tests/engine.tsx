@@ -229,9 +229,11 @@ export const engine = (
     const { Text } = $.ui.resolve(e)
 
     if (e.component === 'PromptHint') {
-      // As on 2.1.310: the engine draws its own ` · ` before a hook's tail.
+      // As on 2.1.310: the engine draws its own ` · ` between the hint and a hook's tail. With an empty hint the tail
+      // comes right after the mode label's own ` · ` (2.1.358, read off the screens recorded for agent-wiki
+      // shared/notes/claude-code/2026-12-25-hint-line-right-limit-2.1.358.md, default mode at 60 and 100 columns).
       const props = e.props as { hint: string; tail?: string }
-      return <Text>{`engine ${props.hint}${props.tail ? ` · ${props.tail}` : ''}`}</Text>
+      return <Text>{`engine ${[props.hint, props.tail ?? ''].filter(part => part !== '').join(' · ')}`}</Text>
     }
 
     if (e.component === 'StatusLine') {
