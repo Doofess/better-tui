@@ -936,7 +936,7 @@ const joined = (pieces: Span[][]): Span[] => pieces.flatMap((piece, i) => (i ===
  * (`rowEnd`), or, when a piece there blocks it and it holds no moved bar, in the rightmost gap that fits, a
  * separator before a piece. While the right group reaches the hint or a piece before it, the highest rank among those
  * pieces drops, so a moved bar outranks a reset time it collides with. `pieces` is null when nothing is left to draw;
- * `isStacked` says that a bar moved and every moved one stands where the record lines it up, none of them dropped.
+ * `isStacked` says that a meter moved and every moved one stands where the record lines it up, none of them dropped.
  */
 export function placeRow(record: Overflow, hintCells: number, columns: number): { pieces: Placed[] | null; isStacked: boolean } {
   const origin = HINT_X + (record.label ?? 0)
@@ -2785,13 +2785,13 @@ export const register: Register = on => {
     const { hint } = e.props
     const defaultHint = hint.startsWith('? for shortcuts')
     const plain = isPlainHint(hint)
-    // The permissions shield starts the hint behind a mode label. The engine draws the label's ` · ` itself, outside this
-    // hook, so the shield follows the dot: `⏵⏵ bypass permissions on · <shield> (…)`. The mode is not on the event, so the
-    // shield is dim like the hint rather than in the mode's colour.
     const pass = (shown: string) => next(shown === hint ? e : { ...e, props: { ...e.props, hint: shown } })
     // No label is counted before the default mode's own hint or in shell mode; where no mode is served, the widest one is
     // reserved (`MODE_LABEL` for each).
     const label = defaultHint || e.props.isShellMode === true ? 0 : typeof mode === 'string' ? (LABEL_CELLS[mode] ?? MODE_LABEL) : MODE_LABEL
+    // The permissions shield stands behind a mode label alone. The engine draws the label's ` · ` itself, outside this hook,
+    // so the shield follows the dot: `⏵⏵ bypass permissions on · <shield> (…)`. The mode is not on the event, so the shield
+    // is dim like the hint rather than in the mode's colour.
     const forms = hintForms(hint, label === 0 || !plain ? null : iconAt(icons, 'shield'))
     const [whole] = forms
 
