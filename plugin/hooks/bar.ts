@@ -1,5 +1,5 @@
 /**
- * The status bar (#322): its pieces, their drop order, the meters and the auto-compact window, and where the pieces
+ * The status bar (#322): its pieces, their drop order, the meters, and where the pieces
  * a narrow window drops go on the hint line. Pure: the hooks module gathers the figures (BarData) on events and a
  * minute timer, and lays them out here once per footer width, the one layout the StatusLine and PromptHint draws
  * share. A layout converts no colour: the colours come in as a built palette.
@@ -323,11 +323,12 @@ function segments(data: BarData, ink: BarInk, set: IconSet, shrink: number): Seg
     ]
   }
 
-  // The context meter runs to the point where Claude Code auto-compacts: the window less 33,000 tokens.
+  // The count is the last response's input side, as `/context` counts it, so the two agree. Claude Code compacts on that
+  // plus the response's output and what was added since (2.1.358, observed: agent-wiki shared/notes/claude-code/
+  // 2026-12-25-session-usage-breakdown-auto-compact-point-2.1.358.md, "Trigger"), so it can come a little before 100%.
   const used = Math.max(0, Math.trunc(data.tokens))
-  const limit = data.compact - HEADROOM
-  const pct = used > 0 && limit > 0 ? (used / limit) * 100 : 0
-  out.push({ spans: meter('ctx', pct, `${fmtTokens(used)}/${fmtTokens(Math.max(limit, 0))}`, ''), priority: 0, group: G_CONTEXT, role: 'meter:ctx' })
+  const pct = used > 0 && data.limit > 0 ? (used / data.limit) * 100 : 0
+  out.push({ spans: meter('ctx', pct, `${fmtTokens(used)}/${fmtTokens(Math.max(data.limit, 0))}`, ''), priority: 0, group: G_CONTEXT, role: 'meter:ctx' })
 
   for (const [key, mark5, group, meterPriority, resetPriority] of [
     ['five_hour', '5h', G_5H, P_5H, P_5H_RESET],
@@ -560,159 +561,11 @@ export function layout(data: BarData, ink: BarInk, set: IconSet, room: number): 
   return { line: [...line, blank, ...time.spans], overflow: overflowOf(row, [...kept, time], separator, pull) }
 }
 
-// Claude Code compacts at (auto-compact window - 13,000), measured against the context plus the 20,000 tokens it
-// keeps for the reply. Counted against the context alone, that is window - 33,000.
+/**
+ * What Claude Code keeps free below the auto-compact window: 13,000 tokens, and 20,000 for the reply. The context
+ * meter's limit is the model's window less these only where Claude Code has not said where it compacts.
+ */
 export const HEADROOM = 33_000
-const MIN_WINDOW = 100_000
-const SAFE_INTEGER = Number.MAX_SAFE_INTEGER
-
-/**
- * A model id or modelSettings key as the engine reads it, in its order: lowercase, then a dot right after the major
- * turned into a hyphen (the engine's own rewrite, unanchored, run with any [1m] still in the string), then [1m] and
- * [2m] removed anywhere (agent-wiki notes/claude-code/2026-12-04-auto-compact-window-parsing-5.md, section 4). A
- * digit is any Unicode decimal digit, as the engine's own `\d` matches (its traces, -5.md section 4).
- */
-const canonical = (name: string) => name.toLowerCase().replace(/(claude-(?:[a-z]+-)?\p{Nd}{1,2})\.(?=\p{Nd})/gu, '$1-').replace(/\[[12]m\]/g, '')
-
-const literal = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-
-/**
- * The modelSettings value for the running model, or undefined, by the owner's #168 rule (as engine 2.1.336 matches
- * a key): the canonical key wins; else the first key in file order that contains the
- * canonical id with no digit or version segment right after it. A trailing -YYYYMMDD of the id is dropped first.
- */
-export function modelEntry<T>(byModel: ReadonlyMap<string, T>, modelId: string): T | undefined {
-  const model = canonical(modelId).replace(/-\p{Nd}{8}$/u, '')
-
-  if (byModel.has(model)) {
-    return byModel.get(model)
-  }
-
-  const contained = new RegExp(`${literal(model)}(?![0-9]|-[0-9]{1,2}(?![0-9]))`)
-
-  for (const [key, entry] of byModel) {
-    const c = canonical(key)
-
-    if (c === model || (model !== '' && contained.test(c))) {
-      return entry
-    }
-  }
-
-  return undefined
-}
-
-/** A window from a settings file as Claude Code keeps it: a safe integer of 100,000 or more, or "auto" in an entry. */
-function settingWindow(value: unknown, allowAuto = false): number | 'auto' | undefined {
-  if (allowAuto && value === 'auto') {
-    return 'auto'
-  }
-
-  return typeof value === 'number' && Number.isInteger(value) && value >= MIN_WINDOW && value <= SAFE_INTEGER ? value : undefined
-}
-
-/** Claude Code's reading of a size without a suffix (engine 2.1.336): an exponent form, digit groups, else the leading integer. */
-function envNumber(text: string): number | undefined {
-  if (text.length <= 32) {
-    if (/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)[eE][+-]?\d+$/.test(text)) {
-      const n = Number(text)
-      return Number.isInteger(n) ? n : undefined
-    }
-
-    if (/^[+-]?\d{1,3}([_,\u00a0\u202f ])\d{3}(?:\1\d{3})*$/.test(text)) {
-      return Number(text.replace(/[_,\u00a0\u202f ]/g, ''))
-    }
-  }
-
-  const lead = /^[ \t\n\r\f\v]*([+-]?\d+)/.exec(text)
-  return lead === null ? undefined : Number(lead[1])
-}
-
-/**
- * CLAUDE_CODE_AUTO_COMPACT_WINDOW in tokens, as Claude Code reads it: a trailing k or m multiplies the leading number
- * (rounded), a bare number is tokens, the result raised to 100,000; undefined when unusable (abc, 0.5, auto, empty).
- */
-function envWindow(value: string | undefined): number | undefined {
-  if (value === undefined) {
-    return undefined
-  }
-
-  const text = value.trim()
-  const suffix = text.slice(-1).toLowerCase()
-  let number: number | undefined
-
-  if (suffix === 'k' || suffix === 'm') {
-    const lead = /^[ \t\n\r\f\v]*([+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?)/.exec(text.slice(0, -1))
-    number = lead === null ? undefined : Number(lead[1]) * (suffix === 'k' ? 1_000 : 1_000_000)
-  } else {
-    number = envNumber(text)
-  }
-
-  // "At least 1" is judged before rounding: 0.0007k is 0.7, unusable.
-  if (number === undefined || !Number.isFinite(number) || number < 1) {
-    return undefined
-  }
-
-  const tokens = Math.floor(number + 0.5)
-  return tokens > SAFE_INTEGER ? undefined : Math.max(tokens, MIN_WINDOW)
-}
-
-const record = (value: unknown): Record<string, unknown> =>
-  typeof value === 'object' && value !== null && !Array.isArray(value) ? (value as Record<string, unknown>) : {}
-
-/**
- * The auto-compact window in tokens: the env value, else the settings files' (lowest precedence first; each file picks
- * its own entry for the model, then a later file overrides, and a top-level value discards earlier per-model ones),
- * capped at the model's window; "auto" or nothing is the model's window.
- */
-export function compactWindow(modelId: string, windowSize: number, env: string | undefined, files: readonly unknown[]): number {
-  let fallback: number | undefined
-  let entry: number | 'auto' | undefined
-
-  for (const file of files) {
-    const f = record(file)
-    const top = settingWindow(f.autoCompactWindow)
-
-    if (top !== undefined) {
-      fallback = top as number
-      entry = undefined
-    }
-
-    const inFile = new Map<string, number | 'auto'>()
-
-    for (const [key, value] of Object.entries(record(f.modelSettings))) {
-      const w = settingWindow(record(value).autoCompactWindow, true)
-
-      if (w !== undefined && typeof value === 'object' && value !== null) {
-        inFile.set(key, w)
-      }
-    }
-
-    const found = modelEntry(inFile, modelId)
-
-    if (found !== undefined) {
-      entry = found
-    }
-  }
-
-  const value = envWindow(env) ?? entry ?? fallback
-  return value === undefined || value === 'auto' ? windowSize : Math.min(value, windowSize)
-}
-
-/**
- * The settings files in precedence order, lowest first: the user's (`~/.claude/settings.json`), the project's, its
- * local one, and the managed one where the OS keeps it (Windows', macOS's or Linux's, told by the home folder's form).
- */
-export function settingsFiles(home: string, project: string): string[] {
-  const windows = /^[A-Za-z]:/.test(home)
-  const managed = windows
-    ? 'C:/ProgramData/ClaudeCode/managed-settings.json'
-    : home.startsWith('/Users/')
-      ? '/Library/Application Support/ClaudeCode/managed-settings.json'
-      : '/etc/claude-code/managed-settings.json'
-  const slash = (p: string) => p.replace(/\\/g, '/').replace(/\/+$/, '')
-
-  return [`${slash(home)}/.claude/settings.json`, `${slash(project)}/.claude/settings.json`, `${slash(project)}/.claude/settings.local.json`, managed]
-}
 
 /** (host kind, "owner/name") of a remote URL, https or scp style; undefined when it names no path. */
 export function remoteRepo(url: string): BarData['repo'] {
