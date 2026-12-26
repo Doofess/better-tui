@@ -838,21 +838,29 @@ const MODE_LABEL = 27
  * monitors, agents) that the user clicks to see what runs; a rewritten hint or a tree of the hook's own turns them
  * into dead text, so beside those the engine keeps its line and the pieces go in its dim `tail`.
  */
-const isPlainHint = (hint: string) => hint.startsWith('? for shortcuts') || hint.startsWith(CYCLE_HINT)
+const isPlainHint = (hint: string) => hint.startsWith(DEFAULT_HINT) || hint.startsWith(CYCLE_HINT)
 
+/** The default permission mode's hint. */
+const DEFAULT_HINT = '? for shortcuts'
 /** The hint of every permission mode but the default one, and the short form of it (`hintForms`). */
 const CYCLE_HINT = '(shift+tab to cycle)'
 const SHORT_CYCLE_HINT = '(shift+tab)'
 
 /**
- * The forms `hint` may be drawn in behind `shield`, the longest first: whole, `(shift+tab)`, then the shield alone. The
- * hint line draws the longest with which the moved meters stand under the bar's last one, as the whole hint alone
- * reaches past that column in a common window, and two meters one above the other read better than its last words (the
- * owner's Q124, Doofess/better-tui#55). With no shield (null) none is empty. Any other hint has the one form.
+ * The forms `hint` may be drawn in behind `shield`, the longest first. The hint gives way before any piece of the bar
+ * does (the owner, 2026-12-26, Doofess/better-tui#60), so the hint line draws the form that leaves the most of them their
+ * room, and of those the one that lets the moved meters stand under the bar's last one (his Q124, #55): `giveWay`.
+ * `(shift+tab to cycle)` shortens to `(shift+tab)`, then to the shield alone, which is no hint: it says that a permission
+ * mode is on. With no shield (null) that hint is never empty. `? for shortcuts` is left out, an empty form. Any other
+ * hint, one of these with a PR badge or a pill after it too, is information and has the one form.
  */
 const hintForms = (hint: string, shield: { text: string; after: string } | null): [string, ...string[]] => {
   const mark = shield === null ? '' : `${shield.text}${shield.after}`
   const whole = `${mark}${hint}`
+
+  if (hint === DEFAULT_HINT) {
+    return [whole, ''] // no mode label is counted before it, so it has no shield
+  }
 
   return hint === CYCLE_HINT ? [whole, `${mark}${SHORT_CYCLE_HINT}`, ...(shield === null ? [] : [shield.text])] : [whole]
 }
@@ -936,12 +944,18 @@ const joined = (pieces: Span[][]): Span[] => pieces.flatMap((piece, i) => (i ===
  * (`rowEnd`), or, when a piece there blocks it and it holds no moved bar, in the rightmost gap that fits, a
  * separator before a piece. While the right group reaches the hint or a piece before it, the highest rank among those
  * pieces drops, so a moved bar outranks a reset time it collides with. `pieces` is null when nothing is left to draw;
- * `isStacked` says that a meter moved and every moved one stands where the record lines it up, none of them dropped.
+ * `isStacked` says that a meter moved and every moved one stands where the record lines it up, none of them dropped;
+ * `isWhole` that no piece dropped. With `mayStack` false the moved bars join the right group wherever they would line up.
  */
-export function placeRow(record: Overflow, hintCells: number, columns: number): { pieces: Placed[] | null; isStacked: boolean } {
+export function placeRow(
+  record: Overflow,
+  hintCells: number,
+  columns: number,
+  mayStack = true,
+): { pieces: Placed[] | null; isStacked: boolean; isWhole: boolean } {
   const origin = HINT_X + (record.label ?? 0)
   const end = rowEnd(columns) - origin
-  const left = hintCells + 2
+  const left = hintCells === 0 ? 0 : hintCells + 2 // no hint, no blank cells after it
   const endOf = (piece: Placed) => piece.col + widthOf(piece.spans)
   const inRow = (piece: Placed) => piece.col >= left && endOf(piece) <= end
   let fixed: (Placed & Ranked)[] = []
@@ -958,7 +972,7 @@ export function placeRow(record: Overflow, hintCells: number, columns: number): 
   const bars = (record.bars ?? []).map(bar => ({ ...bar, col: bar.col - origin }))
   const clear = (bar: Placed) => fixed.every(piece => endOf(piece) <= bar.col || endOf(bar) <= piece.col)
   let right: Ranked[] = record.right ?? []
-  const barsLinedUp = bars.every(bar => inRow(bar) && clear(bar))
+  const barsLinedUp = bars.every(bar => mayStack && inRow(bar) && clear(bar))
 
   if (barsLinedUp) {
     fixed = [...fixed, ...bars]
@@ -1014,7 +1028,48 @@ export function placeRow(record: Overflow, hintCells: number, columns: number): 
     }
   }
 
-  return { pieces: placed.length === 0 ? null : placed, isStacked: bars.length > 0 && bars.every(bar => fixed.includes(bar)) }
+  return {
+    pieces: placed.length === 0 ? null : placed,
+    isStacked: bars.length > 0 && bars.every(bar => fixed.includes(bar)),
+    isWhole: fixed.length + right.length === rankedOf(record).length,
+  }
+}
+
+/** Every piece of the record with a place on the hint line. */
+const rankedOf = ({ under = [], bars = [], right = [] }: Overflow): Ranked[] => [...under, ...bars, ...right]
+
+/**
+ * The hint line where Claude Code's hint gives way before any piece of the bar does (the owner, Doofess/better-tui#60):
+ * the form of the hint drawn (`forms`, the longest first) and the pieces beside it. Piece by piece, the one the bar keeps
+ * longest first (the lowest rank, then the order of the record, which has the branch before the model before the effort),
+ * each is drawn that has room in some form beside those already in. Of the rows that draw them all, one that stacks the
+ * moved meters goes first (#55), then the longest form. Where stacking would cost a piece, the meters stand unstacked.
+ */
+function giveWay(record: Overflow, forms: readonly [string, ...string[]], columns: number) {
+  const rowWith = (pieces: readonly Ranked[]) => {
+    const has = (piece: Ranked) => pieces.includes(piece)
+    const only = { ...record, under: record.under?.filter(has), bars: record.bars?.filter(has), right: record.right?.filter(has) }
+    // The second meter's column is worked out from the first's, so the moved meters stack together or not at all.
+    const ways = record.bars?.every(has) ? [true, false] : [false]
+    const rows = forms
+      .flatMap(shown => ways.map(mayStack => ({ shown, ...placeRow(only, cellsOf(shown), columns, mayStack) })))
+      .filter(row => row.isWhole)
+
+    return rows.find(row => row.isStacked) ?? rows[0]
+  }
+  let drawn: Ranked[] = []
+  let best: { shown: string; pieces: Placed[] | null } = { shown: forms[0], pieces: null }
+
+  for (const piece of rankedOf(record).sort((a, b) => a.rank - b.rank)) {
+    const row = rowWith([...drawn, piece])
+
+    if (row !== undefined) {
+      drawn = [...drawn, piece]
+      best = row
+    }
+  }
+
+  return best
 }
 
 /** The leading pieces, joined by the separator, that fit between the screen columns `start` and `end`; '' where none does. */
@@ -2783,7 +2838,7 @@ export const register: Register = on => {
     const icons = await drawnIcons($, glyphs, waiting)
 
     const { hint } = e.props
-    const defaultHint = hint.startsWith('? for shortcuts')
+    const defaultHint = hint.startsWith(DEFAULT_HINT)
     const plain = isPlainHint(hint)
     const pass = (shown: string) => next(shown === hint ? e : { ...e, props: { ...e.props, hint: shown } })
     // No label is counted before the default mode's own hint or in shell mode; where no mode is served, the widest one is
@@ -2835,10 +2890,11 @@ export const register: Register = on => {
       return withTail()
     }
 
-    // The longest form of the hint with which the moved meters line up (`hintForms`), its cells counted from the text
-    // drawn; where none makes them, the whole hint and the row as it is placed beside it.
-    const rowOf = (shown: string) => ({ shown, cells: cellsOf(shown), ...placeRow(record, cellsOf(shown), columns) })
-    const { shown, cells, pieces: placed } = forms.map(rowOf).find(row => row.isStacked) ?? rowOf(whole)
+    // A hint of more than one form gives way before any piece does (`giveWay`), its cells counted from the text drawn;
+    // beside any other, which is information, the pieces with no room drop.
+    const { shown, pieces: placed } =
+      forms.length > 1 ? giveWay(record, forms, columns) : { shown: whole, pieces: placeRow(record, cellsOf(whole), columns).pieces }
+    const cells = cellsOf(shown)
 
     if (placed === null) {
       return plain ? pass(whole) : withTail()
