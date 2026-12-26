@@ -29,19 +29,23 @@ One exchange with Claude, with its own context, cost and running time, held insi
 _Avoid_: session (the run it is held in), chat
 
 **Status bar**:
-The line along the bottom of Claude Code that shows where you are, who is working, how full the context is, how much plan is used, and what the conversation has cost and how long it has run.
+The line along the bottom of Claude Code that shows where you are, who is working, how full the context is, how long the prompt cache still lives, how much plan is used, and what the conversation has cost and how long it has run.
 _Avoid_: status line (Claude Code's name for the slot the status bar fills), statusline
 
 **Piece**:
 One item on the status bar, such as the repo, the branch, the model with its effort, a meter or the cost.
 
 **Meter**:
-A gauge on the status bar whose blocks fill, and turn from green through yellow and orange to red, as its quantity grows. Where full and empty blocks look the same, with no colour or in the grey of Claude Code's own hint line, it says the percentage.
+A gauge on the status bar whose blocks fill, and turn from green through yellow and orange to red, as its quantity grows; the cache meter's empty, and turn the same way, as its time runs out. Where full and empty blocks look the same, with no colour or in the grey of Claude Code's own hint line, it says the percentage.
 _Avoid_: bar, progress bar
 
 **Context meter**:
 The meter for how full the conversation's context is, full at the auto-compact point, or at the end of the model's window where auto-compact is off; an arrow leads from it to the tokens used and that limit.
 _Avoid_: ctx bar
+
+**Cache meter**:
+The meter for how much of the prompt cache's life is left, full right after a response and empty once the cache has expired; it always says the percentage, and the time until it expires follows it.
+_Avoid_: cache bar, warmth, TTL meter
 
 **Auto-compact point**:
 The context size at which Claude Code compacts the conversation by itself, where the context meter is full; there is none where auto-compact is off.

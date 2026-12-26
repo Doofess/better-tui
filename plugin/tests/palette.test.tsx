@@ -141,7 +141,8 @@ const onBackground = (background: string) => Object.entries(palette(background))
 
 test("a meter track, a step from the background and no word, keeps the contrast it has on #0C0C0C on every background", () => {
   // bar.test.tsx's tracks on the dark reference (statusbar.py's LEVELS), each its fill's hue at a third of the brightness.
-  const atReference = { low: '#194325', mid: '#4e4314', high: '#48281d', max: '#55242b' } as const
+  // The last is the dimmed text's, the expired cache meter's (Doofess/better-tui#30).
+  const atReference = { low: '#194325', mid: '#4e4314', high: '#48281d', max: '#55242b', spent: '#383838' } as const
   expect(tracks(REFERENCE)).toEqual(atReference)
 
   for (const background of [...OTHERS, '#fafafa', '#2d2d2d']) {

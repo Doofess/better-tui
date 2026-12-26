@@ -230,6 +230,13 @@ area = "mod-dev"
 does = "Shows the git branch on the status bar, or the first 7 characters of a detached commit, in a linked worktree too."
 decided = "Doofess/claude-setup#317, Doofess/claude-setup#322, Doofess/claude-setup#414, Doofess/claude-setup#437, Doofess/claude-setup#466"
 
+[feature.session-cards-bar-cache-meter]
+name = "Session cards status bar cache meter"
+status = "shipped"
+area = "mod-dev"
+does = "Shows how long the conversation's prompt cache still lives as a meter after the context meter that empties and goes from green to red, always with its percentage and the time until it expires, and dim at 0% once it has expired."
+decided = "Doofess/better-tui#30 (the owner, 2026-12-23 to 2026-12-26)"
+
 [feature.session-cards-bar-compact-window]
 name = "Session cards status bar auto-compact window"
 status = "shipped"
@@ -298,7 +305,7 @@ name = "Session cards status bar width fitting"
 status = "shipped"
 area = "mod-dev"
 does = "Fits the status bar to a narrow window by taking its least important pieces off first, so the context meter always stays."
-decided = "Doofess/claude-setup#317, Doofess/claude-setup#322, Doofess/claude-setup#414, Doofess/claude-setup#466, Doofess/better-tui#43 (the owner's Q105 to Q108, 2026-12-24)"
+decided = "Doofess/claude-setup#317, Doofess/claude-setup#322, Doofess/claude-setup#414, Doofess/claude-setup#466, Doofess/better-tui#43 (the owner's Q105 to Q108, 2026-12-24), Doofess/better-tui#30 (the drop order with the cache meter, 2026-12-26)"
 
 [feature.session-cards-command-card]
 name = "Session cards command output card"
@@ -326,8 +333,8 @@ replaced_by = "feature:session-cards-agent-model-effort"
 name = "Session cards status bar overflow on the hint line"
 status = "shipped"
 area = "mod-dev"
-does = "Shows the pieces a narrow status bar had no room for on Claude Code's hint line, in the bar's colours, as far as they fit, Claude Code's own `(shift+tab to cycle)` shortening and the default mode's shortcuts hint left out before any piece gives way, or where that lets a moved meter stand under the bar's last one at no piece's cost."
-decided = "Doofess/claude-setup#17, Doofess/claude-setup#24, Doofess/claude-setup#25, Doofess/claude-setup#40, Doofess/claude-setup#42, Doofess/claude-setup#317, Doofess/claude-setup#322, Doofess/better-tui#42 (the owner's Q103 and Q104, 2026-12-24), Doofess/better-tui#52, Doofess/better-tui#55 (the owner's Q124, 2026-12-26), Doofess/better-tui#60 (the owner, 2026-12-26)"
+does = "Shows the pieces a narrow status bar had no room for on Claude Code's hint line, in the bar's colours, as far as they fit, Claude Code's own `(shift+tab to cycle)` shortening and the default mode's shortcuts hint left out before any piece gives way, or where that lets a moved meter stand under one on the bar at no piece's cost."
+decided = "Doofess/claude-setup#17, Doofess/claude-setup#24, Doofess/claude-setup#25, Doofess/claude-setup#40, Doofess/claude-setup#42, Doofess/claude-setup#317, Doofess/claude-setup#322, Doofess/better-tui#42 (the owner's Q103 and Q104, 2026-12-24), Doofess/better-tui#52, Doofess/better-tui#55 (the owner's Q124, 2026-12-26), Doofess/better-tui#60 (the owner, 2026-12-26), Doofess/better-tui#30 (the cache meter's place, 2026-12-26)"
 
 [feature.session-cards-hint-pill]
 name = "Session cards background-tasks pill"
