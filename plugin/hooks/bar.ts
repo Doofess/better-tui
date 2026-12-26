@@ -7,7 +7,8 @@
  * The line reads left to right: repo (owner/name) │ git branch │ model, a bolt, effort │ a context meter with an arrow
  * to the tokens used out of its limit (BarData) │ the 5-hour and 7-day plan meters with the time until each resets │
  * cost, and at the line's right end, after blank cells, how long the session has run. Each piece has an icon in front,
- * or a word label (`Repo → owner/name │ Branch → main`, #466), from the icon set the whole plugin shares (icons.ts).
+ * or a word label (`Repo → owner/name │ Branch → main`, Doofess/claude-setup#466), from the icon set the whole plugin
+ * shares (icons.ts).
  */
 
 import type { BarData } from '../types'
@@ -314,25 +315,27 @@ function segments(data: BarData, ink: BarInk, set: IconSet, shrink: number): Seg
   // One span for the icon, one for a plan window's name and one for the space after it, then the blocks: `overflowOf`
   // takes the name from the second. The context's `figures` come after an arrow (the owner, Doofess/better-tui#61).
   // The blocks alone say how full the meter is; where the full and the empty ones look the same (NO_COLOR) its
-  // percentage follows them, two blank cells between it and what comes after, as every meter had it before #61.
+  // percentage follows them, two blank cells between it and what comes after, as every meter had it before that.
   const meter = (key: 'ctx' | Window, pct: number, figures: string, name: string) => {
     const level = levelOf(pct)
     const fill = ink[FILLS[level]]
     const track = ink.tracks[level]
-    const filled = Math.max(0, Math.min(8, halfUp((pct / 100) * 8)))
+    // Rounded, but full only at 100% and empty only at 0%, as no percentage beside them tells 94% from 100% or 6% from 0%.
+    const filled = pct <= 0 ? 0 : pct >= 100 ? 8 : Math.max(1, Math.min(7, halfUp((pct / 100) * 8)))
     const front = [...mark(key, fill), ...(name !== '' ? [span(name, fill), span(' ', undefined)] : [])]
     const blocks = [
       ...(filled > 0 ? [span(BLOCK.repeat(filled), fill)] : []),
       ...(filled < 8 ? [span(BLOCK.repeat(8 - filled), track)] : []),
     ]
     const percent = `${halfUp(pct)}%`
-    const isLevelShown = fill !== track
-    const after = `${isLevelShown ? '' : ` ${percent}`}${figures === '' ? '' : `${isLevelShown ? ' → ' : '  '}${figures}`}`
+    // What follows the blocks, what joins the figures to it, and the blank cells before a reset time.
+    const { said, joint, gap } = fill === track ? { said: ` ${percent}`, joint: '  ', gap: 2 } : { said: '', joint: ' → ', gap: 1 }
+    const after = figures === '' ? said : `${said}${joint}${figures}`
 
     return {
       spans: [...front, ...blocks, ...(after === '' ? [] : [span(after, fill)])],
       tail: [...front, span(percent, fill)],
-      gap: isLevelShown ? 1 : 2, // the blank cells before the reset time
+      gap,
     }
   }
 
