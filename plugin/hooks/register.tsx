@@ -798,8 +798,12 @@ const tell = ($: EngineInterface, seen: { columns: number; aside: boolean }): Pr
     }
   })
 
-/** Cells of the mode label the engine draws before the hint, by the live permission mode (measured on 2.1.310). */
-const LABEL_CELLS: Record<string, number> = { default: 0, acceptEdits: 21, auto: 18, bypassPermissions: 27, dontAsk: 18, plan: 17 }
+/**
+ * Cells of the mode label the engine draws before the hint, its ` · ` among them, by the live permission mode (measured
+ * on 2.1.358, the note `rowEnd` names). The default mode's is `⏸ manual mode on · `; it was measured before `← for
+ * agents` and an empty hint, and `? for shortcuts`, that mode's own hint, was not seen there (`MODE_LABEL`).
+ */
+const LABEL_CELLS: Record<string, number> = { default: 19, acceptEdits: 21, auto: 18, bypassPermissions: 27, dontAsk: 18, plan: 17 }
 
 const SEPARATOR = ' │ '
 
@@ -807,10 +811,26 @@ const SEPARATOR = ' │ '
 const HINT_X = 2
 
 /**
+ * The hint line's right limit for a tree of the hook's own, in a window `columns` wide: the screen column after the last
+ * cell, the status line's own last, so the two lines' right ends stand in one column. A cell past it is cut with an
+ * ellipsis, and some four to eight wrap the mode label onto a second row (measured on 2.1.358 at 60 to 200 columns:
+ * agent-wiki shared/notes/claude-code/2026-12-25-hint-line-right-limit-2.1.358.md).
+ */
+const rowEnd = (columns: number) => HINT_X + columns - MARGIN
+
+/**
+ * The same limit for the engine's own dim `tail`, a cell short of the bar's end: the engine keeps that cell for itself and
+ * ends a longer tail in an ellipsis there (measured on 2.1.358, the same note).
+ */
+const tailEnd = (columns: number) => rowEnd(columns) - 1
+
+/**
  * Cells of the mode label the engine draws in front of the hint on the same row, the widest one with its
- * separator (`⏵⏵ bypass permissions on · `), where the host serves no permission mode (LABEL_CELLS has the rest).
- * The hint text leaves the label out, so it is reserved in front of every hint but the default mode's own
- * (`? for shortcuts`), which has no label: a background shell's hint is `1 shell` in any mode.
+ * separator (`⏵⏵ bypass permissions on · `, 27 on 2.1.358), where the host serves no permission mode (LABEL_CELLS has
+ * the rest). The hint text leaves the label out, so it is reserved in front of every hint, a background shell's `1 shell`
+ * in any mode, but two: shell mode's `! for shell mode`, which has no label (2.1.358, the same note), and the default
+ * mode's own `? for shortcuts`, counted with none since 2.1.310. Whether 2.1.358 draws one there is not known: its
+ * probes never saw that hint.
  */
 const MODE_LABEL = 27
 
@@ -884,8 +904,8 @@ export function hintPieces(hint: string): HintPiece[] {
 }
 
 /**
- * The bar between pieces placeRow joins, and in the hint line's tail. It has no colour of its own: a draw gives it the
- * text colour of the background it draws on (the tail is text alone, in the engine's dim grey).
+ * The bar between pieces placeRow joins. It has no colour of its own: a draw gives it the text colour of the background
+ * it draws on.
  */
 const separatorSpan: Span = { text: SEPARATOR, colour: null, bold: false }
 
@@ -896,14 +916,14 @@ const joined = (pieces: Span[][]): Span[] => pieces.flatMap((piece, i) => (i ===
  * Where the second row's pieces go, as offsets inside the hook's tree, which starts after the mode label at screen
  * column `HINT_X + record.label` and opens with `hintCells` of hint and two spaces. Reset times go under their
  * meter, name under name (one the hint reaches is not drawn); moved bars go where the record lines them up, or join
- * the right group when one would start inside the hint or run past the margin; the right group ends at the margin of
- * `columns - 4`, or, when a piece there blocks it and it holds no moved bar, in the rightmost gap that fits, a
+ * the right group when one would start inside the hint or run past the margin; the right group ends at the margin
+ * (`rowEnd`), or, when a piece there blocks it and it holds no moved bar, in the rightmost gap that fits, a
  * separator before a piece. While the right group reaches the hint or a piece before it, the highest rank among those
  * pieces drops, so a moved bar outranks a reset time it collides with. Null when nothing is left to draw.
  */
 export function placeRow(record: Overflow, hintCells: number, columns: number): Placed[] | null {
   const origin = HINT_X + (record.label ?? 0)
-  const end = columns - 4 - origin
+  const end = rowEnd(columns) - origin
   const left = hintCells + 2
   const endOf = (piece: Placed) => piece.col + widthOf(piece.spans)
   const inRow = (piece: Placed) => piece.col >= left && endOf(piece) <= end
@@ -981,20 +1001,18 @@ export function placeRow(record: Overflow, hintCells: number, columns: number): 
   return placed.length === 0 ? null : placed
 }
 
-/** The leading pieces whose line (`hint`, two spaces, the pieces joined) fits in `room` cells. */
-export function fitPieces(pieces: Span[][], hintWidth: number, room: number): Span[][] {
-  const fits: Span[][] = []
-  let used = hintWidth + 2
+/** The leading pieces, joined by the separator, that fit between the screen columns `start` and `end`; '' where none does. */
+function fitPieces(pieces: string[], start: number, end: number): string {
+  let fits = ''
 
   for (const piece of pieces) {
-    const next = used + (fits.length === 0 ? 0 : SEPARATOR.length) + widthOf(piece)
+    const next = fits === '' ? piece : `${fits}${SEPARATOR}${piece}`
 
-    if (next > room) {
+    if (start + cellsOf(next) > end) {
       break
     }
 
-    fits.push(piece)
-    used = next
+    fits = next
   }
 
   return fits
@@ -2773,8 +2791,9 @@ export const register: Register = on => {
     // shield is dim like the hint rather than in the mode's colour.
     const withShield = (label: number) => (label === 0 || !plain ? hint : `${iconText(icons, 'shield')}${hint}`)
     const pass = (shown: string) => next(shown === hint ? e : { ...e, props: { ...e.props, hint: shown } })
-    // The default mode's own hint never has a label in front; where no mode is served, the widest one is reserved.
-    const label = defaultHint ? 0 : typeof mode === 'string' ? (LABEL_CELLS[mode] ?? MODE_LABEL) : MODE_LABEL
+    // No label is counted before the default mode's own hint or in shell mode; where no mode is served, the widest one is
+    // reserved (`MODE_LABEL` for each).
+    const label = defaultHint || e.props.isShellMode === true ? 0 : typeof mode === 'string' ? (LABEL_CELLS[mode] ?? MODE_LABEL) : MODE_LABEL
     const shown = withShield(label)
 
     if (laidAt === null || footer?.aside === true) {
@@ -2789,16 +2808,21 @@ export const register: Register = on => {
 
     const overflow: Overflow = record // for the closures below
     const withTail = () => {
-      // The engine draws its own ` · ` before the tail and squeezes its spaces, so the pieces cannot line up under
-      // their bars: the flat list packs left, the ` · ` counted as the hint's two spaces and one more cell. The tail is
-      // one dim grey, so a meter's full and empty blocks look alike: they are left out and its percentage stays.
-      const pieces = overflow.pieces.map(piece => piece.map(span => ({ ...span, text: span.text.replace(/█+/g, '') })))
-      const fits = fitPieces(pieces, label + cells + 1, columns - 4)
-      const tail = joined(fits)
-        .map(span => span.text)
-        .join('')
-        .replace(/ {2,}/g, ' ')
-      return fits.length === 0 ? next(e) : next({ ...e, props: { ...e.props, tail } })
+      // The engine squeezes the tail's spaces, so the pieces cannot line up under their bars: the flat list packs left,
+      // each piece squeezed before it is counted. The tail is one dim grey, so a meter's full and empty blocks look
+      // alike: they are left out and its percentage stays.
+      const pieces = overflow.pieces.map(piece =>
+        piece
+          .map(span => span.text)
+          .join('')
+          .replace(/█+/g, '')
+          .replace(/ {2,}/g, ' '),
+      )
+      // The engine draws a ` · ` of its own between the hint and the tail; with an empty hint the tail comes right after
+      // the label's (2.1.358, on the screens recorded for the note `rowEnd` names).
+      const start = HINT_X + label + (cells === 0 ? 0 : cells + ' · '.length)
+      const tail = fitPieces(pieces, start, tailEnd(columns))
+      return next(tail === '' ? e : { ...e, props: { ...e.props, tail } })
     }
 
     // Idle, a hint of the pill and the PR badge alone is drawn here like a plain one, the pill as the hook's own
