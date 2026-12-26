@@ -439,9 +439,10 @@ const RELEASED: Record<string, Record<string, string>> = {
  * and the colour's own on #0C0C0C, and that, by a 20-step search of lightness), apart from the mod. The same script
  * gives RELEASED's 1.1.2 values from the 2.1.348 colours. (Since Doofess/better-tui#59 a word's colour rises
  * further on a dark background; these five, all below 4.5:1 on #0C0C0C, are at their own contrast already.) No word is
- * drawn in any of the five now: each is below 4.5:1 on #0C0C0C (diffAddedWord's #147d19 at 3.70:1, its #38a660 was at 6.33:1), so each keeps its own contrast. But on
- * light the two changed-word fills, which colour correction alone made #2f9130 and #d86975 there (1.1.5), are then
- * lightened under the diff's text (#403, DIFF_WORDS_ON).
+ * drawn in any of the five now: each is below 4.5:1 on #0C0C0C (diffAddedWord's #147d19 at 3.70:1, its #38a660 was at
+ * 6.33:1), so each keeps its own contrast. But on light the two changed-word fills, which colour
+ * correction alone made #2f9130 and #d86975 there (1.1.5), are then lightened under the diff's text (#403,
+ * DIFF_WORDS_ON).
  */
 const CHANGED_352: Record<keyof typeof RELEASED, Record<string, string>> = {
   '#1e1e1e': { diffAdded: '#235623', diffAddedWord: '#258827', diffRemovedWord: '#b24755', bashMessageBackgroundColor: '#3c3c3c', selectionBg: '#24568a' },
