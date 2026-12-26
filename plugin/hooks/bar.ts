@@ -5,7 +5,7 @@
  * share. A layout converts no colour: the colours come in as a built palette.
  *
  * The line reads left to right: repo (owner/name) │ git branch │ model, a bolt, effort │ a context meter with tokens
- * used out of the auto-compact point │ the 5-hour and 7-day plan meters with the time until each resets │ cost, and at
+ * used out of its limit (BarData) │ the 5-hour and 7-day plan meters with the time until each resets │ cost, and at
  * the line's right end, after blank cells, how long the session has run. Each piece has an icon in front, or a word
  * label (`Repo → owner/name │ Branch → main`, #466), from the icon set the whole plugin shares (icons.ts).
  */

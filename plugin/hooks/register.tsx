@@ -1920,7 +1920,7 @@ export const register: Register = on => {
 
     const result = await next(e)
 
-    // The main turn's end: its tools may have moved the branch or the files the bar reads.
+    // The main turn's end: its tools may have moved the branch.
     if (e.agentId === undefined) {
       await gather($, sources)
     }
