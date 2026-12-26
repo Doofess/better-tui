@@ -1,7 +1,7 @@
 import { expect, mock, test, type TestBody } from 'claude-code/testing'
 
 import { chipFill, conversions, correct, kindOf, palette, REFERENCE, REFERENCE_COLOURS, tracks } from '../hooks/register'
-import { ANTHROPIC_ORANGE, chromaOf, contrast, distance, hasAnthropicChroma, hueGap, hueOf, luminance, oklab, rgb } from './colours'
+import { ANTHROPIC_ORANGE, chromaOf, contrast, distance, hasAnthropicChroma, hueGap, hueOf, isGrey, luminance, oklab, rgb, standsOnDark } from './colours'
 import { engine, faked, ICONS, start, themeHint, themeSetting } from './engine'
 
 /**
@@ -168,26 +168,35 @@ test('on each other background every colour reads at 4.5:1 or more', () => {
  */
 const LIGHTER_DARKS = ['#1e1e1e', '#242424', '#282c34', '#002b36', '#2e3440', '#3a3a3a', '#636363'] as const
 
+/**
+ * The words 1.2.7 drew on #636363 at or below 60% of their chroma on #0C0C0C, as 1.1.2's colour module worked them out
+ * in this test kit (2026-12-17; no release to 1.2.7 changed them). On the other LIGHTER_DARKS it drew none so pale.
+ */
+const PALE_ON_636363: Record<string, string> = {
+  claude: '#ffd7c9', error: '#ffd5d7', warning: '#ffdc93', permission: '#d8deff', autoAccept: '#e3daff', ide: '#c9e2ff', gitlab: '#ffd7c6',
+  autoAcceptShimmer: '#e6d9ff', rainbowRed: '#ffd6d0', rainbowOrange: '#ffd7c4', fableGold1: '#ffe993', fableGold2: '#ffde93', fableGold3: '#ffdaa1',
+  fableGold4: '#ffd9b1', fableGold5: '#ffd8ba',
+}
+
 for (const background of LIGHTER_DARKS) {
-  test(`on ${background} every word and mark keeps the contrast it has on #0C0C0C, its hue held, or is white where the background leaves no room for it`, () => {
-    // Doofess/better-tui#59, the owner's Q131 of 2026-12-26: the same contrast as on black, not a ceiling on it.
+  test(`on ${background} every word and mark keeps the contrast it has on #0C0C0C, its hue held, or stops at 60% of its chroma there`, () => {
+    // Doofess/better-tui#59, the owner's Q131 and Q140 of 2026-12-26: the same contrast as on black, not a ceiling on
+    // it, as long as the colour stays a colour; one 1.2.7 drew paler than that already stays as it was.
     const there = palette(REFERENCE) as Record<string, string>
 
     for (const [role, hex] of onBackground(background)) {
-      const reference = there[role] as string
-      const target = contrast(reference, REFERENCE)
+      const pale = background === '#636363' ? PALE_ON_636363[role.replace(/Mark$/, '')] : undefined
 
-      if (contrast('#ffffff', background) < target) {
-        expect([role, hex]).toEqual([role, '#ffffff'])
+      if (pale !== undefined) {
+        expect([role, hex]).toEqual([role, pale])
         continue
       }
 
-      // One step of an 8-bit channel moves the contrast by up to about 1%.
-      const c = contrast(hex, background)
-      expect([role, hex, Math.abs(c / target - 1) < 0.012 ? 'held' : `${c} for ${target}`]).toEqual([role, hex, 'held'])
+      const reference = there[role] as string
+      const stands = standsOnDark(hex, reference, background)
+      expect([role, hex, stands]).toEqual([role, hex, stands === 'limit' ? 'limit' : 'held'])
 
-      // A near-grey's hue is its rounding's.
-      if (chromaOf(reference) > 0.02 && chromaOf(hex) > 0.02) {
+      if (!isGrey(reference)) {
         const off = hueGap(hueOf(hex), hueOf(reference))
         expect([role, hex, off <= 2 ? 'hue' : off]).toEqual([role, hex, 'hue'])
       }
@@ -197,6 +206,13 @@ for (const background of LIGHTER_DARKS) {
     expect(palette(background).text).toBe('#ffffff')
   })
 }
+
+test('on #242424 only medium effort and the first two golds stop at 60% of their chroma, short of their contrast on #0C0C0C', () => {
+  // The three the owner's comment on Doofess/better-tui#59 names (2026-12-26, Q140).
+  const there = palette(REFERENCE) as Record<string, string>
+  const limited = onBackground('#242424').filter(([role, hex]) => standsOnDark(hex, there[role] as string, '#242424') === 'limit')
+  expect(limited.map(([role]) => role).filter(role => !role.endsWith('Mark'))).toEqual(['warning', 'fableGold1', 'fableGold2'])
+})
 
 const LIGHT = ['#fdf6e3', '#f6f5f3', '#ffffff'] as const
 
@@ -331,12 +347,14 @@ test("no model but Fable is drawn near an effort colour or another model, and Fa
 })
 
 test("on #242424 the meter levels, the effort levels and Fable's gold steps stay apart", () => {
-  // Doofess/better-tui#59. The gold's five stops are a gradient, 0.043 apart at the least on #0C0C0C, so 0.04 for them.
+  // Doofess/better-tui#59. The gold's five stops are a gradient, neighbours 0.043 apart at the least on #0C0C0C, and the
+  // limit of 60% of their chroma (the owner's Q140) brings the first three nearer (#ffdc8d and #ffd189, 0.027): they
+  // keep one just-noticeable difference (APART), as the pairs on mid-grey do.
   const p = palette('#242424')
   const sets = [
     { apart: APART, roles: ['meterLow', 'meterMid', 'claude', 'error'] },
     { apart: APART, roles: [...EFFORT_ROLES, 'autoAcceptShimmer'] },
-    { apart: 0.04, roles: GOLD },
+    { apart: 0.02, roles: GOLD },
   ] as const
 
   for (const { apart, roles } of sets) {
