@@ -1,23 +1,26 @@
 /**
- * The status bar (#322): its pieces, their drop order, the meters and the auto-compact window, and where the pieces
+ * The status bar (#322): its pieces, their drop order, the meters, and where the pieces
  * a narrow window drops go on the hint line. Pure: the hooks module gathers the figures (BarData) on events and a
  * minute timer, and lays them out here once per footer width, the one layout the StatusLine and PromptHint draws
  * share. A layout converts no colour: the colours come in as a built palette.
  *
  * The line reads left to right: repo (owner/name) │ git branch │ model, a bolt, effort │ a context meter with tokens
- * used out of the auto-compact point │ the 5-hour and 7-day plan meters with the time until each resets │ cost, and at
+ * used out of its limit (BarData) │ the 5-hour and 7-day plan meters with the time until each resets │ cost, and at
  * the line's right end, after blank cells, how long the session has run. Each piece has an icon in front, or a word
  * label (`Repo → owner/name │ Branch → main`, #466), from the icon set the whole plugin shares (icons.ts).
  */
 
 import type { BarData } from '../types'
 import type { Level, Palette, Role, Tracks } from './colour'
-import { type IconSet, iconAt, type Site } from './icons'
+import { type IconSet, iconAt, iconText, type Site } from './icons'
 
 export type { BarData }
 
 /** One run of one style: `colour` a `#rrggbb` from the palette, or null for none (NO_COLOR). */
 export type Span = { text: string; colour: string | null; bold: boolean; underline?: boolean }
+
+const span = (text: string, colour: string | undefined, bold = false): Span => ({ text, colour: colour ?? null, bold })
+const blank = (cells: number): Span => span(' '.repeat(cells), undefined)
 
 /** The colours a layout draws in: the palette and the meter tracks, or none of either under NO_COLOR. */
 export type BarInk = { [R in keyof Palette]: string | undefined } & { tracks: { [L in Level]: string | undefined } }
@@ -28,38 +31,36 @@ export const barInk = (palette: Palette, levels: Tracks): BarInk => ({ ...palett
 type Window = '5h' | '7d'
 
 /**
- * What a piece of the line is: `layout` moves the effort, the model and the branch to the hint line by it and puts the
- * session time at the line's right end, and the hint line places a meter's reset time under its meter by the window
- * each names.
+ * What a piece of the line is: `layout` moves the effort, the model and the branch to the hint line by it, and the hint
+ * line places a meter's reset time under its meter by the window each names.
  */
-type PieceRole = 'repo' | 'branch' | 'model' | 'effort' | 'cost' | 'time' | `meter:${'ctx' | Window}` | `reset:${Window}`
+type PieceRole = 'repo' | 'branch' | 'model' | 'effort' | 'cost' | `meter:${'ctx' | Window}` | `reset:${Window}`
 
 /**
- * One piece of the line: priority 0 never drops for room (though `layout` takes some of those off the bar where they
- * cannot fit), a higher number drops sooner, but for the session time, whose number ranks it on the hint line alone
- * (P_TIME); a group's pieces sit together.
+ * One piece of the line but the session time (`sessionTime`): priority 0 never drops for room (though `layout` takes
+ * some of those off the bar where they cannot fit), a higher number drops sooner; a group's pieces sit together.
  */
 type Segment = { spans: Span[]; priority: number; group: number; role: PieceRole }
 
 // Drop order, least important first (the owner's call: cost, then reset times, then the meters). The repo, the branch,
 // the model with its effort and the context meter drop for no priority (0); where they cannot fit even so, the repo
 // goes, then the effort, the model and the branch move to the hint line (`layout`), then the session time, and only the
-// context meter always stays. The session time's number is its rank on the hint line alone, where it drops first: on
-// the bar `layout` keeps its room for it.
-const P_TIME = 6
+// context meter always stays. The session time's number is its rank on the hint line, where it drops first: on the bar
+// `layout` keeps its room for it.
+const TIME_RANK = 6
 const P_COST = 5
 const P_7D_RESET = 4
 const P_5H_RESET = 3
 const P_7D = 2
 const P_5H = 1
-const [G_REPO, G_BRANCH, G_MODEL, G_CONTEXT, G_5H, G_7D, G_COST, G_TIME] = [0, 1, 2, 3, 4, 5, 6, 7]
+const [G_REPO, G_BRANCH, G_MODEL, G_CONTEXT, G_5H, G_7D, G_COST] = [0, 1, 2, 3, 4, 5, 6]
 
 /** Cells the engine keeps for itself around the status line: the hint line's room is the window less these. */
 export const MARGIN = 4
 /** Screen column of the status line's first cell, and of the hint line's (measured on 2.1.310). */
 const STATUS_X = 2
 
-const SEPARATOR = ' │ '
+export const SEPARATOR = ' │ '
 const BLOCK = '█'
 
 /** The plan meters' names, after their icons. */
@@ -237,7 +238,6 @@ function cutEnd(text: string, room: number): string {
 
 function segments(data: BarData, ink: BarInk, set: IconSet, shrink: number): Segment[] {
   const out: Segment[] = []
-  const span = (text: string, colour: string | undefined, bold = false): Span => ({ text, colour: colour ?? null, bold })
   let left = shrink
   // What stands in front of a piece: the set's icon and the cells after it, in the piece's `colour` or the set's own; or
   // a word label, its word in that colour, its arrow in the text colour. A word label gives up the cells `left` asks for
@@ -309,6 +309,8 @@ function segments(data: BarData, ink: BarInk, set: IconSet, shrink: number): Seg
     }
   }
 
+  // One span for the icon, one for a plan window's name and one for the space after it, then the blocks and the figures:
+  // `overflowOf` takes the name from the second.
   const meter = (key: 'ctx' | Window, pct: number, detail: string, name: string) => {
     const level = levelOf(pct)
     const fill = ink[FILLS[level]]
@@ -323,11 +325,12 @@ function segments(data: BarData, ink: BarInk, set: IconSet, shrink: number): Seg
     ]
   }
 
-  // The context meter runs to the point where Claude Code auto-compacts: the window less 33,000 tokens.
+  // The count is the last response's input side, as `/context` counts it, so the two agree. Claude Code compacts on that
+  // plus the response's output and what was added since (2.1.358, observed: agent-wiki shared/notes/claude-code/
+  // 2026-12-25-session-usage-breakdown-auto-compact-point-2.1.358.md, "Trigger"), so it can come a little before 100%.
   const used = Math.max(0, Math.trunc(data.tokens))
-  const limit = data.compact - HEADROOM
-  const pct = used > 0 && limit > 0 ? (used / limit) * 100 : 0
-  out.push({ spans: meter('ctx', pct, `${fmtTokens(used)}/${fmtTokens(Math.max(limit, 0))}`, ''), priority: 0, group: G_CONTEXT, role: 'meter:ctx' })
+  const pct = used > 0 && data.limit > 0 ? (used / data.limit) * 100 : 0
+  out.push({ spans: meter('ctx', pct, `${fmtTokens(used)}/${fmtTokens(Math.max(data.limit, 0))}`, ''), priority: 0, group: G_CONTEXT, role: 'meter:ctx' })
 
   for (const [key, mark5, group, meterPriority, resetPriority] of [
     ['five_hour', '5h', G_5H, P_5H, P_5H_RESET],
@@ -353,13 +356,16 @@ function segments(data: BarData, ink: BarInk, set: IconSet, shrink: number): Seg
     out.push({ spans: [span('$ ', ink.success), span(data.cost.toFixed(2), ink.text)], priority: P_COST, group: G_COST, role: 'cost' })
   }
 
-  if (typeof data.startedAt === 'number' && Number.isFinite(data.startedAt) && data.now >= data.startedAt) {
-    const time = fmtSession(data.now - data.startedAt)
-    // The clock and the time are the repo's violet.
-    out.push({ spans: [...mark('time', ink.permission), span(time, ink.permission)], priority: P_TIME, group: G_TIME, role: 'time' })
+  return out
+}
+
+/** The session time, its clock in front, both in the repo's violet; empty where the session's start is not a time. */
+function sessionTime({ startedAt, now }: BarData, ink: BarInk, set: IconSet): Span[] {
+  if (typeof startedAt !== 'number' || !Number.isFinite(startedAt) || now < startedAt) {
+    return []
   }
 
-  return out
+  return [span(iconText(set, 'time'), ink.permission), span(fmtSession(now - startedAt), ink.permission)]
 }
 
 /** The pieces joined: a group's by two spaces (the model and its effort by one), groups by the separator. */
@@ -372,7 +378,7 @@ function join(kept: Segment[], separator: Span): Span[] {
 
   return [...groups].flatMap(([group, pieces], i) => [
     ...(i === 0 ? [] : [separator]),
-    ...pieces.flatMap((spans, j) => (j === 0 ? spans : [{ text: group === G_MODEL ? ' ' : '  ', colour: null, bold: false }, ...spans])),
+    ...pieces.flatMap((spans, j) => (j === 0 ? spans : [blank(group === G_MODEL ? 1 : 2), ...spans])),
   ])
 }
 
@@ -438,7 +444,8 @@ export type Layout = { line: Span[]; overflow: Overflow }
 
 const toBlock = (spans: Span[]) => cellsOf(spans.map(s => s.text).join('').split(BLOCK)[0] ?? '')
 
-function overflowOf(row: Segment[], kept: Segment[], separator: Span, pull: string | undefined): Overflow {
+/** The record of what `kept` leaves of `row`, and of the session `time`, empty where that is on the bar or there is none. */
+function overflowOf(row: Segment[], kept: Segment[], time: Span[], separator: Span, pull: string | undefined): Overflow {
   const dropped = row.filter(s => !kept.includes(s))
   const startOf = (meter: Segment) => {
     const upto = kept.slice(0, kept.indexOf(meter) + 1) // a meter is its group's first piece, so this line ends with it
@@ -458,10 +465,9 @@ function overflowOf(row: Segment[], kept: Segment[], separator: Span, pull: stri
     const meter = meters.get(window)
 
     if (kind === 'reset' && meter !== undefined) {
-      // The name as the meter on the bar draws it, a space, then the reset time as the bar writes it.
-      const at = meter.spans.findIndex(span => span.text === WINDOWS[window as Window])
-      const spans = [...meter.spans.slice(at, at + 1), { text: ' ', colour: null, bold: false }, ...s.spans]
-      under.push({ col: startOf(meter) + widthOf(meter.spans.slice(0, at)), rank: s.priority, spans })
+      // The name and the space after it as the meter on the bar draws them, then the reset time as the bar writes it.
+      const spans = [...meter.spans.slice(1, 3), ...s.spans]
+      under.push({ col: startOf(meter) + widthOf(meter.spans.slice(0, 1)), rank: s.priority, spans })
       pieces.push(spans)
       continue
     }
@@ -470,18 +476,24 @@ function overflowOf(row: Segment[], kept: Segment[], separator: Span, pull: stri
 
     if (kind === 'meter' && last !== undefined) {
       const reset = resets.get(window)
-      const spans = reset === undefined ? s.spans : [...s.spans, { text: '  ', colour: null, bold: false }, ...reset.spans]
+      const spans = reset === undefined ? s.spans : [...s.spans, blank(2), ...reset.spans]
       // The first lines up under the last kept meter, unless that meter's own reset is there: then it starts a
       // separator after the reset times.
-      const clear = Math.max(0, ...under.map(u => u.col + widthOf(u.spans) + 3))
+      const after = (piece: Placed) => piece.col + widthOf(piece.spans) + SEPARATOR.length
+      const clear = Math.max(0, ...under.map(after))
       const before = bars.at(-1)
-      const col = before !== undefined ? before.col + widthOf(before.spans) + 3 : Math.max(firstBlock(last) - toBlock(s.spans), clear)
+      const col = before !== undefined ? after(before) : Math.max(firstBlock(last) - toBlock(s.spans), clear)
       bars.push({ col, rank: s.priority, spans })
     } else if (kind === 'reset' && last !== undefined) {
       // drawn after its meter in bars
     } else {
       right.push({ rank: s.priority, spans: s.spans })
     }
+  }
+
+  if (time.length > 0) {
+    pieces.push(time)
+    right.push({ rank: TIME_RANK, spans: time })
   }
 
   return { pieces, under, bars, right, ...(pull === undefined ? {} : { pull }) }
@@ -510,11 +522,11 @@ const TIME_GAP = 2
  * an icon count as its piece's.
  */
 export function layout(data: BarData, ink: BarInk, set: IconSet, room: number): Layout {
-  const separator: Span = { text: SEPARATOR, colour: ink.text ?? null, bold: false }
-  // The pieces of `rowOf`'s row but the session time, fitted to `cells`, those whose role `moved` holds left out (to the
-  // hint line), and with them every piece that drops sooner, so none comes back to the bar in their room.
+  const separator = span(SEPARATOR, ink.text)
+  // The pieces of `rowOf`'s row fitted to `cells`, those whose role `moved` holds left out (to the hint line), and with
+  // them every piece that drops sooner, so none comes back to the bar in their room.
   const fitted = (rowOf: (shrink: number) => Segment[], cells: number, moved: readonly PieceRole[] = []) => {
-    const stays = (s: Segment) => s.role !== 'time' && !moved.includes(s.role) && (moved.length === 0 || s.priority === 0)
+    const stays = (s: Segment) => !moved.includes(s.role) && (moved.length === 0 || s.priority === 0)
     const fitOf = (row: Segment[]) => fit(row.filter(stays), cells, separator)
     let row = rowOf(0)
     let kept = fitOf(row)
@@ -529,8 +541,8 @@ export function layout(data: BarData, ink: BarInk, set: IconSet, room: number): 
   }
   const whole = (shrink: number) => segments(data, ink, set, shrink)
   const noRepo = (shrink: number) => segments({ ...data, repo: undefined }, ink, set, shrink)
-  const timeOf = (row: Segment[]) => row.find(s => s.role === 'time')
-  const timeCells = widthOf(timeOf(whole(0))?.spans ?? [])
+  const time = sessionTime(data, ink, set)
+  const timeCells = widthOf(time)
   const beside = timeCells === 0 ? room : room - timeCells - TIME_GAP
   let laid = fitted(whole, beside)
 
@@ -542,177 +554,25 @@ export function layout(data: BarData, ink: BarInk, set: IconSet, room: number): 
     laid = fitted(noRepo, beside, moved)
   }
 
-  const time = laid.fits ? timeOf(laid.row) : undefined
+  const isBeside = laid.fits
 
-  if (!laid.fits) {
+  if (!isBeside) {
     laid = fitted(noRepo, room, MOVES.at(-1))
   }
 
   const { row, kept } = laid
   const line = join(kept, separator)
   const pull = data.repo?.kind === 'github' ? `https://github.com/${data.repo.path}/pull/` : undefined
+  const overflow = overflowOf(row, kept, isBeside ? [] : time, separator, pull)
 
-  if (time === undefined) {
-    return { line, overflow: overflowOf(row, kept, separator, pull) }
-  }
-
-  const blank: Span = { text: ' '.repeat(room - widthOf(line) - timeCells), colour: null, bold: false }
-  return { line: [...line, blank, ...time.spans], overflow: overflowOf(row, [...kept, time], separator, pull) }
+  return { line: isBeside && timeCells > 0 ? [...line, blank(room - widthOf(line) - timeCells), ...time] : line, overflow }
 }
 
-// Claude Code compacts at (auto-compact window - 13,000), measured against the context plus the 20,000 tokens it
-// keeps for the reply. Counted against the context alone, that is window - 33,000.
+/**
+ * What Claude Code keeps free below the auto-compact window: 13,000 tokens, and 20,000 for the reply. The context
+ * meter's limit is the model's window less these only where Claude Code has not said where it compacts.
+ */
 export const HEADROOM = 33_000
-const MIN_WINDOW = 100_000
-const SAFE_INTEGER = Number.MAX_SAFE_INTEGER
-
-/**
- * A model id or modelSettings key as the engine reads it, in its order: lowercase, then a dot right after the major
- * turned into a hyphen (the engine's own rewrite, unanchored, run with any [1m] still in the string), then [1m] and
- * [2m] removed anywhere (agent-wiki notes/claude-code/2026-12-04-auto-compact-window-parsing-5.md, section 4). A
- * digit is any Unicode decimal digit, as the engine's own `\d` matches (its traces, -5.md section 4).
- */
-const canonical = (name: string) => name.toLowerCase().replace(/(claude-(?:[a-z]+-)?\p{Nd}{1,2})\.(?=\p{Nd})/gu, '$1-').replace(/\[[12]m\]/g, '')
-
-const literal = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-
-/**
- * The modelSettings value for the running model, or undefined, by the owner's #168 rule (as engine 2.1.336 matches
- * a key): the canonical key wins; else the first key in file order that contains the
- * canonical id with no digit or version segment right after it. A trailing -YYYYMMDD of the id is dropped first.
- */
-export function modelEntry<T>(byModel: ReadonlyMap<string, T>, modelId: string): T | undefined {
-  const model = canonical(modelId).replace(/-\p{Nd}{8}$/u, '')
-
-  if (byModel.has(model)) {
-    return byModel.get(model)
-  }
-
-  const contained = new RegExp(`${literal(model)}(?![0-9]|-[0-9]{1,2}(?![0-9]))`)
-
-  for (const [key, entry] of byModel) {
-    const c = canonical(key)
-
-    if (c === model || (model !== '' && contained.test(c))) {
-      return entry
-    }
-  }
-
-  return undefined
-}
-
-/** A window from a settings file as Claude Code keeps it: a safe integer of 100,000 or more, or "auto" in an entry. */
-function settingWindow(value: unknown, allowAuto = false): number | 'auto' | undefined {
-  if (allowAuto && value === 'auto') {
-    return 'auto'
-  }
-
-  return typeof value === 'number' && Number.isInteger(value) && value >= MIN_WINDOW && value <= SAFE_INTEGER ? value : undefined
-}
-
-/** Claude Code's reading of a size without a suffix (engine 2.1.336): an exponent form, digit groups, else the leading integer. */
-function envNumber(text: string): number | undefined {
-  if (text.length <= 32) {
-    if (/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)[eE][+-]?\d+$/.test(text)) {
-      const n = Number(text)
-      return Number.isInteger(n) ? n : undefined
-    }
-
-    if (/^[+-]?\d{1,3}([_,\u00a0\u202f ])\d{3}(?:\1\d{3})*$/.test(text)) {
-      return Number(text.replace(/[_,\u00a0\u202f ]/g, ''))
-    }
-  }
-
-  const lead = /^[ \t\n\r\f\v]*([+-]?\d+)/.exec(text)
-  return lead === null ? undefined : Number(lead[1])
-}
-
-/**
- * CLAUDE_CODE_AUTO_COMPACT_WINDOW in tokens, as Claude Code reads it: a trailing k or m multiplies the leading number
- * (rounded), a bare number is tokens, the result raised to 100,000; undefined when unusable (abc, 0.5, auto, empty).
- */
-function envWindow(value: string | undefined): number | undefined {
-  if (value === undefined) {
-    return undefined
-  }
-
-  const text = value.trim()
-  const suffix = text.slice(-1).toLowerCase()
-  let number: number | undefined
-
-  if (suffix === 'k' || suffix === 'm') {
-    const lead = /^[ \t\n\r\f\v]*([+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?)/.exec(text.slice(0, -1))
-    number = lead === null ? undefined : Number(lead[1]) * (suffix === 'k' ? 1_000 : 1_000_000)
-  } else {
-    number = envNumber(text)
-  }
-
-  // "At least 1" is judged before rounding: 0.0007k is 0.7, unusable.
-  if (number === undefined || !Number.isFinite(number) || number < 1) {
-    return undefined
-  }
-
-  const tokens = Math.floor(number + 0.5)
-  return tokens > SAFE_INTEGER ? undefined : Math.max(tokens, MIN_WINDOW)
-}
-
-const record = (value: unknown): Record<string, unknown> =>
-  typeof value === 'object' && value !== null && !Array.isArray(value) ? (value as Record<string, unknown>) : {}
-
-/**
- * The auto-compact window in tokens: the env value, else the settings files' (lowest precedence first; each file picks
- * its own entry for the model, then a later file overrides, and a top-level value discards earlier per-model ones),
- * capped at the model's window; "auto" or nothing is the model's window.
- */
-export function compactWindow(modelId: string, windowSize: number, env: string | undefined, files: readonly unknown[]): number {
-  let fallback: number | undefined
-  let entry: number | 'auto' | undefined
-
-  for (const file of files) {
-    const f = record(file)
-    const top = settingWindow(f.autoCompactWindow)
-
-    if (top !== undefined) {
-      fallback = top as number
-      entry = undefined
-    }
-
-    const inFile = new Map<string, number | 'auto'>()
-
-    for (const [key, value] of Object.entries(record(f.modelSettings))) {
-      const w = settingWindow(record(value).autoCompactWindow, true)
-
-      if (w !== undefined && typeof value === 'object' && value !== null) {
-        inFile.set(key, w)
-      }
-    }
-
-    const found = modelEntry(inFile, modelId)
-
-    if (found !== undefined) {
-      entry = found
-    }
-  }
-
-  const value = envWindow(env) ?? entry ?? fallback
-  return value === undefined || value === 'auto' ? windowSize : Math.min(value, windowSize)
-}
-
-/**
- * The settings files in precedence order, lowest first: the user's (`~/.claude/settings.json`), the project's, its
- * local one, and the managed one where the OS keeps it (Windows', macOS's or Linux's, told by the home folder's form).
- */
-export function settingsFiles(home: string, project: string): string[] {
-  const windows = /^[A-Za-z]:/.test(home)
-  const managed = windows
-    ? 'C:/ProgramData/ClaudeCode/managed-settings.json'
-    : home.startsWith('/Users/')
-      ? '/Library/Application Support/ClaudeCode/managed-settings.json'
-      : '/etc/claude-code/managed-settings.json'
-  const slash = (p: string) => p.replace(/\\/g, '/').replace(/\/+$/, '')
-
-  return [`${slash(home)}/.claude/settings.json`, `${slash(project)}/.claude/settings.json`, `${slash(project)}/.claude/settings.local.json`, managed]
-}
 
 /** (host kind, "owner/name") of a remote URL, https or scp style; undefined when it names no path. */
 export function remoteRepo(url: string): BarData['repo'] {

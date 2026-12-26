@@ -1,14 +1,14 @@
 import { atom, derive, read, update } from 'claude-code'
-import type { EngineInterface, Register, Timer } from 'claude-code'
+import type { EngineInterface, Register, SessionContextBreakdown, Timer } from 'claude-code'
 
 import type { BarData, PromptTimes, TurnRecord } from '../types'
 import {
   barInk,
   cellsOf,
-  compactWindow,
   effortRole,
   familyOf,
   goldLetters,
+  HEADROOM,
   modelRole,
   type BarInk,
   layout,
@@ -18,13 +18,13 @@ import {
   type Placed,
   type Ranked,
   remoteRepo,
-  settingsFiles,
+  SEPARATOR,
   type Span,
   widthOf,
 } from './bar'
 import { envBackground, fragmentFolders, isSettingsText, readBackground, resolveBackground, terminalBackground, terminalSettings, themeBackground, themeFile, themeKind } from './background'
 import { nerdFont, terminalFont, vscodeFont, vscodeSettings } from './font'
-import { type IconSet, iconText, type SymbolSet, type ToolSite } from './icons'
+import { type IconSet, iconAt, iconText, type SymbolSet, type ToolSite } from './icons'
 import { type AgentColour, chipFill, chipOf, conversions, correct, type DiffInk, diffInk, kindOf, PILL_COLOUR, palette, REFERENCE, REFERENCE_COLOURS, tracks, type Palette, type Role } from './colour'
 import { addPlugin, colourOf, type Definitions, definitions, keptColour, lookedUpBefore } from './definitions'
 import { diffTree, patchOf } from './diff'
@@ -33,8 +33,8 @@ import { folders, noColourIn } from './home'
 import { type Found, themeFor, type Themed } from './theme'
 
 export type { BarData, Overflow, Palette, Role, TurnRecord }
-export { chipFill, compactWindow, conversions, correct, kindOf, PILL_COLOUR, palette, REFERENCE, REFERENCE_COLOURS, tracks }
-export { barInk, fmtReset, fmtSession, HEADROOM, layout, remoteRepo, settingsFiles, shortRepo } from './bar'
+export { chipFill, conversions, correct, kindOf, PILL_COLOUR, palette, REFERENCE, REFERENCE_COLOURS, tracks }
+export { barInk, fmtReset, fmtSession, layout, remoteRepo, shortRepo } from './bar'
 export { envBackground, resolveBackground, terminalBackground, terminalSettings, themeBackground, themeFile }
 export { LIGHT_REFERENCE } from './background'
 
@@ -743,10 +743,11 @@ type LayoutAt = (columns: number, colourless: boolean, set: IconSet) => Layout
  * The bar laid out from the figures and the background, the one layout the status line and the hint line both draw:
  * derived from both atoms, so a gather or a new background draws both lines again. The width is a draw's alone (no
  * other event carries it but `command.run`), so the layout is made once per width asked, and both lines asking at the
- * status line's width share it. Null until the figures are first gathered.
+ * status line's width share it. Null until the figures are first gathered, and for figures a better-tui before 1.2.7
+ * left (a hot reload keeps them), which hold no `limit`: the status line's draw then asks for a gather.
  */
 const barLayout = derive([barAtom, backgroundAtom], (data, background): LayoutAt | null => {
-  if (data === null) {
+  if (typeof data?.limit !== 'number') {
     return null
   }
 
@@ -798,19 +799,37 @@ const tell = ($: EngineInterface, seen: { columns: number; aside: boolean }): Pr
     }
   })
 
-/** Cells of the mode label the engine draws before the hint, by the live permission mode (measured on 2.1.310). */
-const LABEL_CELLS: Record<string, number> = { default: 0, acceptEdits: 21, auto: 18, bypassPermissions: 27, dontAsk: 18, plan: 17 }
-
-const SEPARATOR = ' │ '
+/**
+ * Cells of the mode label the engine draws before the hint, its ` · ` among them, by the live permission mode (measured
+ * on 2.1.358, the note `rowEnd` names). The default mode's is `⏸ manual mode on · `; it was measured before `← for
+ * agents` and an empty hint, and `? for shortcuts`, that mode's own hint, was not seen there (`MODE_LABEL`).
+ */
+const LABEL_CELLS: Record<string, number> = { default: 19, acceptEdits: 21, auto: 18, bypassPermissions: 27, dontAsk: 18, plan: 17 }
 
 /** Screen column where the engine starts the mode label, or the hint when there is none (measured on 2.1.310). */
 const HINT_X = 2
 
 /**
+ * The hint line's right limit for a tree of the hook's own, in a window `columns` wide: the screen column after the last
+ * cell, the status line's own last, so the two lines' right ends stand in one column. A cell past it is cut with an
+ * ellipsis, and some four to eight wrap the mode label onto a second row (measured on 2.1.358 at 60 to 200 columns:
+ * agent-wiki shared/notes/claude-code/2026-12-25-hint-line-right-limit-2.1.358.md).
+ */
+const rowEnd = (columns: number) => HINT_X + columns - MARGIN
+
+/**
+ * The same limit for the engine's own dim `tail`, a cell short of the bar's end: the engine keeps that cell for itself and
+ * ends a longer tail in an ellipsis there (measured on 2.1.358, the same note).
+ */
+const tailEnd = (columns: number) => rowEnd(columns) - 1
+
+/**
  * Cells of the mode label the engine draws in front of the hint on the same row, the widest one with its
- * separator (`⏵⏵ bypass permissions on · `), where the host serves no permission mode (LABEL_CELLS has the rest).
- * The hint text leaves the label out, so it is reserved in front of every hint but the default mode's own
- * (`? for shortcuts`), which has no label: a background shell's hint is `1 shell` in any mode.
+ * separator (`⏵⏵ bypass permissions on · `, 27 on 2.1.358), where the host serves no permission mode (LABEL_CELLS has
+ * the rest). The hint text leaves the label out, so it is reserved in front of every hint, a background shell's `1 shell`
+ * in any mode, but two: shell mode's `! for shell mode`, which has no label (2.1.358, the same note), and the default
+ * mode's own `? for shortcuts`, counted with none since 2.1.310. Whether 2.1.358 draws one there is not known: its
+ * probes never saw that hint.
  */
 const MODE_LABEL = 27
 
@@ -819,7 +838,24 @@ const MODE_LABEL = 27
  * monitors, agents) that the user clicks to see what runs; a rewritten hint or a tree of the hook's own turns them
  * into dead text, so beside those the engine keeps its line and the pieces go in its dim `tail`.
  */
-const isPlainHint = (hint: string) => hint.startsWith('? for shortcuts') || hint.startsWith('(shift+tab to cycle)')
+const isPlainHint = (hint: string) => hint.startsWith('? for shortcuts') || hint.startsWith(CYCLE_HINT)
+
+/** The hint of every permission mode but the default one, and the short form of it (`hintForms`). */
+const CYCLE_HINT = '(shift+tab to cycle)'
+const SHORT_CYCLE_HINT = '(shift+tab)'
+
+/**
+ * The forms `hint` may be drawn in behind `shield`, the longest first: whole, `(shift+tab)`, then the shield alone. The
+ * hint line draws the longest with which the moved meters stand under the bar's last one, as the whole hint alone
+ * reaches past that column in a common window, and two meters one above the other read better than its last words (the
+ * owner's Q124, Doofess/better-tui#55). With no shield (null) none is empty. Any other hint has the one form.
+ */
+const hintForms = (hint: string, shield: { text: string; after: string } | null): [string, ...string[]] => {
+  const mark = shield === null ? '' : `${shield.text}${shield.after}`
+  const whole = `${mark}${hint}`
+
+  return hint === CYCLE_HINT ? [whole, `${mark}${SHORT_CYCLE_HINT}`, ...(shield === null ? [] : [shield.text])] : [whole]
+}
 
 /**
  * The background-tasks pill as the engine labels it: shells and monitors, agents, workflows, teams, MCP tasks, a
@@ -884,8 +920,8 @@ export function hintPieces(hint: string): HintPiece[] {
 }
 
 /**
- * The bar between pieces placeRow joins, and in the hint line's tail. It has no colour of its own: a draw gives it the
- * text colour of the background it draws on (the tail is text alone, in the engine's dim grey).
+ * The bar between pieces placeRow joins. It has no colour of its own: a draw gives it the text colour of the background
+ * it draws on.
  */
 const separatorSpan: Span = { text: SEPARATOR, colour: null, bold: false }
 
@@ -896,14 +932,15 @@ const joined = (pieces: Span[][]): Span[] => pieces.flatMap((piece, i) => (i ===
  * Where the second row's pieces go, as offsets inside the hook's tree, which starts after the mode label at screen
  * column `HINT_X + record.label` and opens with `hintCells` of hint and two spaces. Reset times go under their
  * meter, name under name (one the hint reaches is not drawn); moved bars go where the record lines them up, or join
- * the right group when one would start inside the hint or run past the margin; the right group ends at the margin of
- * `columns - 4`, or, when a piece there blocks it and it holds no moved bar, in the rightmost gap that fits, a
+ * the right group when one would start inside the hint or run past the margin; the right group ends at the margin
+ * (`rowEnd`), or, when a piece there blocks it and it holds no moved bar, in the rightmost gap that fits, a
  * separator before a piece. While the right group reaches the hint or a piece before it, the highest rank among those
- * pieces drops, so a moved bar outranks a reset time it collides with. Null when nothing is left to draw.
+ * pieces drops, so a moved bar outranks a reset time it collides with. `pieces` is null when nothing is left to draw;
+ * `isStacked` says that a meter moved and every moved one stands where the record lines it up, none of them dropped.
  */
-export function placeRow(record: Overflow, hintCells: number, columns: number): Placed[] | null {
+export function placeRow(record: Overflow, hintCells: number, columns: number): { pieces: Placed[] | null; isStacked: boolean } {
   const origin = HINT_X + (record.label ?? 0)
-  const end = columns - 4 - origin
+  const end = rowEnd(columns) - origin
   const left = hintCells + 2
   const endOf = (piece: Placed) => piece.col + widthOf(piece.spans)
   const inRow = (piece: Placed) => piece.col >= left && endOf(piece) <= end
@@ -922,12 +959,11 @@ export function placeRow(record: Overflow, hintCells: number, columns: number): 
   const clear = (bar: Placed) => fixed.every(piece => endOf(piece) <= bar.col || endOf(bar) <= piece.col)
   let right: Ranked[] = record.right ?? []
   const barsLinedUp = bars.every(bar => inRow(bar) && clear(bar))
-  const inGroup: Ranked[] = barsLinedUp ? [] : bars.map(({ rank, spans }) => ({ rank, spans }))
 
   if (barsLinedUp) {
     fixed = [...fixed, ...bars]
   } else {
-    right = [...inGroup, ...right]
+    right = [...bars, ...right]
   }
 
   let group: Placed | null = null
@@ -938,7 +974,7 @@ export function placeRow(record: Overflow, hintCells: number, columns: number): 
     const start = end - width
     // Two spaces between a piece before and the right group, as after the hint; before a group that opens with a dropped
     // meter a separator's cells, as where the meter lines up after a reset time (Doofess/better-tui#42).
-    const apart = right.some(piece => inGroup.includes(piece)) ? SEPARATOR.length : 2
+    const apart = bars.some(bar => right.includes(bar)) ? SEPARATOR.length : 2
     const blocking = fixed.filter(piece => endOf(piece) + apart > start)
 
     if (start >= left && blocking.length === 0) {
@@ -978,23 +1014,21 @@ export function placeRow(record: Overflow, hintCells: number, columns: number): 
     }
   }
 
-  return placed.length === 0 ? null : placed
+  return { pieces: placed.length === 0 ? null : placed, isStacked: bars.length > 0 && bars.every(bar => fixed.includes(bar)) }
 }
 
-/** The leading pieces whose line (`hint`, two spaces, the pieces joined) fits in `room` cells. */
-export function fitPieces(pieces: Span[][], hintWidth: number, room: number): Span[][] {
-  const fits: Span[][] = []
-  let used = hintWidth + 2
+/** The leading pieces, joined by the separator, that fit between the screen columns `start` and `end`; '' where none does. */
+function fitPieces(pieces: string[], start: number, end: number): string {
+  let fits = ''
 
   for (const piece of pieces) {
-    const next = used + (fits.length === 0 ? 0 : SEPARATOR.length) + widthOf(piece)
+    const next = fits === '' ? piece : `${fits}${SEPARATOR}${piece}`
 
-    if (next > room) {
+    if (start + cellsOf(next) > end) {
       break
     }
 
-    fits.push(piece)
-    used = next
+    fits = next
   }
 
   return fits
@@ -1128,17 +1162,14 @@ async function inkOf($: EngineInterface, colouring: Colouring): Promise<Ink> {
 }
 
 /**
- * What a gather does not ask the engine for each time: the settings files as last read (at the session's start and
- * each minute), the model whose display name was last asked for, whether anything draws the session, the minute, the
- * last gather asked for (`queue`), which the next waits for, the live welcome logo's model line last heard (`logo`,
+ * What a gather does not ask the engine for each time: whether anything draws the session, the minute, the last gather
+ * asked for (`queue`), which the next waits for, the live welcome logo's model line last heard (`logo`,
  * `heardWelcome`), whether the engine is swapping the conversation (`swapping`, inside `session.load`), and the bar,
  * the terminal background and the status line's width as last found (`bar`, `background`, `footer`): the module's own
  * copies, which outlive the session state where a new conversation in the same process empties it (`carried`,
  * `putBack`).
  */
 type Sources = {
-  settings?: unknown[]
-  labelled?: { id: string; label: string }
   interactive?: boolean
   minute: Ticker
   queue?: Promise<void>
@@ -1151,32 +1182,16 @@ type Sources = {
 
 /**
  * What the bar keeps from `last`, its last figures, where a new conversation emptied the session state (`/clear`): what
- * no engine call answers and is not the old conversation's. That is the plan windows' last report, the account's, and
- * the effort, the session's; for another model's conversation (a resume) not the effort, which was said for the last.
+ * no engine call answers, or may fail to, and is not the old conversation's. That is the plan windows' last report, the
+ * account's, the context meter's limit by model, and the effort, the session's; for another model's conversation (a
+ * resume) not the effort, which was said for the last.
  */
 function carried(last: BarData | undefined, model: string): Partial<BarData> | undefined {
   if (last === undefined || last.model?.id === model) {
     return last
   }
 
-  return { plans: last.plans }
-}
-
-/** Reads the settings files again: user, project, local and managed, lowest precedence first (an unreadable one: none). */
-async function readSettings($: EngineInterface, sources: Sources): Promise<void> {
-  const { home } = await folders($)
-  const project = await $.session.root().catch(() => '')
-  const files: unknown[] = []
-
-  for (const path of home === '' ? [] : settingsFiles(home, project === '' ? home : project)) {
-    try {
-      files.push(JSON.parse(await $.fs.read(path)))
-    } catch {
-      files.push({})
-    }
-  }
-
-  sources.settings = files
+  return { plans: last.plans, ...(last.limitByModel === undefined ? {} : { limitByModel: last.limitByModel }) }
 }
 
 /** An env value, or undefined where it is unset or the read is refused. */
@@ -1371,19 +1386,22 @@ async function putBack($: EngineInterface, sources: Sources): Promise<void> {
 }
 
 /**
- * Gathers the bar of a new conversation in the same process. The settings files are read again, as a resumed one may
- * be another project's. The screen is drawn again as the conversation changes, and a write refused then is tried again
+ * The tokens the context meter is full at, as Claude Code's own breakdown says them: where it compacts, or with
+ * auto-compact off the model's whole window (the owner's Q123 on Doofess/better-tui#51). Undefined where it says neither.
+ */
+const limitIn = (breakdown: SessionContextBreakdown | undefined): number | undefined =>
+  breakdown?.autoCompactThreshold ?? (breakdown?.isAutoCompactEnabled === false ? breakdown.rawMaxTokens : undefined)
+
+/**
+ * Gathers the bar where the screen may be drawn at that moment, as a new conversation in the same process begins or
+ * after the status line drew figures an earlier version left (`barLayout`): a write refused then is tried again
  * (`written`).
  */
-const regather = ($: EngineInterface, sources: Sources): Promise<void> => {
-  sources.settings = undefined
-
-  return written($, () => gather($, sources))
-}
+const regather = ($: EngineInterface, sources: Sources): Promise<void> => written($, () => gather($, sources))
 
 /**
  * Gathers the bar's figures and writes them to `barAtom` when they changed: usage, the model and its display name,
- * the working copy, the auto-compact window, and the effort (`effort` given: a request or `/effort` said it, null for
+ * the working copy, the context meter's limit, and the effort (`effort` given: a request or `/effort` said it, null for
  * none; not given, the last one, or before any said it the welcome logo's, `welcome` given when the logo said one, null
  * for none). A plan window keeps its last report. While the session is drawn it keeps one timer going, each minute:
  * the session time and the reset times move with the clock.
@@ -1404,10 +1422,7 @@ async function gatherNow($: EngineInterface, sources: Sources, effort?: string |
   sources.interactive ??= (await $.session.surfaces().catch(() => [])).length > 0
 
   if (sources.interactive) {
-    await keepTicking($, sources.minute, 60_000, () => true, async () => {
-      await readSettings($, sources)
-      await gather($, sources)
-    })
+    await keepTicking($, sources.minute, 60_000, () => true, () => gather($, sources))
   }
 
   // Before the bar, so an emptied state's bar is not drawn first in the reference background's colours. Every gather
@@ -1415,30 +1430,27 @@ async function gatherNow($: EngineInterface, sources: Sources, effort?: string |
   await putBack($, sources)
 
   const { value: shown } = await $.state.get({ plugin: 'better-tui', key: 'bar' })
-  const figures = await $.session.usage().catch(() => undefined)
+  // The summary holds all the bare usage does and the breakdown beside it, estimated with no request (d.ts 2.1.358
+  // SessionUsageArgs), so the bare one is asked for only where the summary fails.
+  const figures = await $.session.usage({ breakdown: 'summary' }).catch(() => $.session.usage().catch(() => undefined))
   const id = await $.session.model().catch(() => '')
   const before = shown ?? carried(sources.bar, id)
-
-  if (sources.labelled?.id !== id) {
-    const named = await $.session.usage({ breakdown: 'summary' }).catch(() => undefined)
-    sources.labelled = { id, label: named?.context.breakdown?.modelLabel ?? id }
-  }
-
+  const breakdown = figures?.context.breakdown
   const cwd = await $.session.cwd().catch(() => '')
   const copy = cwd === '' ? null : await $.vcs.detect({ path: cwd }).catch(() => null)
-
-  if (sources.settings === undefined) {
-    await readSettings($, sources)
-  }
-
-  const files = sources.settings ?? []
   const window = figures?.context.window || 200_000
+  // With no breakdown the model keeps its name, unless another ran since, and the limit last said for it. A limit worked
+  // out here is not kept, as nobody said it.
+  const lastLabel = before?.model?.id === id ? before.model.label : id
+  const said = limitIn(breakdown)
+  const limitByModel = said === undefined || id === '' ? before?.limitByModel : { ...before?.limitByModel, [id]: said }
+  const limit = said ?? limitByModel?.[id] ?? window - HEADROOM
   const plans = { ...before?.plans }
 
-  for (const limit of figures?.rateLimits ?? []) {
-    if (limit.kind === 'five_hour' || limit.kind === 'seven_day') {
-      const resetsAt = limit.resetsAt === undefined ? Number.NaN : Date.parse(limit.resetsAt)
-      plans[limit.kind] = Number.isFinite(resetsAt) ? { percent: limit.percentUsed, resetsAt } : { percent: limit.percentUsed }
+  for (const plan of figures?.rateLimits ?? []) {
+    if (plan.kind === 'five_hour' || plan.kind === 'seven_day') {
+      const resetsAt = plan.resetsAt === undefined ? Number.NaN : Date.parse(plan.resetsAt)
+      plans[plan.kind] = Number.isFinite(resetsAt) ? { percent: plan.percentUsed, resetsAt } : { percent: plan.percentUsed }
     }
   }
 
@@ -1454,13 +1466,14 @@ async function gatherNow($: EngineInterface, sources: Sources, effort?: string |
   const data: BarData = {
     ...(repo === undefined ? {} : { repo }),
     ...(branch === undefined ? {} : { branch }),
-    ...(id === '' ? {} : { model: sources.labelled }),
+    ...(id === '' ? {} : { model: { id, label: breakdown === undefined ? lastLabel : (breakdown.modelLabel ?? id) } }),
     ...(level === undefined ? {} : { effort: level }),
     ...(stepped ? { stepped } : {}),
     ...(heard === undefined ? {} : { welcome: heard }),
     tokens: figures?.context.tokens ?? 0,
     window,
-    compact: compactWindow(id, window, await $.env.get('CLAUDE_CODE_AUTO_COMPACT_WINDOW').catch(() => undefined), files),
+    limit,
+    ...(limitByModel === undefined ? {} : { limitByModel }),
     plans,
     ...(figures?.cost === undefined ? {} : { cost: figures.cost.usd }),
     // Only a time: NaN would reach the state as null (JSON), and an infinite start is none.
@@ -1593,7 +1606,6 @@ export const register: Register = on => {
 
     // The bar's figures, and from now on each minute: its session time and reset times move with the clock.
     sources.interactive = interactive
-    await readSettings($, sources)
     await gather($, sources)
 
     return result
@@ -1945,7 +1957,7 @@ export const register: Register = on => {
 
     const result = await next(e)
 
-    // The main turn's end: its tools may have moved the branch or the files the bar reads.
+    // The main turn's end: its tools may have moved the branch.
     if (e.agentId === undefined) {
       await gather($, sources)
     }
@@ -2715,6 +2727,11 @@ export const register: Register = on => {
 
     const at = await read($, barLayout)
 
+    // Figures an earlier version left (`barLayout`): gathered again at once, as no event may come in an idle session.
+    if (at === null && (await read($, barAtom)) !== null) {
+      afterDraw($, waiting, 'bar', () => regather($, sources))
+    }
+
     if (seen.aside || at === null) {
       return next(e)
     }
@@ -2768,56 +2785,66 @@ export const register: Register = on => {
     const { hint } = e.props
     const defaultHint = hint.startsWith('? for shortcuts')
     const plain = isPlainHint(hint)
-    // The permissions shield starts the hint behind a mode label. The engine draws the label's ` · ` itself, outside this
-    // hook, so the shield follows the dot: `⏵⏵ bypass permissions on · <shield> (…)`. The mode is not on the event, so the
-    // shield is dim like the hint rather than in the mode's colour.
-    const withShield = (label: number) => (label === 0 || !plain ? hint : `${iconText(icons, 'shield')}${hint}`)
     const pass = (shown: string) => next(shown === hint ? e : { ...e, props: { ...e.props, hint: shown } })
-    // The default mode's own hint never has a label in front; where no mode is served, the widest one is reserved.
-    const label = defaultHint ? 0 : typeof mode === 'string' ? (LABEL_CELLS[mode] ?? MODE_LABEL) : MODE_LABEL
-    const shown = withShield(label)
+    // No label is counted before the default mode's own hint or in shell mode; where no mode is served, the widest one is
+    // reserved (`MODE_LABEL` for each).
+    const label = defaultHint || e.props.isShellMode === true ? 0 : typeof mode === 'string' ? (LABEL_CELLS[mode] ?? MODE_LABEL) : MODE_LABEL
+    // The permissions shield stands behind a mode label alone. The engine draws the label's ` · ` itself, outside this hook,
+    // so the shield follows the dot: `⏵⏵ bypass permissions on · <shield> (…)`. The mode is not on the event, so the shield
+    // is dim like the hint rather than in the mode's colour.
+    const forms = hintForms(hint, label === 0 || !plain ? null : iconAt(icons, 'shield'))
+    const [whole] = forms
 
     if (laidAt === null || footer?.aside === true) {
-      return pass(shown)
+      return pass(whole)
     }
 
     const columns = e.viewport?.columns ?? 80
     colouring.none ??= await noColourIn($)
     // The status line's own width, as its last draw found it; before that draw, the footer's as the engine keeps it.
     const record: Overflow = { ...laidAt(footer?.columns ?? columns - MARGIN, colouring.none, icons).overflow, label }
-    const cells = [...shown].length
 
     const overflow: Overflow = record // for the closures below
     const withTail = () => {
-      // The engine draws its own ` · ` before the tail and squeezes its spaces, so the pieces cannot line up under
-      // their bars: the flat list packs left, the ` · ` counted as the hint's two spaces and one more cell. The tail is
-      // one dim grey, so a meter's full and empty blocks look alike: they are left out and its percentage stays.
-      const pieces = overflow.pieces.map(piece => piece.map(span => ({ ...span, text: span.text.replace(/█+/g, '') })))
-      const fits = fitPieces(pieces, label + cells + 1, columns - 4)
-      const tail = joined(fits)
-        .map(span => span.text)
-        .join('')
-        .replace(/ {2,}/g, ' ')
-      return fits.length === 0 ? next(e) : next({ ...e, props: { ...e.props, tail } })
+      // The engine squeezes the tail's spaces, so the pieces cannot line up under their bars: the flat list packs left,
+      // each piece squeezed before it is counted. The tail is one dim grey, so a meter's full and empty blocks look
+      // alike: they are left out and its percentage stays.
+      const pieces = overflow.pieces.map(piece =>
+        piece
+          .map(span => span.text)
+          .join('')
+          .replace(/█+/g, '')
+          .replace(/ {2,}/g, ' '),
+      )
+      // The engine draws a ` · ` of its own between the hint and the tail; with an empty hint the tail comes right after
+      // the label's (2.1.358, on the screens recorded for the note `rowEnd` names).
+      const start = HINT_X + label + (whole === '' ? 0 : cellsOf(whole) + ' · '.length)
+      const tail = fitPieces(pieces, start, tailEnd(columns))
+      return next(tail === '' ? e : { ...e, props: { ...e.props, tail } })
     }
 
     // Idle, a hint of the pill and the PR badge alone is drawn here like a plain one, the pill as the hook's own
     // Button. While a turn runs the engine's pill stays: a plugin's /tasks waits for the turn's end, the engine's opens
     // at once. Any other part may be live too (a cloud session, the bridge), so such a hint keeps the engine's line.
-    const parts = hintPieces(shown)
-    const hasPill = parts.some(part => part.kind === 'pill')
+    const wholeParts = hintPieces(whole)
+    const hasPill = wholeParts.some(part => part.kind === 'pill')
     const ownPill =
-      !e.props.isWorking && hasPill && parts.every(part => part.kind !== 'text' || /^(?: · )+$/.test(part.text))
+      !e.props.isWorking && hasPill && wholeParts.every(part => part.kind !== 'text' || /^(?: · )+$/.test(part.text))
 
     if (!plain && !ownPill) {
       return withTail()
     }
 
-    const placed = placeRow(record, cells, columns)
+    // The longest form of the hint with which the moved meters line up (`hintForms`), its cells counted from the text
+    // drawn; where none makes them, the whole hint and the row as it is placed beside it.
+    const rowOf = (shown: string) => ({ shown, cells: cellsOf(shown), ...placeRow(record, cellsOf(shown), columns) })
+    const { shown, cells, pieces: placed } = forms.map(rowOf).find(row => row.isStacked) ?? rowOf(whole)
 
     if (placed === null) {
-      return plain ? pass(shown) : withTail()
+      return plain ? pass(whole) : withTail()
     }
+
+    const parts = hintPieces(shown)
 
     const { Box, Text, Link, Button } = $.ui.resolve(e)
     const ink = await inkOf($, colouring)

@@ -19,8 +19,8 @@ export type PlanWindow = { percent: number; resetsAt?: number }
  * What the status bar shows, gathered on events and each minute: the repo (host kind and owner/name), the branch
  * (or a detached commit's short sha), the model (id and display name), the effort (`stepped` once a request or `/effort`
  * said it; before that the welcome logo's, `welcome`, for the model it was said for, and none until the logo names
- * one), the context (`tokens` of `window`; `compact` the auto-compact window), the plan windows as last reported, the
- * cost in dollars, when the session began and when these were gathered (ms).
+ * one), the context (`tokens` of `window`; `limit` the tokens its meter is full at), the plan windows as last reported,
+ * the cost in dollars, when the session began and when these were gathered (ms).
  */
 export type BarData = {
   repo?: { kind: 'github' | 'gitlab' | 'other'; path: string }
@@ -32,7 +32,9 @@ export type BarData = {
   welcome?: { model: string; effort?: string }
   tokens: number
   window: number
-  compact: number
+  limit: number
+  /** The limit Claude Code last said for each model this session has run, by the model's id; one the mod worked out is not here. */
+  limitByModel?: Record<string, number>
   plans: { five_hour?: PlanWindow; seven_day?: PlanWindow }
   cost?: number
   startedAt?: number

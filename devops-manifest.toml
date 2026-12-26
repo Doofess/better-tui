@@ -234,15 +234,15 @@ decided = "Doofess/claude-setup#317, Doofess/claude-setup#322, Doofess/claude-se
 name = "Session cards status bar auto-compact window"
 status = "shipped"
 area = "mod-dev"
-does = "Works out the auto-compact window from the environment, the settings files and the model as Claude Code does, so the context meter fills at the point where Claude Code compacts."
-decided = "Doofess/claude-setup#317, Doofess/claude-setup#322"
+does = "Takes the context meter's end from Claude Code's own usage breakdown, not from the settings files: the point where Claude Code compacts, whichever setting gives it, or the model's whole window where auto-compact is off."
+decided = "Doofess/claude-setup#317, Doofess/claude-setup#322, Doofess/better-tui#51 (the owner's Q123 of 2026-12-25 for auto-compact off)"
 
 [feature.session-cards-bar-context-meter]
 name = "Session cards status bar context meter"
 status = "shipped"
 area = "mod-dev"
-does = "Shows how full the context is as a meter that goes from green to red and reaches 100% when compaction is due."
-decided = "Doofess/claude-setup#317, Doofess/claude-setup#322, Doofess/claude-setup#414"
+does = "Shows how full the context is as a meter that goes from green to red and reaches 100% at the auto-compact point, or at the end of the model's window where auto-compact is off."
+decided = "Doofess/claude-setup#317, Doofess/claude-setup#322, Doofess/claude-setup#414, Doofess/better-tui#51"
 
 [feature.session-cards-bar-cost]
 name = "Session cards status bar cost"
@@ -326,8 +326,8 @@ replaced_by = "feature:session-cards-agent-model-effort"
 name = "Session cards status bar overflow on the hint line"
 status = "shipped"
 area = "mod-dev"
-does = "Shows the pieces a narrow status bar had no room for on Claude Code's hint line, in the bar's colours, as far as they fit."
-decided = "Doofess/claude-setup#17, Doofess/claude-setup#24, Doofess/claude-setup#25, Doofess/claude-setup#40, Doofess/claude-setup#42, Doofess/claude-setup#317, Doofess/claude-setup#322, Doofess/better-tui#42 (the owner's Q103 and Q104, 2026-12-24)"
+does = "Shows the pieces a narrow status bar had no room for on Claude Code's hint line, in the bar's colours, as far as they fit, and shortens Claude Code's own `(shift+tab to cycle)` there where that lets a moved meter stand under the bar's last one."
+decided = "Doofess/claude-setup#17, Doofess/claude-setup#24, Doofess/claude-setup#25, Doofess/claude-setup#40, Doofess/claude-setup#42, Doofess/claude-setup#317, Doofess/claude-setup#322, Doofess/better-tui#42 (the owner's Q103 and Q104, 2026-12-24), Doofess/better-tui#52, Doofess/better-tui#55 (the owner's Q124, 2026-12-26)"
 
 [feature.session-cards-hint-pill]
 name = "Session cards background-tasks pill"
