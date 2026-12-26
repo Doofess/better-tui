@@ -838,21 +838,29 @@ const MODE_LABEL = 27
  * monitors, agents) that the user clicks to see what runs; a rewritten hint or a tree of the hook's own turns them
  * into dead text, so beside those the engine keeps its line and the pieces go in its dim `tail`.
  */
-const isPlainHint = (hint: string) => hint.startsWith('? for shortcuts') || hint.startsWith(CYCLE_HINT)
+const isPlainHint = (hint: string) => hint.startsWith(DEFAULT_HINT) || hint.startsWith(CYCLE_HINT)
 
+/** The default permission mode's hint. */
+const DEFAULT_HINT = '? for shortcuts'
 /** The hint of every permission mode but the default one, and the short form of it (`hintForms`). */
 const CYCLE_HINT = '(shift+tab to cycle)'
 const SHORT_CYCLE_HINT = '(shift+tab)'
 
 /**
- * The forms `hint` may be drawn in behind `shield`, the longest first: whole, `(shift+tab)`, then the shield alone. The
- * hint line draws the longest with which the moved meters stand under the bar's last one, as the whole hint alone
- * reaches past that column in a common window, and two meters one above the other read better than its last words (the
- * owner's Q124, Doofess/better-tui#55). With no shield (null) none is empty. Any other hint has the one form.
+ * The forms `hint` may be drawn in behind `shield`, the longest first. The hint gives way before any piece of the bar
+ * does (the owner, 2026-12-26, Doofess/better-tui#60), and shortens no more than the pieces drawn need, or than their
+ * places under the bar's meters do (his Q124, #55): `placeRow` picks the form. `(shift+tab to cycle)` shortens to
+ * `(shift+tab)`, then to the shield alone, which is no hint: it says that a permission mode is on. With no shield (null)
+ * that hint is never empty. `? for shortcuts` is left out, an empty form. Any other hint, one of these with a PR badge
+ * or a pill after it too, is information and has the one form.
  */
 const hintForms = (hint: string, shield: { text: string; after: string } | null): [string, ...string[]] => {
   const mark = shield === null ? '' : `${shield.text}${shield.after}`
   const whole = `${mark}${hint}`
+
+  if (hint === DEFAULT_HINT) {
+    return [whole, ''] // no mode label is counted before it, so it has no shield
+  }
 
   return hint === CYCLE_HINT ? [whole, `${mark}${SHORT_CYCLE_HINT}`, ...(shield === null ? [] : [shield.text])] : [whole]
 }
@@ -920,7 +928,7 @@ export function hintPieces(hint: string): HintPiece[] {
 }
 
 /**
- * The bar between pieces placeRow joins. It has no colour of its own: a draw gives it the text colour of the background
+ * The bar between pieces `arranged` joins. It has no colour of its own: a draw gives it the text colour of the background
  * it draws on.
  */
 const separatorSpan: Span = { text: SEPARATOR, colour: null, bold: false }
@@ -929,92 +937,117 @@ const separatorSpan: Span = { text: SEPARATOR, colour: null, bold: false }
 const joined = (pieces: Span[][]): Span[] => pieces.flatMap((piece, i) => (i === 0 ? piece : [separatorSpan, ...piece]))
 
 /**
- * Where the second row's pieces go, as offsets inside the hook's tree, which starts after the mode label at screen
- * column `HINT_X + record.label` and opens with `hintCells` of hint and two spaces. Reset times go under their
- * meter, name under name (one the hint reaches is not drawn); moved bars go where the record lines them up, or join
- * the right group when one would start inside the hint or run past the margin; the right group ends at the margin
- * (`rowEnd`), or, when a piece there blocks it and it holds no moved bar, in the rightmost gap that fits, a
- * separator before a piece. While the right group reaches the hint or a piece before it, the highest rank among those
- * pieces drops, so a moved bar outranks a reset time it collides with. `pieces` is null when nothing is left to draw;
- * `isStacked` says that a meter moved and every moved one stands where the record lines it up, none of them dropped.
+ * One arrangement of pieces on the hint line, as offsets inside the hook's tree, or null where they do not all have room
+ * from `start` to `end`. Each of `fixed`, left to right, stands in its own place. The `group`, joined by the separator,
+ * ends at `end`, or, where a fixed piece blocks it there, in the rightmost gap that fits, a separator before a piece. One
+ * that `hasMeter` takes no gap, which would leave the meters' order.
  */
-export function placeRow(record: Overflow, hintCells: number, columns: number): { pieces: Placed[] | null; isStacked: boolean } {
-  const origin = HINT_X + (record.label ?? 0)
-  const end = rowEnd(columns) - origin
-  const left = hintCells + 2
+function arranged(fixed: Placed[], group: Ranked[], hasMeter: boolean, start: number, end: number): Placed[] | null {
   const endOf = (piece: Placed) => piece.col + widthOf(piece.spans)
-  const inRow = (piece: Placed) => piece.col >= left && endOf(piece) <= end
-  let fixed: (Placed & Ranked)[] = []
+  const ends = [start, ...fixed.map(endOf)]
 
-  for (const piece of record.under ?? []) {
-    const at = { ...piece, col: piece.col - origin }
-    const before = fixed[fixed.length - 1]
-
-    if (inRow(at) && (!before || at.col >= endOf(before))) {
-      fixed.push(at)
-    }
+  if (fixed.some((piece, i) => piece.col < (ends[i] ?? start) || endOf(piece) > end)) {
+    return null
   }
 
-  const bars = (record.bars ?? []).map(bar => ({ ...bar, col: bar.col - origin }))
-  const clear = (bar: Placed) => fixed.every(piece => endOf(piece) <= bar.col || endOf(bar) <= piece.col)
-  let right: Ranked[] = record.right ?? []
-  const barsLinedUp = bars.every(bar => inRow(bar) && clear(bar))
+  const row = [...fixed]
 
-  if (barsLinedUp) {
-    fixed = [...fixed, ...bars]
-  } else {
-    right = [...bars, ...right]
-  }
+  if (group.length > 0) {
+    const spans = joined(group.map(piece => piece.spans))
+    // Two blank cells between a piece before and the group, as after the hint; before one with a moved meter a
+    // separator's cells, as where the meter stands after a reset time (Doofess/better-tui#42).
+    const apart = hasMeter ? SEPARATOR.length : 2
+    const cols = [...fixed.map(piece => piece.col - SEPARATOR.length), end].map(limit => limit - widthOf(spans))
+    const col = cols.findLast((at, i) => at >= (i === 0 ? start : (ends[i] ?? end) + apart) && (!hasMeter || i === fixed.length))
 
-  let group: Placed | null = null
-
-  while (right.length > 0) {
-    const spans = joined(right.map(piece => piece.spans))
-    const width = widthOf(spans)
-    const start = end - width
-    // Two spaces between a piece before and the right group, as after the hint; before a group that opens with a dropped
-    // meter a separator's cells, as where the meter lines up after a reset time (Doofess/better-tui#42).
-    const apart = bars.some(bar => right.includes(bar)) ? SEPARATOR.length : 2
-    const blocking = fixed.filter(piece => endOf(piece) + apart > start)
-
-    if (start >= left && blocking.length === 0) {
-      group = { col: start, spans }
-      break
+    if (col === undefined) {
+      return null
     }
 
-    // With the margin taken, a group of no moved bar (which would leave the meters' order) goes in the rightmost
-    // free gap, ending a separator before the piece after it.
-    const fits = (col: number) =>
-      col >= left && fixed.every(piece => endOf(piece) + 2 <= col || col + width + SEPARATOR.length <= piece.col)
-    const gap = barsLinedUp ? Math.max(...fixed.map(piece => piece.col - SEPARATOR.length - width).filter(fits)) : -Infinity
-
-    if (gap > -Infinity) {
-      group = { col: gap, spans }
-      break
-    }
-
-    const contenders: Ranked[] = start < left ? right : [...right, ...blocking]
-    // A piece wider than all the room after the hint can never be drawn, so it goes before any that could.
-    const never = contenders.filter(piece => widthOf(piece.spans) > end - left)
-    const worst = (never.length > 0 ? never : contenders).reduce((a, b) => (b.rank > a.rank ? b : a))
-    right = right.filter(piece => piece !== worst)
-    fixed = fixed.filter(piece => piece !== worst)
+    row.push({ col, spans })
+    row.sort((a, b) => a.col - b.col)
   }
 
   const placed: Placed[] = []
 
-  for (const piece of [...fixed, ...(group ? [group] : [])].sort((a, b) => a.col - b.col)) {
-    const before = placed[placed.length - 1]
+  for (const { col, spans } of row) {
+    const before = placed.at(-1)
 
     // A piece a separator after the one before it is drawn with the separator, as on the top row.
-    if (before && endOf(before) + SEPARATOR.length === piece.col) {
-      before.spans = [...before.spans, separatorSpan, ...piece.spans]
+    if (before !== undefined && endOf(before) + SEPARATOR.length === col) {
+      before.spans = [...before.spans, separatorSpan, ...spans]
     } else {
-      placed.push({ col: piece.col, spans: piece.spans })
+      placed.push({ col, spans })
     }
   }
 
-  return { pieces: placed.length === 0 ? null : placed, isStacked: bars.length > 0 && bars.every(bar => fixed.includes(bar)) }
+  return placed
+}
+
+/**
+ * The hint line: the form of the hint drawn, of `forms`, the longest first, and the pieces beside it (null where none has
+ * room), as offsets inside the hook's tree, which starts after the mode label at screen column `HINT_X + record.label`
+ * and opens with the hint and two blank cells, or with the pieces where the hint is left out.
+ *
+ * No piece drops while an arrangement has room for it (the owner, Doofess/better-tui#60). By rank, the lowest first, which
+ * is the order the bar keeps them in but for the session time, last here (`TIME_RANK` in bar.ts), each is drawn that has
+ * room beside those already in; at one rank the record's order holds, the branch before the model before the effort. Of
+ * the arrangements that draw them all, the first in this order:
+ *
+ * 1. The most reset times under their meters, name under name (the owner's Q103, #42). One with no place there, as a
+ *    moved meter or another piece needs the room or the hint reaches it, opens the group at the row's end (`rowEnd`).
+ * 2. The moved meters where the record lines them up (#55), together, as each one's column is worked out from the one
+ *    before; else in that group, after the reset times.
+ * 3. The longest form of the hint.
+ */
+export function placeRow(record: Overflow, forms: readonly [string, ...string[]], columns: number): { shown: string; pieces: Placed[] | null } {
+  const origin = HINT_X + (record.label ?? 0)
+  const end = rowEnd(columns) - origin
+  const inTree = <P extends Placed>(piece: P): P => ({ ...piece, col: piece.col - origin })
+  const under = (record.under ?? []).map(inTree)
+  const bars = (record.bars ?? []).map(inTree)
+  const right = record.right ?? []
+  // Every choice of reset times to take from under their meters, the fewest first.
+  const taken = under.reduceRight<Ranked[][]>((sets, reset) => [...sets, ...sets.map(set => [reset, ...set])], [[]]).sort((a, b) => a.length - b.length)
+
+  const rowWith = (drawn: readonly Ranked[]) => {
+    const has = (piece: Ranked) => drawn.includes(piece)
+    const [resets, meters, others] = [under.filter(has), bars.filter(has), right.filter(has)]
+    const canStack = meters.length > 0 && meters.length === bars.length
+
+    for (const loose of taken.filter(set => set.every(has))) {
+      const standing = resets.filter(reset => !loose.includes(reset))
+
+      // With a reset time taken from under its meter the record's column for the moved meters, after it, means nothing.
+      for (const isStacked of canStack && loose.length === 0 ? [true, false] : [false]) {
+        for (const shown of forms) {
+          const start = shown === '' ? 0 : cellsOf(shown) + 2
+          const pieces = isStacked
+            ? arranged([...standing, ...meters], others, false, start, end)
+            : arranged(standing, [...loose, ...meters, ...others], meters.length > 0, start, end)
+
+          if (pieces !== null) {
+            return { shown, pieces }
+          }
+        }
+      }
+    }
+
+    return null
+  }
+  let drawn: Ranked[] = []
+  let best: { shown: string; pieces: Placed[] | null } = { shown: forms[0], pieces: null }
+
+  for (const piece of [...under, ...bars, ...right].sort((a, b) => a.rank - b.rank)) {
+    const row = rowWith([...drawn, piece])
+
+    if (row !== null) {
+      drawn = [...drawn, piece]
+      best = row
+    }
+  }
+
+  return best
 }
 
 /** The leading pieces, joined by the separator, that fit between the screen columns `start` and `end`; '' where none does. */
@@ -2783,7 +2816,7 @@ export const register: Register = on => {
     const icons = await drawnIcons($, glyphs, waiting)
 
     const { hint } = e.props
-    const defaultHint = hint.startsWith('? for shortcuts')
+    const defaultHint = hint.startsWith(DEFAULT_HINT)
     const plain = isPlainHint(hint)
     const pass = (shown: string) => next(shown === hint ? e : { ...e, props: { ...e.props, hint: shown } })
     // No label is counted before the default mode's own hint or in shell mode; where no mode is served, the widest one is
@@ -2807,13 +2840,12 @@ export const register: Register = on => {
     const overflow: Overflow = record // for the closures below
     const withTail = () => {
       // The engine squeezes the tail's spaces, so the pieces cannot line up under their bars: the flat list packs left,
-      // each piece squeezed before it is counted. The tail is one dim grey, so a meter's full and empty blocks look
-      // alike: they are left out and its percentage stays.
+      // each piece squeezed before it is counted. The tail is one dim grey, so the list has each meter's percentage for
+      // its blocks.
       const pieces = overflow.pieces.map(piece =>
         piece
           .map(span => span.text)
           .join('')
-          .replace(/█+/g, '')
           .replace(/ {2,}/g, ' '),
       )
       // The engine draws a ` · ` of its own between the hint and the tail; with an empty hint the tail comes right after
@@ -2835,10 +2867,10 @@ export const register: Register = on => {
       return withTail()
     }
 
-    // The longest form of the hint with which the moved meters line up (`hintForms`), its cells counted from the text
-    // drawn; where none makes them, the whole hint and the row as it is placed beside it.
-    const rowOf = (shown: string) => ({ shown, cells: cellsOf(shown), ...placeRow(record, cellsOf(shown), columns) })
-    const { shown, cells, pieces: placed } = forms.map(rowOf).find(row => row.isStacked) ?? rowOf(whole)
+    // A hint of more than one form gives way before any piece does, its cells counted from the text drawn; any other is
+    // information and stays whole.
+    const { shown, pieces: placed } = placeRow(record, forms, columns)
+    const cells = cellsOf(shown)
 
     if (placed === null) {
       return plain ? pass(whole) : withTail()

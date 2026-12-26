@@ -4,10 +4,11 @@
  * minute timer, and lays them out here once per footer width, the one layout the StatusLine and PromptHint draws
  * share. A layout converts no colour: the colours come in as a built palette.
  *
- * The line reads left to right: repo (owner/name) │ git branch │ model, a bolt, effort │ a context meter with tokens
- * used out of its limit (BarData) │ the 5-hour and 7-day plan meters with the time until each resets │ cost, and at
- * the line's right end, after blank cells, how long the session has run. Each piece has an icon in front, or a word
- * label (`Repo → owner/name │ Branch → main`, #466), from the icon set the whole plugin shares (icons.ts).
+ * The line reads left to right: repo (owner/name) │ git branch │ model, a bolt, effort │ a context meter with an arrow
+ * to the tokens used out of its limit (BarData) │ the 5-hour and 7-day plan meters with the time until each resets │
+ * cost, and at the line's right end, after blank cells, how long the session has run. Each piece has an icon in front,
+ * or a word label (`Repo → owner/name │ Branch → main`, Doofess/claude-setup#466), from the icon set the whole plugin
+ * shares (icons.ts).
  */
 
 import type { BarData } from '../types'
@@ -38,9 +39,11 @@ type PieceRole = 'repo' | 'branch' | 'model' | 'effort' | 'cost' | `meter:${'ctx
 
 /**
  * One piece of the line but the session time (`sessionTime`): priority 0 never drops for room (though `layout` takes
- * some of those off the bar where they cannot fit), a higher number drops sooner; a group's pieces sit together.
+ * some of those off the bar where they cannot fit), a higher number drops sooner; a group's pieces sit together, `gap`
+ * blank cells before one that comes after another. `tail` is what the engine's dim tail draws in place of `spans`: a plan
+ * meter's percentage for its blocks, as the tail is one grey, where full and empty blocks look the same.
  */
-type Segment = { spans: Span[]; priority: number; group: number; role: PieceRole }
+type Segment = { spans: Span[]; tail?: Span[]; gap?: number; priority: number; group: number; role: PieceRole }
 
 // Drop order, least important first (the owner's call: cost, then reset times, then the meters). The repo, the branch,
 // the model with its effort and the context meter drop for no priority (0); where they cannot fit even so, the repo
@@ -305,32 +308,45 @@ function segments(data: BarData, ink: BarInk, set: IconSet, shrink: number): Seg
             : [span(data.effort, role === undefined ? ink.text : ink[role])]
       // The bolt takes the level's colour (max's: the rainbow's red).
       const bolt = level === 'max' ? ink.rainbowRed : role === undefined ? ink.text : ink[role]
-      out.push({ spans: [...mark('effort', bolt), ...word], priority: 0, group: G_MODEL, role: 'effort' })
+      out.push({ spans: [...mark('effort', bolt), ...word], gap: 1, priority: 0, group: G_MODEL, role: 'effort' })
     }
   }
 
-  // One span for the icon, one for a plan window's name and one for the space after it, then the blocks and the figures:
-  // `overflowOf` takes the name from the second.
-  const meter = (key: 'ctx' | Window, pct: number, detail: string, name: string) => {
+  // One span for the icon, one for a plan window's name and one for the space after it, then the blocks: `overflowOf`
+  // takes the name from the second. The context's `figures` come after an arrow (the owner, Doofess/better-tui#61).
+  // The blocks alone say how full the meter is; where the full and the empty ones look the same (NO_COLOR) its
+  // percentage follows them, two blank cells between it and what comes after, as every meter had it before that.
+  const meter = (key: 'ctx' | Window, pct: number, figures: string, name: string) => {
     const level = levelOf(pct)
     const fill = ink[FILLS[level]]
-    const filled = Math.max(0, Math.min(8, halfUp((pct / 100) * 8)))
-
-    return [
-      ...mark(key, fill),
-      ...(name !== '' ? [span(name, fill), span(' ', undefined)] : []),
+    const track = ink.tracks[level]
+    // Rounded, but full only at 100% and empty only at 0%, as no percentage beside them tells 94% from 100% or 6% from 0%.
+    const filled = pct <= 0 ? 0 : pct >= 100 ? 8 : Math.max(1, Math.min(7, halfUp((pct / 100) * 8)))
+    const front = [...mark(key, fill), ...(name !== '' ? [span(name, fill), span(' ', undefined)] : [])]
+    const blocks = [
       ...(filled > 0 ? [span(BLOCK.repeat(filled), fill)] : []),
-      ...(filled < 8 ? [span(BLOCK.repeat(8 - filled), ink.tracks[level])] : []),
-      span(` ${halfUp(pct)}%${detail === '' ? '' : `  ${detail}`}`, fill),
+      ...(filled < 8 ? [span(BLOCK.repeat(8 - filled), track)] : []),
     ]
+    const percent = `${halfUp(pct)}%`
+    // What follows the blocks, what joins the figures to it, and the blank cells before a reset time.
+    const { said, joint, gap } = fill === track ? { said: ` ${percent}`, joint: '  ', gap: 2 } : { said: '', joint: ' → ', gap: 1 }
+    const after = figures === '' ? said : `${said}${joint}${figures}`
+
+    return {
+      spans: [...front, ...blocks, ...(after === '' ? [] : [span(after, fill)])],
+      tail: [...front, span(percent, fill)],
+      gap,
+    }
   }
 
   // The count is the last response's input side, as `/context` counts it, so the two agree. Claude Code compacts on that
   // plus the response's output and what was added since (2.1.358, observed: agent-wiki shared/notes/claude-code/
-  // 2026-12-25-session-usage-breakdown-auto-compact-point-2.1.358.md, "Trigger"), so it can come a little before 100%.
+  // 2026-12-25-session-usage-breakdown-auto-compact-point-2.1.358.md, "Trigger"), so it can come a little before
+  // the meter is full.
   const used = Math.max(0, Math.trunc(data.tokens))
   const pct = used > 0 && data.limit > 0 ? (used / data.limit) * 100 : 0
-  out.push({ spans: meter('ctx', pct, `${fmtTokens(used)}/${fmtTokens(Math.max(data.limit, 0))}`, ''), priority: 0, group: G_CONTEXT, role: 'meter:ctx' })
+  const context = meter('ctx', pct, `${fmtTokens(used)}/${fmtTokens(Math.max(data.limit, 0))}`, '')
+  out.push({ spans: context.spans, priority: 0, group: G_CONTEXT, role: 'meter:ctx' })
 
   for (const [key, mark5, group, meterPriority, resetPriority] of [
     ['five_hour', '5h', G_5H, P_5H, P_5H_RESET],
@@ -344,10 +360,11 @@ function segments(data: BarData, ink: BarInk, set: IconSet, shrink: number): Seg
 
     // Past its reset with no new report, the window is empty again and its reset time unknown.
     const past = plan.resetsAt !== undefined && plan.resetsAt <= data.now
-    out.push({ spans: meter(mark5, past ? 0 : plan.percent, '', WINDOWS[mark5]), priority: meterPriority, group, role: `meter:${mark5}` })
+    const { spans, tail, gap } = meter(mark5, past ? 0 : plan.percent, '', WINDOWS[mark5])
+    out.push({ spans, tail, priority: meterPriority, group, role: `meter:${mark5}` })
 
     if (plan.resetsAt !== undefined && !past) {
-      out.push({ spans: [span(fmtReset(plan.resetsAt, data.now), ink.text)], priority: resetPriority, group, role: `reset:${mark5}` })
+      out.push({ spans: [span(fmtReset(plan.resetsAt, data.now), ink.text)], gap, priority: resetPriority, group, role: `reset:${mark5}` })
     }
   }
 
@@ -368,17 +385,20 @@ function sessionTime({ startedAt, now }: BarData, ink: BarInk, set: IconSet): Sp
   return [span(iconText(set, 'time'), ink.permission), span(fmtSession(now - startedAt), ink.permission)]
 }
 
-/** The pieces joined: a group's by two spaces (the model and its effort by one), groups by the separator. */
+/** A piece as it follows another of its group: its `gap` of blank cells, then its spans. */
+const following = ({ gap = 0, spans }: Segment): Span[] => [blank(gap), ...spans]
+
+/** The pieces joined: a group's by the gap each has, groups by the separator. */
 function join(kept: Segment[], separator: Span): Span[] {
-  const groups = new Map<number, Span[][]>()
+  const groups = new Map<number, Segment[]>()
 
   for (const s of kept) {
-    groups.set(s.group, [...(groups.get(s.group) ?? []), s.spans])
+    groups.set(s.group, [...(groups.get(s.group) ?? []), s])
   }
 
-  return [...groups].flatMap(([group, pieces], i) => [
+  return [...groups.values()].flatMap((pieces, i) => [
     ...(i === 0 ? [] : [separator]),
-    ...pieces.flatMap((spans, j) => (j === 0 ? spans : [blank(group === G_MODEL ? 1 : 2), ...spans])),
+    ...pieces.flatMap((s, j) => (j === 0 ? s.spans : following(s))),
   ])
 }
 
@@ -424,11 +444,11 @@ export type Placed = { col: number; spans: Span[] }
 export type Ranked = { rank: number; spans: Span[] }
 
 /**
- * The pieces a narrow window dropped, and where the hint line draws each: `under` a kept meter (its reset time after its
- * window's name, `7D → 3d4h`, at the screen column of the meter's own name: Doofess/better-tui#42), `bars` (a dropped
+ * The pieces a narrow window dropped, and the place the hint line has for each: `under` a kept meter (its reset time after
+ * its window's name, `7D → 3d4h`, at the screen column of the meter's own name: Doofess/better-tui#42), `bars` (a dropped
  * meter with its reset, the first one's first block under the last kept meter's, each next a separator after the one
- * before), `right` (the rest). `pieces` is the flat list, for the engine's dim tail. `pull` is where a pull request's
- * number goes after, in a GitHub repo.
+ * before), `right` (the rest). One with no room in its place goes to the row's end (`placeRow`). `pieces` is the flat list, for the engine's dim tail: a meter with its percentage and
+ * without its blocks (Segment's `tail`). `pull` is where a pull request's number goes after, in a GitHub repo.
  */
 export type Overflow = {
   pieces: Span[][]
@@ -472,11 +492,11 @@ function overflowOf(row: Segment[], kept: Segment[], time: Span[], separator: Sp
       continue
     }
 
-    pieces.push(s.spans)
+    pieces.push(s.tail ?? s.spans)
 
     if (kind === 'meter' && last !== undefined) {
       const reset = resets.get(window)
-      const spans = reset === undefined ? s.spans : [...s.spans, blank(2), ...reset.spans]
+      const spans = reset === undefined ? s.spans : [...s.spans, ...following(reset)]
       // The first lines up under the last kept meter, unless that meter's own reset is there: then it starts a
       // separator after the reset times.
       const after = (piece: Placed) => piece.col + widthOf(piece.spans) + SEPARATOR.length
