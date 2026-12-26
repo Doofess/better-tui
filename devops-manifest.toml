@@ -25,7 +25,7 @@ name = "better-tui generated themes"
 status = "shipped"
 area = "mod-dev"
 does = "Writes two optional Claude Code themes, \"better-tui dark\" and \"better-tui light\", with colours corrected for the terminal's background, which a user can pick in /theme and better-tui never sets itself."
-decided = "Doofess/claude-setup#353, Doofess/claude-setup#358 (the owner's Q243), Doofess/claude-setup#385 (its vivid orange revised by Doofess/claude-setup#397), Doofess/claude-setup#397, Doofess/claude-setup#395, Doofess/claude-setup#398, Doofess/claude-setup#403, Doofess/claude-setup#405, Doofess/claude-setup#409 (the owner's Q13 and Q16, 2026-12-19), Doofess/claude-setup#415"
+decided = "Doofess/claude-setup#353, Doofess/claude-setup#358 (the owner's Q243), Doofess/claude-setup#385 (its vivid orange revised by Doofess/claude-setup#397), Doofess/claude-setup#397, Doofess/claude-setup#395, Doofess/claude-setup#398, Doofess/claude-setup#403, Doofess/claude-setup#405, Doofess/claude-setup#409 (the owner's Q13 and Q16, 2026-12-19), Doofess/claude-setup#415, Doofess/better-tui#59"
 
 [feature.better-tui-marketplace]
 name = "better-tui marketplace"
@@ -311,8 +311,8 @@ decided = "Doofess/claude-setup#17, Doofess/claude-setup#317, Doofess/claude-set
 name = "Session cards computed colours"
 status = "shipped"
 area = "mod-dev"
-does = "Works out the colours the mod draws from the terminal background, so they read on dark and light alike, but for the agent chips, which look the same on every background, and draws no colour under NO_COLOR."
-decided = "Doofess/claude-setup#235, Doofess/claude-setup#317, Doofess/claude-setup#321, Doofess/claude-setup#323, Doofess/claude-setup#353, Doofess/claude-setup#355, Doofess/claude-setup#385 (its vivid orange revised by Doofess/claude-setup#397), Doofess/claude-setup#395, Doofess/claude-setup#397, Doofess/claude-setup#407, Doofess/claude-setup#420, Doofess/claude-setup#467"
+does = "Works out the colours the mod draws from the terminal background, so they read on dark and light alike and stand out on any dark one as they do on near-black, as far as it leaves room, but for the agent chips, which look the same on every background, and draws no colour under NO_COLOR."
+decided = "Doofess/claude-setup#235, Doofess/claude-setup#317, Doofess/claude-setup#321, Doofess/claude-setup#323, Doofess/claude-setup#353, Doofess/claude-setup#355, Doofess/claude-setup#385 (its vivid orange revised by Doofess/claude-setup#397), Doofess/claude-setup#395, Doofess/claude-setup#397, Doofess/claude-setup#407, Doofess/claude-setup#420, Doofess/claude-setup#467, Doofess/better-tui#59 (the owner's Q131)"
 
 [feature.session-cards-fable-neon]
 name = "Session cards Fable neon"

@@ -7,14 +7,16 @@
  * hue held, but for the orange family on a light background (below). On the background, a dark one (`kindOf`: below
  * lightness 0.5, or where even black cannot read at READABLE) takes the step upwards, a light one downwards, each
  * scaled to the room between the background and white or black. Then the colour's contrast with the background (WCAG
- * 2's ratio) is held between READABLE and the contrast it has on REFERENCE (a colour below READABLE there, which no
- * word is drawn in, keeps that contrast), by a search along lightness alone, so the hue stays put; where a colour falls
- * outside sRGB only its chroma gives way. On a light background a hue's word takes the lowest contrast at or above
- * WORD and its mark (`claudeMark`: an icon, a card border) the lowest at or above READABLE, the lightness nearest the
- * background, where the most chroma fits (#321, the owner's Q74). The orange family (ORANGE_FAMILY, #385: Claude
- * orange's words and marks, and the theme keys drawn from `claude`) is the one whose hue and chroma change: on a light
- * background it takes those of Anthropic's orange, #d97757 (`orangeFamilyOn`, #397), Claude orange at READABLE and
- * its shimmer at WORD. On REFERENCE every colour is its reference colour, a mark its word's, and `dim`
+ * 2's ratio) is held by a search along lightness alone, so the hue stays put; where a colour falls outside sRGB only
+ * its chroma gives way. On a dark background it is held at the contrast the colour has on REFERENCE, so it stands out
+ * as it does there (Doofess/better-tui#59, the owner's Q131); where the background leaves no room for that contrast
+ * the colour takes the most there is, which is white. On a light one it is held between READABLE and the contrast on
+ * REFERENCE (a colour below READABLE there, which no word is drawn in, keeps that contrast), and a hue's word takes
+ * the lowest contrast at or above WORD and its mark (`claudeMark`: an icon, a card border) the lowest at or above
+ * READABLE, the lightness nearest the background, where the most chroma fits (#321, the owner's Q74). The orange
+ * family (ORANGE_FAMILY, #385: Claude orange's words and marks, and the theme keys drawn from `claude`) is the one
+ * whose hue and chroma change: on a light background it takes those of Anthropic's orange, #d97757 (`orangeFamilyOn`,
+ * #397), Claude orange at READABLE and its shimmer at WORD. On REFERENCE every colour is its reference colour, a mark its word's, and `dim`
  * the grey Claude Code's dimColor draws, the dark theme's `inactive`, which the mod draws instead (Q76). An agent
  * colour's chip (#348), the block its agent's name is drawn on in black, is no background's: the conversation's chip
  * for that colour, the dark theme's `<colour>_FOR_SUBAGENTS_ONLY`, lightened by lightness only where black would read
@@ -371,18 +373,19 @@ type Offset = readonly [number, number, number]
 
 /**
  * One colour on a background, by its `offset` (a reference colour's): the step scaled by the room
- * the background leaves, against REFERENCE's `referenceRoom`, then its contrast held by lightness between READABLE (or
- * `ceiling`, where that is lower: a colour no word is drawn in keeps its contrast) and `ceiling`. On a light background a
- * colour with an `aim` takes instead the lowest contrast at or above it (or at or above READABLE, where the aim is out of
+ * the background leaves, against REFERENCE's `referenceRoom`, then its contrast held by lightness: on a dark background
+ * at `ceiling`, its contrast on REFERENCE (Doofess/better-tui#59), or the most there is, white's, where the background
+ * leaves no room for that; on a light one between READABLE (or `ceiling`, where that is lower: a colour no word is
+ * drawn in keeps its contrast) and `ceiling`. On a light background a colour with an `aim` takes instead the lowest contrast at or above it (or at or above READABLE, where the aim is out of
  * reach), the lightness nearest the background, where sRGB holds the most chroma.
  */
 function colourOn(background: Rgb, offset: Offset, referenceRoom: number, ceiling: number, aim?: number): Rgb {
   const [step, chroma, hue] = offset
-  const floor = Math.min(READABLE, ceiling)
+  const up = isDark(background)
+  const floor = up ? ceiling : Math.min(READABLE, ceiling)
   const base = lightness(background)
   const bgLuminance = luminance(background)
   const contrast = (l: number) => ratio(luminance(colourAt(l, chroma, hue)), bgLuminance)
-  const up = isDark(background)
   const room = (up ? 1 - base : base) / referenceRoom
   const start = up ? base + step * room : base - step * room
   const far = up ? 1 : 0
@@ -471,7 +474,7 @@ const onReference = () => {
 
 /**
  * Each colour asked for, as its offset from REFERENCE and its contrast there, where it is the reference colour (the
- * most contrast it takes anywhere): worked out once a colour.
+ * contrast it keeps on a dark background, and the most it takes on a light one without an aim): worked out once a colour.
  */
 const offsets = new Map<string, { offset: Offset; ceiling: number }>()
 
@@ -490,8 +493,9 @@ function offsetOf(rgb: Rgb): { offset: Offset; ceiling: number } {
 
 /**
  * Colour correction: a reference colour (`#rrggbb` or `#rgb`, as it is on REFERENCE) moved to `background`. On
- * REFERENCE it is unchanged; on any other background it keeps its hue, and its contrast is held between READABLE
- * (or its contrast on REFERENCE, where that is lower) and its contrast on REFERENCE. With an `aim`, on a light
+ * REFERENCE it is unchanged; on any other background it keeps its hue. On a dark one it keeps its contrast on
+ * REFERENCE too, or takes white's where that is less; on a light one its contrast is held between READABLE (or its
+ * contrast on REFERENCE, where that is lower) and its contrast on REFERENCE. With an `aim`, on a light
  * background it takes the lowest contrast at or above the aim instead, keeping the most chroma (the palette's words
  * aim at WORD, its marks at READABLE).
  */

@@ -437,7 +437,8 @@ const RELEASED: Record<string, Record<string, string>> = {
  * reference colour moved by colour correction, worked out in Python from the published formulas (WCAG 2, Ottosson's
  * OKLab: the step from #0C0C0C scaled to the room the background leaves, the contrast held between the lower of 4.5:1
  * and the colour's own on #0C0C0C, and that, by a 20-step search of lightness), apart from the mod. The same script
- * gives RELEASED's 1.1.2 values from the 2.1.348 colours. No word is drawn in any of the five now: each is below 4.5:1 on
+ * gives RELEASED's 1.1.2 values from the 2.1.348 colours. (On a dark background a colour is held at its own contrast on
+ * #0C0C0C since Doofess/better-tui#59, which for these five, all below 4.5:1 there, is the same.) No word is drawn in any of the five now: each is below 4.5:1 on
  * #0C0C0C (diffAddedWord's #147d19 at 3.70:1, its #38a660 was at 6.33:1), so each keeps its own contrast. But on
  * light the two changed-word fills, which colour correction alone made #2f9130 and #d86975 there (1.1.5), are then
  * lightened under the diff's text (#403, DIFF_WORDS_ON).
@@ -447,17 +448,44 @@ const CHANGED_352: Record<keyof typeof RELEASED, Record<string, string>> = {
   '#f6f5f3': { diffAdded: '#89c087', diffAddedWord: '#4eae4d', diffRemovedWord: '#e97884', bashMessageBackgroundColor: '#c9c9c9', selectionBg: '#76abe4' },
 }
 
+/** Whether a word is drawn in a key: its reference colour reads at 4.5:1 or more on #0C0C0C; a fill or a border's does not. */
+const isWord = (key: string) => contrast(REFERENCE_COLOURS[key as keyof typeof REFERENCE_COLOURS], '#0c0c0c') >= 4.5
+
+for (const background of ['#1e1e1e', '#242424', '#002b36']) {
+  test(`on ${background} better-tui-dark keeps each word colour's contrast on #0C0C0C, white's at most, and takes no fill above its own`, async ($, on) => {
+    // Doofess/better-tui#59: Claude's own text by the same correction as the mod's rows, the palette's.
+    const files: Record<string, object | string> = {}
+    engine(on, { files, env: { TERMINAL_BACKGROUND: background } })
+    await start($)
+    const overrides = theme(files[DARK])?.overrides ?? {}
+    const most = contrast('#ffffff', background)
+
+    // The agent chips are the same on every background (#395; CHIP_KEYS' test).
+    for (const [key, hex] of Object.entries(REFERENCE_COLOURS).filter(([key]) => !(key in CHIP_KEYS))) {
+      const there = contrast(hex, '#0c0c0c')
+      const here = contrast(overrides[key] ?? '', background)
+      // One step of an 8-bit channel moves the contrast by up to about 1%.
+      const kept = isWord(key) ? Math.abs(here / Math.min(there, most) - 1) < 0.012 : here / there < 1.012
+      expect([key, overrides[key], kept ? 'kept' : `${here} for ${there}`]).toEqual([key, overrides[key], 'kept'])
+    }
+
+    const p = palette(background)
+    expect([overrides.text, overrides.inactive, overrides.claude, overrides.warning]).toEqual([p.text, p.dim, p.claude, p.warning])
+  })
+}
+
 for (const [background, colours] of Object.entries(RELEASED)) {
-  test(`on ${background} the generated theme keeps 1.1.2's colours, but on light the orange family's, 2.1.352's five and the agent chips`, async ($, on) => {
+  test(`on ${background} the generated theme keeps 1.1.2's colours, but on dark the words', on light the orange family's, 2.1.352's five and the agent chips`, async ($, on) => {
     // #385: the orange family on a light background changes; #398: so do the five keys 2.1.352 changed; #395: the eight
     // agent chips are the dark theme's on every background (CHIP_KEYS' test); #403: on light the diff's fills take
-    // their own rule (DIFF_WORDS_ON's test). Every colour drawn from the other keys stays.
+    // their own rule (DIFF_WORDS_ON's test); Doofess/better-tui#59: on dark a word keeps its contrast on #0C0C0C (the
+    // better-tui-dark test below). Every colour drawn from the other keys stays.
     const files: Record<string, object | string> = {}
     engine(on, { files, env: { TERMINAL_BACKGROUND: background } })
     await start($)
     const written = theme(files[DARK] ?? files[LIGHT])
     const kept = (key: string) =>
-      !(key in (CHANGED_352[background] ?? {})) && !(key in CHIP_KEYS) && (written?.base === 'dark' || !(key in ORANGE_KEYS || DIFF_FILLS.has(key)))
+      !(key in (CHANGED_352[background] ?? {})) && !(key in CHIP_KEYS) && !(written?.base === 'dark' ? isWord(key) : key in ORANGE_KEYS || DIFF_FILLS.has(key))
 
     expect(Object.keys(written?.overrides ?? {}).sort()).toEqual(Object.keys(colours).sort())
 
