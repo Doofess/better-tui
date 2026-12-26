@@ -224,8 +224,9 @@ test('a 117-cell footer keeps the repo whole', async ($, on) => {
 })
 
 test('a 63-cell footer keeps the context, the model and the session time, and the repo gives up its owner, then most letters', async ($, on) => {
-  // statusbar.py at COLUMNS=60, less its margin of 4, the cell #466's separator adds and the 3 the context meter's arrow
-  // takes less than its percentage did (Doofess/better-tui#61): 54 cells, and 9 for the session time and its gap.
+  // statusbar.py at COLUMNS=60, less its margin of 4, the cell Doofess/claude-setup#466's separator adds and the 3 the
+  // context meter's arrow takes less than its percentage did (Doofess/better-tui#61): 54 cells, and 9 for the session time
+  // and its gap.
   const time = engine(on)
   await opened($, time)
 
@@ -837,7 +838,8 @@ test('a meter\'s icon and figures take its level\'s colour, its blocks the level
   expect(spanOf(spans, ICON.ctx)?.color).toBe(INK.meterLow)
   expect(spanOf(spans, ' → 112k/267k')?.color).toBe(INK.meterLow)
 
-  // Green below 50, yellow from 50, orange from 70, red from 90: 8 cells filled to the percentage, rounded half up.
+  // Green below 50, yellow from 50, orange from 70, red from 90: 8 cells filled to the percentage, rounded half up
+  // (the first and the last in the test below).
   for (const [pct, fill, track, filled] of [
     [49, INK.meterLow, tracks.low, 4],
     [50, INK.meterMid, tracks.mid, 4],
@@ -856,6 +858,29 @@ test('a meter\'s icon and figures take its level\'s colour, its blocks the level
     // The window's name, a space, then the blocks.
     const at = meter.findIndex(s => s.text === '5H') + 2
     expect([pct, ...meter.slice(at, at + blocks.length)]).toEqual([pct, ...blocks])
+  }
+})
+
+// With no percentage on the bar (Doofess/better-tui#61) a meter that is full, or not used at all, must look it: rounding
+// alone drew 94% as 100% and 6% as 0%.
+test('a meter\'s last block fills only at 100% or more, its first as soon as anything is used, and between them the blocks are rounded', () => {
+  /** The blocks filled of the meter whose first block comes after `name`: those not in its track's colour. */
+  const filled = (data: BarData, name: string) => {
+    const { line } = layout(data, BAR_INK, 'symbols', 200)
+    const from = line.findIndex(s => s.text === name)
+    const blocks = line.slice(from).filter(s => s.text.startsWith('█'))
+    const first = blocks[0]
+    return first === undefined || Object.values(trackColours()).includes(first.colour ?? '') ? 0 : first.text.length
+  }
+
+  for (const [percent, blocks] of [[0, 0], [0.4, 1], [1, 1], [6, 1], [7, 1], [18, 1], [19, 2], [50, 4], [93, 7], [94, 7], [99, 7], [99.9, 7], [100, 8], [104, 8]] as const) {
+    const plans = { five_hour: { percent }, seven_day: { percent } }
+    expect([percent, filled({ ...DEMO, plans }, '5H'), filled({ ...DEMO, plans }, '7D')]).toEqual([percent, blocks, blocks])
+  }
+
+  // The context meter's limit is 267,000 here; past it, before Claude Code compacts, the meter stays full.
+  for (const [tokens, blocks] of [[0, 0], [1, 1], [133_500, 4], [266_999, 7], [267_000, 8], [300_000, 8]] as const) {
+    expect([tokens, filled({ ...DEMO, tokens }, '≡ ')]).toEqual([tokens, blocks])
   }
 })
 
