@@ -54,9 +54,16 @@ type Segment = { spans: Span[]; tail?: Span[]; gap?: number; priority: number; g
 // priority (0); where they cannot fit even so, the repo goes, then the effort, the model and the branch move to the hint
 // line (`layout`), then the session time, and only the context meter always stays. The session time's number is its rank
 // on the hint line, where it drops first: on the bar `layout` keeps its room for it.
-const TIME_RANK = 8
-const P_COST = 7
-const P_CACHE_TIME = 6
+//
+// P_CACHE_TAIL is a moved cache meter's rank in the engine's grey tail alone. On the row the mod draws, a moved plan meter
+// and its reset time are one piece, which outranks the cache meter whole; in the tail the reset time is a piece of its own
+// and would drop before a cache meter of rank P_CACHE. The meter that is new gives way before what 1.2.8 drew, so in the
+// tail it comes after every plan percentage and reset time, and only the cost and the session time give way to it (the
+// lead, 2026-12-26, Doofess/better-tui#30).
+const TIME_RANK = 9
+const P_COST = 8
+const P_CACHE_TIME = 7
+const P_CACHE_TAIL = 6
 const P_7D_RESET = 5
 const P_5H_RESET = 4
 const P_CACHE = 3
@@ -144,13 +151,19 @@ const TWO_CELLS =
 
 const charactersOf = (text: string): string[] => text.match(CHARACTERS) ?? []
 
+/** A text of printable ASCII and the bar's own separator, blocks, arrow and ellipsis: a cell for each, none of them a mark. */
+const PLAIN = /^[ -~│█→…]*$/
+
 /**
  * Cells a text takes as Claude Code counts them, which is where it puts what follows: two for each of TWO_CELLS, none
  * for a mark, one for any other, a Nerd Font icon past U+FFFF too. In doubt it counts the more: a cell too many leaves a
- * blank, one too few has the engine cut the line's end off.
+ * blank, one too few has the engine cut the line's end off. A PLAIN text, as most of the bar's are, is its length: a
+ * layout counts its pieces hundreds of times over.
  */
 export const cellsOf = (text: string): number =>
-  charactersOf(text).reduce((sum, character) => sum + (NO_CELL.test(character) ? 0 : TWO_CELLS.test(character) ? 2 : 1), 0)
+  PLAIN.test(text)
+    ? text.length
+    : charactersOf(text).reduce((sum, character) => sum + (NO_CELL.test(character) ? 0 : TWO_CELLS.test(character) ? 2 : 1), 0)
 
 /** Cells a run of texts takes, a piece of the bar's or an agent row's head, each counted by `cellsOf`. */
 export const widthOf = (spans: readonly { text: string }[]): number => spans.reduce((sum, span) => sum + cellsOf(span.text), 0)
@@ -548,7 +561,7 @@ function overflowOf(row: Segment[], kept: Segment[], time: Span[], separator: Sp
     }
 
     const behind = kind === 'reset' ? flatMeters.get(window) : undefined
-    const flat: Flat = { rank: s.priority, spans: s.tail ?? s.spans, ...(behind === undefined ? {} : { meter: behind }) }
+    const flat: Flat = { rank: s.role === 'meter:cache' ? P_CACHE_TAIL : s.priority,spans: s.tail ?? s.spans, ...(behind === undefined ? {} : { meter: behind }) }
     pieces.push(flat)
 
     if (kind === 'meter') {

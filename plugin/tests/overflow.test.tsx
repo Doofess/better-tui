@@ -1,5 +1,6 @@
 import { expect, test } from 'claude-code/testing'
-import { hintPieces, PILL_COLOUR, palette, placeRow, REFERENCE } from '../hooks/register'
+import { type IconSet, iconAt } from '../hooks/icons'
+import { type BarData, barInk, fitPieces, hintPieces, layout, PILL_COLOUR, palette, placeRow, REFERENCE, tracks } from '../hooks/register'
 import { breakdown, conversations, copy, engine, HINT_ROW, IN_VSCODE, measure, NOW, type On, opened, promptCache, type Raise, STATUS, start, USER_SETTINGS, usage } from './engine'
 
 /** The palette on the dark reference background, which a session that finds no other draws on. */
@@ -251,7 +252,7 @@ const oneWindow = (cost = 0) =>
   usage({
     startedAt: NOW - 8 * 60_000,
     context: { tokens: 0, window: 1_000_000, percent: 0 },
-    rateLimits: [{ kind: 'seven_day', percentUsed: 20, resetsAt: new Date(NOW + (5 * 86400 + 3 * 3600) * 1000).toISOString() }],
+    rateLimits: [{ kind: 'seven_day', percentUsed: 20, resetsAt: new Date(NOW + (5 * 86400 + 3 * 3600 + 30) * 1000).toISOString() }],
     cost: { usd: cost },
   })
 
@@ -363,11 +364,68 @@ const twoWindows = () =>
     startedAt: NOW - 93 * 60_000,
     context: { tokens: 125_000, window: 1_000_000, percent: 12.5 },
     rateLimits: [
-      { kind: 'five_hour', percentUsed: 23, resetsAt: new Date(NOW + 130 * 60_000).toISOString() },
-      { kind: 'seven_day', percentUsed: 20, resetsAt: new Date(NOW + (5 * 86400 + 3 * 3600) * 1000).toISOString() },
+      // Half a minute past the whole one, so the times read the same for as long as a test runs.
+      { kind: 'five_hour', percentUsed: 23, resetsAt: new Date(NOW + (130 * 60 + 30) * 1000).toISOString() },
+      { kind: 'seven_day', percentUsed: 20, resetsAt: new Date(NOW + (5 * 86400 + 3 * 3600 + 30) * 1000).toISOString() },
     ],
     cost: { usd: 1.23 },
   })
+
+/** The bar's colours, and those of one drawn under NO_COLOR: none. */
+const BAR_INK = barInk(INK, tracks(REFERENCE))
+const NO_INK = { tracks: {} } as unknown as typeof BAR_INK
+
+/** A usage of `owners`' session as the mod gathers it for the bar: what `layout` draws. */
+const gathered = (figures: ReturnType<typeof usage> & { promptCache?: ReturnType<typeof promptCache> }, effort: string | null = 'high'): BarData => {
+  const plan = (kind: string) => {
+    const limit = figures.rateLimits.find(l => l.kind === kind)
+    return limit === undefined ? undefined : { percent: limit.percentUsed, resetsAt: Date.parse(limit.resetsAt) }
+  }
+  const [five_hour, seven_day] = [plan('five_hour'), plan('seven_day')]
+  const cache = figures.promptCache
+  return {
+    repo: { kind: 'github', path: 'Doofess/better-tui' },
+    branch: 'main',
+    model: { id: 'claude-opus-5-5', label: 'Opus 5.6' },
+    ...(effort === null ? {} : { effort }),
+    tokens: figures.context.tokens,
+    window: 300_000,
+    limit: 267_000,
+    ...(cache === undefined ? {} : { cache: { expiresAt: cache.expiresAt, ttl: 60 * 60_000, isWarm: cache.isWarm } }),
+    plans: { ...(five_hour ? { five_hour } : {}), ...(seven_day ? { seven_day } : {}) },
+    cost: figures.cost.usd,
+    startedAt: figures.startedAt,
+    now: NOW,
+  }
+}
+
+/** A prompt cache of an hour at 62%, 37 minutes left for as long as a test runs, and one that has expired. */
+const [WARM, EXPIRED] = [promptCache(37.25 * 60_000), promptCache(-1)]
+
+/** The forms of the shift+tab hint behind `set`'s shield, the longest first. */
+const bypassForms = (set: IconSet): [string, ...string[]] => {
+  const { text, after } = iconAt(set, 'shield')
+  return [`${text}${after}${BYPASS}`, `${text}${after}(shift+tab)`, text]
+}
+
+/**
+ * The two rows of a window of `columns` as the mod works them out, with no session and no drawing: the bar, the hint line
+ * behind a mode label of `label` cells with the hint in one of `forms`, and the engine's grey tail after `hint`.
+ */
+const laidOut = (data: BarData, set: IconSet, ink: typeof BAR_INK, columns: number) => {
+  const textOf = (spans: { text: string }[]) => spans.map(span => span.text).join('')
+  const { line, overflow } = layout(data, ink, set, columns - MARGIN)
+  return {
+    bar: textOf(line),
+    rowOf: (label: number, forms: readonly [string, ...string[]]) => {
+      const { shown, pieces } = placeRow({ ...overflow, label }, forms, columns)
+      return pieces === null ? forms[0] : pieces.reduce((row, piece) => `${row}${' '.repeat(piece.col - engineCells(row))}${textOf(piece.spans)}`, shown)
+    },
+    // The line starts at HINT_X, a ` · ` stands before the tail, and Claude Code draws one whole up to the window's
+    // columns less 3 (the test of the tail that fills its room, below).
+    tailOf: (label: number, hint: string) => fitPieces(overflow.pieces, HINT_X + label + engineCells(hint) + 3, columns - 3),
+  }
+}
 
 // At 106 columns the bar keeps the 5-hour meter without its reset time. Its name is 52 cells after the label: the reset
 // time (10 cells) under it, a separator and the moved 7-day meter (20) need 85 of the row's 75. Side by side the three
@@ -388,7 +446,11 @@ for (const [hint, shown, label] of [
 }
 
 // Every window, one column at a time (Doofess/better-tui#60, #55, #42), in each icon set and mode, with one plan window and
-// with two. What the row must hold is worked out from the drawn bar and the cells of the pieces alone, each read off a bar
+// with two. The rows are `layout`'s and `placeRow`'s own, with no session and no drawing (`laidOut`), as a drawing at every
+// width took the suite over a minute; the test after this one holds what a session draws to them. A mode is only its
+// label's width and its hint to them, so dontAsk, whose label is as wide as auto's, is in that test alone.
+//
+// What the row must hold is worked out from the bar's text and the cells of the pieces alone, each read off a bar
 // wide enough for all of them: `room` cells after the mode label's `label` (2.1.358, measured: the note cited in the test
 // of the right ends, above). The pieces stand each in its place: a reset time under its meter's name, the moved meters
 // side by side under the bar's last one or a separator after that reset time, the others two blank cells after them or a
@@ -404,27 +466,35 @@ type Piece = { text: string; kind: 'reset' | 'meter' | 'cache' | 'time' | 'other
 const LINUX_MARKS = { env: { BETTER_TUI_NERD_FONT: '0' }, platform: () => 'linux' }
 const LABELS = { default: 19, acceptEdits: 21, auto: 18, bypassPermissions: 27, dontAsk: 18, plan: 17 }
 const COMMON = [['bypassPermissions', BYPASS], ['default', HINT]] as const
-/** The prompt caches the widths are swept with; the warm one's time stays at 37 minutes for the sweep's few seconds. */
-const CACHES = [['no cache', undefined], ['a warm cache', promptCache(37.5 * 60_000)], ['an expired cache', promptCache(-1)]] as const
-for (const [name, options, mark, modes] of [
-  ['the Symbol icons', {}, '⛊ ', COMMON],
-  ['the Nerd Font icons', { env: { BETTER_TUI_NERD_FONT: '1' } }, `${SHIELD} `, COMMON],
-  ["Linux's Symbol icons", LINUX_MARKS, '♜  ', COMMON],
-  ["the Symbol icons of VS Code's terminal on Windows", { env: IN_VSCODE }, '⛊  ', COMMON],
-  ['the word labels', {}, '⛊ ', COMMON],
-  ['no colour', { env: { BETTER_TUI_NERD_FONT: '0', NO_COLOR: '1' } }, '⛊ ', COMMON],
-  ['the modes acceptEdits, auto and dontAsk', {}, '⛊ ', [['acceptEdits', BYPASS], ['auto', BYPASS], ['dontAsk', BYPASS]]],
-  ["the mode plan and the default mode's label", {}, '⛊ ', [['plan', BYPASS], ['default', BYPASS]]],
-] as const) {
-  for (const [windows, cached, cache] of [1, 2].flatMap(windows => CACHES.map(([cached, cache]) => [windows, cached, cache] as const))) {
-    test(`with ${name}, ${windows} plan window${windows === 1 ? '' : 's'} and ${cached}, no piece that has room is missing at any width, and the hint is no shorter than it must be`, async ($, on) => {
-      let mode: string = modes[0][0]
-      const time = owners(on, { ...options, usage: () => ({ ...(windows === 2 ? twoWindows() : oneWindow()), promptCache: cache }), mode: () => mode })
-      // The word labels are drawn after a hot reload, with no session.start, until any time passes (the test below).
-      const isWords = name === 'the word labels'
-      await (isWords ? measure($) : opened($, time, 'Opus 5.6 with high effort'))
+/** The figures the widths are swept with: one plan window or two, each with no cache, a warm one and an expired one. */
+const FIGURES = [1, 2].flatMap(windows =>
+  ([['no cache', undefined], ['a warm cache', WARM], ['an expired cache', EXPIRED]] as const).map(
+    ([cached, cache]) => [windows, cached, cache, { ...(windows === 2 ? twoWindows() : oneWindow()), promptCache: cache }] as const,
+  ),
+)
+const SETUPS = [
+  ['the Symbol icons', {}, 'symbols', '⛊ ', COMMON],
+  ['the Nerd Font icons', { env: { BETTER_TUI_NERD_FONT: '1' } }, 'nerd', `${SHIELD} `, COMMON],
+  ["Linux's Symbol icons", LINUX_MARKS, 'linux', '♜  ', COMMON],
+  ["the Symbol icons of VS Code's terminal on Windows", { env: IN_VSCODE }, 'vscodeWindows', '⛊  ', COMMON],
+  ['the word labels', {}, 'words', '⛊ ', COMMON],
+  ['no colour', { env: { BETTER_TUI_NERD_FONT: '0', NO_COLOR: '1' } }, 'symbols', '⛊ ', COMMON],
+  ['the modes acceptEdits, auto and dontAsk', {}, 'symbols', '⛊ ', [['acceptEdits', BYPASS], ['auto', BYPASS], ['dontAsk', BYPASS]]],
+  ["the mode plan and the default mode's label", {}, 'symbols', '⛊ ', [['plan', BYPASS], ['default', BYPASS]]],
+] as const
+/** The forms a mode's hint may be drawn in behind the shield `mark`, the longest first, and the cells of its label. */
+const drawnBehind = (mode: keyof typeof LABELS, hint: string, mark: string): { label: number; forms: readonly [string, ...string[]] } =>
+  hint === HINT ? { label: 0, forms: [HINT, ''] } : { label: LABELS[mode], forms: [`${mark}${BYPASS}`, `${mark}(shift+tab)`, mark.trimEnd()] }
 
-      const wide = await drawnLine($, STATUS(300))
+for (const [name, , set, mark, modes] of SETUPS) {
+  for (const [windows, cached, cache, figures] of FIGURES) {
+    test(`with ${name}, ${windows} plan window${windows === 1 ? '' : 's'} and ${cached}, no piece that has room is missing at any width, and the hint is no shorter than it must be`, () => {
+      // The word labels are drawn after a hot reload, when no effort is known yet (the test below).
+      const isWords = set === 'words'
+      const data = gathered(figures, isWords ? null : 'high')
+      const ink = name === 'no colour' ? NO_INK : BAR_INK
+
+      const wide = laidOut(data, set, ink, 304).bar
       expect(/^Repo → \S/.test(wide)).toBe(isWords) // Linux's marks have two cells after them
       const wideParts = wide.split(' │ ')
       const [, model = '', effort] = /^(.+?)(?: (\S+ +high))?$/.exec(wideParts[2] ?? '') ?? []
@@ -440,18 +510,16 @@ for (const [name, options, mark, modes] of [
 
       // A cache makes the bar wider: from 175 the pieces start to drop on it too.
       for (let columns = cache === undefined ? 150 : 175; columns > 44; columns--) {
-        const bar = await drawnLine($, STATUS(columns - MARGIN))
+        const { bar, rowOf } = laidOut(data, set, ink, columns)
 
-        if (!isWords) {
-          await time.advance(100)
-        }
+        for (const [mode, hint] of modes) {
+          if (mode === 'dontAsk') {
+            continue
+          }
 
-        for (const [now, hint] of modes) {
-          mode = now
-          const at = [now, columns]
-          const row = (await drawnLine($, HINT_ROW(hint, columns))).replace(/^engine /, '') // the engine's own line, where no piece fits
-          const label = hint === HINT ? 0 : LABELS[now]
-          const forms = hint === HINT ? [HINT, ''] : [`${mark}${BYPASS}`, `${mark}(shift+tab)`, mark.trimEnd()]
+          const at = [mode, columns]
+          const { label, forms } = drawnBehind(mode, hint, mark)
+          const row = rowOf(label, forms)
           const room = columns - MARGIN - label
           const onRow = (text: string) => engineCells(bar.slice(0, bar.indexOf(text))) - label
 
@@ -554,20 +622,45 @@ for (const [name, options, mark, modes] of [
   }
 }
 
-/**
- * The owner's session in his 400k auto-compact window, with `windows` plan windows and the prompt cache `cache` returns.
- * The windows reset half a minute later than `twoWindows` has it, so their times read the same for as long as a test runs.
- */
-const cachedOwners = (on: On, windows: number, cache: () => object | undefined, nerd = '0') =>
-  owners(on, {
-    usage: () => {
-      const figures = twoWindows()
-      const later = figures.rateLimits.map(limit => ({ ...limit, resetsAt: new Date(Date.parse(limit.resetsAt) + 45_000).toISOString() }))
-      return { ...figures, rateLimits: later.slice(-windows), promptCache: cache() }
-    },
-    breakdown: () => breakdown(400_000, 367_000),
-    env: { BETTER_TUI_NERD_FONT: nerd },
+// What the sweep above works out is what a session draws: at five widths, wide to narrow, the bar, the hint line and the
+// grey tail of every icon set and mode, with the figures the sweep has. A drawing puts nothing in a row by its width but
+// `layout`, `placeRow` and `fitPieces`; at 150 columns with no cache no piece moves, and the engine's own line stays.
+for (const [name, options, set, mark, modes] of SETUPS) {
+  test(`with ${name} a session draws the rows the sweep works out`, async ($, on) => {
+    const isWords = set === 'words'
+    let mode: keyof typeof LABELS = modes[0][0]
+    let figures: (typeof FIGURES)[number][3] = FIGURES[0]?.[3] as (typeof FIGURES)[number][3]
+    const time = owners(on, { ...options, usage: () => figures, mode: () => mode })
+    // The word labels are drawn after a hot reload, with no session.start, until any time passes (the test below).
+    await (isWords ? measure($) : opened($, time, 'Opus 5.6 with high effort'))
+
+    for (const [windows, cached, , next] of FIGURES) {
+      figures = next
+      await measure($)
+      const data = gathered(figures, isWords ? null : 'high')
+
+      for (const columns of [150, 120, 98, 78, 57]) {
+        const { bar, rowOf, tailOf } = laidOut(data, set, name === 'no colour' ? NO_INK : BAR_INK, columns)
+        const at = [windows, cached, columns]
+        expect([...at, await drawnLine($, STATUS(columns - MARGIN))]).toEqual([...at, bar])
+
+        if (!isWords) {
+          await time.advance(100)
+        }
+
+        for (const [now, hint] of modes) {
+          mode = now
+          const { label, forms } = drawnBehind(mode, hint, mark)
+          const row = (await drawnLine($, HINT_ROW(hint, columns))).replace(/^engine /, '')
+          expect([...at, mode, row]).toEqual([...at, mode, rowOf(label, forms)])
+        }
+
+        const tail = tailOf(LABELS[mode], '1 shell')
+        expect([...at, await drawnLine($, WORKING('1 shell', columns))]).toEqual([...at, `engine 1 shell${tail === '' ? '' : ` · ${tail}`}`])
+      }
+    }
   })
+}
 
 // The lead's answers of 2026-12-26 (Doofess/better-tui#30). While a plan meter is on the bar the moved cache meter stands
 // under the context meter, so the reset times stay under their names; a moved 7-day meter beside them stands where it does
@@ -582,7 +675,7 @@ for (const [windows, columns, onBar, underContext, row] of [
 ] as const) {
   test(`with ${windows} plan window${windows === 1 ? '' : 's'} at ${columns} columns, ${onBar.join(' and ') || 'no plan meter'} on the bar, the moved cache meter has its place`, async ($, on) => {
     let cache: object | undefined
-    const time = cachedOwners(on, windows, () => cache)
+    const time = owners(on, { usage: () => ({ ...twoWindows(), rateLimits: twoWindows().rateLimits.slice(-windows), promptCache: cache }) })
     await opened($, time, 'Opus 5.6 with high effort')
     const plain = await stacked($, time, columns)
 
@@ -600,45 +693,42 @@ for (const [windows, columns, onBar, underContext, row] of [
 
 // The contract of 2026-12-26 (Doofess/better-tui#30): the cache meter takes the room of no piece that outranks it, so of
 // what the two rows draw without a cache only the cost, which drops first, may go; and only where the cache meter is drawn.
-for (const [name, nerd] of [['the Symbol icons', '0'], ['the Nerd Font icons', '1']] as const) {
+// The same in the engine's grey tail while a turn runs (the lead's message of 2026-12-26): one plan window's 7-day reset
+// time stays at 62 to 66 columns, where the cache's percentage once took its room.
+for (const [name, set, icon] of [['the Symbol icons', 'symbols', '↻'], ['the Nerd Font icons', 'nerd', '\u{F01E}']] as const) {
   for (const windows of [1, 2]) {
-    test(`with ${name} and ${windows} plan window${windows === 1 ? '' : 's'} a prompt cache leaves no piece out at any width but the cost`, async ($, on) => {
-      let cache: object | undefined
-      const time = cachedOwners(on, windows, () => cache, nerd)
-      await opened($, time, 'Opus 5.6 with high effort')
-      const pieces = ['better-t', 'main', 'Opus 5.6', 'high', '→ 125k/367k', '7D', '→ 5d3h', ...(windows === 2 ? ['5H', '→ 2h10m'] : []), '$ 1.23', '1h33m']
-      /** The two rows, one text, at every width. */
-      const rows = async () => {
-        const drawn = new Map<number, string>()
-
-        for (let columns = 175; columns > 44; columns--) {
-          drawn.set(columns, Object.values(await stacked($, time, columns)).join('\n'))
+    for (const [place, below] of [['the hint line', BYPASS], ['the grey tail', '1 shell']] as const) {
+      test(`with ${name} and ${windows} plan window${windows === 1 ? '' : 's'} a prompt cache leaves no piece out of the bar and ${place} at any width but the cost`, () => {
+        const pieces = ['better-t', 'main', 'Opus 5.6', 'high', '→ 125k/267k', '7D', '→ 5d3h', ...(windows === 2 ? ['5H', '→ 2h10m'] : []), '$ 1.23', '1h33m']
+        /** The two rows, one text, of each window from 175 columns down. */
+        const rows = (cache?: ReturnType<typeof promptCache>) => {
+          const figures = twoWindows()
+          const data = gathered({ ...figures, rateLimits: figures.rateLimits.slice(-windows), promptCache: cache })
+          return Array.from({ length: 131 }, (_, i) => {
+            const { bar, rowOf, tailOf } = laidOut(data, set, BAR_INK, 175 - i)
+            return `${bar}\n${below === BYPASS ? rowOf(27, bypassForms(set)) : tailOf(27, below)}`
+          })
         }
+        const without = rows()
+        expect(pieces.filter(piece => !without[0]?.includes(piece))).toEqual([])
 
-        return drawn
-      }
-      const without = await rows()
-      expect(pieces.filter(piece => !without.get(175)?.includes(piece))).toEqual([])
+        for (const cache of [WARM, EXPIRED]) {
+          const gone = new Set<string>()
 
-      for (const cached of [promptCache(37.5 * 60_000), promptCache(-1)]) {
-        cache = cached
-        await measure($)
-        const gone = new Set<string>()
+          for (const [i, now] of rows(cache).entries()) {
+            const [columns, before] = [175 - i, without[i] ?? '']
+            const missing = pieces.filter(piece => before.includes(piece) && !now.includes(piece))
+            expect([columns, missing]).toEqual([columns, now.includes(icon) ? missing.filter(piece => piece === '$ 1.23') : []])
 
-        for (const [columns, row] of await rows()) {
-          const before = without.get(columns) ?? ''
-          const missing = pieces.filter(piece => before.includes(piece) && !row.includes(piece))
-          const hasCache = row.includes(nerd === '1' ? '\u{F01E}' : '↻')
-          expect([columns, missing]).toEqual([columns, hasCache ? missing.filter(piece => piece === '$ 1.23') : []])
-
-          for (const piece of missing) {
-            gone.add(piece)
+            for (const piece of missing) {
+              gone.add(piece)
+            }
           }
-        }
 
-        expect([...gone]).toEqual(['$ 1.23'])
-      }
-    })
+          expect([...gone]).toEqual(['$ 1.23'])
+        }
+      })
+    }
   }
 }
 
@@ -1093,8 +1183,8 @@ for (const [name, options, tails] of [
   })
 }
 
-// By rank, as on the row the mod draws (the lead's answers of 2026-12-26, Doofess/better-tui#30): a narrower tail keeps
-// each meter's percentage before a time that ranks lower, in the bar's order, and draws no moved meter's time without the
+// By rank (the lead's answers of 2026-12-26, Doofess/better-tui#30): a narrower tail keeps each plan meter's percentage
+// before a reset time, and both before the cache meter, in the bar's order, and draws no moved meter's time without the
 // meter. A shorter piece of a lower rank stays where a longer one has no room (#60). The bar is drawn once, at a width
 // that moves every meter but the context meter, so its pieces stay the same.
 for (const [name, cache, tails] of [
@@ -1114,12 +1204,13 @@ for (const [name, cache, tails] of [
     '↻ 62% │ → 37m │ ◷ 5H 23% │ → 2h10m │ ▦ 7D 41% │ → 3d4h │ $ 1.23',
     '↻ 62% │ → 37m │ ◷ 5H 23% │ → 2h10m │ ▦ 7D 41% │ → 3d4h',
     '↻ 62% │ ◷ 5H 23% │ → 2h10m │ ▦ 7D 41% │ → 3d4h',
-    '↻ 62% │ → 37m │ ◷ 5H 23% │ → 2h10m │ ▦ 7D 41%',
+    '◷ 5H 23% │ → 2h10m │ ▦ 7D 41% │ → 3d4h',
     '↻ 62% │ ◷ 5H 23% │ → 2h10m │ ▦ 7D 41%',
-    '↻ 62% │ ◷ 5H 23% │ ▦ 7D 41% │ → 3d4h',
-    '↻ 62% │ → 37m │ ◷ 5H 23% │ ▦ 7D 41%',
+    '◷ 5H 23% │ → 2h10m │ ▦ 7D 41%',
+    '◷ 5H 23% │ ▦ 7D 41% │ → 3d4h',
     '↻ 62% │ ◷ 5H 23% │ ▦ 7D 41%',
     '◷ 5H 23% │ ▦ 7D 41%',
+    '◷ 5H 23% │ → 2h10m',
     '↻ 62% │ ◷ 5H 23%',
     '◷ 5H 23%',
     '↻ 62%',

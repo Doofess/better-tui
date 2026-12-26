@@ -1077,7 +1077,7 @@ export function placeRow(record: Overflow, forms: readonly [string, ...string[]]
  * already kept, and a moved meter's time only with its meter. The engine squeezes the tail's spaces, so a piece's are
  * squeezed before it is counted.
  */
-function fitPieces(pieces: Flat[], start: number, end: number): string {
+export function fitPieces(pieces: Flat[], start: number, end: number): string {
   const text = (kept: Flat[]) =>
     kept
       .map(piece => piece.spans.map(span => span.text).join('').replace(/ {2,}/g, ' '))
