@@ -202,9 +202,10 @@ const TRACKS = {
   mid: '#4e4314',
   high: '#48281d',
   max: '#55242b',
+  spent: '#383838', // dim's, for a meter with nothing left (Doofess/better-tui#30)
 } as const satisfies Record<string, string>
 
-/** A meter level: below 50%, from 50, from 70, from 90. */
+/** A meter level: below 50%, from 50, from 70, from 90, and the grey of an expired cache's. */
 export type Level = keyof typeof TRACKS
 
 /** A `#rrggbb` colour for each level's unfilled meter cells. */

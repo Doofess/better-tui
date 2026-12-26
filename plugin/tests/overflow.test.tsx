@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 import { hintPieces, PILL_COLOUR, palette, placeRow, REFERENCE } from '../hooks/register'
-import { breakdown, conversations, copy, engine, HINT_ROW, IN_VSCODE, measure, NOW, type On, opened, type Raise, STATUS, start, USER_SETTINGS, usage } from './engine'
+import { breakdown, conversations, copy, engine, HINT_ROW, IN_VSCODE, measure, NOW, type On, opened, promptCache, type Raise, STATUS, start, USER_SETTINGS, usage } from './engine'
 
 /** The palette on the dark reference background, which a session that finds no other draws on. */
 const INK = palette(REFERENCE)
@@ -150,6 +150,30 @@ for (const [name, options, columns, wide] of [
   })
 }
 
+// Doofess/better-tui#30: the cache meter has no window's name, so its moved time says whose it is by the meter's icon, right
+// under the icon on the bar. The widths leave the cache meter on the bar and its time not.
+for (const [name, options, columns, icon] of [
+  ['the Nerd Font icons', {}, 148, '\u{F01E} '],
+  ['the Symbol icons', { env: { BETTER_TUI_NERD_FONT: '0' } }, 148, '↻ '],
+  ["Linux's Symbol icons", { env: { BETTER_TUI_NERD_FONT: '0' }, platform: () => 'linux' }, 169, '↻  '],
+  ["the Symbol icons of VS Code's terminal on Windows", { env: IN_VSCODE }, 158, '↻  '],
+] as const) {
+  test(`with ${name} the cache meter's moved time stands after its icon, under the icon on the bar, in its colour`, async ($, on) => {
+    const time = engine(on, { ...options, usage: () => usage({ promptCache: promptCache(28 * 60_000) }) })
+    await opened($, time)
+
+    const bar = await drawnLine($, STATUS(columns))
+    expect(bar).toContain(` │ ${icon}████████ 47% │ `)
+    const ui = await $.ui.mount(HINT_ROW(HINT, columns + MARGIN))
+    const row = await line(ui as never)
+    expect(row).toContain(`  ${icon}→ 28m  `)
+    expect(hintColumn(row, icon, 0)).toBe(HINT_X + cellsBefore(bar, icon))
+    expect((await ui.find({ type: 'Text', text: new RegExp(`^${icon}$`) }))?.props.color).toBe(INK.meterMid)
+    expect((await ui.find({ type: 'Text', text: /^→ 28m$/ }))?.props.color).toBe(INK.text)
+    await ui.unmount()
+  })
+}
+
 // Doofess/better-tui#43: the session time leaves the bar last, where the context meter does not fit beside it. The Linux
 // set's 23-cell meter, two blank cells and the time's 8 are 33, a 37-column window's footer. Outside a repo, with no
 // plan window or cost reported, the model alone is on the hint line before it. The hint line lays out at the status
@@ -222,16 +246,19 @@ test('a moved meter lines up on the hint line under the last meter left on the b
   expect(hintBlock(row, '7D')).toBe(blockColumn(bar, '5H'))
 })
 
-/** The owner's session of Doofess/better-tui#55: its repo on `branch`, the 7-day window alone, no request made yet. */
+/** The figures of the owner's session of Doofess/better-tui#55: the 7-day window alone, no request made yet. */
+const oneWindow = (cost = 0) =>
+  usage({
+    startedAt: NOW - 8 * 60_000,
+    context: { tokens: 0, window: 1_000_000, percent: 0 },
+    rateLimits: [{ kind: 'seven_day', percentUsed: 20, resetsAt: new Date(NOW + (5 * 86400 + 3 * 3600) * 1000).toISOString() }],
+    cost: { usd: cost },
+  })
+
+/** That session, its repo on `branch`. */
 const owners = (on: On, options: Parameters<typeof engine>[1] = {}, branch = 'main', cost = 0) =>
   engine(on, {
-    usage: () =>
-      usage({
-        startedAt: NOW - 8 * 60_000,
-        context: { tokens: 0, window: 1_000_000, percent: 0 },
-        rateLimits: [{ kind: 'seven_day', percentUsed: 20, resetsAt: new Date(NOW + (5 * 86400 + 3 * 3600) * 1000).toISOString() }],
-        cost: { usd: cost },
-      }),
+    usage: () => oneWindow(cost),
     label: () => 'Opus 5.6',
     vcs: () => copy('https://github.com/Doofess/better-tui.git', branch),
     mode: () => 'bypassPermissions',
@@ -367,11 +394,18 @@ for (const [hint, shown, label] of [
 // side by side under the bar's last one or a separator after that reset time, the others two blank cells after them or a
 // separator before one of them. Or they stand side by side at the row's end, the reset times first. A piece that has room
 // in either, beside the shortest hint and the pieces that outrank it, is drawn; its place comes before the row's end, and
-// then the longest hint. A moved meter and its reset time are one piece.
-type Piece = { text: string; kind: 'reset' | 'meter' | 'other'; col: number }
+// then the longest hint. A moved plan meter and its reset time are one piece.
+//
+// The same with a prompt cache, warm and expired (Doofess/better-tui#30, the contract and the lead's answers of
+// 2026-12-26). A moved cache meter's place is under the context meter while a plan meter is on the bar, and a separator
+// after the moved plan meters where none is. Its time is a piece of its own, which stands after its meter, or after its
+// icon under the meter's.
+type Piece = { text: string; kind: 'reset' | 'meter' | 'cache' | 'time' | 'other'; col: number }
 const LINUX_MARKS = { env: { BETTER_TUI_NERD_FONT: '0' }, platform: () => 'linux' }
 const LABELS = { default: 19, acceptEdits: 21, auto: 18, bypassPermissions: 27, dontAsk: 18, plan: 17 }
 const COMMON = [['bypassPermissions', BYPASS], ['default', HINT]] as const
+/** The prompt caches the widths are swept with; the warm one's time stays at 37 minutes for the sweep's few seconds. */
+const CACHES = [['no cache', undefined], ['a warm cache', promptCache(37.5 * 60_000)], ['an expired cache', promptCache(-1)]] as const
 for (const [name, options, mark, modes] of [
   ['the Symbol icons', {}, '⛊ ', COMMON],
   ['the Nerd Font icons', { env: { BETTER_TUI_NERD_FONT: '1' } }, `${SHIELD} `, COMMON],
@@ -382,10 +416,10 @@ for (const [name, options, mark, modes] of [
   ['the modes acceptEdits, auto and dontAsk', {}, '⛊ ', [['acceptEdits', BYPASS], ['auto', BYPASS], ['dontAsk', BYPASS]]],
   ["the mode plan and the default mode's label", {}, '⛊ ', [['plan', BYPASS], ['default', BYPASS]]],
 ] as const) {
-  for (const windows of [1, 2]) {
-    test(`with ${name} and ${windows} plan window${windows === 1 ? '' : 's'}, no piece that has room is missing at any width, and the hint is no shorter than it must be`, async ($, on) => {
+  for (const [windows, cached, cache] of [1, 2].flatMap(windows => CACHES.map(([cached, cache]) => [windows, cached, cache] as const))) {
+    test(`with ${name}, ${windows} plan window${windows === 1 ? '' : 's'} and ${cached}, no piece that has room is missing at any width, and the hint is no shorter than it must be`, async ($, on) => {
       let mode: string = modes[0][0]
-      const time = owners(on, { ...options, ...(windows === 2 ? { usage: twoWindows } : {}), mode: () => mode })
+      const time = owners(on, { ...options, usage: () => ({ ...(windows === 2 ? twoWindows() : oneWindow()), promptCache: cache }), mode: () => mode })
       // The word labels are drawn after a hot reload, with no session.start, until any time passes (the test below).
       const isWords = name === 'the word labels'
       await (isWords ? measure($) : opened($, time, 'Opus 5.6 with high effort'))
@@ -397,10 +431,15 @@ for (const [name, options, mark, modes] of [
       const [cost = ''] = /\$ [\d.]+/.exec(wide) ?? []
       const meters = ['5H', '7D'].flatMap(window => wideParts.filter(part => part.includes(`${window} █`)).map(text => ({ window, text })))
       expect([model.endsWith('Opus 5.6'), effort === undefined, meters.length]).toEqual([true, isWords, windows])
+      // The cache meter, the piece after the context meter: its icon and the cells after it, itself, and its time.
+      const [, cacheIcon = '', cacheText = '', cacheTime] = /^(\S +)(█{8} \d+%)(?: {2}(→ 37m))?$/.exec(cache === undefined ? '' : (wideParts[4] ?? '')) ?? []
+      const cacheMeter = `${cacheIcon}${cacheText}`
+      expect([cacheMeter !== '', cacheTime !== undefined]).toEqual([cache !== undefined, cache?.isWarm === true])
       const seen = new Set<string>()
       const kinds = new Set<string>()
 
-      for (let columns = 150; columns > 44; columns--) {
+      // A cache makes the bar wider: from 175 the pieces start to drop on it too.
+      for (let columns = cache === undefined ? 150 : 175; columns > 44; columns--) {
         const bar = await drawnLine($, STATUS(columns - MARGIN))
 
         if (!isWords) {
@@ -419,25 +458,41 @@ for (const [name, options, mark, modes] of [
           // The moved pieces, the one that drops last first, `col` the place of a reset time and of the first moved meter.
           const isOn = (text: string) => bar.includes(text)
           const lastMeter = engineCells(bar.slice(0, bar.lastIndexOf(' █') + 1)) - label
+          const contextMeter = engineCells(bar.slice(0, bar.indexOf(' █') + 1)) - label
+          const isPlanOnBar = meters.some(({ window }) => isOn(`${window} █`))
+          const isCacheMoved = cache !== undefined && !isOn(cacheMeter)
           const moved: Piece[] = [
             ...(isOn('Opus') ? [] : [model]).map(text => ({ text, kind: 'other' as const, col: 0 })),
             ...(isOn('high') || effort === undefined ? [] : [effort]).map(text => ({ text, kind: 'other' as const, col: 0 })),
             ...meters.filter(({ window }) => !isOn(`${window} █`)).map(({ text }) => ({ text, kind: 'meter' as const, col: lastMeter - engineCells(text.split('█')[0] ?? '') })),
+            ...(isCacheMoved ? [{ text: cacheMeter, kind: 'cache' as const, col: contextMeter - engineCells(cacheIcon) }] : []),
             ...meters.flatMap(({ window, text }) => {
               const reset = /→ \w+$/.exec(text)?.[0] ?? ''
               return isOn(`${window} █`) && !isOn(reset) ? [{ text: `${window} ${reset}`, kind: 'reset' as const, col: onRow(`${window} █`) }] : []
             }),
+            ...(cacheTime === undefined || isOn(`${cacheMeter}  ${cacheTime}`)
+              ? []
+              : isCacheMoved
+                ? [{ text: `${cacheMeter}  ${cacheTime}`, kind: 'time' as const, col: 0 }]
+                : [{ text: `${cacheIcon}${cacheTime}`, kind: 'reset' as const, col: onRow(cacheMeter) }]),
             ...(isOn('$') ? [] : [{ text: cost, kind: 'other' as const, col: 0 }]),
           ]
-          const total = (pieces: Piece[]) => engineCells(pieces.map(piece => piece.text).join(' │ '))
+          /** The pieces side by side, a moved cache meter's time with its meter. */
+          const total = (pieces: Piece[]) =>
+            engineCells(pieces.filter(piece => piece.kind !== 'cache' || !pieces.some(other => other.kind === 'time')).map(piece => piece.text).join(' │ '))
           const from = (form: string) => (form === '' ? 0 : engineCells(form) + 2)
-          /** Each reset time and the meters with their places, the meters as one; undefined where a moved meter is left out. */
+          const isCache = (piece: Piece) => piece.kind === 'cache' || piece.kind === 'time'
+          /** Each time and the meters with their places, left to right, the plan meters as one; undefined where a moved plan meter is left out. */
           const placesOf = (pieces: Piece[]) => {
             const resets = pieces.filter(piece => piece.kind === 'reset').map(piece => ({ from: piece.col, to: piece.col + total([piece]) }))
             const moving = pieces.filter(piece => piece.kind === 'meter')
             const start = Math.max(moving[0]?.col ?? 0, ...resets.map(reset => reset.to + 3))
+            const plans = moving.length === 0 ? [] : [{ from: start, to: start + total(moving) }]
+            const own = pieces.filter(isCache)
+            const after = isPlanOnBar || plans[0] === undefined ? (own[0]?.col ?? 0) : plans[0].to + 3
             const isAll = moving.length === moved.filter(piece => piece.kind === 'meter').length
-            return isAll ? [...resets, ...(moving.length === 0 ? [] : [{ from: start, to: start + total(moving) }])] : undefined
+            const places = [...resets, ...plans, ...(own.length === 0 ? [] : [{ from: after, to: after + total(own) }])]
+            return isAll ? places.sort((a, b) => a.from - b.from) : undefined
           }
           const inPlace = (pieces: Piece[], form: string) => {
             const places = placesOf(pieces) ?? []
@@ -445,7 +500,7 @@ for (const [name, options, mark, modes] of [
             const free = [from(form), ...places.map(place => place.to + 2)] // where the others may start, after each
             return (
               places.length > 0 &&
-              places.every((place, i) => place.from >= (i === 0 ? from(form) : (places[i - 1]?.to ?? 0))) &&
+              places.every((place, i) => place.from >= (i === 0 ? from(form) : (places[i - 1]?.to ?? 0) + 3)) &&
               (places.at(-1)?.to ?? 0) <= room &&
               (others === 0 || free.some((start, i) => start + others <= (places[i] === undefined ? room : places[i].from - 3)))
             )
@@ -454,7 +509,8 @@ for (const [name, options, mark, modes] of [
           const shortest = forms.at(-1) as string
           const drawn = moved.reduce<Piece[]>((kept, piece) => {
             const more = [...kept, piece]
-            return inPlace(more, shortest) || atEnd(more, shortest) ? more : kept
+            const hasMeter = piece.kind !== 'time' || kept.some(isCache)
+            return hasMeter && (inPlace(more, shortest) || atEnd(more, shortest)) ? more : kept
           }, [])
 
           expect([...at, moved.filter(piece => row.includes(piece.text))]).toEqual([...at, drawn])
@@ -467,16 +523,20 @@ for (const [name, options, mark, modes] of [
           seen.add(shown as string)
 
           const colOf = (piece: Piece | undefined) => engineCells(row.slice(0, row.indexOf(piece?.text ?? '')))
-          const resets = drawn.filter(piece => piece.kind === 'reset')
+          // In the bar's order, which the cache's time under its icon opens.
+          const resets = drawn.filter(piece => piece.kind === 'reset').sort((a, b) => a.col - b.col)
           const moving = drawn.filter(piece => piece.kind === 'meter')
+          // The cache meter with its time where that is drawn too, before the plan meters while one is on the bar.
+          const own = drawn.filter(isCache).slice(-1)
 
           if (placed !== undefined) {
-            const cols = [...resets, ...moving.slice(0, 1)].map(colOf)
+            const cols = [...resets, ...moving.slice(0, 1), ...own].map(colOf).sort((a, b) => a - b)
             expect([...at, cols]).toEqual([...at, placesOf(drawn)?.map(place => place.from)])
             kinds.add('in place')
           } else if (drawn.length > 0) {
             // Ahead of the moved meters, and all under the session time (Doofess/better-tui#52).
-            const run = [...resets, ...moving, ...drawn.filter(piece => piece.kind === 'other')].map(piece => piece.text).join(' │ ')
+            const meterRun = isPlanOnBar ? [...own, ...moving] : [...moving, ...own]
+            const run = [...resets, ...meterRun, ...drawn.filter(piece => piece.kind === 'other')].map(piece => piece.text).join(' │ ')
             expect([...at, row.slice(-run.length)]).toEqual([...at, run])
             expect([...at, endColumn(row, label)]).toEqual([...at, endColumn(bar)])
             kinds.add(resets.length > 0 ? 'a reset time at the end' : 'at the end')
@@ -485,9 +545,99 @@ for (const [name, options, mark, modes] of [
       }
 
       // Every form of the hint and each kind of row is drawn in some window, so the loop has not passed by meeting none.
-      const forms = modes.flatMap(([, hint]) => (hint === HINT ? [HINT, ''] : [`${mark}${BYPASS}`, `${mark}(shift+tab)`, mark.trimEnd()]))
+      // With a cache the row can be so full that the middle form never is the longest with room.
+      const middle = cache === undefined ? [`${mark}(shift+tab)`] : []
+      const forms = modes.flatMap(([, hint]) => (hint === HINT ? [HINT, ''] : [`${mark}${BYPASS}`, ...middle, mark.trimEnd()]))
       expect(forms.filter(form => !seen.has(form))).toEqual([])
-      expect([...kinds].sort()).toEqual([...(windows === 2 ? ['a reset time at the end'] : []), 'at the end', 'in place'])
+      expect([...kinds].filter(kind => windows === 2 || cache === undefined || kind !== 'a reset time at the end').sort()).toEqual([...(windows === 2 ? ['a reset time at the end'] : []), 'at the end', 'in place'])
+    })
+  }
+}
+
+/**
+ * The owner's session in his 400k auto-compact window, with `windows` plan windows and the prompt cache `cache` returns.
+ * The windows reset half a minute later than `twoWindows` has it, so their times read the same for as long as a test runs.
+ */
+const cachedOwners = (on: On, windows: number, cache: () => object | undefined, nerd = '0') =>
+  owners(on, {
+    usage: () => {
+      const figures = twoWindows()
+      const later = figures.rateLimits.map(limit => ({ ...limit, resetsAt: new Date(Date.parse(limit.resetsAt) + 45_000).toISOString() }))
+      return { ...figures, rateLimits: later.slice(-windows), promptCache: cache() }
+    },
+    breakdown: () => breakdown(400_000, 367_000),
+    env: { BETTER_TUI_NERD_FONT: nerd },
+  })
+
+// The lead's answers of 2026-12-26 (Doofess/better-tui#30). While a plan meter is on the bar the moved cache meter stands
+// under the context meter, so the reset times stay under their names; a moved 7-day meter beside them stands where it does
+// with no cache. With no plan meter on the bar the moved ones come first, the 7-day meter under the context meter as in
+// 1.2.7 (#55).
+for (const [windows, columns, onBar, underContext, row] of [
+  [2, 120, ['5H', '7D'], '↻', '⛊ (shift+tab to cycle)   ↻ ████████ 62%  → 37m      5H → 2h10m      7D → 5d3h      $ 1.23'],
+  [2, 116, ['5H'], '↻', '⛊ (shift+tab to cycle)   ↻ ████████ 62%  → 37m    ▦ 7D ████████ → 5d3h         $ 1.23'],
+  [1, 98, [], '7D', '⛊ (shift+tab)         ▦ 7D ████████ → 5d3h │ ↻ ████████ 62%  → 37m'],
+  // Too long together for any place under the bar's meters: at the row's end, the cache's time first to give way.
+  [2, 98, [], null, '⛊     ◷ 5H ████████ → 2h10m │ ▦ 7D ████████ → 5d3h │ ↻ ████████ 62%'],
+] as const) {
+  test(`with ${windows} plan window${windows === 1 ? '' : 's'} at ${columns} columns, ${onBar.join(' and ') || 'no plan meter'} on the bar, the moved cache meter has its place`, async ($, on) => {
+    let cache: object | undefined
+    const time = cachedOwners(on, windows, () => cache)
+    await opened($, time, 'Opus 5.6 with high effort')
+    const plain = await stacked($, time, columns)
+
+    cache = promptCache(37.25 * 60_000)
+    await measure($)
+    const { bar, row: drawn } = await stacked($, time, columns)
+    expect(['5H', '7D'].filter(window => bar.includes(window))).toEqual([...onBar])
+    expect(bar).not.toContain('↻')
+    expect(drawn).toBe(row)
+    expect(underContext === null ? null : hintBlock(drawn, underContext) + 27).toBe(underContext === null ? null : blockColumn(bar, '≡'))
+    // Where the 5-hour meter is on the bar with and without the cache, the 7-day meter stands in one place.
+    expect(columns !== 116 || cellsBefore(plain.row, '7D') === cellsBefore(drawn, '7D')).toBe(true)
+  })
+}
+
+// The contract of 2026-12-26 (Doofess/better-tui#30): the cache meter takes the room of no piece that outranks it, so of
+// what the two rows draw without a cache only the cost, which drops first, may go; and only where the cache meter is drawn.
+for (const [name, nerd] of [['the Symbol icons', '0'], ['the Nerd Font icons', '1']] as const) {
+  for (const windows of [1, 2]) {
+    test(`with ${name} and ${windows} plan window${windows === 1 ? '' : 's'} a prompt cache leaves no piece out at any width but the cost`, async ($, on) => {
+      let cache: object | undefined
+      const time = cachedOwners(on, windows, () => cache, nerd)
+      await opened($, time, 'Opus 5.6 with high effort')
+      const pieces = ['better-t', 'main', 'Opus 5.6', 'high', '→ 125k/367k', '7D', '→ 5d3h', ...(windows === 2 ? ['5H', '→ 2h10m'] : []), '$ 1.23', '1h33m']
+      /** The two rows, one text, at every width. */
+      const rows = async () => {
+        const drawn = new Map<number, string>()
+
+        for (let columns = 175; columns > 44; columns--) {
+          drawn.set(columns, Object.values(await stacked($, time, columns)).join('\n'))
+        }
+
+        return drawn
+      }
+      const without = await rows()
+      expect(pieces.filter(piece => !without.get(175)?.includes(piece))).toEqual([])
+
+      for (const cached of [promptCache(37.5 * 60_000), promptCache(-1)]) {
+        cache = cached
+        await measure($)
+        const gone = new Set<string>()
+
+        for (const [columns, row] of await rows()) {
+          const before = without.get(columns) ?? ''
+          const missing = pieces.filter(piece => before.includes(piece) && !row.includes(piece))
+          const hasCache = row.includes(nerd === '1' ? '\u{F01E}' : '↻')
+          expect([columns, missing]).toEqual([columns, hasCache ? missing.filter(piece => piece === '$ 1.23') : []])
+
+          for (const piece of missing) {
+            gone.add(piece)
+          }
+        }
+
+        expect([...gone]).toEqual(['$ 1.23'])
+      }
     })
   }
 }
@@ -940,6 +1090,59 @@ for (const [name, options, tails] of [
     for (const [columns, tail] of tails) {
       expect([columns, await drawnLine($, WORKING('1 shell', columns))]).toEqual([columns, `engine 1 shell · ${tail}`])
     }
+  })
+}
+
+// By rank, as on the row the mod draws (the lead's answers of 2026-12-26, Doofess/better-tui#30): a narrower tail keeps
+// each meter's percentage before a time that ranks lower, in the bar's order, and draws no moved meter's time without the
+// meter. A shorter piece of a lower rank stays where a longer one has no room (#60). The bar is drawn once, at a width
+// that moves every meter but the context meter, so its pieces stay the same.
+for (const [name, cache, tails] of [
+  ['with no cache', undefined, [
+    '◷ 5H 23% │ → 2h10m │ ▦ 7D 41% │ → 3d4h │ $ 1.23',
+    '◷ 5H 23% │ → 2h10m │ ▦ 7D 41% │ → 3d4h',
+    '◷ 5H 23% │ → 2h10m │ ▦ 7D 41%',
+    '◷ 5H 23% │ ▦ 7D 41% │ → 3d4h',
+    '◷ 5H 23% │ ▦ 7D 41%',
+    '◷ 5H 23% │ → 2h10m',
+    '◷ 5H 23% │ $ 1.23',
+    '◷ 5H 23%',
+    '$ 1.23',
+    '',
+  ]],
+  ['with a cache', promptCache(37.25 * 60_000), [
+    '↻ 62% │ → 37m │ ◷ 5H 23% │ → 2h10m │ ▦ 7D 41% │ → 3d4h │ $ 1.23',
+    '↻ 62% │ → 37m │ ◷ 5H 23% │ → 2h10m │ ▦ 7D 41% │ → 3d4h',
+    '↻ 62% │ ◷ 5H 23% │ → 2h10m │ ▦ 7D 41% │ → 3d4h',
+    '↻ 62% │ → 37m │ ◷ 5H 23% │ → 2h10m │ ▦ 7D 41%',
+    '↻ 62% │ ◷ 5H 23% │ → 2h10m │ ▦ 7D 41%',
+    '↻ 62% │ ◷ 5H 23% │ ▦ 7D 41% │ → 3d4h',
+    '↻ 62% │ → 37m │ ◷ 5H 23% │ ▦ 7D 41%',
+    '↻ 62% │ ◷ 5H 23% │ ▦ 7D 41%',
+    '◷ 5H 23% │ ▦ 7D 41%',
+    '↻ 62% │ ◷ 5H 23%',
+    '◷ 5H 23%',
+    '↻ 62%',
+    '',
+  ]],
+] as const) {
+  test(`${name} a narrower tail keeps its pieces by rank`, async ($, on) => {
+    const time = engine(on, { env: { BETTER_TUI_NERD_FONT: '0' }, usage: () => usage({ promptCache: cache }) })
+    await opened($, time)
+    const bar = await drawnLine($, STATUS(82))
+    expect(bar).not.toMatch(/5H|7D|↻|\$/)
+    await time.advance(100)
+    const drawn: string[] = []
+
+    for (let columns = 130; columns > 30; columns--) {
+      const tail = (await drawnLine($, WORKING('1 shell', columns))).replace(/^engine 1 shell(?: · )?/, '')
+
+      if (tail !== drawn.at(-1)) {
+        drawn.push(tail)
+      }
+    }
+
+    expect(drawn).toEqual([...tails])
   })
 }
 

@@ -71,6 +71,15 @@ export const usage = (over: Record<string, unknown> = {}) => ({
 })
 
 /**
+ * The main conversation's prompt cache as the usage holds it (`promptCache`, d.ts 2.1.358 SessionPromptCache at 18052:
+ * `isWarm`, `expiresAt` on `$.clock.now()`'s clock and absent when nothing is cached, `ttl`), `left` ms before it expires.
+ * Observed on 2.1.357 (agent-wiki shared/notes/claude-code/2026-12-24-prompt-cache-lifetime-for-a-mod.md): once it has
+ * expired `isWarm` is false and `expiresAt` stays where it was, with no event to say so; before a conversation's first
+ * response, as after `/clear` and a resume, the usage has no `promptCache`.
+ */
+export const promptCache = (left: number, ttl: '5m' | '1h' = '1h') => ({ isWarm: left > 0, expiresAt: NOW + left, ttl })
+
+/**
  * What a summary breakdown adds to the usage's `context` (d.ts 2.1.358 SessionContextBreakdown at 17193, its rows and
  * lists left empty): the auto-compact window as `rawMaxTokens` and `threshold`, where Claude Code compacts, as
  * `autoCompactThreshold`. With no threshold auto-compact is off, and the window is the model's whole one, its source

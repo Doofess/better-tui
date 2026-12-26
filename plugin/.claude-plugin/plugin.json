@@ -1,6 +1,6 @@
 {
   "name": "better-tui",
-  "version": "1.2.8",
+  "version": "1.2.9",
   "description": "A Claude Code plugin that displays more information in the session and gives the whole terminal window better, more intuitive visuals.",
   "author": { "name": "Doofess" },
   "license": "MIT",
