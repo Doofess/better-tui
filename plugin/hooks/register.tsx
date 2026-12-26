@@ -11,6 +11,7 @@ import {
   HEADROOM,
   modelRole,
   type BarInk,
+  type Flat,
   layout,
   type Layout,
   MARGIN,
@@ -68,7 +69,7 @@ const NO_INK = Object.fromEntries(Object.keys(inkFor(REFERENCE).ink).map(role =>
 type Ink = Palette | typeof NO_INK
 
 /** The status bar's colours under NO_COLOR: none. */
-const NO_BAR_INK: BarInk = { ...NO_INK, tracks: { low: undefined, mid: undefined, high: undefined, max: undefined } }
+const NO_BAR_INK: BarInk = { ...NO_INK, tracks: { low: undefined, mid: undefined, high: undefined, max: undefined, spent: undefined } }
 
 /**
  * The palette key a mark (an icon, a card border) of a role's colour is drawn in: its hue's mark, which on a light
@@ -938,15 +939,16 @@ const joined = (pieces: Span[][]): Span[] => pieces.flatMap((piece, i) => (i ===
 
 /**
  * One arrangement of pieces on the hint line, as offsets inside the hook's tree, or null where they do not all have room
- * from `start` to `end`. Each of `fixed`, left to right, stands in its own place. The `group`, joined by the separator,
- * ends at `end`, or, where a fixed piece blocks it there, in the rightmost gap that fits, a separator before a piece. One
- * that `hasMeter` takes no gap, which would leave the meters' order.
+ * from `start` to `end`. Each of `fixed`, left to right, stands in its own place, a separator's cells at least after the
+ * one before. The `group`, joined by the separator, ends at `end`, or, where a fixed piece blocks it there, in the
+ * rightmost gap that fits, a separator before a piece. One that `hasPlan`, a moved plan meter, takes no gap, which would
+ * leave the meters' order; the cache meter's place is before theirs.
  */
-function arranged(fixed: Placed[], group: Ranked[], hasMeter: boolean, start: number, end: number): Placed[] | null {
+function arranged(fixed: Placed[], group: Ranked[], hasPlan: boolean, start: number, end: number): Placed[] | null {
   const endOf = (piece: Placed) => piece.col + widthOf(piece.spans)
   const ends = [start, ...fixed.map(endOf)]
 
-  if (fixed.some((piece, i) => piece.col < (ends[i] ?? start) || endOf(piece) > end)) {
+  if (fixed.some((piece, i) => piece.col < (ends[i] ?? start) + (i === 0 ? 0 : SEPARATOR.length) || endOf(piece) > end)) {
     return null
   }
 
@@ -954,11 +956,11 @@ function arranged(fixed: Placed[], group: Ranked[], hasMeter: boolean, start: nu
 
   if (group.length > 0) {
     const spans = joined(group.map(piece => piece.spans))
-    // Two blank cells between a piece before and the group, as after the hint; before one with a moved meter a
+    // Two blank cells between a piece before and the group, as after the hint; before one with a moved plan meter a
     // separator's cells, as where the meter stands after a reset time (Doofess/better-tui#42).
-    const apart = hasMeter ? SEPARATOR.length : 2
+    const apart = hasPlan ? SEPARATOR.length : 2
     const cols = [...fixed.map(piece => piece.col - SEPARATOR.length), end].map(limit => limit - widthOf(spans))
-    const col = cols.findLast((at, i) => at >= (i === 0 ? start : (ends[i] ?? end) + apart) && (!hasMeter || i === fixed.length))
+    const col = cols.findLast((at, i) => at >= (i === 0 ? start : (ends[i] ?? end) + apart) && (!hasPlan || i === fixed.length))
 
     if (col === undefined) {
       return null
@@ -991,13 +993,14 @@ function arranged(fixed: Placed[], group: Ranked[], hasMeter: boolean, start: nu
  *
  * No piece drops while an arrangement has room for it (the owner, Doofess/better-tui#60). By rank, the lowest first, which
  * is the order the bar keeps them in but for the session time, last here (`TIME_RANK` in bar.ts), each is drawn that has
- * room beside those already in; at one rank the record's order holds, the branch before the model before the effort. Of
- * the arrangements that draw them all, the first in this order:
+ * room beside those already in; at one rank the record's order holds, the branch before the model before the effort. A
+ * moved plan meter and its reset time are one piece; the cache meter's time is one of its own, never drawn without the
+ * meter. Of the arrangements that draw them all, the first in this order:
  *
- * 1. The most reset times under their meters, name under name (the owner's Q103, #42). One with no place there, as a
+ * 1. The most times under their meters, name under name (the owner's Q103, #42). One with no place there, as a
  *    moved meter or another piece needs the room or the hint reaches it, opens the group at the row's end (`rowEnd`).
- * 2. The moved meters where the record lines them up (#55), together, as each one's column is worked out from the one
- *    before; else in that group, after the reset times.
+ * 2. The moved meters where the record lines them up (#55, and the cache meter's place, Doofess/better-tui#30), together,
+ *    as each one's column depends on the one before; else in that group, after the reset times.
  * 3. The longest form of the hint.
  */
 export function placeRow(record: Overflow, forms: readonly [string, ...string[]], columns: number): { shown: string; pieces: Placed[] | null } {
@@ -1007,24 +1010,41 @@ export function placeRow(record: Overflow, forms: readonly [string, ...string[]]
   const under = (record.under ?? []).map(inTree)
   const bars = (record.bars ?? []).map(inTree)
   const right = record.right ?? []
-  // Every choice of reset times to take from under their meters, the fewest first.
-  const taken = under.reduceRight<Ranked[][]>((sets, reset) => [...sets, ...sets.map(set => [reset, ...set])], [[]]).sort((a, b) => a.length - b.length)
+  const after = (piece: Placed) => piece.col + widthOf(piece.spans) + SEPARATOR.length
+  // Every choice of times to take from under their meters, the fewest first, and of as many the ones that drop sooner.
+  const ranks = (set: Ranked[]) => set.reduce((sum, piece) => sum + piece.rank, 0)
+  const taken = under
+    .reduceRight<Ranked[][]>((sets, reset) => [...sets, ...sets.map(set => [reset, ...set])], [[]])
+    .sort((a, b) => a.length - b.length || ranks(b) - ranks(a))
 
   const rowWith = (drawn: readonly Ranked[]) => {
     const has = (piece: Ranked) => drawn.includes(piece)
-    const [resets, meters, others] = [under.filter(has), bars.filter(has), right.filter(has)]
-    const canStack = meters.length > 0 && meters.length === bars.length
+    const [resets, others] = [under.filter(has), right.filter(has)]
+    const meters = bars.filter(has).map(bar => (bar.time !== undefined && has(bar.time) ? { ...bar, spans: [...bar.spans, ...bar.time.spans] } : bar))
+    // The plan meters stand in their places all or none; the cache meter left out does not keep them from it.
+    const canStack = meters.length > 0 && bars.every(bar => bar.isCache === true || has(bar))
 
     for (const loose of taken.filter(set => set.every(has))) {
       const standing = resets.filter(reset => !loose.includes(reset))
 
-      // With a reset time taken from under its meter the record's column for the moved meters, after it, means nothing.
+      // With a reset time taken from under its meter the moved meters have no place under it either.
       for (const isStacked of canStack && loose.length === 0 ? [true, false] : [false]) {
+        // Each in its place, or a separator after the meter before it; the plan meters a separator after the reset times
+        // too, which stand under the plan meter still on the bar.
+        const stack: Placed[] = []
+
+        for (const { spans, col, isCache } of meters) {
+          const before = [...stack.slice(-1), ...(isCache === true ? [] : standing)]
+          stack.push({ spans, col: Math.max(col, ...before.map(after)) })
+        }
+
+        const fixed = isStacked ? [...standing, ...stack].sort((a, b) => a.col - b.col) : standing
+
         for (const shown of forms) {
           const start = shown === '' ? 0 : cellsOf(shown) + 2
           const pieces = isStacked
-            ? arranged([...standing, ...meters], others, false, start, end)
-            : arranged(standing, [...loose, ...meters, ...others], meters.length > 0, start, end)
+            ? arranged(fixed, others, false, start, end)
+            : arranged(fixed, [...loose, ...meters, ...others], meters.some(meter => meter.isCache !== true), start, end)
 
           if (pieces !== null) {
             return { shown, pieces }
@@ -1038,8 +1058,9 @@ export function placeRow(record: Overflow, forms: readonly [string, ...string[]]
   let drawn: Ranked[] = []
   let best: { shown: string; pieces: Placed[] | null } = { shown: forms[0], pieces: null }
 
-  for (const piece of [...under, ...bars, ...right].sort((a, b) => a.rank - b.rank)) {
-    const row = rowWith([...drawn, piece])
+  for (const piece of [...under, ...bars, ...bars.flatMap(bar => bar.time ?? []), ...right].sort((a, b) => a.rank - b.rank)) {
+    const isAlone = bars.some(bar => bar.time === piece && !drawn.includes(bar)) // a time whose meter has no room
+    const row = isAlone ? null : rowWith([...drawn, piece])
 
     if (row !== null) {
       drawn = [...drawn, piece]
@@ -1050,21 +1071,28 @@ export function placeRow(record: Overflow, forms: readonly [string, ...string[]]
   return best
 }
 
-/** The leading pieces, joined by the separator, that fit between the screen columns `start` and `end`; '' where none does. */
-function fitPieces(pieces: string[], start: number, end: number): string {
-  let fits = ''
+/**
+ * The pieces that fit between the screen columns `start` and `end`, joined by the separator in the bar's order; '' where
+ * none does. By rank, the lowest first, as on the row the mod draws (`placeRow`), each is kept that has room beside those
+ * already kept, and a moved meter's time only with its meter. The engine squeezes the tail's spaces, so a piece's are
+ * squeezed before it is counted.
+ */
+export function fitPieces(pieces: Flat[], start: number, end: number): string {
+  const text = (kept: Flat[]) =>
+    kept
+      .map(piece => piece.spans.map(span => span.text).join('').replace(/ {2,}/g, ' '))
+      .join(SEPARATOR)
+  let kept: Flat[] = []
 
-  for (const piece of pieces) {
-    const next = fits === '' ? piece : `${fits}${SEPARATOR}${piece}`
+  for (const piece of [...pieces].sort((a, b) => a.rank - b.rank)) {
+    const more = pieces.filter(p => p === piece || kept.includes(p))
 
-    if (start + cellsOf(next) > end) {
-      break
+    if ((piece.meter === undefined || more.some(p => p === piece.meter)) && start + cellsOf(text(more)) <= end) {
+      kept = more
     }
-
-    fits = next
   }
 
-  return fits
+  return text(kept)
 }
 
 /**
@@ -1205,6 +1233,8 @@ async function inkOf($: EngineInterface, colouring: Colouring): Promise<Ink> {
 type Sources = {
   interactive?: boolean
   minute: Ticker
+  /** The wait for the prompt cache's expiry (`awaitExpiry`), and the time it ends at. */
+  expiry?: { at: number; timer: Timer }
   queue?: Promise<void>
   logo?: string
   swapping?: boolean
@@ -1426,6 +1456,35 @@ const limitIn = (breakdown: SessionContextBreakdown | undefined): number | undef
   breakdown?.autoCompactThreshold ?? (breakdown?.isAutoCompactEnabled === false ? breakdown.rawMaxTokens : undefined)
 
 /**
+ * Waits for the moment the gathered prompt cache expires, to gather the bar again then: the engine raises no event at it
+ * (2.1.357, observed: agent-wiki shared/notes/claude-code/2026-12-24-prompt-cache-lifetime-for-a-mod.md, section 3), and
+ * the minute's tick would leave the meter warm up to a minute after it. One wait at a time: a new expiry replaces it, and
+ * with no cache left to expire it is taken back. None in a session no one sees, as for the minute.
+ */
+function awaitExpiry($: EngineInterface, sources: Sources, { cache, now }: BarData): void {
+  const at = sources.interactive === true && cache !== undefined && cache.isWarm && cache.expiresAt > now ? cache.expiresAt : undefined
+
+  if (sources.expiry?.at === at) {
+    return
+  }
+
+  sources.expiry?.timer.cancel()
+  sources.expiry = undefined
+
+  if (at !== undefined) {
+    const timer = $.clock.after(at - now, () => {
+      // Forgotten first, so a gather that finds the cache still warm waits again.
+      sources.expiry = undefined
+      void regather($, sources)
+    })
+    sources.expiry = { at, timer }
+  }
+}
+
+/** How long a prompt cache lives after a request, in ms, by the engine's name for it (d.ts SessionPromptCache `ttl`). */
+const CACHE_LIFE = { '5m': 5 * 60_000, '1h': 60 * 60_000 } as const
+
+/**
  * Gathers the bar where the screen may be drawn at that moment, as a new conversation in the same process begins or
  * after the status line drew figures an earlier version left (`barLayout`): a write refused then is tried again
  * (`written`).
@@ -1437,7 +1496,8 @@ const regather = ($: EngineInterface, sources: Sources): Promise<void> => writte
  * the working copy, the context meter's limit, and the effort (`effort` given: a request or `/effort` said it, null for
  * none; not given, the last one, or before any said it the welcome logo's, `welcome` given when the logo said one, null
  * for none). A plan window keeps its last report. While the session is drawn it keeps one timer going, each minute:
- * the session time and the reset times move with the clock.
+ * the session time, the reset times and the prompt cache's share left move with the clock; and one wait, for the moment
+ * that cache expires (`awaitExpiry`).
  *
  * One gather at a time, in the order they are asked for: each reads the bar, waits on the engine, then writes the bar
  * from what it read, so one running beside another (usage moved as `/effort` ran) would undo the other's write.
@@ -1487,6 +1547,10 @@ async function gatherNow($: EngineInterface, sources: Sources, effort?: string |
     }
   }
 
+  // The usage's own alone, never the last figures': before a conversation's first response it holds none, and the last
+  // are the old conversation's (`carried`).
+  const cache = figures?.promptCache
+
   // Before a request or `/effort` says it, the effort is the welcome logo's, the one the engine will use (#472: the
   // settings files do not say it, as the user file's top-level effortLevel does not reach Fable or Sonnet), and only
   // for the model the logo said it for: after a `/model` the bar shows none until the logo names the new one's, or the
@@ -1507,6 +1571,7 @@ async function gatherNow($: EngineInterface, sources: Sources, effort?: string |
     window,
     limit,
     ...(limitByModel === undefined ? {} : { limitByModel }),
+    ...(cache?.expiresAt === undefined ? {} : { cache: { expiresAt: cache.expiresAt, ttl: CACHE_LIFE[cache.ttl], isWarm: cache.isWarm } }),
     plans,
     ...(figures?.cost === undefined ? {} : { cost: figures.cost.usd }),
     // Only a time: NaN would reach the state as null (JSON), and an infinite start is none.
@@ -1515,6 +1580,7 @@ async function gatherNow($: EngineInterface, sources: Sources, effort?: string |
   }
 
   sources.bar = data
+  awaitExpiry($, sources, data)
 
   // Against what the state holds, not `before`: an emptied state is written even where the figures are the last ones.
   if (JSON.stringify(data) !== JSON.stringify(shown)) {
@@ -2839,19 +2905,12 @@ export const register: Register = on => {
 
     const overflow: Overflow = record // for the closures below
     const withTail = () => {
-      // The engine squeezes the tail's spaces, so the pieces cannot line up under their bars: the flat list packs left,
-      // each piece squeezed before it is counted. The tail is one dim grey, so the list has each meter's percentage for
-      // its blocks.
-      const pieces = overflow.pieces.map(piece =>
-        piece
-          .map(span => span.text)
-          .join('')
-          .replace(/ {2,}/g, ' '),
-      )
+      // The engine squeezes the tail's spaces, so the pieces cannot line up under their bars: the flat list packs left.
+      // The tail is one dim grey, so the list has each meter's percentage for its blocks.
       // The engine draws a ` · ` of its own between the hint and the tail; with an empty hint the tail comes right after
       // the label's (2.1.358, on the screens recorded for the note `rowEnd` names).
       const start = HINT_X + label + (whole === '' ? 0 : cellsOf(whole) + ' · '.length)
-      const tail = fitPieces(pieces, start, tailEnd(columns))
+      const tail = fitPieces(overflow.pieces, start, tailEnd(columns))
       return next(tail === '' ? e : { ...e, props: { ...e.props, tail } })
     }
 

@@ -8,12 +8,13 @@ import {
   fmtTokens,
   layout,
   palette,
+  placeRow,
   REFERENCE,
   remoteRepo,
   shortRepo,
   tracks,
 } from '../hooks/register'
-import { breakdown, CWD, conversations, copy, engine, HINT_ROW, IN_VSCODE, measure, NOW, type On, opened, plain, type Raise, STATUS, start, themeHint, themeSetting, USER_SETTINGS, usage, welcome } from './engine'
+import { breakdown, CWD, conversations, copy, engine, HINT_ROW, IN_VSCODE, measure, NOW, type On, opened, plain, promptCache, type Raise, STATUS, start, themeHint, themeSetting, USER_SETTINGS, usage, welcome } from './engine'
 
 /** The palette on the dark reference background, which a session that finds no other draws on. */
 const INK = palette(REFERENCE)
@@ -318,9 +319,9 @@ const TOOLS = ['Bash', 'Edit', 'NotebookEdit', 'Write', 'Read', 'Grep', 'Skill',
 const COUNTED = /^[!-~\u03A6\u2000-\u2BFF]$/u
 
 /** Every icon each set of Symbol icons draws, and those of them that are two cells. */
-const BASE_SET = { icons: '⚷☍✻↯≡◷▦◴▲⌘⛊❯✎↓⌸⌕★?⊕⏚☼⬢', twoCells: [] }
-const LINUX_SET = { icons: '✻↯≡◷▦◴▲⌘♜❯✎↓⌸⌕★?⊕⇄☼◆', twoCells: [] }
-const VSCODE_SET = { icons: '⚷☍✻↯≡⧗☷✇▲❖⛊❯✎↓☰⌕★?Φ⏚☼☗', twoCells: ['☰', '☷'] }
+const BASE_SET = { icons: '⚷☍✻↯≡↻◷▦◴▲⌘⛊❯✎↓⌸⌕★?⊕⏚☼⬢', twoCells: [] }
+const LINUX_SET = { icons: '✻↯≡↻◷▦◴▲⌘♜❯✎↓⌸⌕★?⊕⇄☼◆', twoCells: [] }
+const VSCODE_SET = { icons: '⚷☍✻↯≡↻⧗☷✇▲❖⛊❯✎↓☰⌕★?Φ⏚☼☗', twoCells: ['☰', '☷'] }
 
 // The rule for every Symbol icon (Doofess/better-tui#28): one code point, one cell, no Emoji property. Its only
 // exception is the owner's (Q84, Doofess/better-tui#36): ☰ and ☷ in VS Code's terminal on Windows, two cells each. Read
@@ -338,7 +339,7 @@ for (const [name, platform, env, { icons, twoCells }] of [
   ["in VS Code's terminal on linux", 'linux', IN_VSCODE, LINUX_SET],
 ] as const) {
   test(`${name} every Symbol icon drawn is one code point of one cell${twoCells.length === 0 ? '' : ` (${twoCells.join(' and ')}: two)`} with no Emoji property`, async ($, on) => {
-    const time = engine(on, { env, platform: () => platform, mode: () => 'bypassPermissions' })
+    const time = engine(on, { env, platform: () => platform, mode: () => 'bypassPermissions', usage: () => usage({ promptCache: promptCache(37 * MINUTE) }) })
     on('command.list', () => ({ value: [{ name: 'compact', description: '', source: 'builtin' as const }] }))
     await opened($, time)
 
@@ -922,6 +923,108 @@ test('with NO_COLOR set, the bar draws no colour, and each meter says in percent
   const { line, spans } = await drawn($, 200)
   expect(plain(line)).toBe(COLOURLESS_ROW)
   expect(spans.filter(s => s.color !== undefined)).toEqual([])
+})
+
+/** A minute, in ms. */
+const MINUTE = 60_000
+
+// Doofess/better-tui#30 (the owner, 2026-12-23 to 2026-12-26): the time left before the prompt cache expires, a meter that
+// drains, right after the context meter, with its percentage where there is colour too.
+for (const [name, options, meter] of [
+  ['the Nerd Font icons', {}, '\u{F01E} ████████ 62%  → 37m'],
+  ['the Symbol icons', { env: { BETTER_TUI_NERD_FONT: '0' } }, '↻ ████████ 62%  → 37m'],
+  ["Linux's Symbol icons", { env: { BETTER_TUI_NERD_FONT: '0' }, platform: () => 'linux' }, '↻  ████████ 62%  → 37m'],
+  ["the Symbol icons of VS Code's terminal on Windows", { env: IN_VSCODE }, '↻  ████████ 62%  → 37m'],
+  ['no colour', { env: { BETTER_TUI_NERD_FONT: '0', NO_COLOR: '1' } }, '↻ ████████ 62%  → 37m'],
+] as const) {
+  test(`with ${name} the cache meter stands between the context meter and the 5-hour meter: its percentage, two blank cells, the time until it expires`, async ($, on) => {
+    engine(on, { ...options, usage: () => usage({ promptCache: promptCache(37 * MINUTE) }) })
+    await start($)
+
+    const { line } = await drawn($, 200)
+    const parts = line.split(' │ ')
+    const at = parts.findIndex(part => part.includes('112k/267k'))
+    expect(parts[at + 1]).toBe(meter)
+    expect(parts[at + 2]).toContain('5H █')
+  })
+}
+
+/** The cache meter's spans on the bar, from its icon to its percentage, as [text, colour]; empty where there is none. */
+const cacheMeter = async ($: Raise) => {
+  const { spans } = await drawn($, 200)
+  const from = spans.findIndex(s => s.text === '↻ ')
+  const to = spans.findIndex((s, i) => i > from && s.text.endsWith('%'))
+  return from < 0 ? [] : spans.slice(from, to + 1).map(s => [s.text, s.color])
+}
+
+// The colours by the share left as the bar says it: green from 50%, yellow under 50, orange under 30, red under 10. The
+// blocks are eighths of it, rounded, and one at least while the cache is warm, as is 1%. The last three have a share that
+// is no whole percent: 49.6, 93.6 and 0.01.
+test('the cache meter drains from green through yellow and orange to red, its blocks the eighths of the percentage beside them', async ($, on) => {
+  let left = 0
+  engine(on, { env: { BETTER_TUI_NERD_FONT: '0' }, usage: () => usage({ promptCache: promptCache(left) }) })
+  await start($)
+  const tracks = trackColours()
+  const percentOf = (percent: number) => (percent / 100) * 60 * MINUTE
+
+  for (const [at, percent, filled, fill, track] of [
+    [percentOf(100), 100, 8, INK.meterLow, tracks.low],
+    [percentOf(94), 94, 8, INK.meterLow, tracks.low],
+    [percentOf(93), 93, 7, INK.meterLow, tracks.low],
+    [percentOf(50), 50, 4, INK.meterLow, tracks.low],
+    [percentOf(49), 49, 4, INK.meterMid, tracks.mid],
+    [percentOf(30), 30, 2, INK.meterMid, tracks.mid],
+    [percentOf(29), 29, 2, INK.claude, tracks.high],
+    [percentOf(10), 10, 1, INK.claude, tracks.high],
+    [percentOf(9), 9, 1, INK.error, tracks.max],
+    [percentOf(1), 1, 1, INK.error, tracks.max],
+    [percentOf(49.6), 50, 4, INK.meterLow, tracks.low],
+    [percentOf(93.6), 94, 8, INK.meterLow, tracks.low],
+    [percentOf(0.01), 1, 1, INK.error, tracks.max],
+    // A request just made, its start a moment ahead of the reading: never more than full.
+    [percentOf(100) + 5000, 100, 8, INK.meterLow, tracks.low],
+  ] as const) {
+    left = at
+    await measure($)
+    expect([percent, await cacheMeter($)]).toEqual([
+      percent,
+      [['↻ ', fill], ['█'.repeat(filled), fill], ...(filled < 8 ? [['█'.repeat(8 - filled), track]] : []), [` ${percent}%`, fill]],
+    ])
+  }
+})
+
+test('a cache that lives five minutes drains over five', async ($, on) => {
+  engine(on, { env: { BETTER_TUI_NERD_FONT: '0' }, usage: () => usage({ promptCache: promptCache(4 * MINUTE, '5m') }) })
+  await start($)
+
+  expect((await drawn($, 200)).line).toContain(' │ ↻ ████████ 80%  → 4m │ ')
+})
+
+// Expired means empty: the blocks a dim grey's track, as a level's are its colour's, since blocks in the dim grey itself
+// would look like a full meter.
+test('an expired cache is an empty, dim meter at 0% with no time: past its time, or cold before it', async ($, on) => {
+  let cache: object = promptCache(-MINUTE)
+  engine(on, { env: { BETTER_TUI_NERD_FONT: '0' }, usage: () => usage({ promptCache: cache }) })
+  await start($)
+
+  for (const expired of [promptCache(-MINUTE), promptCache(0), { ...promptCache(-1), isWarm: true }, { ...promptCache(37 * MINUTE), isWarm: false }]) {
+    cache = expired
+    await measure($)
+    expect([expired, await cacheMeter($)]).toEqual([expired, [['↻ ', INK.dim], ['████████', '#383838'], [' 0%', INK.dim]]])
+    expect((await drawn($, 200)).line).toContain('112k/267k │ ↻ ████████ 0% │ ◷ 5H ')
+  }
+})
+
+test('with no prompt cache read, or nothing cached, the bar is as it was with no cache meter', async ($, on) => {
+  let cache: object | undefined
+  const time = engine(on, { usage: () => usage({ promptCache: cache }) })
+  await opened($, time)
+  expect(plain((await drawn($, 200)).line)).toBe(DEMO_ROW)
+
+  // Nothing cached: no `expiresAt` (d.ts SessionPromptCache).
+  cache = { isWarm: false, ttl: '1h' }
+  await measure($)
+  expect((await drawn($, 200)).line).not.toContain('\u{F01E}')
 })
 
 /**
@@ -1746,6 +1849,108 @@ for (const source of ['clear', 'resume', 'fork'] as const) {
   })
 }
 
+// Nothing announces the expiry (2.1.357, observed: the note `promptCache` in engine.tsx names), so the mod waits for it
+// itself. The minute's ticks fall 30 seconds before and after it here.
+test('the cache meter empties at the moment the cache expires, not at the next minute', async ($, on) => {
+  let now = 0
+  const time = engine(on, { usage: () => usage({ promptCache: { ...promptCache(4.5 * MINUTE, '5m'), isWarm: now < 4.5 * MINUTE } }) })
+  await start($)
+  const ui = await $.ui.mount(STATUS(200))
+  const pass = async (ms: number) => {
+    now += ms
+    await time.advance(ms)
+    return plain(await bar(ui))
+  }
+
+  expect(await pass(4 * MINUTE + 29_000)).toContain('████████ 10%  →now │')
+  expect(await pass(1000)).toContain('████████ 0% │')
+  await ui.unmount()
+})
+
+test('each response moves the expiry, and the meter empties at the last one said, waiting for one at a time', async ($, on) => {
+  const waits: number[] = []
+  on('*', (_, e, next) => {
+    if (next.is('clock.after', e) && e.ms > MINUTE) {
+      waits.push(e.ms)
+    }
+
+    return next(e as never)
+  })
+  let expiresAt = NOW + 4.5 * MINUTE
+  let asked = 0
+  const time = engine(on, {
+    usage: () => {
+      asked++
+      return usage({ promptCache: { isWarm: true, expiresAt, ttl: '5m' } })
+    },
+  })
+  await start($)
+  const ui = await $.ui.mount(STATUS(200))
+  await time.advance(2 * MINUTE)
+  // The same expiry read again at each minute sets no second wait.
+  expect(waits).toEqual([4.5 * MINUTE])
+
+  expiresAt = NOW + 6.5 * MINUTE
+  await measure($)
+  expect(waits).toEqual([4.5 * MINUTE, 4.5 * MINUTE])
+
+  // At the first expiry nothing is asked for: that wait was taken back.
+  await time.advance(2 * MINUTE + 1000)
+  asked = 0
+  await time.advance(MINUTE - 2000)
+  expect(asked).toBe(0)
+  expect(plain(await bar(ui))).toContain('████████ 50%  → 2m │')
+
+  await time.advance(MINUTE + 31_000)
+  expect(plain(await bar(ui))).toContain('████████ 0% │')
+  await ui.unmount()
+})
+
+for (const source of ['clear', 'resume', 'fork'] as const) {
+  test(`after a swap of source ${source} the cache of the conversation left does not come back, nor is its expiry waited for`, async ($, on) => {
+    const talk = conversations(on)
+    let figures = usage({ promptCache: promptCache(4.5 * MINUTE, '5m') })
+    let asked = 0
+    const time = engine(on, {
+      usage: () => {
+        asked++
+        return figures
+      },
+    })
+    await opened($, time)
+    expect(plain((await drawn($, 200)).line)).toContain('████████ 90%  → 4m │')
+
+    // Until its first response the new conversation's usage has no cache.
+    await talk.next($, source, () => {
+      figures = usage({ startedAt: NOW, context: { tokens: 0, window: 1_000_000, percent: 0 }, rateLimits: [], cost: undefined })
+    })
+    expect((await drawn($, 200)).line).not.toContain('\u{F01E}')
+
+    await time.advance(4 * MINUTE + 10_000)
+    asked = 0
+    await time.advance(40_000)
+    expect(asked).toBe(0)
+    expect((await drawn($, 200)).line).not.toContain('\u{F01E}')
+  })
+}
+
+test('in a session nothing draws, no expiry is waited for', async ($, on) => {
+  const waits: number[] = []
+  on('*', (_, e, next) => {
+    if (next.is('clock.after', e)) {
+      waits.push(e.ms)
+    }
+
+    return next(e as never)
+  })
+  engine(on, { usage: () => usage({ promptCache: promptCache(4.5 * MINUTE, '5m') }) })
+  on('session.surfaces', () => ({ value: [] }) as never)
+
+  // A plain -p run (d.ts `$.session.surfaces`: "Empty in a plain -p run").
+  await measure($)
+  expect(waits).toEqual([])
+})
+
 test("a conversation resumed on another model does not take the last one's effort: it shows the one its logo names", async ($, on) => {
   const talk = conversations(on)
   let model = 'claude-opus-5-5'
@@ -2161,9 +2366,20 @@ test('a moved meter lines up under the last meter left on the bar; a second one 
   const [first, second] = two.overflow.bars ?? []
   expect([textOf(first?.spans ?? []).includes('5H'), textOf(second?.spans ?? []).includes('7D')]).toEqual([true, true])
   // Under the context meter, the last left; the 7D bar a ` │ ` after the 5H bar's end.
+  expect(placedAt(two.overflow)).toBe(`${' '.repeat((first?.col ?? 0) - STATUS_X)}  5H ████████ → 2h10m │   7D ████████ → 3d4h`)
   expect((first?.col ?? 0) + blockAt(textOf(first?.spans ?? []))).toBe(STATUS_X + blockAt(two.line))
-  expect(second?.col).toBe((first?.col ?? 0) + [...textOf(first?.spans ?? [])].length + 3)
 })
+
+/** What the hint line draws of a record's meters and their times in a window wide enough for all, from the bar's first column. */
+const placedAt = (overflow: ReturnType<typeof layout>['overflow']) => {
+  let row = ''
+
+  for (const piece of placeRow({ ...overflow, right: [] }, [''], 300).pieces ?? []) {
+    row = `${row.padEnd(piece.col)}${textOf(piece.spans)}`
+  }
+
+  return row
+}
 
 test('a moved meter clears the reset time under the last bar: it starts a separator after it', () => {
   const { line, overflow } = recordWhere(line => line.includes('5H') && !line.includes('2h10m') && !line.includes('7D'))
@@ -2171,7 +2387,7 @@ test('a moved meter clears the reset time under the last bar: it starts a separa
 
   expect(textOf(reset?.spans ?? [])).toBe('5H → 2h10m')
   expect(reset?.col).toBe(STATUS_X + [...line.slice(0, line.indexOf('5H'))].length)
-  expect(overflow.bars?.[0]?.col).toBe((reset?.col ?? 0) + 10 + 3)
+  expect(placedAt(overflow)).toBe(`${' '.repeat((reset?.col ?? 0) - STATUS_X)}5H → 2h10m │   7D ████████ → 3d4h`)
 })
 
 test('the pieces at the hint line\'s right carry their rank: there the session time drops before the cost', () => {

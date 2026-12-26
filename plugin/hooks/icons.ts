@@ -14,7 +14,7 @@ export type ToolSite = 'shell' | 'edit' | 'write' | 'read' | 'search' | 'skill' 
  * A place that draws an icon: a card's head, a tool row, an agent row's head, the permission mode's shield on the hint
  * line, a piece of the status bar (its model's and its effort's icons are the agent row's too).
  */
-export type Site = 'prompt' | 'command' | ToolSite | 'agent' | 'shield' | 'github' | 'gitlab' | 'git' | 'branch' | 'model' | 'effort' | 'ctx' | '5h' | '7d' | 'time'
+export type Site = 'prompt' | 'command' | ToolSite | 'agent' | 'shield' | 'github' | 'gitlab' | 'git' | 'branch' | 'model' | 'effort' | 'ctx' | 'cache' | '5h' | '7d' | 'time'
 
 /**
  * What a set has at a place: an icon, or a word label where no icon can be drawn safely (`Branch →`). It takes the
@@ -53,6 +53,7 @@ const NERD: Icons = {
     model: '\u{F06A9}', // md-robot
     effort: '\u{F0E7}', // fa-flash, not U+26A1, which draws as a colour emoji
     ctx: '\u{F1C0}',
+    cache: '\u{F01E}', // fa-repeat, the Symbol icon's shape (Doofess/better-tui#30)
     '5h': '\u{F017}',
     '7d': '\u{F073}',
     time: '\u{F0150}', // md-clock-outline, since fa-clock-o is the 5-hour window's
@@ -93,6 +94,7 @@ const SYMBOLS: Icons = {
     model: '\u273B', // ✻
     effort: '\u21AF', // ↯
     ctx: '\u2261', // ≡
+    cache: '\u21BB', // ↻ (Doofess/better-tui#30, the owner's Q137)
     '5h': '\u25F7', // ◷
     '7d': '\u25A6', // ▦
     time: '\u25F4', // ◴, not the 5-hour window's ◷

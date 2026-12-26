@@ -16,11 +16,18 @@ export type TurnRecord = { seq: number; durationMs: number; endedAt: number }
 export type PlanWindow = { percent: number; resetsAt?: number }
 
 /**
+ * The main conversation's prompt cache as Claude Code gives it: when it expires (ms since the epoch), how long it lives
+ * after a request (ms), and whether it is still warm.
+ */
+export type PromptCache = { expiresAt: number; ttl: number; isWarm: boolean }
+
+/**
  * What the status bar shows, gathered on events and each minute: the repo (host kind and owner/name), the branch
  * (or a detached commit's short sha), the model (id and display name), the effort (`stepped` once a request or `/effort`
  * said it; before that the welcome logo's, `welcome`, for the model it was said for, and none until the logo names
- * one), the context (`tokens` of `window`; `limit` the tokens its meter is full at), the plan windows as last reported,
- * the cost in dollars, when the session began and when these were gathered (ms).
+ * one), the context (`tokens` of `window`; `limit` the tokens its meter is full at), the prompt cache (none where nothing
+ * is cached), the plan windows as last reported, the cost in dollars, when the session began and when these were
+ * gathered (ms).
  */
 export type BarData = {
   repo?: { kind: 'github' | 'gitlab' | 'other'; path: string }
@@ -35,6 +42,7 @@ export type BarData = {
   limit: number
   /** The limit Claude Code last said for each model this session has run, by the model's id; one the mod worked out is not here. */
   limitByModel?: Record<string, number>
+  cache?: PromptCache
   plans: { five_hour?: PlanWindow; seven_day?: PlanWindow }
   cost?: number
   startedAt?: number
