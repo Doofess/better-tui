@@ -284,6 +284,18 @@ for (const [columns, why, expected] of [
   })
 }
 
+// Outside a repo the bar opens with the model, so the 7-day meter's name, still on the bar, is 46 cells in and 19 after
+// the label: the whole hint reaches it, `(shift+tab)` does not.
+test('the hint gives way to a reset time that stands under its meter\'s name', async ($, on) => {
+  const time = owners(on, { vcs: () => null })
+  await opened($, time, 'Opus 5.6 with high effort')
+
+  const { bar, row } = await stacked($, time, 71)
+  expect(bar).toMatch(/▦ 7D █{8} 20% {2}◴ 8m$/)
+  expect(row).toBe(`⛊ (shift+tab)${' '.repeat(6)}7D → 5d3h${' '.repeat(6)}$ 0.00`)
+  expect(hintColumn(row, '7D', 27)).toBe(HINT_X + cellsBefore(bar, '7D'))
+})
+
 // `? for shortcuts` has no label counted before it and no shield, so without it the row is the pieces' alone, from the
 // bar's own first column. At 52 columns the 7-day meter under the context meter starts 18 cells in, just what the effort,
 // the cost and a separator after each take; at 51, 17 cells in, so all three stand at the row's end, 43 cells of its 47.
