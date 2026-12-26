@@ -1182,15 +1182,16 @@ type Sources = {
 
 /**
  * What the bar keeps from `last`, its last figures, where a new conversation emptied the session state (`/clear`): what
- * no engine call answers and is not the old conversation's. That is the plan windows' last report, the account's, and
- * the effort, the session's; for another model's conversation (a resume) not the effort, which was said for the last.
+ * no engine call answers, or may fail to, and is not the old conversation's. That is the plan windows' last report, the
+ * account's, the context meter's limit by model, and the effort, the session's; for another model's conversation (a
+ * resume) not the effort, which was said for the last.
  */
 function carried(last: BarData | undefined, model: string): Partial<BarData> | undefined {
   if (last === undefined || last.model?.id === model) {
     return last
   }
 
-  return { plans: last.plans }
+  return { plans: last.plans, ...(last.limitByModel === undefined ? {} : { limitByModel: last.limitByModel }) }
 }
 
 /** An env value, or undefined where it is unset or the read is refused. */
@@ -1392,8 +1393,9 @@ const limitIn = (breakdown: SessionContextBreakdown | undefined): number | undef
   breakdown?.autoCompactThreshold ?? (breakdown?.isAutoCompactEnabled === false ? breakdown.rawMaxTokens : undefined)
 
 /**
- * Gathers the bar where the screen may be drawn at that moment (a new conversation in the same process begins): a write
- * refused then is tried again (`written`).
+ * Gathers the bar where the screen may be drawn at that moment, as a new conversation in the same process begins or
+ * after the status line drew figures an earlier version left (`barLayout`): a write refused then is tried again
+ * (`written`).
  */
 const regather = ($: EngineInterface, sources: Sources): Promise<void> => written($, () => gather($, sources))
 
@@ -1437,11 +1439,12 @@ async function gatherNow($: EngineInterface, sources: Sources, effort?: string |
   const cwd = await $.session.cwd().catch(() => '')
   const copy = cwd === '' ? null : await $.vcs.detect({ path: cwd }).catch(() => null)
   const window = figures?.context.window || 200_000
-  // With no breakdown the model keeps the name and the limit it last had one for; a limit worked out here is no known one.
+  // With no breakdown the model keeps its name, unless another ran since, and the limit last said for it. A limit worked
+  // out here is not kept, as nobody said it.
   const lastLabel = before?.model?.id === id ? before.model.label : id
   const said = limitIn(breakdown)
-  const known = said === undefined ? before?.known : { model: id, limit: said }
-  const limit = known?.model === id ? known.limit : window - HEADROOM
+  const limitByModel = said === undefined || id === '' ? before?.limitByModel : { ...before?.limitByModel, [id]: said }
+  const limit = said ?? limitByModel?.[id] ?? window - HEADROOM
   const plans = { ...before?.plans }
 
   for (const plan of figures?.rateLimits ?? []) {
@@ -1470,7 +1473,7 @@ async function gatherNow($: EngineInterface, sources: Sources, effort?: string |
     tokens: figures?.context.tokens ?? 0,
     window,
     limit,
-    ...(known === undefined ? {} : { known }),
+    ...(limitByModel === undefined ? {} : { limitByModel }),
     plans,
     ...(figures?.cost === undefined ? {} : { cost: figures.cost.usd }),
     // Only a time: NaN would reach the state as null (JSON), and an infinite start is none.

@@ -33,8 +33,8 @@ export type BarData = {
   tokens: number
   window: number
   limit: number
-  /** The limit Claude Code last said and the model id it said it for: `limit` while that model runs. */
-  known?: { model: string; limit: number }
+  /** The limit Claude Code last said for each model this session has run, by the model's id; one the mod worked out is not here. */
+  limitByModel?: Record<string, number>
   plans: { five_hour?: PlanWindow; seven_day?: PlanWindow }
   cost?: number
   startedAt?: number
