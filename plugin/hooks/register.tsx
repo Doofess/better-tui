@@ -18,6 +18,7 @@ import {
   type Placed,
   type Ranked,
   remoteRepo,
+  SEPARATOR,
   type Span,
   widthOf,
 } from './bar'
@@ -805,8 +806,6 @@ const tell = ($: EngineInterface, seen: { columns: number; aside: boolean }): Pr
  */
 const LABEL_CELLS: Record<string, number> = { default: 19, acceptEdits: 21, auto: 18, bypassPermissions: 27, dontAsk: 18, plan: 17 }
 
-const SEPARATOR = ' │ '
-
 /** Screen column where the engine starts the mode label, or the hint when there is none (measured on 2.1.310). */
 const HINT_X = 2
 
@@ -960,12 +959,11 @@ export function placeRow(record: Overflow, hintCells: number, columns: number): 
   const clear = (bar: Placed) => fixed.every(piece => endOf(piece) <= bar.col || endOf(bar) <= piece.col)
   let right: Ranked[] = record.right ?? []
   const barsLinedUp = bars.every(bar => inRow(bar) && clear(bar))
-  const inGroup: Ranked[] = barsLinedUp ? [] : bars.map(({ rank, spans }) => ({ rank, spans }))
 
   if (barsLinedUp) {
     fixed = [...fixed, ...bars]
   } else {
-    right = [...inGroup, ...right]
+    right = [...bars, ...right]
   }
 
   let group: Placed | null = null
@@ -976,7 +974,7 @@ export function placeRow(record: Overflow, hintCells: number, columns: number): 
     const start = end - width
     // Two spaces between a piece before and the right group, as after the hint; before a group that opens with a dropped
     // meter a separator's cells, as where the meter lines up after a reset time (Doofess/better-tui#42).
-    const apart = right.some(piece => inGroup.includes(piece)) ? SEPARATOR.length : 2
+    const apart = bars.some(bar => right.includes(bar)) ? SEPARATOR.length : 2
     const blocking = fixed.filter(piece => endOf(piece) + apart > start)
 
     if (start >= left && blocking.length === 0) {
