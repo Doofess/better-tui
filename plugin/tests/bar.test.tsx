@@ -1394,7 +1394,7 @@ test("with auto-compact off the context meter runs to the model's whole window",
 
 /**
  * Refuses the usage's calls while `refused` says so, by whether each asks for a breakdown; every other call goes on to
- * the engine beneath (d.ts OpEventResult `{ deny }`: the call rejects).
+ * the engine beneath (d.ts 2.1.358 OpEventResult at 10850, its `{ deny }` at 10855: the call rejects).
  */
 const refusing = (on: On, refused: (summary: boolean) => boolean) =>
   on('*', (_, e, next) => (next.is('session.usage', e) && refused(e.breakdown !== undefined) ? ({ deny: 'refused by the test' } as never) : next(e as never)))
@@ -1441,6 +1441,32 @@ test('with no breakdown another model does not take the limit known for the last
   expect(plain((await drawn($, 200)).line)).toContain('████████ 31%  112k/367k │')
 })
 
+for (const [name, to] of [
+  ['a `/model` there and back', ($: Raise) => measure($)],
+  ['a resume there and back', ($: Raise, talk: ReturnType<typeof conversations>) => talk.next($, 'resume')],
+] as const) {
+  test(`with no breakdown a model has its own last known limit after ${name}, the other model's said in between`, async ($, on) => {
+    const talk = conversations(on)
+    let model = 'claude-opus-5-5'
+    let failing = false
+    refusing(on, summary => failing && summary)
+    const time = engine(on, { model: () => model, breakdown: () => (model === 'claude-opus-5-5' ? breakdown(400_000, 367_000) : breakdown(200_000, 167_000)) })
+    await start($)
+
+    model = 'claude-haiku-5-5'
+    await to($, talk)
+    // The bar is written and drawn again before the next swap: an emptied value's versions start over, and `derive`
+    // caches by them (d.ts 2.1.358 DeriveFunction at 5627), so the same version would draw the last layout.
+    await time.advance(60_000)
+    expect(plain((await drawn($, 200)).line)).toContain('████████ 67%  112k/167k │')
+
+    failing = true
+    model = 'claude-opus-5-5'
+    await to($, talk)
+    expect(plain((await drawn($, 200)).line)).toContain('████████ 31%  112k/367k │')
+  })
+}
+
 test('a limit worked out while every usage call was refused does not stand as a known one', async ($, on) => {
   let bareToo = true
   refusing(on, summary => summary || bareToo)
@@ -1470,7 +1496,7 @@ test('after a hot reload over the state of better-tui 1.2.6, whose `compact` is 
     },
     version: 1,
   }
-  // Held here, as a test cannot write the session state (d.ts StateRead and StateSetResult).
+  // Held here, as a test cannot write the session state (d.ts 2.1.358 StateRead at 19220 and StateSetResult at 19288).
   on('*', (_, e, next) => {
     if (next.is('state.get', e) && e.plugin === 'better-tui' && e.key === 'bar') {
       return { value: held } as never
@@ -1504,6 +1530,7 @@ test('the limit is asked for again at every gather, each with one usage call', a
   // the 2026-12-25 note's "none" case).
   let parts = breakdown(1_000_000, 967_000)
   const time = engine(on, { breakdown: () => parts })
+  // A step's result (d.ts 2.1.358 TurnStepResult at 22229), a response with no tool call and no usage reported.
   on('turn.step', async function* () {
     return { turnId: 't', index: 0, answer: '', toolUses: [], stopReason: 'end_turn', usage: null } as never
   })

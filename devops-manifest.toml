@@ -241,7 +241,7 @@ decided = "Doofess/claude-setup#317, Doofess/claude-setup#322, Doofess/better-tu
 name = "Session cards status bar context meter"
 status = "shipped"
 area = "mod-dev"
-does = "Shows how full the context is as a meter that goes from green to red and reaches 100% when compaction is due, or at the end of the model's window where auto-compact is off."
+does = "Shows how full the context is as a meter that goes from green to red and reaches 100% at the auto-compact point, or at the end of the model's window where auto-compact is off."
 decided = "Doofess/claude-setup#317, Doofess/claude-setup#322, Doofess/claude-setup#414, Doofess/better-tui#51"
 
 [feature.session-cards-bar-cost]
