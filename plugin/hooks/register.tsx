@@ -23,7 +23,7 @@ import {
 } from './bar'
 import { envBackground, fragmentFolders, isSettingsText, readBackground, resolveBackground, terminalBackground, terminalSettings, themeBackground, themeFile, themeKind } from './background'
 import { nerdFont, terminalFont, vscodeFont, vscodeSettings } from './font'
-import { type IconSet, iconText, type SymbolSet, type ToolSite } from './icons'
+import { type IconSet, iconAt, iconText, type SymbolSet, type ToolSite } from './icons'
 import { type AgentColour, chipFill, chipOf, conversions, correct, type DiffInk, diffInk, kindOf, PILL_COLOUR, palette, REFERENCE, REFERENCE_COLOURS, tracks, type Palette, type Role } from './colour'
 import { addPlugin, colourOf, type Definitions, definitions, keptColour, lookedUpBefore } from './definitions'
 import { diffTree, patchOf } from './diff'
@@ -839,7 +839,24 @@ const MODE_LABEL = 27
  * monitors, agents) that the user clicks to see what runs; a rewritten hint or a tree of the hook's own turns them
  * into dead text, so beside those the engine keeps its line and the pieces go in its dim `tail`.
  */
-const isPlainHint = (hint: string) => hint.startsWith('? for shortcuts') || hint.startsWith('(shift+tab to cycle)')
+const isPlainHint = (hint: string) => hint.startsWith('? for shortcuts') || hint.startsWith(CYCLE_HINT)
+
+/** The hint of every permission mode but the default one, and the short form of it (`hintForms`). */
+const CYCLE_HINT = '(shift+tab to cycle)'
+const SHORT_CYCLE_HINT = '(shift+tab)'
+
+/**
+ * The forms `hint` may be drawn in behind `shield`, the longest first: whole, `(shift+tab)`, then the shield alone. The
+ * hint line draws the longest with which the moved meters stand under the bar's last one, as the whole hint alone
+ * reaches past that column in a common window, and two meters one above the other read better than its last words (the
+ * owner's Q124, Doofess/better-tui#55). With no shield (null) none is empty. Any other hint has the one form.
+ */
+const hintForms = (hint: string, shield: { text: string; after: string } | null): [string, ...string[]] => {
+  const mark = shield === null ? '' : `${shield.text}${shield.after}`
+  const whole = `${mark}${hint}`
+
+  return hint === CYCLE_HINT ? [whole, `${mark}${SHORT_CYCLE_HINT}`, ...(shield === null ? [] : [shield.text])] : [whole]
+}
 
 /**
  * The background-tasks pill as the engine labels it: shells and monitors, agents, workflows, teams, MCP tasks, a
@@ -919,9 +936,10 @@ const joined = (pieces: Span[][]): Span[] => pieces.flatMap((piece, i) => (i ===
  * the right group when one would start inside the hint or run past the margin; the right group ends at the margin
  * (`rowEnd`), or, when a piece there blocks it and it holds no moved bar, in the rightmost gap that fits, a
  * separator before a piece. While the right group reaches the hint or a piece before it, the highest rank among those
- * pieces drops, so a moved bar outranks a reset time it collides with. Null when nothing is left to draw.
+ * pieces drops, so a moved bar outranks a reset time it collides with. `pieces` is null when nothing is left to draw;
+ * `isStacked` says that a bar moved and every moved one stands where the record lines it up, none of them dropped.
  */
-export function placeRow(record: Overflow, hintCells: number, columns: number): Placed[] | null {
+export function placeRow(record: Overflow, hintCells: number, columns: number): { pieces: Placed[] | null; isStacked: boolean } {
   const origin = HINT_X + (record.label ?? 0)
   const end = rowEnd(columns) - origin
   const left = hintCells + 2
@@ -998,7 +1016,7 @@ export function placeRow(record: Overflow, hintCells: number, columns: number): 
     }
   }
 
-  return placed.length === 0 ? null : placed
+  return { pieces: placed.length === 0 ? null : placed, isStacked: bars.length > 0 && bars.every(bar => fixed.includes(bar)) }
 }
 
 /** The leading pieces, joined by the separator, that fit between the screen columns `start` and `end`; '' where none does. */
@@ -2769,22 +2787,21 @@ export const register: Register = on => {
     // The permissions shield starts the hint behind a mode label. The engine draws the label's ` · ` itself, outside this
     // hook, so the shield follows the dot: `⏵⏵ bypass permissions on · <shield> (…)`. The mode is not on the event, so the
     // shield is dim like the hint rather than in the mode's colour.
-    const withShield = (label: number) => (label === 0 || !plain ? hint : `${iconText(icons, 'shield')}${hint}`)
     const pass = (shown: string) => next(shown === hint ? e : { ...e, props: { ...e.props, hint: shown } })
     // No label is counted before the default mode's own hint or in shell mode; where no mode is served, the widest one is
     // reserved (`MODE_LABEL` for each).
     const label = defaultHint || e.props.isShellMode === true ? 0 : typeof mode === 'string' ? (LABEL_CELLS[mode] ?? MODE_LABEL) : MODE_LABEL
-    const shown = withShield(label)
+    const forms = hintForms(hint, label === 0 || !plain ? null : iconAt(icons, 'shield'))
+    const [whole] = forms
 
     if (laidAt === null || footer?.aside === true) {
-      return pass(shown)
+      return pass(whole)
     }
 
     const columns = e.viewport?.columns ?? 80
     colouring.none ??= await noColourIn($)
     // The status line's own width, as its last draw found it; before that draw, the footer's as the engine keeps it.
     const record: Overflow = { ...laidAt(footer?.columns ?? columns - MARGIN, colouring.none, icons).overflow, label }
-    const cells = [...shown].length
 
     const overflow: Overflow = record // for the closures below
     const withTail = () => {
@@ -2800,7 +2817,7 @@ export const register: Register = on => {
       )
       // The engine draws a ` · ` of its own between the hint and the tail; with an empty hint the tail comes right after
       // the label's (2.1.358, on the screens recorded for the note `rowEnd` names).
-      const start = HINT_X + label + (cells === 0 ? 0 : cells + ' · '.length)
+      const start = HINT_X + label + (whole === '' ? 0 : cellsOf(whole) + ' · '.length)
       const tail = fitPieces(pieces, start, tailEnd(columns))
       return next(tail === '' ? e : { ...e, props: { ...e.props, tail } })
     }
@@ -2808,20 +2825,25 @@ export const register: Register = on => {
     // Idle, a hint of the pill and the PR badge alone is drawn here like a plain one, the pill as the hook's own
     // Button. While a turn runs the engine's pill stays: a plugin's /tasks waits for the turn's end, the engine's opens
     // at once. Any other part may be live too (a cloud session, the bridge), so such a hint keeps the engine's line.
-    const parts = hintPieces(shown)
-    const hasPill = parts.some(part => part.kind === 'pill')
+    const wholeParts = hintPieces(whole)
+    const hasPill = wholeParts.some(part => part.kind === 'pill')
     const ownPill =
-      !e.props.isWorking && hasPill && parts.every(part => part.kind !== 'text' || /^(?: · )+$/.test(part.text))
+      !e.props.isWorking && hasPill && wholeParts.every(part => part.kind !== 'text' || /^(?: · )+$/.test(part.text))
 
     if (!plain && !ownPill) {
       return withTail()
     }
 
-    const placed = placeRow(record, cells, columns)
+    // The longest form of the hint with which the moved meters line up (`hintForms`), its cells counted from the text
+    // drawn; where none makes them, the whole hint and the row as it is placed beside it.
+    const rowOf = (shown: string) => ({ shown, cells: cellsOf(shown), ...placeRow(record, cellsOf(shown), columns) })
+    const { shown, cells, pieces: placed } = forms.map(rowOf).find(row => row.isStacked) ?? rowOf(whole)
 
     if (placed === null) {
-      return plain ? pass(shown) : withTail()
+      return plain ? pass(whole) : withTail()
     }
+
+    const parts = hintPieces(shown)
 
     const { Box, Text, Link, Button } = $.ui.resolve(e)
     const ink = await inkOf($, colouring)

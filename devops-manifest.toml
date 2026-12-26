@@ -327,7 +327,7 @@ name = "Session cards status bar overflow on the hint line"
 status = "shipped"
 area = "mod-dev"
 does = "Shows the pieces a narrow status bar had no room for on Claude Code's hint line, in the bar's colours, as far as they fit."
-decided = "Doofess/claude-setup#17, Doofess/claude-setup#24, Doofess/claude-setup#25, Doofess/claude-setup#40, Doofess/claude-setup#42, Doofess/claude-setup#317, Doofess/claude-setup#322, Doofess/better-tui#42 (the owner's Q103 and Q104, 2026-12-24), Doofess/better-tui#52"
+decided = "Doofess/claude-setup#17, Doofess/claude-setup#24, Doofess/claude-setup#25, Doofess/claude-setup#40, Doofess/claude-setup#42, Doofess/claude-setup#317, Doofess/claude-setup#322, Doofess/better-tui#42 (the owner's Q103 and Q104, 2026-12-24), Doofess/better-tui#52, Doofess/better-tui#55 (the owner's Q124, 2026-12-26)"
 
 [feature.session-cards-hint-pill]
 name = "Session cards background-tasks pill"
