@@ -45,7 +45,8 @@ type PieceRole = 'repo' | 'branch' | 'model' | 'effort' | 'cost' | `meter:${'ctx
  * One piece of the line but the session time (`sessionTime`): priority 0 never drops for room (though `layout` takes
  * some of those off the bar where they cannot fit), a higher number drops sooner; a group's pieces sit together, `gap`
  * blank cells before one that comes after another. `tail` is what the engine's dim tail draws in place of `spans`: a plan
- * meter's percentage for its blocks, as the tail is one grey, where full and empty blocks look the same.
+ * meter's or the cache meter's percentage without the blocks, as the tail is one grey, where full and empty blocks look
+ * the same.
  */
 type Segment = { spans: Span[]; tail?: Span[]; gap?: number; priority: number; group: number; role: PieceRole }
 
@@ -55,15 +56,14 @@ type Segment = { spans: Span[]; tail?: Span[]; gap?: number; priority: number; g
 // line (`layout`), then the session time, and only the context meter always stays. The session time's number is its rank
 // on the hint line, where it drops first: on the bar `layout` keeps its room for it.
 //
-// P_CACHE_TAIL is a moved cache meter's rank in the engine's grey tail alone. On the row the mod draws, a moved plan meter
-// and its reset time are one piece, which outranks the cache meter whole; in the tail the reset time is a piece of its own
-// and would drop before a cache meter of rank P_CACHE. The meter that is new gives way before what 1.2.8 drew, so in the
-// tail it comes after every plan percentage and reset time, and only the cost and the session time give way to it (the
-// lead, 2026-12-26, Doofess/better-tui#30).
+// P_CACHE holds on the bar alone; MOVED_CACHE_RANK is the cache meter's rank once it has moved, on the row the mod draws
+// and in the engine's grey tail. The meter that is new gives way before what 1.2.8 drew, so there it comes after every plan
+// meter and reset time, one under a plan meter still on the bar too, and only the cost and the session time give way to it
+// (the lead, 2026-12-26, Doofess/better-tui#30).
 const TIME_RANK = 9
 const P_COST = 8
 const P_CACHE_TIME = 7
-const P_CACHE_TAIL = 6
+const MOVED_CACHE_RANK = 6
 const P_7D_RESET = 5
 const P_5H_RESET = 4
 const P_CACHE = 3
@@ -183,9 +183,12 @@ export function fmtTokens(n: number): string {
   return `${(n / 1_000_000).toFixed(1).replace(/\.0$/, '')}M`
 }
 
-/** Time until a window resets, from ms: → 45m, → 2h10m, → 3d4h, → 5d; under a minute or past, →now. */
-export function fmtReset(resetsAt: number, now: number): string {
-  const minutes = Math.floor(Math.trunc((resetsAt - now) / 1000) / 60)
+/**
+ * Time until a plan window resets or the prompt cache expires, from ms: → 45m, → 2h10m, → 3d4h, → 5d; under a minute or
+ * past, →now.
+ */
+export function fmtReset(endsAt: number, now: number): string {
+  const minutes = Math.floor(Math.trunc((endsAt - now) / 1000) / 60)
 
   if (minutes < 1) {
     return '→now'
@@ -381,12 +384,12 @@ function segments(data: BarData, ink: BarInk, set: IconSet, shrink: number): Seg
     // It drains, and says its percentage, the one meter that does where there is colour (the owner's Q143,
     // Doofess/better-tui#30). The blocks and the colour come from that same whole percent, so the three agree; the blocks
     // are plainly rounded, but one at least until it expires, since empty means expired.
-    const left = lifeLeft(data.cache, data.now)
-    const level = drainedLevel(left)
+    const share = lifeLeft(data.cache, data.now)
+    const level = drainedLevel(share)
     const fill = ink[FILLS[level]]
-    const filled = left > 0 ? Math.max(1, halfUp((left / 100) * 8)) : 0
+    const filled = share > 0 ? Math.max(1, halfUp((share / 100) * 8)) : 0
     const front = mark('cache', fill)
-    const percent = `${left}%`
+    const percent = `${share}%`
     out.push({
       spans: [...front, ...blocksOf(filled, level), span(` ${percent}`, fill)],
       tail: [...front, span(percent, fill)],
@@ -395,7 +398,7 @@ function segments(data: BarData, ink: BarInk, set: IconSet, shrink: number): Seg
       role: 'meter:cache',
     })
 
-    if (left > 0) {
+    if (share > 0) {
       out.push({ spans: [span(fmtReset(data.cache.expiresAt, data.now), ink.text)], gap: 2, priority: P_CACHE_TIME, group: G_CACHE, role: 'reset:cache' })
     }
   }
@@ -456,7 +459,9 @@ function join(kept: Segment[], separator: Span): Span[] {
 
 /**
  * The pieces fitted to `room` cells: drops the highest priority number until the line fits, then puts back, most
- * important first, each dropped piece that still fits (a reset time only beside its meter). Returns what it kept.
+ * important first, each dropped piece that still fits (a reset time only beside its meter). The cache meter, which can be
+ * narrower than a plan meter, never comes back while one is off the bar: it drops before them (the lead, 2026-12-26,
+ * Doofess/better-tui#30). Returns what it kept.
  */
 function fit(row: Segment[], room: number, separator: Span): Segment[] {
   let kept = [...row]
@@ -475,9 +480,13 @@ function fit(row: Segment[], room: number, separator: Span): Segment[] {
   }
 
   for (const candidate of [...dropped].sort((a, b) => a.priority - b.priority)) {
-    const [kind, window] = candidate.role.split(':')
+    const [kind, key] = candidate.role.split(':')
 
-    if (kind === 'reset' && !kept.some(s => s.role === `meter:${window}`)) {
+    if (kind === 'reset' && !kept.some(s => s.role === `meter:${key}`)) {
+      continue
+    }
+
+    if (candidate.role === 'meter:cache' && dropped.some(s => (s.role === 'meter:5h' || s.role === 'meter:7d') && !kept.includes(s))) {
       continue
     }
 
@@ -547,45 +556,46 @@ function overflowOf(row: Segment[], kept: Segment[], time: Span[], separator: Sp
   const flatMeters = new Map<string, Flat>()
 
   for (const s of dropped) {
-    const [kind, window = ''] = s.role.split(':')
-    const meter = meters.get(window)
+    const [kind, key = ''] = s.role.split(':')
+    const meter = meters.get(key)
 
     if (kind === 'reset' && meter !== undefined) {
       // The meter's name and the space after it, or the cache meter's icon and the cells after it, as the meter on the bar
       // draws them, then the time as the bar writes it.
-      const [from, to] = window === 'cache' ? [0, 1] : [1, 3]
+      const [from, to] = key === 'cache' ? [0, 1] : [1, 3]
       const spans = [...meter.spans.slice(from, to), ...s.spans]
       under.push({ col: startOf(meter) + widthOf(meter.spans.slice(0, from)), rank: s.priority, spans })
       pieces.push({ rank: s.priority, spans })
       continue
     }
 
-    const behind = kind === 'reset' ? flatMeters.get(window) : undefined
-    const flat: Flat = { rank: s.role === 'meter:cache' ? P_CACHE_TAIL : s.priority,spans: s.tail ?? s.spans, ...(behind === undefined ? {} : { meter: behind }) }
+    const isCache = s.role === 'meter:cache'
+    const rank = isCache ? MOVED_CACHE_RANK : s.priority
+    const behind = kind === 'reset' ? flatMeters.get(key) : undefined
+    const flat: Flat = { rank, spans: s.tail ?? s.spans, ...(behind === undefined ? {} : { meter: behind }) }
     pieces.push(flat)
 
     if (kind === 'meter') {
-      flatMeters.set(window, flat)
+      flatMeters.set(key, flat)
     }
 
     if (kind === 'meter' && last !== undefined) {
-      const reset = resets.get(window)
+      const reset = resets.get(key)
       const after = reset === undefined ? [] : following(reset)
-      const isCache = window === 'cache'
       // The cache meter's place is under the context meter, which it follows on the bar: under a plan meter it would take
       // the place of that one's reset time (the lead's answers of 2026-12-26, Doofess/better-tui#30).
       const col = firstBlock((isCache ? meters.get('ctx') : undefined) ?? last) - toBlock(s.spans)
 
       if (isCache) {
         // Its time drops before a plan window's reset time does, so it is no part of the meter here.
-        cache.push({ col, rank: s.priority, spans: s.spans, isCache, ...(reset === undefined ? {} : { time: { rank: reset.priority, spans: after } }) })
+        cache.push({ col, rank, spans: s.spans, isCache, ...(reset === undefined ? {} : { time: { rank: reset.priority, spans: after } }) })
       } else {
-        plans.push({ col, rank: s.priority, spans: [...s.spans, ...after] })
+        plans.push({ col, rank, spans: [...s.spans, ...after] })
       }
     } else if (kind === 'reset' && last !== undefined) {
       // drawn after its meter in bars
     } else {
-      right.push({ rank: s.priority, spans: s.spans })
+      right.push({ rank, spans: s.spans })
     }
   }
 

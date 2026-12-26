@@ -305,7 +305,7 @@ name = "Session cards status bar width fitting"
 status = "shipped"
 area = "mod-dev"
 does = "Fits the status bar to a narrow window by taking its least important pieces off first, so the context meter always stays."
-decided = "Doofess/claude-setup#317, Doofess/claude-setup#322, Doofess/claude-setup#414, Doofess/claude-setup#466, Doofess/better-tui#43 (the owner's Q105 to Q108, 2026-12-24)"
+decided = "Doofess/claude-setup#317, Doofess/claude-setup#322, Doofess/claude-setup#414, Doofess/claude-setup#466, Doofess/better-tui#43 (the owner's Q105 to Q108, 2026-12-24), Doofess/better-tui#30 (the drop order with the cache meter, 2026-12-26)"
 
 [feature.session-cards-command-card]
 name = "Session cards command output card"

@@ -995,7 +995,8 @@ function arranged(fixed: Placed[], group: Ranked[], hasPlan: boolean, start: num
  * is the order the bar keeps them in but for the session time, last here (`TIME_RANK` in bar.ts), each is drawn that has
  * room beside those already in; at one rank the record's order holds, the branch before the model before the effort. A
  * moved plan meter and its reset time are one piece; the cache meter's time is one of its own, never drawn without the
- * meter. Of the arrangements that draw them all, the first in this order:
+ * meter, nor where the moved plan meters would stand in their places only without it: the percentage beside it says the
+ * same (the lead, 2026-12-26, Doofess/better-tui#30). Of the arrangements that draw them all, the first in this order:
  *
  * 1. The most times under their meters, name under name (the owner's Q103, #42). One with no place there, as a
  *    moved meter or another piece needs the room or the hint reaches it, opens the group at the row's end (`rowEnd`).
@@ -1029,13 +1030,20 @@ export function placeRow(record: Overflow, forms: readonly [string, ...string[]]
 
       // With a reset time taken from under its meter the moved meters have no place under it either.
       for (const isStacked of canStack && loose.length === 0 ? [true, false] : [false]) {
-        // Each in its place, or a separator after the meter before it; the plan meters a separator after the reset times
-        // too, which stand under the plan meter still on the bar.
+        // Each in its place, or a separator after the plan meter before it; the plan meters a separator after the reset
+        // times too, which stand under the plan meter still on the bar. The cache meter moves none of them: one it reaches
+        // has no place beside it.
+        const plans: Placed[] = []
         const stack: Placed[] = []
 
         for (const { spans, col, isCache } of meters) {
-          const before = [...stack.slice(-1), ...(isCache === true ? [] : standing)]
-          stack.push({ spans, col: Math.max(col, ...before.map(after)) })
+          const before = [...plans.slice(-1), ...(isCache === true ? [] : standing)]
+          const placed = { spans, col: Math.max(col, ...before.map(after)) }
+          stack.push(placed)
+
+          if (isCache !== true) {
+            plans.push(placed)
+          }
         }
 
         const fixed = isStacked ? [...standing, ...stack].sort((a, b) => a.col - b.col) : standing
@@ -1047,7 +1055,7 @@ export function placeRow(record: Overflow, forms: readonly [string, ...string[]]
             : arranged(fixed, [...loose, ...meters, ...others], meters.some(meter => meter.isCache !== true), start, end)
 
           if (pieces !== null) {
-            return { shown, pieces }
+            return { shown, pieces, hasPlanInPlace: isStacked && meters.some(meter => meter.isCache !== true) }
           }
         }
       }
@@ -1056,19 +1064,20 @@ export function placeRow(record: Overflow, forms: readonly [string, ...string[]]
     return null
   }
   let drawn: Ranked[] = []
-  let best: { shown: string; pieces: Placed[] | null } = { shown: forms[0], pieces: null }
+  let best: { shown: string; pieces: Placed[] | null; hasPlanInPlace: boolean } = { shown: forms[0], pieces: null, hasPlanInPlace: false }
 
   for (const piece of [...under, ...bars, ...bars.flatMap(bar => bar.time ?? []), ...right].sort((a, b) => a.rank - b.rank)) {
-    const isAlone = bars.some(bar => bar.time === piece && !drawn.includes(bar)) // a time whose meter has no room
-    const row = isAlone ? null : rowWith([...drawn, piece])
+    const meter = bars.find(bar => bar.time === piece) // the moved cache meter, where the piece is its time
+    const row = meter !== undefined && !drawn.includes(meter) ? null : rowWith([...drawn, piece])
+    const costsPlace = meter !== undefined && best.hasPlanInPlace && row?.hasPlanInPlace !== true
 
-    if (row !== null) {
+    if (row !== null && !costsPlace) {
       drawn = [...drawn, piece]
       best = row
     }
   }
 
-  return best
+  return { shown: best.shown, pieces: best.pieces }
 }
 
 /**
@@ -1703,7 +1712,8 @@ export const register: Register = on => {
     await themeFor($, themed, found)
     await hintTheme($, defs.roots, found, e.isInteractive, colouring.none === true)
 
-    // The bar's figures, and from now on each minute: its session time and reset times move with the clock.
+    // The bar's figures, and from now on each minute: its session time, its reset times and the prompt cache's share left
+    // move with the clock.
     sources.interactive = interactive
     await gather($, sources)
 
