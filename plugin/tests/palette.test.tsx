@@ -1,7 +1,7 @@
 import { expect, mock, test, type TestBody } from 'claude-code/testing'
 
 import { chipFill, conversions, correct, kindOf, palette, REFERENCE, REFERENCE_COLOURS, tracks } from '../hooks/register'
-import { ANTHROPIC_ORANGE, chromaOf, contrast, distance, hasAnthropicChroma, hueGap, hueOf, luminance, oklab, rgb } from './colours'
+import { ANTHROPIC_ORANGE, chromaOf, contrast, distance, hasAnthropicChroma, hueGap, hueOf, isGrey, luminance, oklab, rgb, standsOnDark } from './colours'
 import { engine, faked, ICONS, start, themeHint, themeSetting } from './engine'
 
 /**
@@ -161,6 +161,59 @@ test('on each other background every colour reads at 4.5:1 or more', () => {
   }
 })
 
+/**
+ * Dark backgrounds lighter than #0C0C0C: Dark+, the owner's dark grey (Doofess/better-tui#59), One Half Dark,
+ * Solarized dark, Nord and two mid-dark greys, on the last three of which white itself reads below the brightest
+ * colours' contrast on #0C0C0C.
+ */
+const LIGHTER_DARKS = ['#1e1e1e', '#242424', '#282c34', '#002b36', '#2e3440', '#3a3a3a', '#636363'] as const
+
+/**
+ * The words 1.2.7 drew on #636363 at or below 60% of their chroma on #0C0C0C, as 1.1.2's colour module worked them out
+ * in this test kit (2026-12-17; no release to 1.2.7 changed them). On the other LIGHTER_DARKS it drew none so pale.
+ */
+const PALE_ON_636363: Record<string, string> = {
+  claude: '#ffd7c9', error: '#ffd5d7', warning: '#ffdc93', permission: '#d8deff', autoAccept: '#e3daff', ide: '#c9e2ff', gitlab: '#ffd7c6',
+  autoAcceptShimmer: '#e6d9ff', rainbowRed: '#ffd6d0', rainbowOrange: '#ffd7c4', fableGold1: '#ffe993', fableGold2: '#ffde93', fableGold3: '#ffdaa1',
+  fableGold4: '#ffd9b1', fableGold5: '#ffd8ba',
+}
+
+for (const background of LIGHTER_DARKS) {
+  test(`on ${background} every word and mark keeps the contrast it has on #0C0C0C, its hue held, or stops at 60% of its chroma there`, () => {
+    // Doofess/better-tui#59, the owner's Q131 and Q140 of 2026-12-26: the same contrast as on black, not a ceiling on
+    // it, as long as the colour stays a colour; one 1.2.7 drew paler than that already stays as it was.
+    const there = palette(REFERENCE) as Record<string, string>
+
+    for (const [role, hex] of onBackground(background)) {
+      const pale = background === '#636363' ? PALE_ON_636363[role.replace(/Mark$/, '')] : undefined
+
+      if (pale !== undefined) {
+        expect([role, hex]).toEqual([role, pale])
+        continue
+      }
+
+      const reference = there[role] as string
+      const stands = standsOnDark(hex, reference, background)
+      expect([role, hex, stands]).toEqual([role, hex, stands === 'limit' ? 'limit' : 'held'])
+
+      if (!isGrey(reference)) {
+        const off = hueGap(hueOf(hex), hueOf(reference))
+        expect([role, hex, off <= 2 ? 'hue' : off]).toEqual([role, hex, 'hue'])
+      }
+    }
+
+    // White is the most there is, on any of them.
+    expect(palette(background).text).toBe('#ffffff')
+  })
+}
+
+test('on #242424 only medium effort and the first two golds stop at 60% of their chroma, short of their contrast on #0C0C0C', () => {
+  // The three the owner's comment on Doofess/better-tui#59 names (2026-12-26, Q140).
+  const there = palette(REFERENCE) as Record<string, string>
+  const limited = onBackground('#242424').filter(([role, hex]) => standsOnDark(hex, there[role] as string, '#242424') === 'limit')
+  expect(limited.map(([role]) => role).filter(role => !role.endsWith('Mark'))).toEqual(['warning', 'fableGold1', 'fableGold2'])
+})
+
 const LIGHT = ['#fdf6e3', '#f6f5f3', '#ffffff'] as const
 
 /** The roles with a hue, which words and marks are drawn in; text and dim are greys. */
@@ -271,7 +324,7 @@ const MODEL_ROLES = ['claude', 'ide', 'planMode', 'text'] as const
 const EFFORT_ROLES = ['success', 'warning', 'error', 'autoAccept'] as const // low, medium, high and max's bolt, xhigh
 
 test("no model but Fable is drawn near an effort colour or another model, and Fable's gold is apart from the verb colour", () => {
-  for (const background of [REFERENCE, ...OTHERS]) {
+  for (const background of [REFERENCE, '#242424', ...OTHERS]) {
     const p = palette(background)
     const apart = APART_ON(background)
     const pairs: [string, string][] = GOLD.map(stop => [stop, 'permission'])
@@ -288,6 +341,27 @@ test("no model but Fable is drawn near an effort colour or another model, and Fa
       for (const [a, b] of pairs) {
         const d = distance(of(a), of(b))
         expect([background, tier, a, b, d >= apart ? 'apart' : d]).toEqual([background, tier, a, b, 'apart'])
+      }
+    }
+  }
+})
+
+test("on #242424 the meter levels, the effort levels and Fable's gold steps stay apart", () => {
+  // Doofess/better-tui#59. The gold's five stops are a gradient, neighbours 0.043 apart at the least on #0C0C0C, and the
+  // limit of 60% of their chroma (the owner's Q140) brings the first three nearer (#ffdc8d and #ffd189, 0.027): they
+  // keep one just-noticeable difference (APART), as the pairs on mid-grey do.
+  const p = palette('#242424')
+  const sets = [
+    { apart: APART, roles: ['meterLow', 'meterMid', 'claude', 'error'] },
+    { apart: APART, roles: [...EFFORT_ROLES, 'autoAcceptShimmer'] },
+    { apart: 0.02, roles: GOLD },
+  ] as const
+
+  for (const { apart, roles } of sets) {
+    for (const [i, a] of roles.entries()) {
+      for (const b of roles.slice(i + 1)) {
+        const d = distance(p[a], p[b])
+        expect([a, b, d >= apart ? 'apart' : d]).toEqual([a, b, 'apart'])
       }
     }
   }
@@ -379,13 +453,13 @@ test('the orange family is chosen by role, not by colour: the reference orange c
 
 /**
  * Every terminal background the mod's tests name, dark and light, but the mid-greys (MID_GREYS): this file's (#0C0C0C,
- * OTHERS, #fafafa, #3a3a3a, #2d2d2d), every scheme of Windows Terminal's that background.test.tsx's BUNDLED holds
+ * OTHERS, LIGHTER_DARKS, #fafafa, #2d2d2d), every scheme of Windows Terminal's that background.test.tsx's BUNDLED holds
  * (Dimidium #141414, Campbell Powershell #012456, One Half Dark #282c34, Dark+ #1e1e1e, VSCode Dark Modern #1f1f1f and
  * the rest), the backgrounds its settings files set (#eeeeee, #f8f8f8, #101010, #300a24, #123456) and
  * theme.test.tsx's. Its #abcdef is left out: a background parsed from a settings file there, on which no row is drawn.
  */
 const NAMED = [
-  REFERENCE, '#000000', '#101010', '#141414', '#1e1e1e', '#1f1f1f', '#2d2d2d', '#3a3a3a', '#002b36', '#012456', '#282c34',
+  REFERENCE, '#000000', '#101010', '#141414', '#1e1e1e', '#1f1f1f', '#242424', '#2d2d2d', '#3a3a3a', '#002b36', '#012456', '#282c34', '#2e3440',
   '#300a24', '#123456', '#eeeeee', '#f6f5f3', '#f8f8f8', '#fafafa', '#fdf6e3', '#ffffff',
 ] as const
 
@@ -396,28 +470,11 @@ const NAMED = [
 const MID_GREYS = ['#808080', '#636363', '#646464', '#767676'] as const
 
 /**
- * 1.1.2's palette on two dark backgrounds and two light ones, as its colour module worked it out in this test kit
- * (2026-12-17, the release's colour.ts), all but the chips, which the chip test above holds.
+ * 1.1.2's palette on two light backgrounds, as its colour module worked it out in this test kit (2026-12-17, the
+ * release's colour.ts), all but the chips, which the chip test above holds. A dark background's colours keep their
+ * contrast on #0C0C0C since Doofess/better-tui#59 (LIGHTER_DARKS' test).
  */
 const RELEASED: Record<string, Record<string, string>> = {
-  '#002b36': {
-    text: '#ffffff', dim: '#b3b3b3', claude: '#e68564', success: '#5cc771', error: '#ff8492', warning: '#ffca50', permission: '#bac2ff',
-    planMode: '#58a69b', autoAccept: '#b998ff', ide: '#5b9ae2', fable: '#e35bff', meterLow: '#59d379', meterMid: '#f2cf45', gitlab: '#ff834e',
-    autoAcceptShimmer: '#d6beff', rainbowRed: '#fb6e64', rainbowOrange: '#ff9765', rainbowYellow: '#ffca6c', rainbowGreen: '#9ad28b', fableGold1: '#ffdd50', fableGold2: '#ffcd4f',
-    fableGold3: '#ffbd4e', fableGold4: '#ffad4c', fableGold5: '#ff9e4b', pill: '#f4f4f4', claudeMark: '#e68564', successMark: '#5cc771', errorMark: '#ff8492',
-    warningMark: '#ffca50', permissionMark: '#bac2ff', planModeMark: '#58a69b', autoAcceptMark: '#b998ff', ideMark: '#5b9ae2', fableMark: '#e35bff', meterLowMark: '#59d379',
-    meterMidMark: '#f2cf45', gitlabMark: '#ff834e', autoAcceptShimmerMark: '#d6beff', rainbowRedMark: '#fb6e64', rainbowOrangeMark: '#ff9765', rainbowYellowMark: '#ffca6c', rainbowGreenMark: '#9ad28b',
-    fableGold1Mark: '#ffdd50', fableGold2Mark: '#ffcd4f', fableGold3Mark: '#ffbd4e', fableGold4Mark: '#ffad4c', fableGold5Mark: '#ff9e4b',
-  },
-  '#636363': {
-    text: '#ffffff', dim: '#dfdfde', claude: '#ffd7c9', success: '#8bf69d', error: '#ffd5d7', warning: '#ffdc93', permission: '#d8deff',
-    planMode: '#9feee2', autoAccept: '#e3daff', ide: '#c9e2ff', fable: '#f7d4ff', meterLow: '#7ef89a', meterMid: '#ffde62', gitlab: '#ffd7c6',
-    autoAcceptShimmer: '#e6d9ff', rainbowRed: '#ffd6d0', rainbowOrange: '#ffd7c4', rainbowYellow: '#ffdca1', rainbowGreen: '#b5eea6', fableGold1: '#ffe993', fableGold2: '#ffde93',
-    fableGold3: '#ffdaa1', fableGold4: '#ffd9b1', fableGold5: '#ffd8ba', pill: '#f7f7f7', claudeMark: '#ffd7c9', successMark: '#8bf69d', errorMark: '#ffd5d7',
-    warningMark: '#ffdc93', permissionMark: '#d8deff', planModeMark: '#9feee2', autoAcceptMark: '#e3daff', ideMark: '#c9e2ff', fableMark: '#f7d4ff', meterLowMark: '#7ef89a',
-    meterMidMark: '#ffde62', gitlabMark: '#ffd7c6', autoAcceptShimmerMark: '#e6d9ff', rainbowRedMark: '#ffd6d0', rainbowOrangeMark: '#ffd7c4', rainbowYellowMark: '#ffdca1', rainbowGreenMark: '#b5eea6',
-    fableGold1Mark: '#ffe993', fableGold2Mark: '#ffde93', fableGold3Mark: '#ffdaa1', fableGold4Mark: '#ffd9b1', fableGold5Mark: '#ffd8ba',
-  },
   '#f6f5f3': {
     text: '#000000', dim: '#4a4a4a', claude: '#903717', success: '#006124', error: '#a60c39', warning: '#6b4f00', permission: '#4a4e86',
     planMode: '#005e56', autoAccept: '#6639ab', ide: '#135497', fable: '#9000a8', meterLow: '#006128', meterMid: '#645200', gitlab: '#923600',
@@ -438,13 +495,12 @@ const RELEASED: Record<string, Record<string, string>> = {
   },
 }
 
-test("1.1.2's colours stay but Fable's and the pill's: every one on a dark background, every one but the orange family's on a light one", () => {
-  // #385: only the orange family on a light background changes (TODAY holds #0C0C0C's); #407 made Fable's magenta a
-  // red, and #467 drops it, the rows drawing the bar's gold (whose stops stay); #420 makes the pill's white grey the
-  // engine's cyan.
+test("on a light background 1.1.2's colours stay but the orange family's, Fable's and the pill's", () => {
+  // #385: only the orange family changes there (TODAY holds #0C0C0C's); #407 made Fable's magenta a red, and #467 drops
+  // it, the rows drawing the bar's gold (whose stops stay); #420 makes the pill's white grey the engine's cyan.
   for (const [background, colours] of Object.entries(RELEASED)) {
     const p = palette(background) as Record<string, string>
-    const changed = ['fable', 'fableMark', 'pill', ...(kindOf(background) === 'light' ? ['claude', 'claudeMark'] : [])]
+    const changed = ['fable', 'fableMark', 'pill', 'claude', 'claudeMark']
 
     for (const [role, hex] of Object.entries(colours)) {
       if (!changed.includes(role)) {
