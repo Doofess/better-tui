@@ -37,8 +37,11 @@ const cellsOf = (text: string) => [...text].length
 /** Screen column of the first meter block after `name` on the status line. */
 const blockColumn = (bar: string, name: string) => HINT_X + cellsOf(bar.slice(0, bar.indexOf('█', bar.indexOf(name))))
 
+/** Cells a drawn line has before `text`. */
+const cellsBefore = (line: string, text: string) => cellsOf(line.slice(0, line.indexOf(text)))
+
 /** Screen column of `text` on the hint line, behind a mode label of `label` cells. */
-const hintColumn = (row: string, text: string, label: number) => HINT_X + label + cellsOf(row.slice(0, row.indexOf(text)))
+const hintColumn = (row: string, text: string, label: number) => HINT_X + label + cellsBefore(row, text)
 
 // At a 134-column window the footer has 130 cells, 9 of them the session time's and its gap's (Doofess/better-tui#43): in
 // the 121 left the bar drops both reset times and the cost (statusbar.py's
@@ -105,8 +108,8 @@ for (const [name, options, columns, wide] of [
     const ui = await $.ui.mount(HINT_ROW(HINT, columns + MARGIN))
     const row = await line(ui as never)
 
-    expect(hintColumn(row, '5H → 2h10m  ', 0)).toBe(HINT_X + cellsOf(bar.slice(0, bar.indexOf('5H'))))
-    expect(hintColumn(row, '7D → 3d4h  ', 0)).toBe(HINT_X + cellsOf(bar.slice(0, bar.indexOf('7D'))) + wide)
+    expect(hintColumn(row, '5H → 2h10m  ', 0)).toBe(HINT_X + cellsBefore(bar, '5H'))
+    expect(hintColumn(row, '7D → 3d4h  ', 0)).toBe(HINT_X + cellsBefore(bar, '7D') + wide)
     // The meter's icon is not drawn again: blank cells stand before each name.
     expect(row).toMatch(/ {2}5H → 2h10m {2,}7D → 3d4h {2}/)
 
@@ -479,7 +482,7 @@ test('a piece too wide for the room after the hint drops first, so the effort st
     usage: () => usage({ startedAt: NOW - 20_000, context: { tokens: 37_000, window: 1_000_000 }, cost: { usd: 0.05 } }),
     label: () => 'Opus 5.5',
     vcs: () => copy('https://github.com/Doofess/claude-setup.git', 'worktree-agent-ae6698831d44487a6'),
-    files: { [USER_SETTINGS]: { autoCompactWindow: 400_000, effortLevel: 'high' } },
+    files: { [USER_SETTINGS]: { effortLevel: 'high' } },
     mode: () => 'dontAsk',
   })
   await opened($, time)
@@ -526,7 +529,7 @@ test('the live permission mode says how wide the label in front of the hint is',
     mode = now
     const row = await drawnLine($, HINT_ROW(BYPASS, 134))
     expect([now, row.startsWith(`${SHIELD} ${BYPASS}  `)]).toEqual([now, true])
-    expect([now, hintColumn(row, '5H → 2h10m', label)]).toEqual([now, HINT_X + cellsOf(bar.slice(0, bar.indexOf('5H')))])
+    expect([now, hintColumn(row, '5H → 2h10m', label)]).toEqual([now, HINT_X + cellsBefore(bar, '5H')])
   }
 })
 
@@ -534,7 +537,7 @@ test('where the hint reaches the name of a moved reset time, all of it goes and 
   const time = engine(on)
   await opened($, time)
   const bar = await drawnLine($, STATUS(130))
-  const before = cellsOf(bar.slice(0, bar.indexOf('5H')))
+  const before = cellsBefore(bar, '5H')
 
   // Two blank cells after the hint, the 5-hour name still fits; a cell less, its time alone would, and is not drawn.
   const fits = await drawnLine($, HINT_ROW(HINT.padEnd(before - 2, '.'), 134))
@@ -958,9 +961,9 @@ const record = (extra: object) => ({ pieces: [], label: 27, under: [], bars: [],
 const placedText = ({ pieces }: ReturnType<typeof placeRow>) => pieces?.map(p => ({ col: p.col, text: p.spans.map(s => s.text).join('') }))
 
 test('under piece lands at its column', () => {
-  const r = record({ under: [{ col: 60, rank: 4, spans: [span('3d4h')] }] })
-  expect(placedText(placeRow(r, 22, 120))).toEqual([{ col: 60 - HINT_X - 27, text: '3d4h' }])
-  expect(placedText(placeRow({ ...r, label: 0 }, 15, 120))).toEqual([{ col: 60 - HINT_X, text: '3d4h' }])
+  const r = record({ under: [{ col: 60, rank: 4, spans: [span('7D → 3d4h')] }] })
+  expect(placedText(placeRow(r, 22, 120))).toEqual([{ col: 60 - HINT_X - 27, text: '7D → 3d4h' }])
+  expect(placedText(placeRow({ ...r, label: 0 }, 15, 120))).toEqual([{ col: 60 - HINT_X, text: '7D → 3d4h' }])
 })
 
 test('right pieces end at the margin', () => {
@@ -970,14 +973,14 @@ test('right pieces end at the margin', () => {
 
 test('right pieces drop by rank on collision', () => {
   const right = [{ rank: 5, spans: [span('$1.23')] }, { rank: 6, spans: [span('1h 33m')] }]
-  // At 81 columns the margin is tree offset 50; an under piece at 34 ends 11 cells before it. `$1.23 │ 1h 33m` (14)
+  // At 81 columns the margin is tree offset 50; an under piece at 29 ends 11 cells before it. `$1.23 │ 1h 33m` (14)
   // fits neither beside it nor in the gap after the 22-cell hint, `$1.23` does beside it.
   const at = (offset: number) => offset + HINT_X + 27
-  const one = placedText(placeRow(record({ under: [{ col: at(34), rank: 3, spans: [span('2h10m')] }], right }), 22, 81))
-  expect(one).toEqual([{ col: 34, text: '2h10m' }, { col: 45, text: '$1.23' }])
+  const one = placedText(placeRow(record({ under: [{ col: at(29), rank: 3, spans: [span('5H → 2h10m')] }], right }), 22, 81))
+  expect(one).toEqual([{ col: 29, text: '5H → 2h10m' }, { col: 45, text: '$1.23' }])
   // Narrower still: the cost goes too, and the reset time keeps its place.
-  const none = placedText(placeRow(record({ under: [{ col: at(29), rank: 3, spans: [span('2h10m')] }], right }), 22, 68))
-  expect(none).toEqual([{ col: 29, text: '2h10m' }])
+  const none = placedText(placeRow(record({ under: [{ col: at(24), rank: 3, spans: [span('5H → 2h10m')] }], right }), 22, 68))
+  expect(none).toEqual([{ col: 24, text: '5H → 2h10m' }])
 })
 
 test('right pieces the margin has no room for go in the gap before the piece there', () => {
@@ -1017,12 +1020,12 @@ test('bar that cannot line up goes right', () => {
 })
 
 test('hint wins over an under piece', () => {
-  const r = record({ under: [{ col: 20, rank: 3, spans: [span('2h10m')] }, { col: 100, rank: 4, spans: [span('3d4h')] }] })
-  expect(placedText(placeRow(r, 50, 120))).toEqual([{ col: 100 - HINT_X - 27, text: '3d4h' }])
+  const r = record({ under: [{ col: 20, rank: 3, spans: [span('5H → 2h10m')] }, { col: 100, rank: 4, spans: [span('7D → 3d4h')] }] })
+  expect(placedText(placeRow(r, 50, 120))).toEqual([{ col: 100 - HINT_X - 27, text: '7D → 3d4h' }])
 })
 
 test('too narrow places nothing', () => {
-  const r = record({ under: [{ col: 60, rank: 4, spans: [span('3d4h')] }], right: [{ rank: 6, spans: [span('1h 33m')] }] })
+  const r = record({ under: [{ col: 60, rank: 4, spans: [span('7D → 3d4h')] }], right: [{ rank: 6, spans: [span('1h 33m')] }] })
   expect(placeRow(r, 22, 48).pieces).toBeNull()
 })
 

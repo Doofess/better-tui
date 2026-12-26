@@ -1773,7 +1773,7 @@ test('a branch\'s name takes the cells Claude Code counts for it', () => {
     ['\u{F0150}', 1],
     ['☰☷', 4],
   ] as const) {
-    const text = layout({ ...DEMO, branch }, BAR_INK, 'symbols', 200).line.map(s => s.text).join('')
+    const text = wholeText(layout({ ...DEMO, branch }, BAR_INK, 'symbols', 200).line)
     // DEMO's own branch, `main`, leaves 52 blank cells.
     expect([branch, 56 - (text.match(/ +(?=◴)/)?.[0].length ?? 0)]).toEqual([branch, cells])
   }
@@ -1817,14 +1817,15 @@ const DEMO: BarData = {
   now: NOW,
 }
 const BAR_INK = barInk(INK, tracks(REFERENCE))
-const textOf = (spans: { text: string }[]) => plain(spans.map(s => s.text).join(''))
+const wholeText = (spans: { text: string }[]) => spans.map(s => s.text).join('')
+const textOf = (spans: { text: string }[]) => plain(wholeText(spans))
 /** Where the hint line's columns start: the status line's first cell (statusbar.py's STATUS_X, measured on 2.1.310). */
 const STATUS_X = 2
 
 // Doofess/better-tui#43 (the owner's Q105 to Q108, 2026-12-24): the session time ends at the last cell of the bar's room,
 // the cells before it blank, two at least, with no separator.
 test('the session time ends at the bar\'s last cell, the room before it blank, at a wide, a middling and a narrow room', () => {
-  const at = (room: number) => layout(DEMO, BAR_INK, 'symbols', room).line.map(s => s.text).join('')
+  const at = (room: number) => wholeText(layout(DEMO, BAR_INK, 'symbols', room).line)
 
   // The pieces before it are 141 cells, 104 and 25; the clock, a space and `1h33m` 7.
   expect(at(200)).toBe(
@@ -1849,7 +1850,7 @@ for (const [name, set, ink, context, time, left] of [
   test(`${name}, at every width the session time ends at the last cell and the rest is the bar with no session time in the room before it, until the context meter alone is left`, () => {
     const at = (data: BarData, room: number) => {
       const { line, overflow } = layout(data, ink, set, room)
-      return { text: line.map(s => s.text).join(''), overflow }
+      return { text: wholeText(line), overflow }
     }
 
     for (let room = 200; room > 20; room--) {
@@ -1857,7 +1858,7 @@ for (const [name, set, ink, context, time, left] of [
 
       if (room <= left) {
         // The context meter alone, and the session time on the hint line, last at its right, once.
-        const right = (overflow.right ?? []).map(r => r.spans.map(s => s.text).join(''))
+        const right = (overflow.right ?? []).map(r => wholeText(r.spans))
         expect([room, text, right.at(-1), right.filter(t => t === time).length]).toEqual([room, context, time, 1])
         continue
       }
@@ -1881,7 +1882,7 @@ for (const [name, repo, branch] of [
     let beside = 0
 
     for (let room = 200; room > 20; room--) {
-      const text = layout(data, BAR_INK, 'symbols', room).line.map(s => s.text).join('')
+      const text = wholeText(layout(data, BAR_INK, 'symbols', room).line)
 
       if (!text.includes('◴')) {
         continue

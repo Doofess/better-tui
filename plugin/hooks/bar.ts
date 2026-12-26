@@ -12,12 +12,15 @@
 
 import type { BarData } from '../types'
 import type { Level, Palette, Role, Tracks } from './colour'
-import { type IconSet, iconAt, type Site } from './icons'
+import { type IconSet, iconAt, iconText, type Site } from './icons'
 
 export type { BarData }
 
 /** One run of one style: `colour` a `#rrggbb` from the palette, or null for none (NO_COLOR). */
 export type Span = { text: string; colour: string | null; bold: boolean; underline?: boolean }
+
+const span = (text: string, colour: string | undefined, bold = false): Span => ({ text, colour: colour ?? null, bold })
+const blank = (cells: number): Span => span(' '.repeat(cells), undefined)
 
 /** The colours a layout draws in: the palette and the meter tracks, or none of either under NO_COLOR. */
 export type BarInk = { [R in keyof Palette]: string | undefined } & { tracks: { [L in Level]: string | undefined } }
@@ -28,38 +31,36 @@ export const barInk = (palette: Palette, levels: Tracks): BarInk => ({ ...palett
 type Window = '5h' | '7d'
 
 /**
- * What a piece of the line is: `layout` moves the effort, the model and the branch to the hint line by it and puts the
- * session time at the line's right end, and the hint line places a meter's reset time under its meter by the window
- * each names.
+ * What a piece of the line is: `layout` moves the effort, the model and the branch to the hint line by it, and the hint
+ * line places a meter's reset time under its meter by the window each names.
  */
-type PieceRole = 'repo' | 'branch' | 'model' | 'effort' | 'cost' | 'time' | `meter:${'ctx' | Window}` | `reset:${Window}`
+type PieceRole = 'repo' | 'branch' | 'model' | 'effort' | 'cost' | `meter:${'ctx' | Window}` | `reset:${Window}`
 
 /**
- * One piece of the line: priority 0 never drops for room (though `layout` takes some of those off the bar where they
- * cannot fit), a higher number drops sooner, but for the session time, whose number ranks it on the hint line alone
- * (P_TIME); a group's pieces sit together.
+ * One piece of the line but the session time (`sessionTime`): priority 0 never drops for room (though `layout` takes
+ * some of those off the bar where they cannot fit), a higher number drops sooner; a group's pieces sit together.
  */
 type Segment = { spans: Span[]; priority: number; group: number; role: PieceRole }
 
 // Drop order, least important first (the owner's call: cost, then reset times, then the meters). The repo, the branch,
 // the model with its effort and the context meter drop for no priority (0); where they cannot fit even so, the repo
 // goes, then the effort, the model and the branch move to the hint line (`layout`), then the session time, and only the
-// context meter always stays. The session time's number is its rank on the hint line alone, where it drops first: on
-// the bar `layout` keeps its room for it.
-const P_TIME = 6
+// context meter always stays. The session time's number is its rank on the hint line, where it drops first: on the bar
+// `layout` keeps its room for it.
+const TIME_RANK = 6
 const P_COST = 5
 const P_7D_RESET = 4
 const P_5H_RESET = 3
 const P_7D = 2
 const P_5H = 1
-const [G_REPO, G_BRANCH, G_MODEL, G_CONTEXT, G_5H, G_7D, G_COST, G_TIME] = [0, 1, 2, 3, 4, 5, 6, 7]
+const [G_REPO, G_BRANCH, G_MODEL, G_CONTEXT, G_5H, G_7D, G_COST] = [0, 1, 2, 3, 4, 5, 6]
 
 /** Cells the engine keeps for itself around the status line: the hint line's room is the window less these. */
 export const MARGIN = 4
 /** Screen column of the status line's first cell, and of the hint line's (measured on 2.1.310). */
 const STATUS_X = 2
 
-const SEPARATOR = ' │ '
+export const SEPARATOR = ' │ '
 const BLOCK = '█'
 
 /** The plan meters' names, after their icons. */
@@ -237,7 +238,6 @@ function cutEnd(text: string, room: number): string {
 
 function segments(data: BarData, ink: BarInk, set: IconSet, shrink: number): Segment[] {
   const out: Segment[] = []
-  const span = (text: string, colour: string | undefined, bold = false): Span => ({ text, colour: colour ?? null, bold })
   let left = shrink
   // What stands in front of a piece: the set's icon and the cells after it, in the piece's `colour` or the set's own; or
   // a word label, its word in that colour, its arrow in the text colour. A word label gives up the cells `left` asks for
@@ -309,6 +309,8 @@ function segments(data: BarData, ink: BarInk, set: IconSet, shrink: number): Seg
     }
   }
 
+  // One span for the icon, one for a plan window's name and one for the space after it, then the blocks and the figures:
+  // `overflowOf` takes the name from the second.
   const meter = (key: 'ctx' | Window, pct: number, detail: string, name: string) => {
     const level = levelOf(pct)
     const fill = ink[FILLS[level]]
@@ -354,13 +356,16 @@ function segments(data: BarData, ink: BarInk, set: IconSet, shrink: number): Seg
     out.push({ spans: [span('$ ', ink.success), span(data.cost.toFixed(2), ink.text)], priority: P_COST, group: G_COST, role: 'cost' })
   }
 
-  if (typeof data.startedAt === 'number' && Number.isFinite(data.startedAt) && data.now >= data.startedAt) {
-    const time = fmtSession(data.now - data.startedAt)
-    // The clock and the time are the repo's violet.
-    out.push({ spans: [...mark('time', ink.permission), span(time, ink.permission)], priority: P_TIME, group: G_TIME, role: 'time' })
+  return out
+}
+
+/** The session time, its clock in front, both in the repo's violet; empty where the session's start is not a time. */
+function sessionTime({ startedAt, now }: BarData, ink: BarInk, set: IconSet): Span[] {
+  if (typeof startedAt !== 'number' || !Number.isFinite(startedAt) || now < startedAt) {
+    return []
   }
 
-  return out
+  return [span(iconText(set, 'time'), ink.permission), span(fmtSession(now - startedAt), ink.permission)]
 }
 
 /** The pieces joined: a group's by two spaces (the model and its effort by one), groups by the separator. */
@@ -373,7 +378,7 @@ function join(kept: Segment[], separator: Span): Span[] {
 
   return [...groups].flatMap(([group, pieces], i) => [
     ...(i === 0 ? [] : [separator]),
-    ...pieces.flatMap((spans, j) => (j === 0 ? spans : [{ text: group === G_MODEL ? ' ' : '  ', colour: null, bold: false }, ...spans])),
+    ...pieces.flatMap((spans, j) => (j === 0 ? spans : [blank(group === G_MODEL ? 1 : 2), ...spans])),
   ])
 }
 
@@ -439,7 +444,8 @@ export type Layout = { line: Span[]; overflow: Overflow }
 
 const toBlock = (spans: Span[]) => cellsOf(spans.map(s => s.text).join('').split(BLOCK)[0] ?? '')
 
-function overflowOf(row: Segment[], kept: Segment[], separator: Span, pull: string | undefined): Overflow {
+/** The record of what `kept` leaves of `row`, and of the session `time`, empty where that is on the bar or there is none. */
+function overflowOf(row: Segment[], kept: Segment[], time: Span[], separator: Span, pull: string | undefined): Overflow {
   const dropped = row.filter(s => !kept.includes(s))
   const startOf = (meter: Segment) => {
     const upto = kept.slice(0, kept.indexOf(meter) + 1) // a meter is its group's first piece, so this line ends with it
@@ -459,10 +465,9 @@ function overflowOf(row: Segment[], kept: Segment[], separator: Span, pull: stri
     const meter = meters.get(window)
 
     if (kind === 'reset' && meter !== undefined) {
-      // The name as the meter on the bar draws it, a space, then the reset time as the bar writes it.
-      const at = meter.spans.findIndex(span => span.text === WINDOWS[window as Window])
-      const spans = [...meter.spans.slice(at, at + 1), { text: ' ', colour: null, bold: false }, ...s.spans]
-      under.push({ col: startOf(meter) + widthOf(meter.spans.slice(0, at)), rank: s.priority, spans })
+      // The name and the space after it as the meter on the bar draws them, then the reset time as the bar writes it.
+      const spans = [...meter.spans.slice(1, 3), ...s.spans]
+      under.push({ col: startOf(meter) + widthOf(meter.spans.slice(0, 1)), rank: s.priority, spans })
       pieces.push(spans)
       continue
     }
@@ -471,18 +476,24 @@ function overflowOf(row: Segment[], kept: Segment[], separator: Span, pull: stri
 
     if (kind === 'meter' && last !== undefined) {
       const reset = resets.get(window)
-      const spans = reset === undefined ? s.spans : [...s.spans, { text: '  ', colour: null, bold: false }, ...reset.spans]
+      const spans = reset === undefined ? s.spans : [...s.spans, blank(2), ...reset.spans]
       // The first lines up under the last kept meter, unless that meter's own reset is there: then it starts a
       // separator after the reset times.
-      const clear = Math.max(0, ...under.map(u => u.col + widthOf(u.spans) + 3))
+      const after = (piece: Placed) => piece.col + widthOf(piece.spans) + SEPARATOR.length
+      const clear = Math.max(0, ...under.map(after))
       const before = bars.at(-1)
-      const col = before !== undefined ? before.col + widthOf(before.spans) + 3 : Math.max(firstBlock(last) - toBlock(s.spans), clear)
+      const col = before !== undefined ? after(before) : Math.max(firstBlock(last) - toBlock(s.spans), clear)
       bars.push({ col, rank: s.priority, spans })
     } else if (kind === 'reset' && last !== undefined) {
       // drawn after its meter in bars
     } else {
       right.push({ rank: s.priority, spans: s.spans })
     }
+  }
+
+  if (time.length > 0) {
+    pieces.push(time)
+    right.push({ rank: TIME_RANK, spans: time })
   }
 
   return { pieces, under, bars, right, ...(pull === undefined ? {} : { pull }) }
@@ -511,11 +522,11 @@ const TIME_GAP = 2
  * an icon count as its piece's.
  */
 export function layout(data: BarData, ink: BarInk, set: IconSet, room: number): Layout {
-  const separator: Span = { text: SEPARATOR, colour: ink.text ?? null, bold: false }
-  // The pieces of `rowOf`'s row but the session time, fitted to `cells`, those whose role `moved` holds left out (to the
-  // hint line), and with them every piece that drops sooner, so none comes back to the bar in their room.
+  const separator = span(SEPARATOR, ink.text)
+  // The pieces of `rowOf`'s row fitted to `cells`, those whose role `moved` holds left out (to the hint line), and with
+  // them every piece that drops sooner, so none comes back to the bar in their room.
   const fitted = (rowOf: (shrink: number) => Segment[], cells: number, moved: readonly PieceRole[] = []) => {
-    const stays = (s: Segment) => s.role !== 'time' && !moved.includes(s.role) && (moved.length === 0 || s.priority === 0)
+    const stays = (s: Segment) => !moved.includes(s.role) && (moved.length === 0 || s.priority === 0)
     const fitOf = (row: Segment[]) => fit(row.filter(stays), cells, separator)
     let row = rowOf(0)
     let kept = fitOf(row)
@@ -530,8 +541,8 @@ export function layout(data: BarData, ink: BarInk, set: IconSet, room: number): 
   }
   const whole = (shrink: number) => segments(data, ink, set, shrink)
   const noRepo = (shrink: number) => segments({ ...data, repo: undefined }, ink, set, shrink)
-  const timeOf = (row: Segment[]) => row.find(s => s.role === 'time')
-  const timeCells = widthOf(timeOf(whole(0))?.spans ?? [])
+  const time = sessionTime(data, ink, set)
+  const timeCells = widthOf(time)
   const beside = timeCells === 0 ? room : room - timeCells - TIME_GAP
   let laid = fitted(whole, beside)
 
@@ -543,22 +554,18 @@ export function layout(data: BarData, ink: BarInk, set: IconSet, room: number): 
     laid = fitted(noRepo, beside, moved)
   }
 
-  const time = laid.fits ? timeOf(laid.row) : undefined
+  const isBeside = laid.fits
 
-  if (!laid.fits) {
+  if (!isBeside) {
     laid = fitted(noRepo, room, MOVES.at(-1))
   }
 
   const { row, kept } = laid
   const line = join(kept, separator)
   const pull = data.repo?.kind === 'github' ? `https://github.com/${data.repo.path}/pull/` : undefined
+  const overflow = overflowOf(row, kept, isBeside ? [] : time, separator, pull)
 
-  if (time === undefined) {
-    return { line, overflow: overflowOf(row, kept, separator, pull) }
-  }
-
-  const blank: Span = { text: ' '.repeat(room - widthOf(line) - timeCells), colour: null, bold: false }
-  return { line: [...line, blank, ...time.spans], overflow: overflowOf(row, [...kept, time], separator, pull) }
+  return { line: isBeside && timeCells > 0 ? [...line, blank(room - widthOf(line) - timeCells), ...time] : line, overflow }
 }
 
 /**
