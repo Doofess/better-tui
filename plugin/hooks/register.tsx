@@ -1444,7 +1444,7 @@ const filesChanged = atom({ plugin: 'better-tui', key: 'filesChanged' } as const
 /** The tool rows whose detail is a file's path. */
 const FILE_SITES: ReadonlySet<ToolSite> = new Set<ToolSite>(['edit', 'write', 'read'])
 
-/** The file a tool row's detail names, by the text the row shows, as Marshell opens it by that; undefined for any other. */
+/** The file a tool row's detail names, whatever its name, as the tool gave the path whole; undefined for any other row. */
 async function fileNamed($: EngineInterface, d: Described, root: string): Promise<FileAt | undefined> {
   if (!FILE_SITES.has(d.site)) {
     return undefined
@@ -2742,7 +2742,7 @@ export const register: Register = on => {
     }
 
     // The folder the session started in, which a shell's `cd` does not move (d.ts 2.1.358, 3900): a finished row drawn
-    // again keeps its path, and Marshell opens a path from there.
+    // again keeps its path, and every path on screen starts from one folder.
     const root = await $.session.root()
     const d = describeTool(tool, input, root)
     const state: RowState = isInterrupted ? 'stopped' : isErrored ? 'failed' : stillRunning ? 'running' : 'done'
@@ -2970,7 +2970,7 @@ export const register: Register = on => {
         text = await linkedReply(text, {
           web: labelIcon(icons, 'web'),
           file: labelIcon(icons, 'file'),
-          // Where Marshell opens a path from, which a shell's `cd` does not move.
+          // The folder the session started in, as for a tool row's path: a shell's `cd` does not move it.
           root: await $.session.root(),
           home: text.includes('~') ? (await folders($)).home : '',
           isFile: path => isFileAt($, files, path),
