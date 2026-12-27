@@ -350,6 +350,13 @@ area = "mod-dev"
 does = "Puts a dim shield icon after the permission mode's label on the hint line, with or without a Nerd Font."
 decided = "Doofess/claude-setup#34, Doofess/claude-setup#317, Doofess/claude-setup#321, Doofess/claude-setup#322, Doofess/claude-setup#340, Doofess/better-tui#28"
 
+[feature.session-cards-links]
+name = "Session cards links and files"
+status = "shipped"
+area = "mod-dev"
+does = "Makes the file or page a finished tool row names a link in the blue of Claude Code's own, a file only where it exists and Marshell would open it and a page under a short address, wherever Claude Code itself shows links in the terminal."
+decided = "Doofess/better-tui#65 (the owner's Q126 to Q130, Q134 and Q145 to Q147, 2026-12-26), Doofess/better-tui#66"
+
 [feature.session-cards-nerd-font-detection]
 name = "Session cards Nerd Font recognition"
 status = "shipped"
@@ -412,8 +419,8 @@ replaced_by = "the mod's own prompt card, which draws no grey bar under Claude C
 name = "Session cards tool rows"
 status = "shipped"
 area = "mod-dev"
-does = "Shrinks each tool call to one row with an icon for its kind of tool, whether or not a Nerd Font is recognised, a verb and a short detail, marked when it failed or was stopped."
-decided = "Doofess/claude-setup#17, Doofess/claude-setup#231, Doofess/claude-setup#317, Doofess/claude-setup#321, Doofess/claude-setup#443, Doofess/better-tui#28"
+does = "Shrinks each tool call to one row with an icon for its kind of tool, whether or not a Nerd Font is recognised, a verb and a short detail, a link where it names a file or a page that opens, marked when it failed or was stopped."
+decided = "Doofess/claude-setup#17, Doofess/claude-setup#231, Doofess/claude-setup#317, Doofess/claude-setup#321, Doofess/claude-setup#443, Doofess/better-tui#28, Doofess/better-tui#66"
 
 [feature.session-cards-turn-line]
 name = "Session cards turn-end line"
