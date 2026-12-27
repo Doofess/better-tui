@@ -484,6 +484,9 @@ for (const [name, , set, mark] of SETUPS.slice(0, 6)) {
             for (const [label, front] of frontsOf(mark)) {
               const row = rowOf(label, front)
               const faults = broken(bar, row, label, front, columns, cache?.isWarm, cost, isReset)
+              // The review of Doofess/better-tui#72: the 5-hour meter gives way after the 7-day one, on the two rows together.
+              const both = `${bar}${row}`
+              if (windows === 2 && both.includes('7D') && !both.includes('5H')) faults.push('the 7-day meter without the 5-hour one')
 
               if (faults.length > 0) {
                 wrong.push([columns, label, faults, bar, `${' '.repeat(label)}${row}`])
@@ -1382,6 +1385,8 @@ for (const [name, remote, badge, config, href] of [
   ['and to the repo gh names outright', FORK, 'PR #12', REMOTES(['origin', FORK, 'Doofess/better-tui']), 'https://github.com/Doofess/better-tui/pull/12'],
   ["a fork's PR has no link where nothing says which repo it is on", FORK, 'PR #12', REMOTES(['origin', FORK], ['upstream', 'git@github.com:Doofess/better-tui.git']), undefined],
   ["nor where the other remote's host is a name of the user's own", FORK, 'PR #12', REMOTES(['origin', FORK], ['upstream', 'git@github-work:Doofess/better-tui.git']), undefined],
+  ['a copy on the disk is no other repo of the host', FORK, 'PR #12', REMOTES(['origin', FORK], ['backup', 'D:/backup/better-tui.git'], ['nas', '/mnt/nas/better-tui.git']), 'https://github.com/me/better-tui/pull/12'],
+  ["a merge request's repo is not a GitHub mirror gh resolved", 'https://gitlab.com/grp/proj.git', 'MR !12', REMOTES(['origin', 'https://gitlab.com/grp/proj.git'], ['mirror', PARENT, 'base']), 'https://gitlab.com/grp/proj/-/merge_requests/12'],
   ["GitHub's host for ssh on port 443 is its web's", 'ssh://git@ssh.github.com:443/a/b.git', 'PR #12', undefined, 'https://github.com/a/b/pull/12'],
   ['a second remote of the same repo leaves the link', FORK, 'PR #12', REMOTES(['origin', FORK], ['ssh', 'git@github.com:Me/better-tui.git']), 'https://github.com/me/better-tui/pull/12'],
   ['so does one on another host', FORK, 'PR #12', REMOTES(['origin', FORK], ['heroku', 'https://git.heroku.com/app.git']), 'https://github.com/me/better-tui/pull/12'],
@@ -1497,6 +1502,19 @@ test('pieces drop by rank where not all have a place', () => {
 test('a piece too wide for the room left drops, and one after it that fits is drawn', () => {
   const pieces = [meter('7D', 2, '→ 3d4h'), { rank: 0, spans: [span('↯ high')] }, { rank: 8, spans: [span('$ 1.23')] }]
   expect(placedText(placeRow(record(pieces), 22, 70))).toEqual([{ col: 24, text: '↯ high │ ' }, { col: 33, text: '$ 1.23' }])
+})
+
+// The review of Doofess/better-tui#72. The row has 20 cells, 24 to 44: the 5-hour meter with its time needs 21, the 7-day
+// one 13.
+test('a plan meter has no place where a more important one has none, on the row or in the grey tail', () => {
+  const plans = [meter('5H', 1, '→ 12345678h10m'), meter('7D', 2, '→ 5d3h')]
+  expect(placeRow(record([plans[1] as (typeof plans)[0]]), 22, 75)).not.toBeNull()
+  expect(placeRow(record(plans), 22, 75)).toBeNull()
+  // The cache meter ranks below both, and still says something where no plan meter fits.
+  expect(placedText(placeRow(record([meter('↻', 6), ...plans]), 22, 75))).toEqual([{ col: 39, text: '↻ 41%' }])
+
+  const [five, seven] = [{ ...meter('5H', 1), spans: [span('5H 100%')] }, { ...meter('7D', 2), spans: [span('7D 9%')] }]
+  expect([fitPieces([five, seven], 0, 6), fitPieces([seven], 0, 6)]).toEqual(['', '7D 9%'])
 })
 
 test('two pieces a separator apart have one, whichever of them stands under a meter', () => {

@@ -56,7 +56,7 @@ type Segment = { spans: Span[]; gap?: number; rank: number; group: number; role:
 const TIME_RANK = 9
 const COST_RANK = 8
 const CACHE_TIME_RANK = 7
-const CACHE_RANK = 6
+export const CACHE_RANK = 6
 const RESET_RANKS = { '5h': 4, '7d': 5 } as const
 const PLAN_RANKS = { '5h': 1, '7d': 2 } as const
 const [G_REPO, G_BRANCH, G_MODEL, G_CONTEXT] = [0, 1, 2, 3]
@@ -493,9 +493,9 @@ export type Moved = { spans: Span[]; rank: number; col?: number; isZero?: boolea
 /**
  * What the second row, the hint line, is laid out from (`placeRow`): its pieces in the bar's order, the cache meter before
  * the plan meters; `blocks`, the screen column of the first block of each meter on the top row; `label`, the cells of the
- * mode label before the row; and `page`, the web page of the repo the PR badge's number is in, where that is known.
+ * mode label before the row; and `badgeLinks`, what the PR badge's number goes after in its link (BarData).
  */
-export type Overflow = { pieces: Moved[]; blocks?: number[]; label?: number; page?: string }
+export type Overflow = { pieces: Moved[]; blocks?: number[]; label?: number; badgeLinks?: BarData['badgeLinks'] }
 
 /** The bar laid out at a width: the line it draws, and what the hint line draws of the rest. */
 export type Layout = { line: Span[]; overflow: Overflow }
@@ -583,7 +583,7 @@ export function layout(data: BarData, ink: BarInk, set: IconSet, room: number): 
 
   return {
     line: isTimeOnBar ? [...line, blank(room - widthOf(line) - endCells), ...time] : line,
-    overflow: { pieces, blocks, ...(data.page === undefined ? {} : { page: data.page }) },
+    overflow: { pieces, blocks, ...(data.badgeLinks === undefined ? {} : { badgeLinks: data.badgeLinks }) },
   }
 }
 

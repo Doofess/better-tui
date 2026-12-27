@@ -5,6 +5,7 @@ import type { BarData, PromptTimes, TurnRecord } from '../types'
 import {
   barInk,
   BLOCKS,
+  CACHE_RANK,
   cellsOf,
   effortRole,
   familyOf,
@@ -33,7 +34,7 @@ import { diffTree, patchOf } from './diff'
 import { callRow, fetchTree, field, groupTree, noticeTree, readTree, SHELL_TOOLS, searchTree, shellTree } from './results'
 import { folders, noColourIn } from './home'
 import { type FileAt, fileAt, type Files, isFileAt, LINK_BLUE, type Linked, linkTree, outdate, relative, webLink } from './links'
-import { badgeLink, pullsPage, remoteRepo } from './remotes'
+import { badgeLinks, remoteRepo } from './remotes'
 import { linkedReply } from './replies'
 import { type Found, themeFor, type Themed } from './theme'
 
@@ -985,8 +986,17 @@ function stackings(meters: Moved[], blocks: number[]): (number | undefined)[][] 
     : [...blocks, undefined].flatMap(first => stackings(meters.slice(1), blocks.filter(other => other !== first)).map(rest => [first, ...rest]))
 }
 
-/** Whether `piece` is the time of a meter that is not among the `drawn`: a time never stands without its meter. */
-const isLoneTime = (piece: Moved | Time, pieces: Moved[], drawn: ReadonlySet<Moved | Time>) => pieces.some(meter => meter.time === piece && !drawn.has(meter))
+const isMeter = (piece: Moved | Time) => 'stacked' in piece
+
+/**
+ * Whether `piece` waits for a meter that is not among the `drawn`: a time never stands without its meter, nor the 7-day
+ * meter without the 5-hour one, the more important (the review of Doofess/better-tui#72). The cache meter, below both,
+ * waits for neither.
+ */
+const isHeldBack = (piece: Moved | Time, pieces: Moved[], drawn: ReadonlySet<Moved | Time>) => {
+  const isPlanMeter = isMeter(piece) && piece.rank < CACHE_RANK
+  return pieces.some(meter => !drawn.has(meter) && (meter.time === piece || (isPlanMeter && isMeter(meter) && meter.rank < piece.rank)))
+}
 
 /**
  * The second row (null where no piece has a place), as offsets inside the hook's tree, which starts after the mode label at
@@ -1003,14 +1013,13 @@ const isLoneTime = (piece: Moved | Time, pieces: Moved[], drawn: ReadonlySet<Mov
  * `front` keeps it off. Then by rank, the lowest first (`TIME_RANK` in bar.ts), each piece is drawn that has a place beside
  * those already in; at one rank the record's order holds, the branch before the model before the effort. A meter coming in
  * may move those before it, or cost one its blocks, as a meter without them still says how full it is. No other piece may:
- * the cache's time takes only the room the meters leave.
+ * the cache's time takes only the room the meters leave. Some pieces wait for another (`isHeldBack`).
  */
 export function placeRow(record: Overflow, front: number, columns: number): Placed[] | null {
   const start = front === 0 ? 0 : front + ROW_GAP
   const origin = HINT_X + (record.label ?? 0)
   const end = rowEnd(columns) - origin
   const blocks = (record.blocks ?? []).map(first => first - origin)
-  const isMeter = (piece: Moved | Time) => 'stacked' in piece
   // The meters first: one without blocks then has the cells before a branch, model or effort that is loose too.
   const pieces = [...record.pieces.filter(isMeter), ...record.pieces.filter(piece => !isMeter(piece))]
 
@@ -1045,7 +1054,7 @@ export function placeRow(record: Overflow, front: number, columns: number): Plac
   for (const piece of [...byRank.filter(hasColumn), ...byRank.filter(piece => !hasColumn(piece))]) {
     const more = new Set([...drawn, piece])
 
-    if (isLoneTime(piece, pieces, drawn)) {
+    if (isHeldBack(piece, pieces, drawn)) {
       continue
     }
 
@@ -1065,8 +1074,8 @@ export function placeRow(record: Overflow, front: number, columns: number): Plac
 /**
  * The pieces that fit between the screen columns `start` and `end`, joined by the separator in the bar's order; '' where
  * none does. By rank, the lowest first, as on the row the mod draws (`placeRow`), each is kept that has room beside those
- * already kept, and a meter's time, here a piece of its own for a plan meter too, only right after its meter. The engine
- * squeezes the tail's spaces, so they are squeezed before they are counted.
+ * already kept, and a meter's time, here a piece of its own for a plan meter too, only right after its meter
+ * (`isHeldBack`). The engine squeezes the tail's spaces, so they are squeezed before they are counted.
  */
 export function fitPieces(pieces: Moved[], start: number, end: number): string {
   const text = (kept: ReadonlySet<Moved | Time>) =>
@@ -1079,7 +1088,7 @@ export function fitPieces(pieces: Moved[], start: number, end: number): string {
   for (const piece of pieces.flatMap(piece => [piece, ...(piece.time === undefined ? [] : [piece.time])]).sort((a, b) => a.rank - b.rank)) {
     const more = new Set([...kept, piece])
 
-    if (!isLoneTime(piece, pieces, kept) && start + cellsOf(text(more)) <= end) {
+    if (!isHeldBack(piece, pieces, kept) && start + cellsOf(text(more)) <= end) {
       kept = more
     }
   }
@@ -1672,11 +1681,11 @@ async function gatherNow($: EngineInterface, sources: Sources, effort?: string |
   const repo = origin === undefined ? undefined : remoteRepo(origin)
   // The main working tree's config serves its linked worktrees too. One that cannot be read says nothing of a fork.
   const config = copy === null ? undefined : await $.fs.read(`${copy.mainRoot ?? copy.root}/.git/config`).catch(() => undefined)
-  const page = pullsPage(origin, typeof config === 'string' ? config : '')
+  const links = badgeLinks(origin, typeof config === 'string' ? config : '')
   const branch = copy?.branch ?? copy?.revision?.slice(0, 7) ?? undefined
   const data: BarData = {
     ...(repo === undefined ? {} : { repo }),
-    ...(page === undefined ? {} : { page }),
+    ...(Object.keys(links).length === 0 ? {} : { badgeLinks: links }),
     ...(branch === undefined ? {} : { branch }),
     ...(id === '' ? {} : { model: { id, label: breakdown === undefined ? lastLabel : (breakdown.modelLabel ?? id) } }),
     ...(level === undefined ? {} : { effort: level }),
@@ -3178,7 +3187,7 @@ export const register: Register = on => {
     })
 
     // The hint dim, but the PR badge: its mark in the palette's yellow and its number in its text colour, underlined and a
-    // link to the PR where its repo is known (the engine's badge is a link, which a rewritten line loses; `pullsPage`). And
+    // link to the PR where its repo is known (the engine's badge is a link, which a rewritten line loses; `badgeLinks`). And
     // the pill as the engine draws it at rest (#420): its words in the palette's pill, the engine's cyan (PILL_COLOUR)
     // corrected to the background, with no inverse and no fill.
     const run = (part: HintPiece) => {
@@ -3186,7 +3195,8 @@ export const register: Register = on => {
         return <Text color={part.kind === 'pill' ? ink.pill : ink.dim}>{part.text}</Text>
       }
 
-      const href = badgeLink(overflow.page, part)
+      const before = overflow.badgeLinks?.[part.mark]
+      const href = before === undefined ? undefined : `${before}${part.number}`
       const number = [
         <Text color={ink[markOf(BADGE_MARK)]}>{part.mark}</Text>,
         <Text color={ink[BADGE_NUMBER]} underline={href !== undefined}>

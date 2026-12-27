@@ -1,6 +1,6 @@
 /**
- * What a git remote says: the repo the status bar shows, and the web page of the repo a pull request is on, which the PR
- * badge's number leads to. Pure: the hooks module reads the remote and the git config.
+ * What the git remotes say: the repo the status bar shows, and where the PR badge's number leads. Pure: the hooks module
+ * reads the remote and the git config.
  */
 
 import type { BarData } from '../types'
@@ -72,35 +72,34 @@ function remotesIn(config: string): { name: string; url?: string; resolved?: str
 }
 
 /**
- * The page, `https://<host>/<path>`, of the repo a pull request of this checkout is on; undefined where that is not known.
- * `origin` is the origin remote's address, `config` the text of the main working tree's `.git/config`.
+ * What the PR badge's number goes after to make its link, by the badge's mark: `#` a pull request on GitHub, `!` a merge
+ * request on GitLab. None for a mark whose repo is not known. `origin` is the origin remote's address, `config` the text of
+ * the main working tree's `.git/config`.
  *
- * Claude Code's badge gives a number alone, and in a fork's checkout that is mostly the parent's. `gh`, which knows it,
- * keeps its answer in the config: `gh-resolved` at `base` on the remote of the repo the pull requests are on, or
- * that repo's `owner/name` on the same host. Without one, a second remote on the origin's host, or on a name of the user's
- * own that may be that host, with another path means either may be meant. A fork with no other remote cannot be told from any other repo: its badge leads to the fork.
+ * Claude Code's badge gives a number alone, and in a fork's checkout that is mostly the parent's. For a pull request `gh`
+ * knows it, and keeps its answer in the config: `gh-resolved` at `base` on the remote of the repo the pull requests are
+ * on, or that repo's `owner/name` on the same host. Without one, another repo among the remotes on the origin's host means
+ * either may be meant; so does one on a name of the user's own (`remoteOf`), which may be that host. A fork with no other
+ * remote cannot be told from any other repo: its badge leads to the fork.
  */
-export function pullsPage(origin: string | undefined, config: string): string | undefined {
-  const remotes = remotesIn(config).map(remote => (remote.name === 'origin' && origin !== undefined ? { ...remote, url: origin } : remote))
-  const at = (url: string | undefined) => (url === undefined ? undefined : remoteOf(url))
-  const page = (remote: Remote | undefined, path = remote?.path) => (remote?.web === undefined ? undefined : `https://${remote.web}/${path}`)
+export function badgeLinks(origin: string | undefined, config: string): NonNullable<BarData['badgeLinks']> {
+  const remotes = remotesIn(config).map(({ name, url, resolved }) => {
+    const address = name === 'origin' ? (origin ?? url) : url
+    return { remote: address === undefined ? undefined : remoteOf(address), resolved }
+  })
+  const own = origin === undefined ? undefined : remoteOf(origin)
+  const isOther = (other: Remote | undefined) => {
+    // A path on the disk is no ssh name: a drive is one letter, and a repo on a host is under its owner.
+    const mayBeHost = other !== undefined && (other.host === own?.host || (other.web === undefined && other.host.length > 1 && other.path.includes('/')))
+    return mayBeHost && other.path.toLowerCase() !== own?.path.toLowerCase()
+  }
+  const known = remotes.some(({ remote }) => isOther(remote)) ? undefined : own
   const resolved = remotes.find(remote => remote.resolved !== undefined)
+  const pulls = resolved === undefined ? known : resolved.remote
+  const path = resolved?.resolved === undefined || resolved.resolved === 'base' ? pulls?.path : resolved.resolved
 
-  if (resolved !== undefined) {
-    return page(at(resolved.url), resolved.resolved === 'base' ? undefined : resolved.resolved)
+  return {
+    ...(pulls?.web !== undefined && pulls.host.includes('github') ? { '#': `https://${pulls.web}/${path}/pull/` } : {}),
+    ...(known?.web !== undefined && !known.host.includes('github') ? { '!': `https://${known.web}/${known.path}/-/merge_requests/` } : {}),
   }
-
-  const own = at(origin)
-  const isOther = (other: Remote | undefined) =>
-    other !== undefined && (other.host === own?.host || other.web === undefined) && other.path.toLowerCase() !== own?.path.toLowerCase()
-  return remotes.some(remote => isOther(at(remote.url))) ? undefined : page(own)
-}
-
-/** Where the PR badge's number leads, on the `page` of the repo it is on: `!` is a GitLab merge request's mark, `#` a GitHub pull request's. */
-export function badgeLink(page: string | undefined, { mark, number }: { mark: string; number: string }): string | undefined {
-  if (page === undefined) {
-    return undefined
-  }
-
-  return mark === '!' ? `${page}/-/merge_requests/${number}` : /^https:\/\/[^/]*github/.test(page) ? `${page}/pull/${number}` : undefined
 }
