@@ -113,6 +113,18 @@ A slash command's output, drawn as a violet card of its own.
 **Tool row**:
 A tool call shrunk to one short row: an icon and a few words.
 
+**File link**:
+A file's path that opens the file when clicked, in the blue of Claude Code's own links. Only a file that exists, written as Marshell can open it, gets one.
+_Avoid_: path link
+
+**Short address**:
+How a web link reads on screen while it opens the whole address: `better-tui#55` for a GitHub issue or pull request, `code.claude.com/…/hooks.md` for a long address.
+_Avoid_: short URL, short link (services that redirect)
+
+**Test link**:
+The link of no height better-tui has Claude Code draw above the prompt and measures, to learn whether the terminal shows links.
+_Avoid_: hyperlink check, probe
+
 **Full view**:
 Claude Code's detailed transcript, opened with ctrl+o, where each tool call is a row of its own with its result under it.
 _Avoid_: detailed view, ctrl+o view

@@ -53,8 +53,8 @@ declare module 'claude-code' {
   interface PluginState {
     /**
      * Claude Code empties every one of these as `/clear`, `/resume` or `/branch` begins a new conversation in the same
-     * process (2.1.358). `background`, `footer` and `bar` are written again then, the bar with the new conversation's
-     * figures; the rest start over.
+     * process (2.1.358). `background`, `footer`, `links`, `themeKind` and `bar` are written again then, the bar with the
+     * new conversation's figures; the rest start over.
      */
     'better-tui': {
       promptTimes: PromptTimes
@@ -80,6 +80,21 @@ declare module 'claude-code' {
        * file): those rows redraw with the icons it has.
        */
       fontFound: number
+      /**
+       * Whether the terminal shows links, as Claude Code last drew the test link (linkcheck.tsx); false until it has, so
+       * an address stays in sight.
+       */
+      links: boolean
+      /**
+       * Bumped when files are found after rows were drawn without knowing whether they are there (a resumed
+       * conversation's, as a draw reads no file): those rows redraw with their links.
+       */
+      filesFound: number
+      /**
+       * The kind of the theme Claude Code draws, by which a link takes the blue its own links have: read at the session's
+       * start and after `/theme`; null where it is not known, `auto` among them, which follows the terminal's background.
+       */
+      themeKind: 'dark' | 'light' | null
       /** The main loop's finished turns, oldest first, the last 200: what the turn-end line draws. */
       turns: TurnRecord[]
       /** The ids of the background shells that run now, so the turn-end lines redraw as one starts or ends. */

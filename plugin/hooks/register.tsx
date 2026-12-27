@@ -26,11 +26,12 @@ import {
 import { envBackground, fragmentFolders, isSettingsText, readBackground, resolveBackground, terminalBackground, terminalSettings, themeBackground, themeFile, themeKind } from './background'
 import { nerdFont, terminalFont, vscodeFont, vscodeSettings } from './font'
 import { type IconSet, iconAt, iconText, type SymbolSet, type ToolSite } from './icons'
-import { type AgentColour, chipFill, chipOf, conversions, correct, type DiffInk, diffInk, kindOf, PILL_COLOUR, palette, REFERENCE, REFERENCE_COLOURS, tracks, type Palette, type Role } from './colour'
+import { type AgentColour, chipFill, chipOf, conversions, correct, type DiffInk, diffInk, type Kind, kindOf, PILL_COLOUR, palette, REFERENCE, REFERENCE_COLOURS, tracks, type Palette, type Role } from './colour'
 import { addPlugin, colourOf, type Definitions, definitions, keptColour, lookedUpBefore } from './definitions'
 import { diffTree, patchOf } from './diff'
 import { callRow, fetchTree, field, groupTree, noticeTree, readTree, SHELL_TOOLS, searchTree, shellTree } from './results'
 import { folders, noColourIn } from './home'
+import { type FileAt, fileAt, type Files, forgetMissing, LINK_BLUE, type Linked, linkTree, lookUp, webLink } from './links'
 import { type Found, themeFor, type Themed } from './theme'
 
 export type { BarData, Overflow, Palette, Role, TurnRecord }
@@ -38,6 +39,7 @@ export { chipFill, conversions, correct, kindOf, PILL_COLOUR, palette, REFERENCE
 export { barInk, fmtReset, fmtSession, layout, remoteRepo, shortRepo } from './bar'
 export { envBackground, resolveBackground, terminalBackground, terminalSettings, themeBackground, themeFile }
 export { LIGHT_REFERENCE } from './background'
+export { fileAt, looksLikePath, shortAddress } from './links'
 
 /**
  * The terminal background the mod draws on (background.ts finds it): every draw reads it, so a new one draws every
@@ -1235,9 +1237,9 @@ async function inkOf($: EngineInterface, colouring: Colouring): Promise<Ink> {
  * What a gather does not ask the engine for each time: whether anything draws the session, the minute, the last gather
  * asked for (`queue`), which the next waits for, the live welcome logo's model line last heard (`logo`,
  * `heardWelcome`), whether the engine is swapping the conversation (`swapping`, inside `session.load`), and the bar,
- * the terminal background and the status line's width as last found (`bar`, `background`, `footer`): the module's own
- * copies, which outlive the session state where a new conversation in the same process empties it (`carried`,
- * `putBack`).
+ * the terminal background, the status line's width, whether the terminal shows links and the theme's kind as last found
+ * (`bar`, `background`, `footer`, `links`, `theme`): the module's own copies, which outlive the session state where a
+ * new conversation in the same process empties it (`carried`, `putBack`).
  */
 type Sources = {
   interactive?: boolean
@@ -1250,6 +1252,8 @@ type Sources = {
   bar?: BarData
   background?: string
   footer?: { columns: number; aside: boolean }
+  links?: boolean
+  theme?: Kind | null
 }
 
 /**
@@ -1380,16 +1384,13 @@ async function readTheme($: EngineInterface, roots: ReadonlyMap<string, string>)
  * naming the fix, for HINT_MS, which changes no setting. The status line draws it, above the bar, in the palette's text
  * colour: an engine toast is drawn in the theme's grey, which the mismatched theme leaves unreadable (#415's live checks
  * on 2.1.353: 2.18:1 on light, 3.06:1 on dark), and takes no colour. None where the background was not read, as the
- * fallback comes from the theme itself, where the theme's kind is not known (`auto` among them), under NO_COLOR, where
- * no theme draws, nor in a session no one sees (`claude -p`, the SDK).
+ * fallback comes from the theme itself, nor where the kind of the theme (`theme`) is not known: `auto` among them.
  */
-async function hintTheme($: EngineInterface, roots: ReadonlyMap<string, string>, found: Found | undefined, seen: boolean, colourless: boolean): Promise<void> {
-  const { setting, file } = found?.read !== true || !seen || colourless ? {} : await readTheme($, roots)
-  const theme = themeKind(setting, file)
+async function hintTheme($: EngineInterface, found: Found | undefined, theme: Kind | undefined): Promise<void> {
   const terminal = found === undefined ? undefined : kindOf(found.background)
   const now = await $.clock.now()
   const hint =
-    theme === undefined || theme === terminal
+    found?.read !== true || theme === undefined || theme === terminal
       ? null
       : { text: `better-tui: This terminal is ${terminal} but your theme is ${theme}: pick Auto in /theme`, until: now + HINT_MS }
 
@@ -1438,9 +1439,119 @@ async function isEmptied($: EngineInterface, sources: Sources): Promise<boolean>
   return sources.background !== undefined && (await $.state.get({ plugin: 'better-tui', key: 'background' })).value === undefined
 }
 
+/** Whether the terminal shows links, which the rows that link what they name read (Doofess/better-tui#66). */
+const linksAtom = atom({ plugin: 'better-tui', key: 'links' } as const, false)
+
+/** The test link's address in the band above the prompt (linkcheck.tsx). */
+const LINK_CHECK = 'links'
+
+/** The kind of the theme Claude Code draws, null where it is not known (`learnTheme`). */
+const themeKindAtom = atom({ plugin: 'better-tui', key: 'themeKind' } as const, null as Kind | null)
+
+/** Writes whether the terminal shows links and the kind of the theme, as last heard, each when it is news. */
+async function putLinks($: EngineInterface, { links, theme }: Sources): Promise<void> {
+  if (links !== undefined && links !== (await read($, linksAtom))) {
+    await update($, linksAtom, () => links)
+  }
+
+  if (theme !== undefined && theme !== (await read($, themeKindAtom))) {
+    await update($, themeKindAtom, () => theme)
+  }
+}
+
+/** Bumped when files are found after rows were drawn without knowing whether they are there: those rows redraw. */
+const filesFound = atom({ plugin: 'better-tui', key: 'filesFound' } as const, 0)
+
+/** The tool rows whose detail is a file's path. */
+const FILE_SITES: ReadonlySet<ToolSite> = new Set<ToolSite>(['edit', 'write', 'read'])
+
+/** The file a tool row's detail names, by the text the row shows, as Marshell opens it by that; undefined for any other. */
+async function fileNamed($: EngineInterface, d: Described, cwd: string): Promise<FileAt | undefined> {
+  if (!FILE_SITES.has(d.site)) {
+    return undefined
+  }
+
+  return fileAt(d.detail, cwd, d.detail.startsWith('~') ? (await folders($)).home : '')
+}
+
+/**
+ * The link of a tool row's detail (Doofess/better-tui#66): a fetch's page under its short address, or a file's path where
+ * the file is there. Undefined where the terminal shows no links or there is none. A file no lookup has asked for yet,
+ * as in a resumed conversation, is looked up once the draw is over (`lookUpAfter`), as a draw reads no file.
+ */
+async function linkOf($: EngineInterface, files: Files, wanted: Set<string>, d: Described, cwd: string): Promise<Linked | undefined> {
+  if ((d.site !== 'webFetch' && !FILE_SITES.has(d.site)) || !(await read($, linksAtom))) {
+    return undefined
+  }
+
+  const file = await fileNamed($, d, cwd)
+
+  if (file === undefined) {
+    return d.site === 'webFetch' ? webLink(d.detail) : undefined
+  }
+
+  const isFile = files.known.get(file.path)
+
+  if (isFile === undefined) {
+    await read($, filesFound)
+    lookUpAfter($, files, wanted, file.path)
+  }
+
+  return isFile === true ? { text: d.detail, href: file.href } : undefined
+}
+
+/**
+ * Looks `path` up once the draw that asks for it is over, with every other asked for by then (`wanted`), side by side,
+ * and draws the rows again once where any is there: a long conversation's rows redraw once, not once a file. A clock that
+ * refuses the wait leaves the rows as drawn.
+ */
+function lookUpAfter($: EngineInterface, files: Files, wanted: Set<string>, path: string): void {
+  wanted.add(path)
+
+  if (wanted.size > 1) {
+    return
+  }
+
+  const run = async () => {
+    const paths = [...wanted]
+    wanted.clear()
+
+    if ((await Promise.all(paths.map(each => lookUp($, files, each)))).includes(true)) {
+      await written($, async () => void (await update($, filesFound, n => n + 1)))
+    }
+  }
+
+  try {
+    $.clock.after(0, () => void run().catch(() => undefined))
+  } catch {
+    wanted.clear()
+  }
+}
+
+/** Reads the kind of the theme Claude Code draws, which a link's blue goes by, and keeps it; undefined where it cannot say. */
+async function learnTheme($: EngineInterface, sources: Sources, roots: ReadonlyMap<string, string>): Promise<Kind | undefined> {
+  const { setting, file } = await readTheme($, roots)
+  const kind = themeKind(setting, file)
+  sources.theme = kind ?? null
+  await written($, () => putLinks($, sources))
+
+  return kind
+}
+
+/**
+ * The blue of a link in Claude Code's own replies (`LINK_BLUE`): by its theme's kind, or, where that is not known, the
+ * kind of the terminal's background, which `auto` follows. None under NO_COLOR.
+ */
+async function linkBlue($: EngineInterface, colouring: Colouring): Promise<string | undefined> {
+  colouring.none ??= await noColourIn($)
+
+  return colouring.none ? undefined : LINK_BLUE[(await read($, themeKindAtom)) ?? kindOf(await read($, backgroundAtom))]
+}
+
 /**
  * Puts back what is the terminal's where a new conversation emptied the session state, from the module's own copies:
- * what the status line's draw saw, unless one has drawn since, then the background, last, as its lack is what tells.
+ * what the status line's draw saw, unless one has drawn since, whether links work and the theme's kind, as the test link
+ * posts its width once, then the background, last, as its lack is what tells.
  * A state that still stands (a `/compact`) is left, and so is one the session's start has yet to fill.
  */
 async function putBack($: EngineInterface, sources: Sources): Promise<void> {
@@ -1453,6 +1564,8 @@ async function putBack($: EngineInterface, sources: Sources): Promise<void> {
   if (footer !== undefined) {
     await update($, footerAtom, now => now ?? footer)
   }
+
+  await putLinks($, sources)
 
   await useBackground($, sources, sources.background)
 }
@@ -1710,7 +1823,9 @@ export const register: Register = on => {
     themed.background = undefined
     themed.read = undefined
     await themeFor($, themed, found)
-    await hintTheme($, defs.roots, found, e.isInteractive, colouring.none === true)
+    // Not in a session no one sees (`claude -p`, the SDK), nor under NO_COLOR, where no theme draws.
+    const theme = e.isInteractive && !colouring.none ? await learnTheme($, sources, defs.roots) : undefined
+    await hintTheme($, found, theme)
 
     // The bar's figures, and from now on each minute: its session time, its reset times and the prompt cache's share left
     // move with the clock.
@@ -1802,6 +1917,12 @@ export const register: Register = on => {
 
       if (effort !== undefined || /Set model to /.test(text)) {
         await gather($, sources, effort)
+      }
+
+      // `/theme` stores the same kind of row (this PC's transcripts, 2.1.340; the words in the 2.1.358 binary at
+      // 116101119): the links take the blue of the theme picked.
+      if (/Theme set to /.test(text) && !colouring.none) {
+        await learnTheme($, sources, defs.roots)
       }
     }
 
@@ -2104,6 +2225,33 @@ export const register: Register = on => {
 
     return id !== undefined && id !== ''
   }
+
+  // The files the tool rows link (`linkOf`), as last looked up, and those a draw waits for.
+  const files: Files = { known: new Map(), round: 0 }
+  const wanted = new Set<string>()
+
+  // Any tool call may have written a file that was missing, so once it finishes the missing are looked up anew. Its own
+  // file is looked up here, before its finished row is drawn, as a draw reads no file. The call's answer waits on no
+  // failure of this.
+  on('tool.call', async ($, e, next) => {
+    const answer = await next(e)
+    forgetMissing(files)
+
+    try {
+      if (await read($, linksAtom)) {
+        const cwd = await $.session.cwd()
+        const file = await fileNamed($, describeTool(e.tool, e, cwd), cwd)
+
+        if (file !== undefined && !files.known.has(file.path)) {
+          await lookUp($, files, file.path)
+        }
+      }
+    } catch {
+      // The row's draw asks again.
+    }
+
+    return answer
+  })
 
   on('tool.call', { tool: 'Bash' }, async ($, e, next) => {
     const answer = await next(e)
@@ -2608,12 +2756,16 @@ export const register: Register = on => {
       )
     }
 
-    const d = describeTool(tool, input, await $.session.cwd())
+    const cwd = await $.session.cwd()
+    const d = describeTool(tool, input, cwd)
     const state: RowState = isInterrupted ? 'stopped' : isErrored ? 'failed' : stillRunning ? 'running' : 'done'
     const verb = state === 'running' ? d.verb[0] : d.verb[1]
     const mark = MARK[state]
     const lead = iconText(icons, d.site)
     const room = (e.viewport?.columns ?? 120) - cellsOf(`${lead}${verb} `) - mark.length
+    // A finished call's file or page is a link (`linkOf`) where it fits whole; else the row says it as far as it fits.
+    const found = state === 'running' ? undefined : await linkOf($, files, wanted, d, cwd)
+    const link = found !== undefined && cellsOf(found.text) <= room ? found : undefined
 
     // The icon and the verb in the permission colour (lavender on the dark reference), the detail in text.
     return (
@@ -2622,7 +2774,8 @@ export const register: Register = on => {
         <Text color={ink.permission} bold>
           {verb}
         </Text>
-        <Text color={ink.text}>{` ${cut(d.detail, room)}`}</Text>
+        <Text color={ink.text}>{link === undefined ? ` ${cut(d.detail, room)}` : ' '}</Text>
+        {link !== undefined && linkTree($.ui.resolve(e), link, await linkBlue($, colouring))}
         {state === 'failed' && <Text color={ink.errorMark}>{mark}</Text>}
         {state === 'stopped' && <Text color={ink.text}>{mark}</Text>}
       </Box>
@@ -2815,6 +2968,34 @@ export const register: Register = on => {
         <Text color={ink.text}>{`${' '.repeat(fit.gap)}${fit.figures}`}</Text>
       </Box>
     )
+  })
+
+  // The mod's row of the band above the prompt (d.ts 2.1.353 AbovePrompt, 15968: each plugin that hooks it is asked for
+  // its own): the test link (linkcheck.tsx) in a box of no height, which takes no row of the screen (2.1.358, observed),
+  // so that Claude Code says whether the terminal shows links. A survey has the band to itself.
+  on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
+    if (e.surface !== 'terminal' || e.plugin !== 'better-tui' || interactive === false || e.props.hasSurvey) {
+      return next(e)
+    }
+
+    const { Box, Client } = $.ui.resolve(e)
+
+    return (
+      <Box flexDirection="column">
+        <Box height={0} overflow="hidden" flexDirection="row">
+          <Client key={LINK_CHECK} module="./linkcheck.tsx" />
+        </Box>
+        {await next(e)}
+      </Box>
+    )
+  })
+
+  // The test link's width: one cell, its label alone, means the terminal shows links. The newest answer counts, as
+  // Claude Code may learn the terminal's name after the first draw; the rows that read it are drawn again.
+  on('ui.message', { element: LINK_CHECK }, async ($, e, next) => {
+    sources.links = field(e.data, 'columns') === 1
+    await written($, () => putLinks($, sources))
+    return next(e)
   })
 
   // The status bar: the bar's figures laid out at the footer's width, or, where the person's status line command

@@ -221,6 +221,14 @@ export const engine = (
     return { value: undefined }
   })
   on('fs.exists', (_, e) => ({ value: files[at('fs.exists', e.path)] !== undefined }))
+  // What a path leads to (d.ts 2.1.353 FsStat at 7808: `kind`, `size`, `mtimeMs`, `isLink`): a file the test holds, or a
+  // folder one is under; rejects for any other (observed on 2.1.358, ENOENT: agent-wiki shared/notes/claude-code/
+  // 2026-12-26-links-and-paths-drawing-2.1.358.md, Q6).
+  on('fs.stat', (_, e) => {
+    const path = at('fs.stat', e.path)
+    const kind = files[path] !== undefined ? ('file' as const) : Object.keys(files).some(file => file.startsWith(`${path}/`)) ? ('dir' as const) : undefined
+    return kind === undefined ? { deny: 'ENOENT' } : { value: { kind, size: 100, mtimeMs: 0, isLink: false } }
+  })
   // A folder's entries (2.1.348 d.ts `fs.list` at 10922, FsEntry at 7641), from the files under it;
   // rejects where no file is under it, as for a folder that is not there.
   on('fs.list', (_, e) => {
