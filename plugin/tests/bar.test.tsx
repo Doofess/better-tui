@@ -2374,7 +2374,7 @@ test('a moved meter lines up under the last meter left on the bar; a second one 
 const placedAt = (overflow: ReturnType<typeof layout>['overflow']) => {
   let row = ''
 
-  for (const piece of placeRow({ ...overflow, right: [] }, [''], 300).pieces ?? []) {
+  for (const piece of placeRow({ ...overflow, right: [] }, 0, 300) ?? []) {
     row = `${row.padEnd(piece.col)}${textOf(piece.spans)}`
   }
 

@@ -804,8 +804,8 @@ const tell = ($: EngineInterface, seen: { columns: number; aside: boolean }): Pr
 
 /**
  * Cells of the mode label the engine draws before the hint, its ` · ` among them, by the live permission mode (measured
- * on 2.1.358, the note `rowEnd` names). The default mode's is `⏸ manual mode on · `; it was measured before `← for
- * agents` and an empty hint, and `? for shortcuts`, that mode's own hint, was not seen there (`MODE_LABEL`).
+ * on 2.1.358, the note `rowEnd` names). The default mode's is `⏸ manual mode on · `, before `? for shortcuts` too
+ * (observed on 2.1.358, the note `HINTS` names).
  */
 const LABEL_CELLS: Record<string, number> = { default: 19, acceptEdits: 21, auto: 18, bypassPermissions: 27, dontAsk: 18, plan: 17 }
 
@@ -830,42 +830,39 @@ const tailEnd = (columns: number) => rowEnd(columns) - 1
  * Cells of the mode label the engine draws in front of the hint on the same row, the widest one with its
  * separator (`⏵⏵ bypass permissions on · `, 27 on 2.1.358), where the host serves no permission mode (LABEL_CELLS has
  * the rest). The hint text leaves the label out, so it is reserved in front of every hint, a background shell's `1 shell`
- * in any mode, but two: shell mode's `! for shell mode`, which has no label (2.1.358, the same note), and the default
- * mode's own `? for shortcuts`, counted with none since 2.1.310. Whether 2.1.358 draws one there is not known: its
- * probes never saw that hint.
+ * in any mode, but shell mode's `! for shell mode`, which has no label (2.1.358, the same note).
  */
 const MODE_LABEL = 27
 
-/**
- * The hints the engine draws as plain text, which the hook may rewrite. Any other hint may hold live pills (`1 shell`,
- * monitors, agents) that the user clicks to see what runs; a rewritten hint or a tree of the hook's own turns them
- * into dead text, so beside those the engine keeps its line and the pieces go in its dim `tail`.
- */
-const isPlainHint = (hint: string) => hint.startsWith(DEFAULT_HINT) || hint.startsWith(CYCLE_HINT)
-
-/** The default permission mode's hint. */
+/** The default permission mode's hint, which no other mode has. */
 const DEFAULT_HINT = '? for shortcuts'
-/** The hint of every permission mode but the default one, and the short form of it (`hintForms`). */
+/** The hint of every permission mode but the default one. */
 const CYCLE_HINT = '(shift+tab to cycle)'
-const SHORT_CYCLE_HINT = '(shift+tab)'
 
 /**
- * The forms `hint` may be drawn in behind `shield`, the longest first. The hint gives way before any piece of the bar
- * does (the owner, 2026-12-26, Doofess/better-tui#60), and shortens no more than the pieces drawn need, or than their
- * places under the bar's meters do (his Q124, #55): `placeRow` picks the form. `(shift+tab to cycle)` shortens to
- * `(shift+tab)`, then to the shield alone, which is no hint: it says that a permission mode is on. With no shield (null)
- * that hint is never empty. `? for shortcuts` is left out, an empty form. Any other hint, one of these with a PR badge
- * or a pill after it too, is information and has the one form.
+ * The hints: parts of Claude Code's `hint` that only name a key. None stands on a row with a piece of the bar, whether or
+ * not the pieces need the room (the owner, 2026-12-27, Doofess/better-tui#67). Observed on 2.1.358, in each mode, idle
+ * and while a turn runs: agent-wiki shared/notes/claude-code/2026-12-27-hint-line-hint-strings-and-pills-2.1.358.md.
+ * Left out on purpose, so a line with one stays Claude Code's: shell mode's `! for shell mode`, and `enter to view
+ * tasks`, there while the pill is selected.
  */
-const hintForms = (hint: string, shield: { text: string; after: string } | null): [string, ...string[]] => {
-  const mark = shield === null ? '' : `${shield.text}${shield.after}`
-  const whole = `${mark}${hint}`
+const HINTS: ReadonlySet<string> = new Set([
+  CYCLE_HINT,
+  DEFAULT_HINT,
+  'esc to interrupt',
+  '← for agents',
+  '↓ to manage',
+  'ctrl+t to hide tasks',
+  'ctrl+t to show tasks',
+])
 
-  if (hint === DEFAULT_HINT) {
-    return [whole, ''] // no mode label is counted before it, so it has no shield
-  }
-
-  return hint === CYCLE_HINT ? [whole, `${mark}${SHORT_CYCLE_HINT}`, ...(shield === null ? [] : [shield.text])] : [whole]
+/**
+ * What `hint` keeps on a row with a piece of the bar, the pill and the PR badge; null where another part is there too,
+ * information the plugin does not know.
+ */
+const withoutHints = (hint: string): string | null => {
+  const kept = hint.split(' · ').filter(part => part !== '' && !HINTS.has(part))
+  return kept.every(part => PILL.test(part) || PR_BADGE.test(part)) ? kept.join(' · ') : null
 }
 
 /**
@@ -989,9 +986,9 @@ function arranged(fixed: Placed[], group: Ranked[], hasPlan: boolean, start: num
 }
 
 /**
- * The hint line: the form of the hint drawn, of `forms`, the longest first, and the pieces beside it (null where none has
- * room), as offsets inside the hook's tree, which starts after the mode label at screen column `HINT_X + record.label`
- * and opens with the hint and two blank cells, or with the pieces where the hint is left out.
+ * The hint line: the pieces (null where none has room), as offsets inside the hook's tree, which starts after the mode
+ * label at screen column `HINT_X + record.label` and opens with `front` cells of its own (the shield, the pill, the PR
+ * badge) and two blank cells, or with the pieces where it has none.
  *
  * No piece drops while an arrangement has room for it (the owner, Doofess/better-tui#60). By rank, the lowest first, which
  * is the order the bar keeps them in but for the session time, last here (`TIME_RANK` in bar.ts), each is drawn that has
@@ -1001,12 +998,12 @@ function arranged(fixed: Placed[], group: Ranked[], hasPlan: boolean, start: num
  * same (the lead, 2026-12-26, Doofess/better-tui#30). Of the arrangements that draw them all, the first in this order:
  *
  * 1. The most times under their meters, name under name (the owner's Q103, #42). One with no place there, as a
- *    moved meter or another piece needs the room or the hint reaches it, opens the group at the row's end (`rowEnd`).
+ *    moved meter or another piece needs the room or `front` reaches it, opens the group at the row's end (`rowEnd`).
  * 2. The moved meters where the record lines them up (#55, and the cache meter's place, Doofess/better-tui#30), together,
  *    as each one's column depends on the one before; else in that group, after the reset times.
- * 3. The longest form of the hint.
  */
-export function placeRow(record: Overflow, forms: readonly [string, ...string[]], columns: number): { shown: string; pieces: Placed[] | null } {
+export function placeRow(record: Overflow, front: number, columns: number): Placed[] | null {
+  const start = front === 0 ? 0 : front + 2
   const origin = HINT_X + (record.label ?? 0)
   const end = rowEnd(columns) - origin
   const inTree = <P extends Placed>(piece: P): P => ({ ...piece, col: piece.col - origin })
@@ -1048,17 +1045,12 @@ export function placeRow(record: Overflow, forms: readonly [string, ...string[]]
           }
         }
 
-        const fixed = isStacked ? [...standing, ...stack].sort((a, b) => a.col - b.col) : standing
+        const pieces = isStacked
+          ? arranged([...standing, ...stack].sort((a, b) => a.col - b.col), others, false, start, end)
+          : arranged(standing, [...loose, ...meters, ...others], meters.some(meter => meter.isCache !== true), start, end)
 
-        for (const shown of forms) {
-          const start = shown === '' ? 0 : cellsOf(shown) + 2
-          const pieces = isStacked
-            ? arranged(fixed, others, false, start, end)
-            : arranged(fixed, [...loose, ...meters, ...others], meters.some(meter => meter.isCache !== true), start, end)
-
-          if (pieces !== null) {
-            return { shown, pieces, hasPlanInPlace: isStacked && meters.some(meter => meter.isCache !== true) }
-          }
+        if (pieces !== null) {
+          return { pieces, hasPlanInPlace: isStacked && meters.some(meter => meter.isCache !== true) }
         }
       }
     }
@@ -1066,7 +1058,7 @@ export function placeRow(record: Overflow, forms: readonly [string, ...string[]]
     return null
   }
   let drawn: Ranked[] = []
-  let best: { shown: string; pieces: Placed[] | null; hasPlanInPlace: boolean } = { shown: forms[0], pieces: null, hasPlanInPlace: false }
+  let best: { pieces: Placed[] | null; hasPlanInPlace: boolean } = { pieces: null, hasPlanInPlace: false }
 
   for (const piece of [...under, ...bars, ...bars.flatMap(bar => bar.time ?? []), ...right].sort((a, b) => a.rank - b.rank)) {
     const meter = bars.find(bar => bar.time === piece) // the moved cache meter, where the piece is its time
@@ -1079,7 +1071,7 @@ export function placeRow(record: Overflow, forms: readonly [string, ...string[]]
     }
   }
 
-  return { shown: best.shown, pieces: best.pieces }
+  return best.pieces
 }
 
 /**
@@ -3073,20 +3065,20 @@ export const register: Register = on => {
     const icons = await drawnIcons($, glyphs, waiting)
 
     const { hint } = e.props
-    const defaultHint = hint.startsWith(DEFAULT_HINT)
-    const plain = isPlainHint(hint)
-    const pass = (shown: string) => next(shown === hint ? e : { ...e, props: { ...e.props, hint: shown } })
-    // No label is counted before the default mode's own hint or in shell mode; where no mode is served, the widest one is
-    // reserved (`MODE_LABEL` for each).
-    const label = defaultHint || e.props.isShellMode === true ? 0 : typeof mode === 'string' ? (LABEL_CELLS[mode] ?? MODE_LABEL) : MODE_LABEL
-    // The permissions shield stands behind a mode label alone. The engine draws the label's ` · ` itself, outside this hook,
+    // Shell mode has no label. Where no mode is served, the default mode's own hint names it, and before any other the
+    // widest label is reserved (`MODE_LABEL`).
+    const served = typeof mode === 'string' ? mode : hint.startsWith(DEFAULT_HINT) ? 'default' : ''
+    const label = e.props.isShellMode === true ? 0 : (LABEL_CELLS[served] ?? MODE_LABEL)
+    // The permissions shield stands behind the label of every mode but the default one, whose hint is never the cycle one,
+    // and before no pill, whose click a rewritten hint ends. The engine draws the label's ` · ` itself, outside this hook,
     // so the shield follows the dot: `⏵⏵ bypass permissions on · <shield> (…)`. The mode is not on the event, so the shield
     // is dim like the hint rather than in the mode's colour.
-    const forms = hintForms(hint, label === 0 || !plain ? null : iconAt(icons, 'shield'))
-    const [whole] = forms
+    const shield = label > 0 && hint.startsWith(CYCLE_HINT) ? iconAt(icons, 'shield') : { text: '', after: '' }
+    const whole = `${shield.text}${shield.after}${hint}`
+    const engineLine = () => next(whole === hint ? e : { ...e, props: { ...e.props, hint: whole } })
 
     if (laidAt === null || footer?.aside === true) {
-      return pass(whole)
+      return engineLine()
     }
 
     const columns = e.viewport?.columns ?? 80
@@ -3105,28 +3097,32 @@ export const register: Register = on => {
       return next(tail === '' ? e : { ...e, props: { ...e.props, tail } })
     }
 
-    // Idle, a hint of the pill and the PR badge alone is drawn here like a plain one, the pill as the hook's own
-    // Button. While a turn runs the engine's pill stays: a plugin's /tasks waits for the turn's end, the engine's opens
-    // at once. Any other part may be live too (a cloud session, the bridge), so such a hint keeps the engine's line.
-    const wholeParts = hintPieces(whole)
-    const hasPill = wholeParts.some(part => part.kind === 'pill')
-    const ownPill =
-      !e.props.isWorking && hasPill && wholeParts.every(part => part.kind !== 'text' || /^(?: · )+$/.test(part.text))
+    // A row with a piece of the bar keeps the pill, as the hook's own Button, and the PR badge, and no hint (`HINTS`). Two
+    // lines keep their hints (`kept` null), with the pieces in the engine's tail:
+    // - one with a pill while a turn runs, as any change of the hint makes the engine's pill dead text, and a plugin's
+    //   /tasks waits for the turn's end where the engine's opens at once;
+    // - one with a part the plugin does not know, which may be live too (a cloud session, the bridge). Where it opens with
+    //   the mode's own hint, which the engine draws as plain text, the pieces are drawn here, after all of it.
+    const hasPill = hintPieces(hint).some(part => part.kind === 'pill')
+    const kept = hasPill && e.props.isWorking ? null : withoutHints(hint)
 
-    if (!plain && !ownPill) {
+    if (kept === null && !hint.startsWith(DEFAULT_HINT) && !hint.startsWith(CYCLE_HINT)) {
       return withTail()
     }
 
-    // A hint of more than one form gives way before any piece does, its cells counted from the text drawn; any other is
-    // information and stays whole.
-    const { shown, pieces: placed } = placeRow(record, forms, columns)
-    const cells = cellsOf(shown)
+    const after = kept ?? hint
+    const front = after === '' ? shield.text : `${shield.text}${shield.after}${after}`
+    const cells = cellsOf(front)
+    const placed = placeRow(record, cells, columns)
 
     if (placed === null) {
-      return plain ? pass(whole) : withTail()
+      // With no hint on it the engine's line may still have a piece in its tail, whose meters are shorter.
+      return kept === hint ? withTail() : engineLine()
     }
 
-    const parts = hintPieces(shown)
+    // The shield apart from the rest, as a PR badge is told by a part of its own.
+    const mark = front.slice(0, front.length - after.length)
+    const parts: HintPiece[] = [...(mark === '' ? [] : [{ kind: 'text' as const, text: mark }]), ...hintPieces(after)]
 
     const { Box, Text, Link, Button } = $.ui.resolve(e)
     const ink = await inkOf($, colouring)
