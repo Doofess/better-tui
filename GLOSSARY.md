@@ -29,14 +29,14 @@ One exchange with Claude, with its own context, cost and running time, held insi
 _Avoid_: session (the run it is held in), chat
 
 **Status bar**:
-The line along the bottom of Claude Code that shows where you are, who is working, how full the context is, how long the prompt cache still lives, how much plan is used, and what the conversation has cost and how long it has run.
+The two rows along the bottom of Claude Code, the top row and the second row, that show where you are, who is working, how full the context is, how long the prompt cache still lives, how much plan is used, and what the conversation has cost and how long it has run.
 _Avoid_: status line (Claude Code's name for the slot the status bar fills), statusline
 
 **Piece**:
 One item on the status bar, such as the repo, the branch, the model with its effort, a meter or the cost.
 
 **Meter**:
-A gauge on the status bar whose blocks fill, and turn from green through yellow and orange to red, as its quantity grows; the cache meter's empty, and turn the same way, as its time runs out. Where full and empty blocks look the same, with no colour or in the grey of Claude Code's own hint line, it says the percentage.
+A gauge on the status bar whose five blocks fill, and turn from green through yellow and orange to red, as its quantity grows; the cache meter's empty, and turn the same way, as its time runs out. It says the percentage where full and empty blocks look the same, with no colour, and in the blocks' stead where it has none: on the second row with no meter above it to stand under, and in the grey of Claude Code's own hint line.
 _Avoid_: bar, progress bar
 
 **Context meter**:
@@ -44,7 +44,7 @@ The meter for how full the conversation's context is, full at the auto-compact p
 _Avoid_: ctx bar
 
 **Cache meter**:
-The meter for how much of the prompt cache's life is left, full right after a response and empty once the cache has expired; it always says the percentage, and the time until it expires follows it.
+The meter for how much of the prompt cache's life is left, full right after a response and empty once the cache has expired; it always says the percentage, and the time until it expires follows it. It stands on the second row at every width, under the context meter where there is room.
 _Avoid_: cache bar, warmth, TTL meter
 
 **Auto-compact point**:
@@ -58,10 +58,10 @@ _Avoid_: usage bars, rate limits
 How long until a plan meter's window starts again.
 
 **Top row**:
-The status bar's own line, before anything is dropped onto the second row.
+The status bar's upper line, with the context meter, and every other piece but the cache meter and the cost as long as the window has room for it.
 
 **Second row**:
-The pieces a narrow window dropped from the top row, drawn on the hint line and lined up under the top row where they can be.
+The status bar's lower line, drawn on the hint line: the cache meter, the cost, and the pieces a narrow window dropped from the top row. A meter's blocks stand right under a meter's blocks of the top row, and the cost right under the session time.
 _Avoid_: overflow row
 
 **Hint line**:

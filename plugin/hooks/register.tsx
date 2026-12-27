@@ -4,6 +4,7 @@ import type { EngineInterface, Register, SessionContextBreakdown, Timer } from '
 import type { BarData, PromptTimes, TurnRecord } from '../types'
 import {
   barInk,
+  BLOCKS,
   cellsOf,
   effortRole,
   familyOf,
@@ -11,21 +12,18 @@ import {
   HEADROOM,
   modelRole,
   type BarInk,
-  type Flat,
-  type Icon,
-  isUnderMeter,
   layout,
   type Layout,
   MARGIN,
+  type Moved,
   type Overflow,
-  type Placed,
-  type Ranked,
   remoteRepo,
   SEPARATOR,
   type Span,
-  type Under,
+  type Time,
+  toBlock,
   widthOf,
-  withIcon,
+  withTime,
 } from './bar'
 import { envBackground, fragmentFolders, isSettingsText, readBackground, resolveBackground, terminalBackground, terminalSettings, themeBackground, themeFile, themeKind } from './background'
 import { nerdFont, terminalFont, vscodeFont, vscodeSettings } from './font'
@@ -919,181 +917,166 @@ export function hintPieces(hint: string): HintPiece[] {
 }
 
 /**
- * The bar between pieces `arranged` joins. It has no colour of its own: a draw gives it the text colour of the background
+ * The bar `inRow` puts between two pieces. It has no colour of its own: a draw gives it the text colour of the background
  * it draws on.
  */
 const separatorSpan: Span = { text: SEPARATOR, colour: null, bold: false }
 
-/** The pieces joined by the separator, as one run of spans. */
-const joined = (pieces: Span[][]): Span[] => pieces.flatMap((piece, i) => (i === 0 ? piece : [separatorSpan, ...piece]))
+/** Spans at a column of the hook's tree. */
+type Placed = { col: number; spans: Span[] }
+
+/** Blank cells at least after a piece, and after the row's own front. */
+const ROW_GAP = 2
 
 /**
- * One arrangement of pieces on the hint line, as offsets inside the hook's tree, or null where they do not all have room
- * from `start` to `end`. Each of `fixed`, left to right, stands in its own place, a separator's cells at least after the
- * one before. The `group`, joined by the separator, ends at `end`, or, where a fixed piece blocks it there, in the
- * rightmost gap that fits, a separator before a piece. One that `hasPlan`, a moved plan meter, takes no gap, which would
- * leave the meters' order; the cache meter's place is before theirs. A time in the group, not in its place, has its `icon`
- * (`isUnderMeter`); only the cache's has one, and it opens the group, as its meter comes first on the bar.
+ * The one placement step: what stands in the second row from `start` to `end`, left to right, or null where not all of it
+ * has a place. `bars` are the columns of the first row's bars, and nothing but a bar stands under one. Each of `standing`
+ * is at its own column, a stacked meter `under` a bar. The `loose` pieces, in order from the right, each stand as far right
+ * as they have a place, a separator's cells before the piece after them. Two pieces just that far apart have the separator.
  */
-function arranged(fixed: Placed[], group: (Ranked & { icon?: Icon })[], hasPlan: boolean, start: number, end: number): Placed[] | null {
+function inRow(standing: (Placed & { under?: number })[], loose: Span[][], bars: number[], start: number, end: number): Placed[] | null {
   const endOf = (piece: Placed) => piece.col + widthOf(piece.spans)
-  const ends = [start, ...fixed.map(endOf)]
+  const row: Placed[] = [...standing].sort((a, b) => a.col - b.col)
+  const isUnder = (piece: Placed, bar: number) => piece.col < bar + BLOCKS && endOf(piece) > bar
+  const isFree = row.every((piece, i) => {
+    const before = row[i - 1]
+    return piece.col >= (before === undefined ? start : endOf(before) + ROW_GAP) && endOf(piece) <= end
+  })
 
-  if (fixed.some((piece, i) => piece.col < (ends[i] ?? start) + (i === 0 ? 0 : SEPARATOR.length) || endOf(piece) > end)) {
+  if (!isFree || standing.some(piece => bars.some(bar => bar !== piece.under && isUnder(piece, bar)))) {
     return null
   }
 
-  const row = [...fixed]
+  // The cells a loose piece may not reach into: the bars above, and the standing pieces with the cells kept around them.
+  const taken = [
+    ...bars.map(bar => ({ from: bar, to: bar + BLOCKS })),
+    ...row.map(piece => ({ from: piece.col - SEPARATOR.length, to: endOf(piece) + ROW_GAP })),
+  ]
+  let limit = end
 
-  if (group.length > 0) {
-    const spans = joined(group.map(withIcon))
-    // Two blank cells between a piece before and the group, as after the hint; before one with a moved plan meter a
-    // separator's cells, as where the meter stands after a reset time (Doofess/better-tui#42).
-    const apart = hasPlan ? SEPARATOR.length : 2
-    const cols = [...fixed.map(piece => piece.col - SEPARATOR.length), end].map(limit => limit - widthOf(spans))
-    const col = cols.findLast((at, i) => at >= (i === 0 ? start : (ends[i] ?? end) + apart) && (!hasPlan || i === fixed.length))
+  for (const spans of [...loose].reverse()) {
+    const cells = widthOf(spans)
+    let col = limit - cells
+    const inWay = () => taken.find(({ from, to }) => col < to && col + cells > from)
 
-    if (col === undefined) {
+    for (let next = inWay(); next !== undefined; next = inWay()) {
+      col = next.from - cells
+    }
+
+    if (col < start) {
       return null
     }
 
-    const icon = group[0]?.icon
-    const time = col + widthOf(icon?.spans ?? [])
-    row.push(icon !== undefined && isUnderMeter(icon, time) ? { col: time, spans: spans.slice(icon.spans.length) } : { col, spans })
-    row.sort((a, b) => a.col - b.col)
+    row.push({ col, spans })
+    limit = col - SEPARATOR.length
   }
 
-  const placed: Placed[] = []
+  row.sort((a, b) => a.col - b.col)
+  return row.map((piece, i) => (row[i + 1]?.col === endOf(piece) + SEPARATOR.length ? { ...piece, spans: [...piece.spans, separatorSpan] } : piece))
+}
 
-  for (const { col, spans } of row) {
-    const before = placed.at(-1)
-
-    // A piece a separator after the one before it is drawn with the separator, as on the top row.
-    if (before !== undefined && endOf(before) + SEPARATOR.length === col) {
-      before.spans = [...before.spans, separatorSpan, ...spans]
-    } else {
-      placed.push({ col, spans })
-    }
-  }
-
-  return placed
+/** Every way to put `meters` under `bars`, one under each: the first meter chooses first, the leftmost bar first, and none (undefined) last. */
+function stackings(meters: Moved[], bars: number[]): (number | undefined)[][] {
+  return meters.length === 0
+    ? [[]]
+    : [...bars, undefined].flatMap(bar => stackings(meters.slice(1), bars.filter(other => other !== bar)).map(rest => [bar, ...rest]))
 }
 
 /**
- * The hint line: the pieces (null where none has room), as offsets inside the hook's tree, which starts after the mode
- * label at screen column `HINT_X + record.label` and opens with `front` cells of its own (the shield, the pill, the PR
- * badge) and two blank cells, or with the pieces where it has none.
+ * The second row (null where no piece has a place), as offsets inside the hook's tree, which starts after the mode label at
+ * screen column `HINT_X + record.label` and opens with `front` cells of its own (the shield, the pill, the PR badge) and
+ * ROW_GAP blank cells, or with the pieces where it has none.
  *
- * No piece drops while an arrangement has room for it (the owner, Doofess/better-tui#60). By rank, the lowest first, which
- * is the order the bar keeps them in but for the session time, last here (`TIME_RANK` in bar.ts), each is drawn that has
- * room beside those already in; at one rank the record's order holds, the branch before the model before the effort. A
- * moved plan meter and its reset time are one piece; the cache meter's time is one of its own, never drawn without the
- * meter, nor where the moved plan meters would stand in their places only without it: the percentage beside it says the
- * same (the lead, 2026-12-26, Doofess/better-tui#30). Of the arrangements that draw them all, the first in this order:
+ * The owner's rules (2026-12-27, Doofess/better-tui#73): a bar here stands right under a bar of the first row, first block
+ * under first block; a time stands right after its own meter; the cost stands under the session time; and nothing else
+ * stands under a bar. The cache meter, the first of the meters, takes the leftmost bar with a place under it, the context
+ * meter's but where `front` reaches it, and a plan meter one that is left. A meter with no place under a bar has its
+ * percentage for its blocks and stands with the other pieces, as far right as they have a place (`inRow`).
  *
- * 1. The most times under their meters, name under name (the owner's Q103, #42), the cache's under its meter's first block
- *    (Doofess/better-tui#71). One with no place there, as a moved meter or another piece needs the room or `front` reaches
- *    it, opens the group at the row's end (`rowEnd`).
- * 2. The moved meters where the record lines them up (#55, and the cache meter's place, Doofess/better-tui#30), together,
- *    as each one's column depends on the one before; else in that group, after the reset times.
+ * By rank, the lowest first (`TIME_RANK` in bar.ts), each piece is drawn that has a place beside those already in; at one
+ * rank the record's order holds, the branch before the model before the effort. A meter coming in may move those before it,
+ * or cost one its blocks, as a meter without them still says how full it is. No other piece may: the cache's time, the cost
+ * and the session time take only the room the meters leave.
  */
 export function placeRow(record: Overflow, front: number, columns: number): Placed[] | null {
-  const start = front === 0 ? 0 : front + 2
+  const start = front === 0 ? 0 : front + ROW_GAP
   const origin = HINT_X + (record.label ?? 0)
   const end = rowEnd(columns) - origin
-  const inTree = <P extends Placed>(piece: P): P => ({ ...piece, col: piece.col - origin })
-  const under = (record.under ?? [])
-    .map(inTree)
-    .map(({ icon, ...time }): Under => (icon === undefined ? time : { ...time, icon: { ...icon, from: icon.from - origin, to: icon.to - origin } }))
-  const bars = (record.bars ?? []).map(inTree)
-  const right = record.right ?? []
-  const after = (piece: Placed) => piece.col + widthOf(piece.spans) + SEPARATOR.length
-  // Every choice of times to take from under their meters, the fewest first, and of as many the ones that drop sooner.
-  const ranks = (set: Ranked[]) => set.reduce((sum, piece) => sum + piece.rank, 0)
-  const taken = under
-    .reduceRight<Under[][]>((sets, reset) => [...sets, ...sets.map(set => [reset, ...set])], [[]])
-    .sort((a, b) => a.length - b.length || ranks(b) - ranks(a))
+  const bars = (record.bars ?? []).map(bar => bar - origin)
+  const has = (drawn: ReadonlySet<Moved | Time>, piece: Moved) => drawn.has(piece)
+  const isMeter = (piece: Moved | Time) => 'stacked' in piece
+  // The meters first: one without blocks then has the cells before a branch, model or effort that is loose too.
+  const pieces = [...record.pieces.filter(isMeter), ...record.pieces.filter(piece => !isMeter(piece))]
 
-  const rowWith = (drawn: readonly Ranked[]) => {
-    const has = (piece: Ranked) => drawn.includes(piece)
-    const [resets, others] = [under.filter(has), right.filter(has)]
-    const meters = bars.filter(has).map(bar => (bar.time !== undefined && has(bar.time) ? { ...bar, spans: [...bar.spans, ...bar.time.spans] } : bar))
-    // The plan meters stand in their places all or none; the cache meter left out does not keep them from it.
-    const canStack = meters.length > 0 && bars.every(bar => bar.isCache === true || has(bar))
+  /** The row of `drawn`, its meters under the bars `under` gives them. */
+  const rowWith = (drawn: ReadonlySet<Moved | Time>, under: (number | undefined)[]) => {
+    const standing: (Placed & { under?: number })[] = []
+    const loose: Span[][] = []
+    const meters = pieces.filter(piece => isMeter(piece) && has(drawn, piece))
 
-    for (const loose of taken.filter(set => set.every(has))) {
-      const standing = resets.filter(reset => !loose.includes(reset))
+    for (const piece of pieces.filter(piece => has(drawn, piece))) {
+      const time = piece.time === undefined || (piece.time.mayDrop === true && !drawn.has(piece.time)) ? undefined : piece.time
+      const bar = under[meters.indexOf(piece)]
 
-      // With a reset time taken from under its meter the moved meters have no place under it either.
-      for (const isStacked of canStack && loose.length === 0 ? [true, false] : [false]) {
-        // Each in its place, or a separator after the plan meter before it; the plan meters a separator after the reset
-        // times too, which stand under the plan meter still on the bar. The cache meter moves none of them: one it reaches
-        // has no place beside it.
-        const plans: Placed[] = []
-        const stack: Placed[] = []
-
-        for (const { spans, col, isCache } of meters) {
-          const before = [...plans.slice(-1), ...(isCache === true ? [] : standing)]
-          const placed = { spans, col: Math.max(col, ...before.map(after)) }
-          stack.push(placed)
-
-          if (isCache !== true) {
-            plans.push(placed)
-          }
-        }
-
-        const pieces = isStacked
-          ? arranged([...standing, ...stack].sort((a, b) => a.col - b.col), others, false, start, end)
-          : arranged(standing, [...loose, ...meters, ...others], meters.some(meter => meter.isCache !== true), start, end)
-
-        if (pieces !== null) {
-          return { pieces, hasPlanInPlace: isStacked && meters.some(meter => meter.isCache !== true) }
-        }
+      if (bar !== undefined && piece.stacked !== undefined) {
+        standing.push({ col: bar - toBlock(piece.stacked), spans: withTime(piece.stacked, time), under: bar })
+      } else if (piece.col !== undefined) {
+        standing.push({ col: piece.col - origin, spans: piece.spans })
+      } else {
+        loose.push(withTime(piece.spans, time))
       }
     }
 
-    return null
+    return inRow(standing, loose, bars, start, end)
   }
-  let drawn: Ranked[] = []
-  let best: { pieces: Placed[] | null; hasPlanInPlace: boolean } = { pieces: null, hasPlanInPlace: false }
 
-  for (const piece of [...under, ...bars, ...bars.flatMap(bar => bar.time ?? []), ...right].sort((a, b) => a.rank - b.rank)) {
-    const meter = bars.find(bar => bar.time === piece) // the moved cache meter, where the piece is its time
-    const row = meter !== undefined && !drawn.includes(meter) ? null : rowWith([...drawn, piece])
-    const costsPlace = meter !== undefined && best.hasPlanInPlace && row?.hasPlanInPlace !== true
+  let drawn: ReadonlySet<Moved | Time> = new Set()
+  let under: (number | undefined)[] = []
+  let row: Placed[] | null = null
 
-    if (row !== null && !costsPlace) {
-      drawn = [...drawn, piece]
-      best = row
+  for (const piece of pieces.flatMap(piece => (piece.time?.mayDrop === true ? [piece, piece.time] : [piece])).sort((a, b) => a.rank - b.rank)) {
+    const more = new Set([...drawn, piece])
+
+    if (pieces.some(meter => meter.time === piece && !has(drawn, meter))) {
+      continue // a time without its meter
+    }
+
+    for (const next of isMeter(piece) ? stackings(pieces.filter(other => isMeter(other) && has(more, other)), bars) : [under]) {
+      const wider = rowWith(more, next)
+
+      if (wider !== null) {
+        ;[drawn, under, row] = [more, next, wider]
+        break
+      }
     }
   }
 
-  return best.pieces
+  return row
 }
 
 /**
  * The pieces that fit between the screen columns `start` and `end`, joined by the separator in the bar's order; '' where
  * none does. By rank, the lowest first, as on the row the mod draws (`placeRow`), each is kept that has room beside those
- * already kept, and a moved meter's time only with its meter. The cache's moved time, the first piece where there is one,
- * has its meter's icon but where it starts under that meter (`isUnderMeter`). The engine squeezes the tail's spaces, so a
- * piece's are squeezed before it is counted.
+ * already kept, and a meter's time, here a piece of its own for a plan meter too, only right after its meter. The engine
+ * squeezes the tail's spaces, so they are squeezed before they are counted.
  */
-export function fitPieces(pieces: Flat[], start: number, end: number): string {
-  const squeezed = (spans: Span[]) => spans.map(span => span.text).join('').replace(/ {2,}/g, ' ')
-  const text = (kept: Flat[]) => kept.map(piece => squeezed(withIcon(piece))).join(SEPARATOR)
-  let kept: Flat[] = []
+export function fitPieces(pieces: Moved[], start: number, end: number): string {
+  const text = (kept: ReadonlySet<Moved | Time>) =>
+    pieces
+      .filter(piece => kept.has(piece))
+      .map(({ spans, time }) => withTime(spans, time !== undefined && kept.has(time) ? time : undefined).map(span => span.text).join('').replace(/ {2,}/g, ' '))
+      .join(SEPARATOR)
+  let kept: ReadonlySet<Moved | Time> = new Set()
 
-  for (const piece of [...pieces].sort((a, b) => a.rank - b.rank)) {
-    const more = pieces.filter(p => p === piece || kept.includes(p))
+  for (const piece of pieces.flatMap(piece => [piece, ...(piece.time === undefined ? [] : [piece.time])]).sort((a, b) => a.rank - b.rank)) {
+    const more = new Set([...kept, piece])
 
-    if ((piece.meter === undefined || more.some(p => p === piece.meter)) && start + cellsOf(text(more)) <= end) {
+    if (!pieces.some(meter => meter.time === piece && !kept.has(meter)) && start + cellsOf(text(more)) <= end) {
       kept = more
     }
   }
 
-  const icon = kept[0]?.icon
-  const mark = squeezed(icon?.spans ?? [])
-  return icon !== undefined && isUnderMeter(icon, start + cellsOf(mark)) ? text(kept).slice(mark.length) : text(kept)
+  return text(kept)
 }
 
 /**
