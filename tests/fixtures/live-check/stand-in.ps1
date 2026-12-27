@@ -14,6 +14,7 @@ function Start-Process { [CmdletBinding()] param([Parameter(Position=0)]$FilePat
   Write-Output "started: $ArgumentList"
   Write-Output "wt: $FilePath"
   Write-Output "demo NO_COLOR=[$env:NO_COLOR]"   # the environment wt hands the demo: capture.ps1's own
+  Write-Output "demo FORCE_HYPERLINK=[$env:FORCE_HYPERLINK]"
   # With FAKE_THEME_DIR, the demo's plugin writes its generated themes there, as the plugin does at session start.
   if ($env:FAKE_THEME_DIR) {
     foreach ($kind in 'dark', 'light') { [IO.File]::WriteAllText("$env:FAKE_THEME_DIR\better-tui-$kind.json", 'demo') }

@@ -5,7 +5,7 @@ param([Parameter(Mandatory)][string]$Out, [int]$Columns = 120, [int]$Rows = 30, 
       [switch]$NoStatusLine,
       [switch]$ForegroundAgents,
       [switch]$NoColor, [switch]$Tools, [switch]$Shell, [switch]$Keep, [int]$Frames = 1, [int]$Interval = 200,
-      [int]$BurstAfter = 0, [string]$Keys = '', [string]$Flags = '')
+      [int]$BurstAfter = 0, [string]$Keys = '', [string]$Flags = '', [string]$Links = '')
 # Starts a demo claude.exe in its own Windows Terminal window, loading the plugin/ of a checkout of this repository
 # (-Checkout, by default the one holding this script), captures it with PrintWindow, then stops only that claude.exe
 # through stop-demo.ps1 (with -Keep, prints the stop command instead).
@@ -85,6 +85,12 @@ if ($Theme -and $Theme -cnotmatch '^(custom:([a-z0-9]+(-[a-z0-9]+)*:)?)?[A-Za-z0
 # Why not both (Doofess/claude-setup#364): no theme applies under NO_COLOR (plugin/hooks/theme.ts), so the picture could not show it.
 if ($NoColor -and $Theme) {
   Write-Output 'refused: no theme applies under NO_COLOR, so -NoColor draws none: pass -NoColor or -Theme, not both.'
+  exit 1
+}
+# Why on or off alone (Doofess/better-tui#68): any other word, an empty one too, would leave it unsaid whether the demo
+# draws links, and the picture be read as the wrong one.
+if ($PSBoundParameters.ContainsKey('Links') -and $Links -cnotin 'on', 'off') {
+  Write-Output "refused: -Links takes on or off, not '$Links'."
   exit 1
 }
 # Why a size (Doofess/claude-setup#435 case C19): Windows caps a window's height (SM_CYMAXTRACK), so a taller capture fits more rows in that
@@ -710,7 +716,9 @@ public static class LiveW {
 "@
 # Why the tool shell's session env is stripped: with it the demo is colourless and warns about transcripts. The one
 # exception, -NoColor (Doofess/claude-setup#364), sets NO_COLOR back, for a check of what the demo draws under it.
-foreach ($v in 'NO_COLOR', 'CLAUDECODE', 'CLAUDE_PID') { Remove-Item "env:$v" -ErrorAction SilentlyContinue }
+# Why FORCE_HYPERLINK too (Doofess/better-tui#68): the caller's own would turn the demo's links on or off unseen; -Links
+# says it in the demo's settings instead.
+foreach ($v in 'NO_COLOR', 'FORCE_HYPERLINK', 'CLAUDECODE', 'CLAUDE_PID') { Remove-Item "env:$v" -ErrorAction SilentlyContinue }
 Get-ChildItem env: | Where-Object { $_.Name -like 'CLAUDE_CODE_*' } | ForEach-Object { Remove-Item "env:$($_.Name)" -ErrorAction SilentlyContinue }
 if ($NoColor) { $env:NO_COLOR = '1' }
 
@@ -735,6 +743,10 @@ function Set-DemoEnv([string]$name, [string]$value) {
 # wt hands the window.
 if ($Background) { Set-DemoEnv 'TERMINAL_BACKGROUND' $Background }
 if ($NoColor) { Set-DemoEnv 'NO_COLOR' '1' }
+# Why FORCE_HYPERLINK there (Doofess/better-tui#68): in the settings env it wins over the process's, on or off, for the
+# mod and for the engine's own links alike (2.1.358, observed: the wiki's
+# shared/notes/claude-code/2026-12-26-mod-detects-hyperlink-support-2.1.358.md).
+if ($Links) { Set-DemoEnv 'FORCE_HYPERLINK' $(if ($Links -ceq 'on') { '1' } else { '0' }) }
 # Why fork mode off for -ForegroundAgents (Doofess/claude-setup#463): on by default, it starts every subagent of an interactive session
 # but web-fetch in the background, past an agent file's background: false (2.1.353, read and observed: the wiki's
 # shared/notes/claude-code/2026-12-20-agent-call-background-fork-mode.md); 0 in the demo's settings env runs them in
