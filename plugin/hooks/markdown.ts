@@ -268,6 +268,11 @@ export function runsOf(reply: string): Run[] {
       if (paragraph.length > 0 && !isFarIn && items.length === before && column >= (items.at(-1) ?? 0) && depth === quotes) {
         // The line under a heading's text.
         if (/^(?:=+|-+)[ \t]*$/.test(rest)) {
+          // Under an address in angle brackets it is a rule for some.
+          if (paragraph.some(({ line: held, from }) => held.text.startsWith('<', from))) {
+            paragraph = []
+          }
+
           flush()
           break
         }
@@ -320,8 +325,14 @@ export function runsOf(reply: string): Run[] {
           break
         }
 
-        // Code for some, text for others.
-        if (gap > 4 && text.slice(at, after.pos).includes('\t')) {
+        const blanks = text.slice(at + bullet, after.pos)
+
+        // A tab beside another blank: what follows is indented code for some, text for others.
+        if (blanks.includes('\t') && blanks !== '\t') {
+          if (FENCE_LIKE.test(rest) || LONG_TAG.test(rest)) {
+            return runs
+          }
+
           skipTo = BLANK_LINE
           break
         }
@@ -357,6 +368,19 @@ export function runsOf(reply: string): Run[] {
         break
       }
 
+      // Left of its list item's text, an address in angle brackets, or a line as far in as code: it ends the item for
+      // some, and goes on with it for others.
+      if (column < (items.at(-1) ?? 0) && (rest.startsWith('<') || column - (items.filter(item => item <= column).at(-1) ?? 0) >= 4)) {
+        flush()
+
+        if (FENCE_LIKE.test(rest) || LONG_TAG.test(rest)) {
+          return runs
+        }
+
+        skipTo = BLANK_LINE
+        break
+      }
+
       paragraph.push({ line, from: at })
       break
     }
@@ -376,6 +400,8 @@ export type Part = { kind: 'code' | 'address' | 'tag' | 'brackets'; start: numbe
 const TAG = /<\/?([a-z][\w:-]*)(?:\s(?:"[^"]*"|'[^']*'|[^'"<>])*)?\/?>/iy
 const ADDRESS = /<(https?:\/\/[^\s<>]*)>/iy
 const OTHER_ADDRESS = /<(?:[a-z][a-z\d+.-]*:[^\s<>]*|[^\s<>@]+@[^\s<>]+)>/iy
+/** A ~ of its own right before a backtick, which some then read as text (marked 15). */
+const LONE_TILDE = /(?:^|[^~])~`/
 /** The tags after which text is not read as text until their end: where there is none, no more of the run is. */
 const HOLDS = new Set(['a', 'pre', 'code', 'kbd', 'script', 'style', 'textarea'])
 
@@ -387,10 +413,14 @@ export const matchAt = (rule: RegExp, text: string, at: number): RegExpExecArray
 
 /**
  * The parts of a run, by where they start, the brackets of a link's label before what the label holds; brackets with no
- * end are none. Undefined where code, a comment or a tag has no end, or a tag holds a backtick: more of the run may then
- * be code than it says, as where a reply is cut off.
+ * end are none. Undefined where code, a comment or a tag has no end, a tag holds a backtick, or a ~ or ~~ alone hides one: more
+ * of the run may then be code than it says, as where a reply is cut off.
  */
 export function partsOf(text: string): Part[] | undefined {
+  if (LONE_TILDE.test(text) || text.startsWith('~~`', text.lastIndexOf('~~'))) {
+    return undefined
+  }
+
   const parts: Part[] = []
   const open: Part[] = []
   // The tags no end was found for, so that each is looked for once.

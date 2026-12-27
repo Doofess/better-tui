@@ -2962,7 +2962,8 @@ export const register: Register = on => {
         text = await linkedReply(text, {
           web: labelIcon(icons, 'web'),
           file: labelIcon(icons, 'file'),
-          cwd: await $.session.cwd(),
+          // Where Marshell opens a path from, which a shell's `cd` does not move.
+          root: await $.session.root(),
           home: text.includes('~') ? (await folders($)).home : '',
           isFile: path => isFileAt($, files, path),
         })

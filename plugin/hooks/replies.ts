@@ -12,8 +12,11 @@ const FILES_ASKED = 200
 /** The longest word read for a path or an address: neither may be so long (links.tsx). */
 const WORD_MAX = 4096
 
-/** What a reply is linked with: each icon with the blanks after it, the folders its paths start from, and the lookup. */
-export type Linking = { web: string; file: string; cwd: string; home: string; isFile: (path: string) => boolean | Promise<boolean> }
+/**
+ * What a reply is linked with: each icon with the blanks after it, the folders its paths start from (the one the session
+ * started in, and the home folder), and the lookup.
+ */
+export type Linking = { web: string; file: string; root: string; home: string; isFile: (path: string) => boolean | Promise<boolean> }
 
 /** What stands from `start` to `end` becomes `text`. */
 type Change = { start: number; end: number; text: string }
@@ -48,6 +51,9 @@ const SITE = /^(?:[a-z\d-]+\.)+(?:com|org|net|io|dev|ai|app|co|me|info|edu|gov)$
 /** An address with its scheme or from its `www.`; a site and a path. */
 const ADDRESS = /^(?:https?:\/\/|www\.)\S+$/i
 const SITE_PATH = /^(?:[a-z\d-]+\.)+[a-z]{2,}(?::\d+)?\/\S*$/i
+
+/** Whether a label reads as a web address, so that it must be its link's own. */
+const isAddress = (name: string): boolean => ADDRESS.test(name) || SITE_PATH.test(name) || SITE.test(name)
 
 /** An address less what does not change where it leads: its scheme, `www.`, the case of its site, a last `/`. */
 const bareAddress = (address: string): string =>
@@ -219,7 +225,7 @@ function placesIn({ at, text }: Run, linking: Linking, hasDefinitions: boolean):
     hasUnderscore ||= LOOSE_UNDERSCORE.test(read)
   }
 
-  /** An address from `start` to `end`, as a link under `label`, or under its short form. */
+  /** An address from `start` to `end`, as a link under `label`, or under its short address. */
   const addAddress = (start: number, end: number, address: string, label?: string) => {
     const link = PLAIN_ADDRESS.test(address) && !TWO_ADDRESSES.test(address) ? webLink(address) : undefined
 
@@ -235,7 +241,7 @@ function placesIn({ at, text }: Run, linking: Linking, hasDefinitions: boolean):
   const addPath = (names: { start: number; end: number; named: string }[]) => {
     const readings = names.flatMap(({ start, end, named }): Reading[] => {
       const { path, line } = splitLine(named)
-      const file = fileAt(path, linking.cwd, linking.home)
+      const file = fileAt(path, linking.root, linking.home)
 
       return file !== undefined && BEFORE.test(text[start - 1] ?? '') && canLink(text, start, end) && isRead(end) ? [{ file: file.path, changes: [change(start, end, fileLink(`${path}${line}`, file))] }] : []
     })
@@ -292,7 +298,7 @@ function placesIn({ at, text }: Run, linking: Linking, hasDefinitions: boolean):
       return
     }
 
-    if (ADDRESS.test(name) || SITE_PATH.test(name) || SITE.test(name)) {
+    if (isAddress(name)) {
       if (bareAddress(name) === bareAddress(address)) {
         places.push([{ changes: [change(from, to, `${linking.web}${asText(link.text)}`)] }])
         return
@@ -310,7 +316,7 @@ function placesIn({ at, text }: Run, linking: Linking, hasDefinitions: boolean):
   /** A link to a file: under its path where the label names it, else the label and the path after it. */
   const addFile = (label: Part, { address, title, end }: { address: string; title: string; end: number }) => {
     const target = targetFile(address)
-    const file = fileAt(target.path, linking.cwd, linking.home)
+    const file = fileAt(target.path, linking.root, linking.home)
     const name = splitLine(plainLabel(label.text))
 
     if (file === undefined || name.path === '' || /[\r\n]/.test(title) || !isRead(end)) {
@@ -318,9 +324,9 @@ function placesIn({ at, text }: Run, linking: Linking, hasDefinitions: boolean):
     }
 
     const onDrive = (path: string) => (/^[a-z]:/i.test(path) ? path.toLowerCase() : path)
-    const isFileAt = (path: string) => onDrive(fileAt(path, linking.cwd, linking.home)?.path ?? '') === onDrive(file.path)
+    const isFileAt = (path: string) => onDrive(fileAt(path, linking.root, linking.home)?.path ?? '') === onDrive(file.path)
     // From the session's folder where the target is written from the root and lies in it, as a tool row says it.
-    const inside = /^(?:[a-z]:)?[\\/]/i.test(target.path) ? relative(file.path, linking.cwd) : target.path
+    const inside = /^(?:[a-z]:)?[\\/]/i.test(target.path) ? relative(file.path, linking.root) : target.path
     const path = isFileAt(inside) ? inside : target.path
     const isSame = isFileAt(name.path)
     const isEnd = file.path.endsWith(`/${name.path.replace(/\\/g, '/').replace(/^(?:\.\/)+/, '')}`)
@@ -329,7 +335,7 @@ function placesIn({ at, text }: Run, linking: Linking, hasDefinitions: boolean):
       if (canLink(text, label.start, end)) {
         places.push([{ file: file.path, changes: [change(label.start, end, fileLink(`${isSame ? name.path : path}${name.line || target.line}`, file, title))] }])
       }
-    } else if (!ADDRESS.test(name.path) && !SITE_PATH.test(name.path) && !SITE.test(name.path) && canLink(text, label.start, end) && isLoneText(label.text, text.slice(0, label.start))) {
+    } else if (!isAddress(name.path) && canLink(text, label.start, end) && isLoneText(label.text, text.slice(0, label.start))) {
       places.push([{ file: file.path, changes: [change(label.start, label.start + 1, ''), change(label.end - 1, end, ` (${fileLink(`${path}${target.line}`, file, title)})`)] }])
     }
   }
