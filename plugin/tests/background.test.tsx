@@ -1,7 +1,7 @@
 import { expect, test } from 'claude-code/testing'
 
 import { envBackground, palette, resolveBackground, terminalBackground, terminalSettings, themeBackground, themeFile } from '../hooks/register'
-import { CWD, conversations, engine, faked, HINT_ROW, HOME, ID, LOCAL, plain, type Raise, STABLE, STATUS, settings, start, themeHint } from './engine'
+import { CWD, conversations, engine, faked, HINT_ROW, HOME, ID, LOCAL, plain, type Raise, STABLE, STATUS, settings, start, themeHint, usage } from './engine'
 
 test('TERMINAL_BACKGROUND takes #rrggbb or rrggbb in any case; anything else moves on', () => {
   expect(envBackground('#F6F5F3')).toBe('#f6f5f3')
@@ -433,9 +433,9 @@ const drawsIcons = async ($: Raise) => {
  * holds `file`, with no BETTER_TUI_NERD_FONT override ('' is neither 1 nor 0). Each test starts the session again
  * after changing `file.text`: the font is read at the session's start.
  */
-const terminalWindow = (on: Parameters<typeof engine>[0], env: Record<string, string> = {}, mode?: () => string) => {
+const terminalWindow = (on: Parameters<typeof engine>[0], env: Record<string, string> = {}, options: Parameters<typeof engine>[1] = {}) => {
   const files: Record<string, string> = {}
-  engine(on, { env: { BETTER_TUI_NERD_FONT: '', WT_PROFILE_ID: ID, LOCALAPPDATA: LOCAL, ...env }, files, ...(mode === undefined ? {} : { mode }) })
+  engine(on, { env: { BETTER_TUI_NERD_FONT: '', WT_PROFILE_ID: ID, LOCALAPPDATA: LOCAL, ...env }, files, ...options })
   return files
 }
 
@@ -467,7 +467,8 @@ test('a Windows Terminal profile in a Nerd Font draws Nerd Font icons; one in a 
 })
 
 test('the cards and the hint line follow the font the bar does', async ($, on) => {
-  const files = terminalWindow(on, {}, () => 'acceptEdits')
+  // With no cost yet, so that the second row has no piece and the hint stays.
+  const files = terminalWindow(on, {}, { mode: () => 'acceptEdits', usage: () => usage({ cost: undefined }) })
   // A command's output card (d.ts CommandOutput's props, 15488) and the hint line in a mode with a label (the engine's
   // live mode, EngineState.mode, 7312), with its shield.
   const drawn = async () => {

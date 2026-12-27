@@ -932,7 +932,7 @@ const ROW_GAP = 2
  * The one placement step: what stands in the second row from `start` to `end`, left to right, or null where not all of it
  * has a place. `bars` are the columns of the first row's bars, and nothing but a bar stands under one. Each of `standing`
  * is at its own column, a stacked meter `under` a bar. The `loose` pieces, in order from the right, each stand as far right
- * as they have a place, a separator before the piece after them.
+ * as they have a place, a separator's cells before the piece after them. Two pieces just that far apart have the separator.
  */
 function inRow(standing: (Placed & { under?: number })[], loose: Span[][], bars: number[], start: number, end: number): Placed[] | null {
   const endOf = (piece: Placed) => piece.col + widthOf(piece.spans)
@@ -967,12 +967,12 @@ function inRow(standing: (Placed & { under?: number })[], loose: Span[][], bars:
       return null
     }
 
-    const isBeside = row.some(piece => piece.col === col + cells + SEPARATOR.length)
-    row.push({ col, spans: isBeside ? [...spans, separatorSpan] : spans })
+    row.push({ col, spans })
     limit = col - SEPARATOR.length
   }
 
-  return row.sort((a, b) => a.col - b.col)
+  row.sort((a, b) => a.col - b.col)
+  return row.map((piece, i) => (row[i + 1]?.col === endOf(piece) + SEPARATOR.length ? { ...piece, spans: [...piece.spans, separatorSpan] } : piece))
 }
 
 /** Every way to put `meters` under `bars`, one under each: the first meter chooses first, the leftmost bar first, and none (undefined) last. */
@@ -1004,14 +1004,17 @@ export function placeRow(record: Overflow, front: number, columns: number): Plac
   const end = rowEnd(columns) - origin
   const bars = (record.bars ?? []).map(bar => bar - origin)
   const has = (drawn: ReadonlySet<Moved | Time>, piece: Moved) => drawn.has(piece)
+  const isMeter = (piece: Moved | Time) => 'stacked' in piece
+  // The meters first: one without blocks then has the cells before a branch, model or effort that is loose too.
+  const pieces = [...record.pieces.filter(isMeter), ...record.pieces.filter(piece => !isMeter(piece))]
 
-  /** The row of `drawn`, its meters under the bars `under` gives them, in the record's order. */
+  /** The row of `drawn`, its meters under the bars `under` gives them. */
   const rowWith = (drawn: ReadonlySet<Moved | Time>, under: (number | undefined)[]) => {
     const standing: (Placed & { under?: number })[] = []
     const loose: Span[][] = []
-    const meters = record.pieces.filter(piece => piece.stacked !== undefined && has(drawn, piece))
+    const meters = pieces.filter(piece => isMeter(piece) && has(drawn, piece))
 
-    for (const piece of record.pieces.filter(piece => has(drawn, piece))) {
+    for (const piece of pieces.filter(piece => has(drawn, piece))) {
       const time = piece.time === undefined || (piece.time.mayDrop === true && !drawn.has(piece.time)) ? undefined : piece.time
       const bar = under[meters.indexOf(piece)]
 
@@ -1031,15 +1034,14 @@ export function placeRow(record: Overflow, front: number, columns: number): Plac
   let under: (number | undefined)[] = []
   let row: Placed[] | null = null
 
-  for (const piece of record.pieces.flatMap(piece => (piece.time?.mayDrop === true ? [piece, piece.time] : [piece])).sort((a, b) => a.rank - b.rank)) {
+  for (const piece of pieces.flatMap(piece => (piece.time?.mayDrop === true ? [piece, piece.time] : [piece])).sort((a, b) => a.rank - b.rank)) {
     const more = new Set([...drawn, piece])
-    const isMeter = 'stacked' in piece
 
-    if (record.pieces.some(meter => meter.time === piece && !has(drawn, meter))) {
+    if (pieces.some(meter => meter.time === piece && !has(drawn, meter))) {
       continue // a time without its meter
     }
 
-    for (const next of isMeter ? stackings(record.pieces.filter(other => other.stacked !== undefined && has(more, other)), bars) : [under]) {
+    for (const next of isMeter(piece) ? stackings(pieces.filter(other => isMeter(other) && has(more, other)), bars) : [under]) {
       const wider = rowWith(more, next)
 
       if (wider !== null) {

@@ -278,7 +278,7 @@ function cacheMeter(cache: PromptCache, now: number, ink: BarInk, set: IconSet):
   const fill = ink[FILLS[level]]
   const icon = span(iconText(set, 'cache'), fill)
   const filled = share > 0 ? Math.max(1, halfUp((share / 100) * BLOCKS)) : 0
-  const time = { spans: [span(fmtReset(cache.expiresAt, now), ink.text)], gap: 2, rank: CACHE_TIME_RANK, mayDrop: true } as const
+  const time: Time = { spans: [span(fmtReset(cache.expiresAt, now), ink.text)], gap: 2, rank: CACHE_TIME_RANK, mayDrop: true }
 
   return {
     spans: [icon, span(`${share}%`, fill)],
@@ -288,11 +288,15 @@ function cacheMeter(cache: PromptCache, now: number, ink: BarInk, set: IconSet):
   }
 }
 
-/** The cost, its dollar sign in as many cells as the session time's icon, so that the two stand icon under icon and digit under digit. */
-const costOf = (cost: number, ink: BarInk, set: IconSet): Span[] => [
-  span('$'.padEnd(cellsOf(iconText(set, 'time'))), ink.success),
-  span(cost.toFixed(2), ink.text),
-]
+/**
+ * The cost, its dollar sign in as many cells as the session time's icon, so that the two stand icon under icon and digit
+ * under digit. None for one that would read 0.00, as before a conversation's first answer: it says nothing, and would keep
+ * Claude Code's hints off the row (the lead, 2026-12-27, Doofess/better-tui#73).
+ */
+function costOf(cost: number | undefined, ink: BarInk, set: IconSet): Span[] {
+  const amount = (cost ?? 0).toFixed(2)
+  return amount === '0.00' ? [] : [span('$'.padEnd(cellsOf(iconText(set, 'time'))), ink.success), span(amount, ink.text)]
+}
 
 function segments(data: BarData, ink: BarInk, set: IconSet, shrink: number): Segment[] {
   const out: Segment[] = []
@@ -486,10 +490,9 @@ export type Time = { spans: Span[]; gap: number; rank: number; mayDrop?: true }
 export type Moved = { spans: Span[]; rank: number; col?: number; stacked?: Span[]; time?: Time }
 
 /**
- * What the second row, the hint line, is laid out from (`placeRow`): its pieces, left to right, the meters in the bar's
- * order and then the rest, the cache meter first as it follows the context meter; `bars`, the screen
- * column of each bar's first block on the first row; `label`, the cells of the mode label before the row; and `pull`,
- * where a pull request's number goes after, in a GitHub repo.
+ * What the second row, the hint line, is laid out from (`placeRow`): its pieces in the bar's order, the cache meter before
+ * the plan meters; `bars`, the screen column of each bar's first block on the first row; `label`, the cells of the mode
+ * label before the row; and `pull`, where a pull request's number goes after, in a GitHub repo.
  */
 export type Overflow = { pieces: Moved[]; bars?: number[]; label?: number; pull?: string }
 
@@ -543,7 +546,7 @@ export function layout(data: BarData, ink: BarInk, set: IconSet, room: number): 
   const whole = (shrink: number) => segments(data, ink, set, shrink)
   const noRepo = (shrink: number) => segments({ ...data, repo: undefined }, ink, set, shrink)
   const time = sessionTime(data, ink, set)
-  const cost = data.cost === undefined ? [] : costOf(data.cost, ink, set)
+  const cost = costOf(data.cost, ink, set)
   const endCells = time.length === 0 ? 0 : Math.max(widthOf(time), widthOf(cost))
   const beside = endCells === 0 ? room : room - endCells - TIME_GAP
   let laid = fitted(whole, beside)
@@ -566,9 +569,9 @@ export function layout(data: BarData, ink: BarInk, set: IconSet, room: number): 
   const line = join(kept, separator)
   const dropped = row.filter(s => !kept.includes(s))
   const pieces: Moved[] = [
+    ...dropped.filter(s => s.moved === undefined).map(({ spans, rank }) => ({ spans, rank })),
     ...(data.cache === undefined ? [] : [cacheMeter(data.cache, data.now, ink, set)]),
     ...dropped.flatMap(s => s.moved ?? []),
-    ...dropped.filter(s => s.moved === undefined).map(({ spans, rank }) => ({ spans, rank })),
     ...(cost.length === 0 ? [] : [{ spans: cost, rank: COST_RANK, ...(isTimeOnBar ? { col: STATUS_X + room - endCells } : {}) }]),
     ...(time.length === 0 || isTimeOnBar ? [] : [{ spans: time, rank: TIME_RANK }]),
   ]
