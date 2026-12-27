@@ -164,9 +164,7 @@ for (const [picked, said] of [
   })
 }
 
-test('looksLikePath takes a path Marshell would open, and no text it would read as another path or none', () => {
-  // Each from Marshell's own rule and its tests (Doofess/marshell, branch simplify-app, commit 80e47c35,
-  // src/features/preview/pathCandidates.ts), or from the ticket.
+test('looksLikePath takes a word of plain text that reads as a path, and no word that is more likely something else', () => {
   for (const path of ['src/main.rs', 'src\\main.rs', './b/c.md', '../d.txt', '/home/u/a.py', '~/x/y.json', 'C:\\dev\\x\\a.ts', 'C:/dev/a.ts', 'main.rs', 'a.test.ts', '.env.local', 'docs/LICENSE', 'app/[id]/page.tsx']) {
     expect([path, looksLikePath(path)]).toEqual([path, true])
   }
@@ -176,9 +174,9 @@ test('looksLikePath takes a path Marshell would open, and no text it would read 
     ...['', 'hello', '.gitignore', 'LICENSE', '1.2.3', '1.5s', '/', '..', 'a/', '2026/10/17'],
     // Network and device paths.
     ...['\\\\srv\\share\\a.txt', '//srv/share/a.txt', '\\\\?\\C:\\a.txt', '\\\\.\\pipe\\x', '\\/srv/a.txt'],
-    // A space, an address, a drive path with a second colon, more than 1024 characters.
-    ...['C:/Users/Home Office/a.ts', 'https://x.com/a.js', 'C:/a.txt:hidden', `${'a/'.repeat(600)}x.rs`],
-    // Marshell takes the brackets, the full stop or the line number off first, so it would open another file or none.
+    // A space, an address, a drive path with a second colon.
+    ...['C:/Users/Home Office/a.ts', 'https://x.com/a.js', 'C:/a.txt:hidden'],
+    // Brackets, a full stop or a line at its ends, which are the sentence's.
     ...['(app)/page.tsx', '[id]/page.tsx', 'a/foo(1)', 'a/notes.', 'src/a.rs:3', 'a/b]'],
   ]) {
     expect([text, looksLikePath(text)]).toEqual([text, false])
@@ -206,7 +204,7 @@ test('the finished row of a call that names a file links it by its path alone, w
   const calls: string[] = []
   engine(on, { files, calls })
   runsTools(on, path => {
-    files[path] = 'x'
+    files[path.replaceAll('\\', '/')] = 'x'
   })
   await start($)
   await laidOut($, 1)
@@ -214,8 +212,13 @@ test('the finished row of a call that names a file links it by its path alone, w
   for (const [tool, field, words] of FILE_TOOLS) {
     for (const [path, shown, href] of [
       [`${CWD}/src/${tool}.ts`, `src/${tool}.ts`, `file:///C:/dev/claude-setup/src/${tool}.ts`],
-      // Outside the project, as Marshell opens those too.
+      // Outside the project.
       [`D:/other/${tool}.ts`, `D:/other/${tool}.ts`, `file:///D:/other/${tool}.ts`],
+      // The tool gave the path whole, so whatever its name: with blanks, with no ending, in brackets or quotes.
+      [`${CWD}/my notes/${tool} plan.md`, `my notes/${tool} plan.md`, `file:///C:/dev/claude-setup/my%20notes/${tool}%20plan.md`],
+      [`${CWD}/${tool}/LICENSE`, `${tool}/LICENSE`, `file:///C:/dev/claude-setup/${tool}/LICENSE`],
+      [`${CWD}\\.gitignore`, '.gitignore', 'file:///C:/dev/claude-setup/.gitignore'],
+      [`${CWD}/(app)/'${tool}'(1)`, `(app)/'${tool}'(1)`, `file:///C:/dev/claude-setup/%28app%29/%27${tool}%27%281%29`],
     ] as const) {
       const input = { [field]: path }
       // Running, the row is plain, and nothing is looked up for it.
@@ -260,11 +263,11 @@ test("a resumed conversation's rows are drawn plain,their files looked up once a
       [`${CWD}/a.ts`, {}],
       // A failed call's file that is there.
       [`${CWD}\\docs\\b.md`, { isErrored: true }],
-      // One that is not, a folder, names Marshell does not open, one the row cuts, one on a share.
-      [`${CWD}/gone.ts`, { isErrored: true }],
-      [`${CWD}/docs/api`, {}],
       [`${CWD}/LICENSE`, {}],
       [`${CWD}/my notes/c.md`, {}],
+      // One that is not, a folder, one the row cuts, one on a share.
+      [`${CWD}/gone.ts`, { isErrored: true }],
+      [`${CWD}/docs/api`, {}],
       [`${CWD}/${'d'.repeat(120)}.ts`, {}],
       ['\\\\server\\share\\a.ts', {}],
     ].map(([path, props], i) => $.ui.mount({ ...ROW('Read', { file_path: path as string }, props as object), requestId: `t${i}` })),
@@ -276,14 +279,14 @@ test("a resumed conversation's rows are drawn plain,their files looked up once a
   expect(calls).toEqual([])
 
   await time.advance(1)
-  expect(await links()).toEqual(['file:///C:/dev/claude-setup/a.ts', 'file:///C:/dev/claude-setup/docs/b.md', ...rows.slice(2).map(() => undefined)])
+  expect(await links()).toEqual([...['a.ts', 'docs/b.md', 'LICENSE', 'my%20notes/c.md'].map(path => `file:///C:/dev/claude-setup/${path}`), ...rows.slice(4).map(() => undefined)])
   // The words stay: a file's link shows its path, and nothing else moves.
   expect(await texts()).toEqual(plain)
   expect(plain[1]).toBe('\u{F0F6} Read docs/b.md ✗')
   // The cut one too, as a wider window shows it whole.
-  expect(calls.sort()).toEqual([`fs.stat ${CWD}/a.ts`, `fs.stat ${CWD}/${'d'.repeat(120)}.ts`, `fs.stat ${CWD}/docs/api`, `fs.stat ${CWD}/docs/b.md`, `fs.stat ${CWD}/gone.ts`])
+  expect(calls.sort()).toEqual(['LICENSE', 'a.ts', `${'d'.repeat(120)}.ts`, 'docs/api', 'docs/b.md', 'gone.ts', 'my notes/c.md'].map(path => `fs.stat ${CWD}/${path}`))
   await time.advance(1)
-  expect(calls.length).toBe(5)
+  expect(calls.length).toBe(7)
   await Promise.all(rows.map(row => row.unmount()))
 })
 
@@ -495,15 +498,18 @@ test('a lookup slower than the next one does not take its answer back', async ($
 
 test('where the terminal shows no links every row is as before and no file is looked up', async ($, on) => {
   const calls: string[] = []
-  const time = engine(on, { calls, files: { [`${CWD}/a.ts`]: 'x' } })
+  const names = ['a.ts', 'LICENSE', 'my notes/plan.md']
+  const time = engine(on, { calls, files: Object.fromEntries(names.map(name => [`${CWD}/${name}`, 'x'])) })
   runsTools(on)
   await start($)
   await laidOut($, 44)
   calls.length = 0
 
   for (const [tool, field, words] of FILE_TOOLS) {
-    await $.tool.call({ tool, tool_use_id: 't1', [field]: `${CWD}/a.ts` } as never)
-    expect(await drawn($, ROW(tool, { [field]: `${CWD}/a.ts` }))).toEqual({ row: `${words} a.ts` })
+    for (const name of names) {
+      await $.tool.call({ tool, tool_use_id: 't1', [field]: `${CWD}/${name}` } as never)
+      expect(await drawn($, ROW(tool, { [field]: `${CWD}/${name}` }))).toEqual({ row: `${words} ${name}` })
+    }
   }
 
   await time.advance(1)
@@ -553,6 +559,9 @@ test('fileAt gives a path in the text its absolute path and its percent-encoded 
     ['/home/u/a.py', 'C:/dev', 'C:/home/u/a.py', 'file:///C:/home/u/a.py'],
     ['/home/u/a.py', '/home/u/p', '/home/u/a.py', 'file:///home/u/a.py'],
     ['a.py', '/home/u/p', '/home/u/p/a.py', 'file:///home/u/p/a.py'],
+    // A name of any kind.
+    ['LICENSE', 'C:/dev', 'C:/dev/LICENSE', 'file:///C:/dev/LICENSE'],
+    ['my notes/.plan (1)', 'C:/dev', 'C:/dev/my notes/.plan (1)', 'file:///C:/dev/my%20notes/.plan%20%281%29'],
     // What an address reads as its own marks, and what ends a link in Markdown.
     ['a#b/50%(1)/é.ts', 'C:/dev', 'C:/dev/a#b/50%(1)/é.ts', 'file:///C:/dev/a%23b/50%25%281%29/%C3%A9.ts'],
   ] as const) {
@@ -596,8 +605,23 @@ test('a file a click would run is no link, on a tool row or in a reply', async (
   }
 })
 
+test('fileAt gives no address to a folder, a device, or what names a hidden part of a file', () => {
+  for (const text of ['', '.', '..', '~', '/', 'a/', 'LICENSE/', 'src\\', 'a.ts/.', 'a/..', 'NUL', 'docs/con', 'com1.', 'COM1.log', 'docs/nul.txt', 'aux .tar.gz', 'a.ts\nb.ts', 'a\u0000.ts', 'a.txt:hidden', 'C:/dev/a.exe::$DATA', 'what?.ts']) {
+    expect([text, fileAt(text, 'C:/dev', 'C:/Users/me')]).toEqual([text, undefined])
+  }
+
+  // A name that only starts or ends as a device's.
+  expect(['console.ts', 'com10.log', 'my.nul'].map(text => fileAt(text, 'C:/dev', '')?.path)).toEqual(['C:/dev/console.ts', 'C:/dev/com10.log', 'C:/dev/my.nul'])
+
+  // Only Windows has such devices and hidden parts: elsewhere they are names like any other.
+  expect(['NUL', 'nul.txt', 'a:b.txt', 'what?.ts'].map(text => fileAt(text, '/home/u/p', '')?.path)).toEqual(['/home/u/p/NUL', '/home/u/p/nul.txt', '/home/u/p/a:b.txt', '/home/u/p/what?.ts'])
+})
+
 test('fileAt gives no address where the path leads to a network folder, or from a folder nobody names', () => {
   for (const [text, cwd, home] of [
+    ['\\\\?\\C:\\a.txt', 'C:/dev', 'C:/Users/me'],
+    ['\\\\.\\pipe\\x', 'C:/dev', 'C:/Users/me'],
+    ['\\/server/a.txt', 'C:/dev', 'C:/Users/me'],
     // The session's folder, or the home folder, on a share.
     ['a.ts', '\\\\server\\share\\p', 'C:/Users/me'],
     ['../../../a.ts', '//server/share/p', 'C:/Users/me'],
@@ -605,7 +629,6 @@ test('fileAt gives no address where the path leads to a network folder, or from 
     ['~/a.ts', 'C:/dev', ''],
     ['a.ts', '', 'C:/Users/me'],
     ['//server/share/a.ts', 'C:/dev', 'C:/Users/me'],
-    ['LICENSE', 'C:/dev', 'C:/Users/me'],
     // An address longer than a link may hold (d.ts 2.1.358 LinkProps.href: 2048 characters once encoded).
     [`${'é'.repeat(400)}/a.ts`, 'C:/dev', 'C:/Users/me'],
   ] as const) {

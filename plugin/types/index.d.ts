@@ -22,7 +22,8 @@ export type PlanWindow = { percent: number; resetsAt?: number }
 export type PromptCache = { expiresAt: number; ttl: number; isWarm: boolean }
 
 /**
- * What the status bar shows, gathered on events and each minute: the repo (host kind and owner/name), the branch
+ * What the status bar shows, gathered on events and each minute: the repo (host kind and owner/name), what the PR badge's
+ * number goes after in its link, by the badge's mark (`#` or `!`; none where its repo is not known), the branch
  * (or a detached commit's short sha), the model (id and display name), the effort (`stepped` once a request or `/effort`
  * said it; before that the welcome logo's, `welcome`, for the model it was said for, and none until the logo names
  * one), the context (`tokens` of `window`; `limit` the tokens its meter is full at), the prompt cache (none where nothing
@@ -31,6 +32,7 @@ export type PromptCache = { expiresAt: number; ttl: number; isWarm: boolean }
  */
 export type BarData = {
   repo?: { kind: 'github' | 'gitlab' | 'other'; path: string }
+  badgeLinks?: Record<string, string>
   branch?: string
   model?: { id: string; label: string }
   effort?: string

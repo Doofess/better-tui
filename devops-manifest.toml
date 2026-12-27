@@ -234,8 +234,8 @@ decided = "Doofess/claude-setup#317, Doofess/claude-setup#322, Doofess/claude-se
 name = "Session cards status bar cache meter"
 status = "shipped"
 area = "mod-dev"
-does = "Shows how long the conversation's prompt cache still lives as a meter after the context meter that empties and goes from green to red, always with its percentage and the time until it expires, and dim at 0% once it has expired."
-decided = "Doofess/better-tui#30 (the owner, 2026-12-23 to 2026-12-26)"
+does = "Shows how long the conversation's prompt cache still lives as a meter on the hint line at every width, under the context meter or the next one with room under it, that empties and goes from green to red, always with its percentage and the time until it expires, and dim at 0% once it has expired."
+decided = "Doofess/better-tui#30 (the owner, 2026-12-23 to 2026-12-26), Doofess/better-tui#73 (its place, the owner, 2026-12-27)"
 
 [feature.session-cards-bar-compact-window]
 name = "Session cards status bar auto-compact window"
@@ -255,8 +255,8 @@ decided = "Doofess/claude-setup#317, Doofess/claude-setup#322, Doofess/claude-se
 name = "Session cards status bar cost"
 status = "shipped"
 area = "mod-dev"
-does = "Shows what the session has cost on the status bar."
-decided = "Doofess/claude-setup#317, Doofess/claude-setup#322"
+does = "Shows what the session has cost on the hint line, right under the session time wherever that is on the bar, from `$ 0.00` at the session's start, and gives way there only to Claude Code's own mode label, shell button and pull request number and the shield."
+decided = "Doofess/claude-setup#317, Doofess/claude-setup#322, Doofess/better-tui#73 (its place, 2026-12-27, and always a pair with the session time, from 0.00 on, 2026-12-28, the owner)"
 
 [feature.session-cards-bar-effort]
 name = "Session cards status bar effort"
@@ -276,8 +276,8 @@ decided = "Doofess/claude-setup#317, Doofess/claude-setup#322, Doofess/claude-se
 name = "Session cards status bar plan meters"
 status = "shipped"
 area = "mod-dev"
-does = "Shows how much of the plan's 5-hour and 7-day limits is used, each as a meter with the time until it resets, and its percentage only where no colour is drawn or in the grey of Claude Code's own hint line."
-decided = "Doofess/claude-setup#317, Doofess/claude-setup#322, Doofess/claude-setup#414, Doofess/better-tui#42 (the owner's Q103 and Q104, 2026-12-24), Doofess/better-tui#61 (the owner, 2026-12-26)"
+does = "Shows how much of the plan's 5-hour and 7-day limits is used, each as a meter with the time until it resets right after it, and its percentage only where no colour is drawn or it has no blocks: on the hint line with no meter above it, and in the grey of Claude Code's own hint line."
+decided = "Doofess/claude-setup#317, Doofess/claude-setup#322, Doofess/claude-setup#414, Doofess/better-tui#42 (the owner's Q103 and Q104, 2026-12-24, replaced by Doofess/better-tui#73), Doofess/better-tui#61 (the owner, 2026-12-26), Doofess/better-tui#73 (five blocks, and no time apart from its meter, the owner, 2026-12-27)"
 
 [feature.session-cards-bar-repo]
 name = "Session cards status bar repo"
@@ -305,7 +305,7 @@ name = "Session cards status bar width fitting"
 status = "shipped"
 area = "mod-dev"
 does = "Fits the status bar to a narrow window by taking its least important pieces off first, so the context meter always stays."
-decided = "Doofess/claude-setup#317, Doofess/claude-setup#322, Doofess/claude-setup#414, Doofess/claude-setup#466, Doofess/better-tui#43 (the owner's Q105 to Q108, 2026-12-24), Doofess/better-tui#30 (the drop order with the cache meter, 2026-12-26)"
+decided = "Doofess/claude-setup#317, Doofess/claude-setup#322, Doofess/claude-setup#414, Doofess/claude-setup#466, Doofess/better-tui#43 (the owner's Q105 to Q108, 2026-12-24), Doofess/better-tui#30 (the drop order with the cache meter, 2026-12-26), Doofess/better-tui#73 (a plan meter goes with its time, 2026-12-27, and the cost with the session time, before any other piece, 2026-12-28, the owner)"
 
 [feature.session-cards-command-card]
 name = "Session cards command output card"
@@ -333,15 +333,15 @@ replaced_by = "feature:session-cards-agent-model-effort"
 name = "Session cards status bar overflow on the hint line"
 status = "shipped"
 area = "mod-dev"
-does = "Shows the pieces a narrow status bar had no room for on Claude Code's hint line, in the bar's colours, as far as they fit, with none of Claude Code's key hints beside them (`(shift+tab to cycle)`, `esc to interrupt` and the like), in every permission mode, idle and while a turn runs; a line with a part the plugin does not know keeps its hints, and one with no piece is Claude Code's own."
-decided = "Doofess/claude-setup#17, Doofess/claude-setup#24, Doofess/claude-setup#25, Doofess/claude-setup#40, Doofess/claude-setup#42, Doofess/claude-setup#317, Doofess/claude-setup#322, Doofess/better-tui#42 (the owner's Q103 and Q104, 2026-12-24), Doofess/better-tui#52, Doofess/better-tui#55 (the owner's Q124, 2026-12-26), Doofess/better-tui#60 (the owner, 2026-12-26; its shortened hint replaced by Doofess/better-tui#67), Doofess/better-tui#30 (the cache meter's place, 2026-12-26), Doofess/better-tui#67 (the owner, 2026-12-27), Doofess/better-tui#56"
+does = "Shows the cache meter, the cost and the pieces a narrow status bar had no room for on Claude Code's hint line, in the bar's colours, as far as they fit, each meter's blocks right under a meter's of the top row and the cost under the session time, with none of Claude Code's key hints beside them (`(shift+tab to cycle)`, `esc to interrupt` and the like), in every permission mode, idle and while a turn runs; a `$ 0.00` alone leaves the hints at the left while both fit, a line with a part the plugin does not know keeps its hints, and one with no piece is Claude Code's own."
+decided = "Doofess/claude-setup#17, Doofess/claude-setup#24, Doofess/claude-setup#25, Doofess/claude-setup#40, Doofess/claude-setup#42, Doofess/claude-setup#317, Doofess/claude-setup#322, Doofess/better-tui#42 (the owner's Q103 and Q104, 2026-12-24), Doofess/better-tui#52, Doofess/better-tui#55 (the owner's Q124, 2026-12-26), Doofess/better-tui#60 (the owner, 2026-12-26; its shortened hint replaced by Doofess/better-tui#67), Doofess/better-tui#30 (the cache meter's place, 2026-12-26), Doofess/better-tui#67 (the owner, 2026-12-27), Doofess/better-tui#56, Doofess/better-tui#71 (the cache meter's icon not again under itself, the owner, 2026-12-27), Doofess/better-tui#73 (the owner, 2026-12-27: where each piece stands, in place of Doofess/better-tui#42's, Doofess/better-tui#55's, Doofess/better-tui#30's and Doofess/better-tui#71's places; 2026-12-28: the cost before every other piece, and the hints beside a `$ 0.00` alone)"
 
 [feature.session-cards-hint-pill]
 name = "Session cards background-tasks pill"
 status = "shipped"
 area = "mod-dev"
-does = "Draws the hint line's pill itself, readable on any background, when the status bar has moved pieces to place there and the line holds nothing but the pill, the PR badge and key hints, which it leaves out: a button that opens /tasks when clicked while Claude is idle, and plain text while a turn runs."
-decided = "Doofess/claude-setup#51, Doofess/claude-setup#52, Doofess/claude-setup#55, Doofess/claude-setup#116, Doofess/claude-setup#317, Doofess/claude-setup#321, Doofess/claude-setup#322, Doofess/claude-setup#420, Doofess/better-tui#67 (the owner's Q149, 2026-12-27)"
+does = "Draws the hint line's pill itself, readable on any background, when the second row holds a piece and the line has nothing else but the pill, the PR badge and key hints, which it leaves out unless a `$ 0.00` is the only piece: a button that opens /tasks when clicked while Claude is idle, and plain text while a turn runs."
+decided = "Doofess/claude-setup#51, Doofess/claude-setup#52, Doofess/claude-setup#55, Doofess/claude-setup#116, Doofess/claude-setup#317, Doofess/claude-setup#321, Doofess/claude-setup#322, Doofess/claude-setup#420, Doofess/better-tui#67 (the owner's Q149, 2026-12-27), Doofess/better-tui#73 (the cache meter and the cost there at every width, the owner, 2026-12-27)"
 
 [feature.session-cards-hint-shield]
 name = "Session cards permissions shield"
@@ -354,8 +354,8 @@ decided = "Doofess/claude-setup#34, Doofess/claude-setup#317, Doofess/claude-set
 name = "Session cards links and files"
 status = "shipped"
 area = "mod-dev"
-does = "Makes the file or page a finished tool row names a link in the blue of Claude Code's own, and gives each web link and file in Claude's replies that blue with an icon before it, code blocks left as written; a file only where it exists, Marshell would open it and a click would not run it, a page with no label under a short address, wherever Claude Code itself shows links in the terminal."
-decided = "Doofess/better-tui#65 (the owner's Q126 to Q130, Q134 and Q145 to Q147, 2026-12-26; the replies' contract, 2026-12-27), Doofess/better-tui#66"
+does = "Makes the file or page a finished tool row names a link in the blue of Claude Code's own, and gives each web link and file in Claude's replies that blue with an icon before it, code blocks left as written; a file only where it exists and a click would not run it, whatever its name in a tool row, in backticks or in a link and in plain text where the word reads as a path, a file link with a description under the description alone, a page with no label under a short address, wherever Claude Code itself shows links in the terminal."
+decided = "Doofess/better-tui#65 (the owner's Q126 to Q130, Q134 and Q145 to Q147, 2026-12-26; the replies' contract, 2026-12-27), Doofess/better-tui#66, Doofess/better-tui#70 (which files count, the owner's Q151, 2026-12-27), Doofess/better-tui#74 (a described file link, the owner's Q152, 2026-12-27)"
 
 [feature.session-cards-nerd-font-detection]
 name = "Session cards Nerd Font recognition"
@@ -376,8 +376,8 @@ replaced_by = "feature:better-tui-symbol-icons"
 name = "Session cards PR badge"
 status = "shipped"
 area = "mod-dev"
-does = "Keeps Claude Code's pull request badge in colour on a hint line the mod draws, with its number linked to the pull request in a GitHub repo; a badge it cannot link, with no key hint or pill beside it, stays on Claude Code's own line, where it can be clicked."
-decided = "Doofess/claude-setup#55, Doofess/claude-setup#231, Doofess/claude-setup#317, Doofess/claude-setup#321, Doofess/claude-setup#322, Doofess/better-tui#67 (the review of Doofess/better-tui#69, 2026-12-27)"
+does = "Keeps Claude Code's pull request badge in colour on a hint line the mod draws, with its number linked to the pull request on GitHub (`github` in the host's name) or the merge request on GitLab, in a fork's checkout on the repo `gh` keeps in the git config, and draws it plain, with no link or underline, where that repo is not known."
+decided = "Doofess/claude-setup#55, Doofess/claude-setup#231, Doofess/claude-setup#317, Doofess/claude-setup#321, Doofess/claude-setup#322, Doofess/better-tui#67 (the review of Doofess/better-tui#69, 2026-12-27), Doofess/better-tui#73 (always the plugin's row, and its link on GitLab, on any GitHub host and in a fork, the review of Doofess/better-tui#72, 2026-12-28)"
 
 [feature.session-cards-prompt-card]
 name = "Session cards prompt card"

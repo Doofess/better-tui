@@ -8,30 +8,43 @@ import type { Elements, EngineInterface } from 'claude-code'
 import { cellsOf } from './bar'
 import type { Kind } from './colour'
 
-/** The longest path Marshell looks up. */
-const PATH_MAX = 1024
-/** What Marshell takes off a word's ends before it reads a path: a text that starts or ends so opens as another. */
+/** A mark at a word's ends that is its sentence's (a bracket, a quote, a full stop), so the word is no path as it stands. */
 const WRAPPED = /^[(["'`<{]|[)\].,;:'"`}>]$/
-/** What no path in Marshell's rule holds: a space, a quote, or a character that ends a list or an expression. */
+/** What a word of plain text holds when it is a list, a pattern or an expression and no path. */
 const NOT_IN_PATH = /[\s"'`<>|*?,;]/
-/** A name alone, its extension starting with a letter: `main.rs` and `.env.local`, not `.gitignore` or `1.2.3`. */
+/**
+ * A name alone, its ending starting with a letter: `main.rs` and `.env.local`. In plain text `LICENSE` or `Makefile` may
+ * be any word, and `1.2.3` a version.
+ */
 const BARE_NAME = /^\.?[\w@+-][\w@+.-]*\.[A-Za-z][A-Za-z0-9]*$/
 /** A network or device path (`\\server\…`, `//server/…`, `\\?\…`): opening one can send the person's credentials. */
 const NETWORK = /^[\\/]{2}/
+/** A path that ends as a folder's does, in a slash or in `.`, `..` or `~`: no file, even where one has the name before it. */
+const FOLDER = /(?:^~|(?:^|\/)\.{0,2})$/
 /**
- * A file a click would run. A guard: Windows Terminal (1.25) asks before it opens a file whose ending is in PATHEXT and
- * not before these, so a click meant to read would run one; `.exe` and `.com` are never there to read. The scripts one
- * does read (`.ps1`, `.bat`) stay links.
+ * What no name on Windows holds. A guard too: after a `:` comes a part hidden in a file, and `a.exe::$DATA` is `a.exe`
+ * to a click and not to `RUNS`.
+ */
+const NOT_ON_WINDOWS = /[:*?"<>|]/
+/**
+ * A name Windows gives a device in every folder, before Windows 11 with any ending too (`COM1.log`). A guard: asking
+ * about `COM1` can open the port.
+ */
+const DEVICE = /^(?:con|prn|aux|nul|conin\$|conout\$|(?:com|lpt)[\d¹²³]) *(?:\..*)?$/i
+/**
+ * A file a click would run. A guard: a click is meant to read, and a terminal may run one of these and not ask first
+ * (Windows Terminal 1.25 asks for the endings in PATHEXT alone); `.exe` and `.com` are never there to read. The scripts
+ * one does read (`.ps1`, `.bat`) stay links.
  */
 const RUNS = /\.(?:lnk|hta|msi|msp|scr|pif|cpl|jar|reg|url|scf|appref-ms|application|command|exe|com)[. ]*$/i
 
 /**
- * Whether `text`, whole, is a path Marshell would look up on a Ctrl+click, so that no file is marked which does not open
- * there: its own rule (Doofess/marshell, src/features/preview/pathCandidates.ts at 80e47c35), and nothing it would cut
- * off first. Whether the file exists, `fileAt` and the lookup say.
+ * Whether a word of plain text, whole, reads as a path, so that no other word of a sentence is marked because a file
+ * happens to have its name: one with a slash, or a name with an ending. Where the text itself says that it names
+ * something (backticks, a link's target, a tool's input), any file counts, and `fileAt` alone is asked.
  */
 export function looksLikePath(text: string): boolean {
-  if (text === '' || text.length > PATH_MAX || WRAPPED.test(text) || NOT_IN_PATH.test(text) || NETWORK.test(text)) {
+  if (text === '' || WRAPPED.test(text) || NOT_IN_PATH.test(text) || NETWORK.test(text)) {
     return false
   }
 
@@ -229,17 +242,19 @@ export type FileAt = { path: string; href: string }
 const encoded = (part: string) => encodeURIComponent(part).replace(/[!'()*~]/g, char => `%${char.charCodeAt(0).toString(16).toUpperCase()}`)
 
 /**
- * The file `text` names, relative to the session's folder `cwd`, absolute, or from the home folder `home` (`~/`).
- * Undefined where `text` is no path (`looksLikePath`), the folder it starts from is not known, it leads to a network
- * folder, a click would run it (`RUNS`), or its address is longer than a link takes. Whether the file is there, the
- * lookup says.
+ * The file `text` names, whatever its name, relative to the session's folder `cwd`, absolute, or from the home folder
+ * `home` (`~/`). Undefined where `text` can name no file or a folder alone, the folder it starts from is not known, it
+ * leads to a network folder or a device, a click would run it (`RUNS`), or its address is longer than a link takes.
+ * Whether the file is there, the lookup says.
  */
 export function fileAt(text: string, cwd: string, home: string): FileAt | undefined {
-  if (!looksLikePath(text)) {
+  const slashed = text.replace(/\\/g, '/')
+
+  // A control character, a line break among them, would break the row or the link that shows it.
+  if (NETWORK.test(slashed) || FOLDER.test(slashed) || /\p{Cc}/u.test(text)) {
     return undefined
   }
 
-  const slashed = text.replace(/\\/g, '/')
   const from = slashed.startsWith('~/') ? home : cwd
   const drive = /^[A-Za-z]:(?=\/)/
 
@@ -266,8 +281,9 @@ export function fileAt(text: string, cwd: string, home: string): FileAt | undefi
     }
   }
 
-  // By the file it leads to, as `a.lnk/.` leads to `a.lnk`.
-  if (RUNS.test(parts.at(-1) ?? '')) {
+  const name = parts.at(-1) ?? ''
+
+  if (RUNS.test(name) || (at !== '' && (NOT_ON_WINDOWS.test(whole.slice(at.length)) || DEVICE.test(name)))) {
     return undefined
   }
 

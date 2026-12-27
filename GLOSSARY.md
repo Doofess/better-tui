@@ -11,7 +11,7 @@ An add-on that changes Claude Code's own interface through its mod API.
 _Avoid_: plugin (a mod is loaded as one, but most plugins change no interface)
 
 **better-tui**:
-The mod that makes a long session easier to scan and look the same on any terminal background: the status bar, the session cards (prompt cards, command cards, tool rows, agent rows, turn-end lines and the second row), and the generated theme. Anyone installs it from the marketplace.
+The mod that makes a long session easier to scan and look the same on any terminal background: the status bar, the session cards (prompt cards, command cards, tool rows, agent rows and turn-end lines), and the generated theme. Anyone installs it from the marketplace.
 _Avoid_: session-cards mod (its name before its first release), session mod, readable-session (its retired predecessor)
 
 **Marketplace**:
@@ -29,14 +29,14 @@ One exchange with Claude, with its own context, cost and running time, held insi
 _Avoid_: session (the run it is held in), chat
 
 **Status bar**:
-The line along the bottom of Claude Code that shows where you are, who is working, how full the context is, how long the prompt cache still lives, how much plan is used, and what the conversation has cost and how long it has run.
+The two rows along the bottom of Claude Code, the top row and the second row, that show where you are, who is working, how full the context is, how long the prompt cache still lives, how much plan is used, and what the conversation has cost and how long it has run.
 _Avoid_: status line (Claude Code's name for the slot the status bar fills), statusline
 
 **Piece**:
 One item on the status bar, such as the repo, the branch, the model with its effort, a meter or the cost.
 
 **Meter**:
-A gauge on the status bar whose blocks fill, and turn from green through yellow and orange to red, as its quantity grows; the cache meter's empty, and turn the same way, as its time runs out. Where full and empty blocks look the same, with no colour or in the grey of Claude Code's own hint line, it says the percentage.
+A gauge on the status bar whose five blocks fill, and turn from green through yellow and orange to red, as its quantity grows; the cache meter's empty, and turn the same way, as its time runs out. It says the percentage where full and empty blocks look the same, with no colour, and in the blocks' stead where it has none: on the second row with no meter above it to stand under, and in the grey of Claude Code's own hint line.
 _Avoid_: bar, progress bar
 
 **Context meter**:
@@ -44,7 +44,7 @@ The meter for how full the conversation's context is, full at the auto-compact p
 _Avoid_: ctx bar
 
 **Cache meter**:
-The meter for how much of the prompt cache's life is left, full right after a response and empty once the cache has expired; it always says the percentage, and the time until it expires follows it.
+The meter for how much of the prompt cache's life is left, full right after a response and empty once the cache has expired; it always says the percentage, and the time until it expires follows it. It stands on the second row at every width, under the context meter where there is room.
 _Avoid_: cache bar, warmth, TTL meter
 
 **Auto-compact point**:
@@ -58,17 +58,17 @@ _Avoid_: usage bars, rate limits
 How long until a plan meter's window starts again.
 
 **Top row**:
-The status bar's own line, before anything is dropped onto the second row.
+The status bar's upper line, with the context meter, and every other piece but the cache meter and the cost as long as the window has room for it.
 
 **Second row**:
-The pieces a narrow window dropped from the top row, drawn on the hint line and lined up under the top row where they can be.
+The status bar's lower line, drawn on the hint line: the cache meter, the cost, and the pieces a narrow window dropped from the top row. A meter's blocks stand right under a meter's blocks of the top row. The cost and the session time are a pair: wherever the session time is on the top row, the cost stands right under it, its place kept before any other piece's.
 _Avoid_: overflow row
 
 **Hint line**:
 Claude Code's own row under the status bar, with the permission mode, the hints and the pills.
 
 **Hint**:
-A part of the hint line that only names a key, such as `(shift+tab to cycle)`, `esc to interrupt` or `? for shortcuts`. None stands on a hint line that holds the second row, but for one with a part better-tui does not know.
+A part of the hint line that only names a key, such as `(shift+tab to cycle)`, `esc to interrupt` or `? for shortcuts`. None stands on a hint line that holds the second row, but beside a `$ 0.00` alone or a part better-tui does not know.
 _Avoid_: calling the permission mode, the shield, a pill or the PR badge a hint
 
 **Pill**:
@@ -118,7 +118,7 @@ A slash command's output, drawn as a violet card of its own.
 A tool call shrunk to one short row: an icon and a few words.
 
 **File link**:
-A file's path that opens the file when clicked, in the blue of Claude Code's own links, on a tool row or in one of Claude's replies, where an icon stands before it. Only a file that exists, written as Marshell can open it, gets one, and none that a click would run.
+A file's path, or in one of Claude's replies the description Claude gave it, that opens the file when clicked, in the blue of Claude Code's own links, on a tool row or in a reply, where an icon stands before it. A label that reads as another path than the file's, or is another file's name, has the file's path beside it: `old.ts (▤ src/bar.ts)`. Only a file that exists gets one, and none that a click would run: any where a tool row, backticks or a link names it, and in plain text one whose name reads as a path, as `LICENSE` or `notes` may be any word there.
 _Avoid_: path link
 
 **Web link**:

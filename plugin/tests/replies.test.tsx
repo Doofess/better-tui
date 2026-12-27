@@ -111,7 +111,7 @@ test('a link whose label is another address, and an address a short address coul
 /** The files the replies name: `CWD`'s, but for one on another drive and one in the home folder. */
 const FILES = Object.fromEntries(
   [
-    ...['plugin/hooks/bar.ts', 'bar.ts', 'docs/manual.md', 'docs/LICENSE', 'LICENSE', '__init__.py', 'pkg/__init__.py', 'pages/[id].tsx', 'a_b/c_d.ts', '.claude/x.json', 'a&b/~c.ts'].map(path => `${CWD}/${path}`),
+    ...['plugin/hooks/bar.ts', 'bar.ts', 'docs/manual.md', 'docs/LICENSE', 'LICENSE', '__init__.py', 'pkg/__init__.py', 'pages/[id].tsx', 'a_b/c_d.ts', '.claude/x.json', 'a&b/~c.ts', 'my notes/plan.md', "my notes/Claude's plan.md", 'my notes/__a__ [b] & ~d~.md', '.gitignore', 'Makefile', '(app)/page.tsx', '[id](modal)/page.tsx', 'notes', 'notes(1)', 'C#/a.cs'].map(path => `${CWD}/${path}`),
     'D:/other/b.py',
     `${HOME}/notes/n.md`,
   ].map(path => [path, 'x']),
@@ -151,7 +151,145 @@ test('a file that is there, bare or alone in backticks, is a link under its path
   }
 })
 
-test('a link to a file is drawn under its path where its label names the file, and else as its label with the path after it', async ($, on) => {
+/** A link to the file `path` of the session's folder, under `path` or the text `shown`, each written as Markdown reads it. */
+const linked = (path: string, shown = path) =>
+  `[${FILE}${shown.replace(/[\\_*[\]~&]/g, '\\$&')}](file:///C:/dev/claude-setup/${path.replace(/[ #[\]&~*'()]/g, char => `%${char.charCodeAt(0).toString(16).toUpperCase()}`)})`
+
+test('a file alone in backticks is a link whatever its name and whatever stands around the backticks', async ($, on) => {
+  engine(on, { files: FILES })
+  await start($)
+  await laidOut($, 1)
+
+  for (const [wrote, shown] of [
+    // A name with blanks, one with no ending, one that starts with a dot.
+    ['See `my notes/plan.md`, `LICENSE`, `.gitignore` and `Makefile`.', `See ${linked('my notes/plan.md')}, ${linked('LICENSE')}, ${linked('.gitignore')} and ${linked('Makefile')}.`],
+    ["`my notes/Claude's plan.md` `(app)/page.tsx` `C#/a.cs`", `${linked("my notes/Claude's plan.md")} ${linked('(app)/page.tsx')} ${linked('C#/a.cs')}`],
+    // Each way to name a line, and more than one, a page's own as the others are.
+    ['`my notes/plan.md:12` `LICENSE:12:5` `Makefile(12,5)` `.gitignore#L12`', `${linked('my notes/plan.md', 'my notes/plan.md:12')} ${linked('LICENSE', 'LICENSE:12:5')} ${linked('Makefile', 'Makefile(12,5)')} ${linked('.gitignore', '.gitignore:12')}`],
+    ['`bar.ts:12-20` `bar.ts#L12-L20` `bar.ts#L12-20`', `${linked('bar.ts', 'bar.ts:12-20')} ${linked('bar.ts', 'bar.ts:12-20')} ${linked('bar.ts', 'bar.ts:12-20')}`],
+    // A name that ends as a line does, and one that only has a line after it.
+    ['`notes(1)` `notes(2)`', `${linked('notes(1)')} ${linked('notes', 'notes(2)')}`],
+    // What stands around the backticks stays outside.
+    ['`bar.ts`? `bar.ts`! `bar.ts`’s `bar.ts`—a "`bar.ts`", **`bar.ts`**: _`bar.ts`_... `bar.ts`:42 `bar.ts`<br>`bar.ts`', 'B? B! B’s B—a "B", **B**: _B_... B:42 B<br>B'.replaceAll('B', linked('bar.ts'))],
+  ] as const) {
+    expect(await drawn($, wrote)).toBe(shown)
+  }
+})
+
+test('a file in backticks that goes on as a longer path or word is another file, or none, and stays as written', async ($, on) => {
+  engine(on, { files: FILES })
+  await start($)
+  await laidOut($, 1)
+
+  for (const wrote of [
+    // The path starts before the backticks, or before the marks around them.
+    'plugin/`bar.ts` C:/other/`bar.ts` C:\\other\\\\`bar.ts` ../`bar.ts` plugin/**`bar.ts`** **plugin/**`bar.ts`',
+    'x`bar.ts` old-`bar.ts` old_`bar.ts` @`bar.ts` old.`bar.ts`',
+    // It goes on after them.
+    '`LICENSE`/a.md `LICENSE`\\\\a.md `LICENSE`.md **`LICENSE`**/a.md `LICENSE`.`md`',
+    '`bar.ts`s `bar.ts`x `bar.ts`-old `bar.ts`_old `bar.ts`#L12 `LICENSE`(1) `bar.ts`/`LICENSE`',
+  ]) {
+    expect(await drawn($, wrote)).toBe(wrote)
+  }
+})
+
+test('a name with characters Markdown reads, blanks among them, comes out as written in a paragraph, a list item and a table cell', async ($, on) => {
+  engine(on, { files: FILES })
+  await start($)
+  await laidOut($, 1)
+  const link = `[${FILE}my notes/\\_\\_a\\_\\_ \\[b\\] \\& \\~d\\~.md](file:///C:/dev/claude-setup/my%20notes/__a__%20%5Bb%5D%20%26%20%7Ed%7E.md)`
+  const wrote = (name: string) => `See ${name} and\n\n- **${name}**: a\n  1. ${name}\n\n| a | b |\n|---|---|\n| ${name} | c |\n`
+
+  for (const name of ['`my notes/__a__ [b] & ~d~.md`', '[`__a__ [b] & ~d~.md`](my%20notes/__a__%20%5Bb%5D%20&%20~d~.md)']) {
+    expect(await drawn($, wrote(name))).toBe(wrote(link))
+  }
+
+  // Brackets that would be a link of their own: a label's `\]` is read as `]` first (marked 15, run on 2026-12-27).
+  expect(await drawn($, '`[id](modal)/page.tsx`')).toBe(`[${FILE}\\[id\\]\\(modal)/page.tsx](file:///C:/dev/claude-setup/%5Bid%5D%28modal%29/page.tsx)`)
+})
+
+test("a link's target names a file as text in backticks does, a blank written as %20", async ($, on) => {
+  engine(on, { files: FILES })
+  await start($)
+  await laidOut($, 1)
+
+  for (const [wrote, shown] of [
+    // Its name or path as the label, written with a blank or as the target is, in one line or two.
+    ['[plan.md](my%20notes/plan.md) [my notes/plan.md](my%20notes/plan.md) [my%20notes/plan.md](my%20notes/plan.md)', 'P P P'.replaceAll('P', linked('my notes/plan.md'))],
+    ['[my\nnotes/plan.md:3](<my notes/plan.md>)', linked('my notes/plan.md', 'my notes/plan.md:3')],
+    ["[Claude's plan.md](my%20notes/Claude's%20plan.md) [LICENSE](LICENSE) [.gitignore](./.gitignore)", `${linked("my notes/Claude's plan.md")} ${linked('LICENSE')} ${linked('.gitignore')}`],
+    // A drive's `:` encoded too.
+    ['[bar.ts:3](file:///C%3A/dev/claude-setup/bar.ts#L3)', linked('bar.ts', 'bar.ts:3')],
+    // Any other label alone.
+    ['[the plan](my%20notes/plan.md#L3), [make](Makefile)?', `${linked('my notes/plan.md', 'the plan')}, ${linked('Makefile', 'make')}?`],
+    // A range of lines, in the target or the label.
+    ['[bar.ts](bar.ts#L12-L20) [bar.ts:12-20](bar.ts#L12-L20) [bar.ts](bar.ts:12-20) [bar.ts](bar.ts#L12C1-L20C5)', 'B B B B'.replaceAll('B', linked('bar.ts', 'bar.ts:12-20'))],
+    // A # that is the name's own, and one before a place in the file.
+    ['[a.cs](C#/a.cs) [bar.ts](bar.ts#v1.2)', `${linked('C#/a.cs')} ${linked('bar.ts')}`],
+    // A name that ends as a line does, and a link with a letter after it.
+    ['[`notes(1)`](notes(1)) [bar.ts](bar.ts)s', `${linked('notes(1)')} ${linked('bar.ts')}s`],
+  ] as const) {
+    expect(await drawn($, wrote)).toBe(shown)
+  }
+})
+
+test('a link to a network folder, a device or another scheme is never looked up', async ($, on) => {
+  const calls: string[] = []
+  engine(on, { files: FILES, calls })
+  await start($)
+  await laidOut($, 1)
+  calls.length = 0
+  const wrote = '[a](//server/share/a.ts) [a](%5C%5Cserver%5Cshare%5Ca.ts) [a](file://server/share/a.ts) [a](file:////server/share/a.ts) [a](nul) [a](mailto:a.ts) [a](docs/) [a](a%0Ab.ts)'
+  expect(await drawn($, wrote)).toBe(wrote)
+  expect(calls).toEqual([])
+})
+
+test("in plain text what ends a sentence after a file, or an 's, stays outside its link", async ($, on) => {
+  engine(on, { files: FILES })
+  await start($)
+  await laidOut($, 1)
+
+  for (const [wrote, shown] of [
+    ["Is it bar.ts? It is bar.ts! And bar.ts's lines, bar.ts’s too.", "Is it <>? It is <>! And <>'s lines, <>’s too."],
+    ["(bar.ts?!) bar.ts's, **bar.ts**'s “x” _bar.ts's_ **bar.ts?** (bar.ts)'s", "(<>?!) <>'s, **<>**'s “x” _<>'s_ **<>?** (<>)'s"],
+    ['bar.ts:12? bar.ts(12)!', '<:12>? <(12)>!'],
+  ] as const) {
+    expect(await drawn($, wrote)).toBe(shown.replace(/<(.*?)>/g, (_, line) => linked('bar.ts', `bar.ts${line}`)))
+  }
+})
+
+test('a reply with many code spans and no file passes on as written, and what can be no path is never looked up', async ($, on) => {
+  const calls: string[] = []
+  engine(on, { files: FILES, calls })
+  await start($)
+  await laidOut($, 1)
+  calls.length = 0
+  const never = ['a\nb', '*.ts', 'a > b', 'Map<string>', 'a | b', '"bar.ts"', "'bar.ts'", "git commit -m 'x'", '-p', '--fix bar.ts', 'file://a/b', 'https://', '//server/share/a.ts', '\\\\server\\share\\a.ts', 'src/', '..', 'nul', 'a.exe', 'bar.ts:hidden']
+  const none = never.map((text, i) => `${i}. \`${text}\`, then\n`).join('')
+  expect(await drawn($, none)).toBe(none)
+  expect(calls).toEqual([])
+
+  const some = 'Run `npm test` or `git status`, set `x = 1`, call `f(1)`, see `plugin/hooks`, `bar.ts, LICENSE`, `cat bar.ts`, `true`.\r\n'
+  expect(await drawn($, some.repeat(50))).toBe(some.repeat(50))
+  expect(new Set(calls).size).toBe(calls.length)
+})
+
+test('a link to a file under a description shows its icon and the description alone, wherever text stands', async ($, on) => {
+  engine(on, { files: FILES })
+  await start($)
+  await laidOut($, 1)
+  const wrote = (link: string) => `Read ${link}, *then* go.\n\n# On ${link}: a\n- [ ] ${link}\n  1. **${link}** b\n\n> ${link}\n\n| a | b |\n|:--|--:|\n| ${link} | \`x\` |\n`
+
+  // The target's line is not shown.
+  for (const target of ['plugin/hooks/bar.ts', 'plugin/hooks/bar.ts#L42', './plugin/hooks/bar.ts:42', BAR]) {
+    expect(await drawn($, wrote(`[the bar's code](${target})`))).toBe(wrote(bar("the bar's code")))
+  }
+
+  // One that names no file that is there stays, with nothing before it.
+  expect(await drawn($, wrote("[the bar's code](plugin/hooks/gone.ts)"))).toBe(wrote("[the bar's code](plugin/hooks/gone.ts)"))
+})
+
+test('a link to a file is drawn under its path where its label names the file, and else under the label as written', async ($, on) => {
   engine(on, { files: FILES })
   await start($)
   await laidOut($, 1)
@@ -165,38 +303,113 @@ test('a link to a file is drawn under its path where its label names the file, a
     ['[`bar.ts`](plugin/hooks/bar.ts) [`plugin/hooks/bar.ts`](./plugin/hooks/bar.ts "t")', `${bar('plugin/hooks/bar.ts')} [${FILE}plugin/hooks/bar.ts](${BAR} "t")`],
     // A target from the root, as an address or not, in the session's folder and out of it.
     [`[bar.ts](${BAR}#L3) [bar.ts](${CWD}/plugin/hooks/bar.ts)`, `${bar('plugin/hooks/bar.ts:3')} ${bar('plugin/hooks/bar.ts')}`],
-    ['[b.py](D:/other/b.py) [x](file:///D:/other/b.py)', `[${FILE}D:/other/b.py](file:///D:/other/b.py) x ([${FILE}D:/other/b.py](file:///D:/other/b.py))`],
-    // One with no ending Marshell knows a file by alone, and characters of an address's own.
-    ['[LICENSE](docs/LICENSE) [id](pages/%5Bid%5D.tsx) [`__init__.py`](pkg/__init__.py)', `[${FILE}docs/LICENSE](file:///C:/dev/claude-setup/docs/LICENSE) id ([${FILE}pages/\\[id\\].tsx](file:///C:/dev/claude-setup/pages/%5Bid%5D.tsx)) [${FILE}pkg/\\_\\_init\\_\\_.py](file:///C:/dev/claude-setup/pkg/__init__.py)`],
-    // Any other label stays, its own marks too.
-    ["Read [the bar's code](plugin/hooks/bar.ts#L42).", `Read the bar's code (${bar('plugin/hooks/bar.ts:42')}).`],
-    ['- **[the `bar`](plugin/hooks/bar.ts)**: [**this** ](a) x', `- **the \`bar\` (${bar('plugin/hooks/bar.ts')})**: [**this** ](a) x`],
-    ['[**the bar**](plugin/hooks/bar.ts) [my_bar\nfile](plugin/hooks/bar.ts)', `**the bar** (${bar('plugin/hooks/bar.ts')}) my_bar\nfile (${bar('plugin/hooks/bar.ts')})`],
-    ['[bar.ts:42-51](plugin/hooks/bar.ts#L42-L51) [install](docs/manual.md#install)', `bar.ts:42-51 (${bar('plugin/hooks/bar.ts:42')}) install ([${FILE}docs/manual.md](file:///C:/dev/claude-setup/docs/manual.md))`],
-    ['> [the\n> bar](plugin/hooks/bar.ts)', `> the\n> bar (${bar('plugin/hooks/bar.ts')})`],
-    ['| a |\n|-|\n| [the bar](plugin/hooks/bar.ts) |', `| a |\n|-|\n| the bar (${bar('plugin/hooks/bar.ts')}) |`],
+    ['[b.py](D:/other/b.py) [x](file:///D:/other/b.py)', `[${FILE}D:/other/b.py](file:///D:/other/b.py) [${FILE}x](file:///D:/other/b.py)`],
+    // A name with no ending, and characters of an address's own.
+    ['[LICENSE](docs/LICENSE) [id](pages/%5Bid%5D.tsx) [`__init__.py`](pkg/__init__.py)', `[${FILE}docs/LICENSE](file:///C:/dev/claude-setup/docs/LICENSE) [${FILE}id](file:///C:/dev/claude-setup/pages/%5Bid%5D.tsx) [${FILE}pkg/\\_\\_init\\_\\_.py](file:///C:/dev/claude-setup/pkg/__init__.py)`],
+    // Any other label stays, its own marks too, and the link's title.
+    ['[**the bar**](plugin/hooks/bar.ts) [my_bar\nfile](plugin/hooks/bar.ts)', `${bar('**the bar**')} ${bar('my_bar\nfile')}`],
+    ['[bar.ts:42-51](plugin/hooks/bar.ts#L42-L51) [install](docs/manual.md#install "How")', `${bar('plugin/hooks/bar.ts:42-51')} [${FILE}install](file:///C:/dev/claude-setup/docs/manual.md "How")`],
+    ['> [the\n> bar](plugin/hooks/bar.ts)', `> ${bar('the\n> bar')}`],
+    // But for its backticks, which would take the link's blue.
+    ['- **[the `bar`](plugin/hooks/bar.ts)**: [**this** ](a) x', `- **${bar('the bar')}**: [**this** ](a) x`],
+    ['[`on_tool*`](plugin/hooks/bar.ts) [*a* `b` ``c`d``](plugin/hooks/bar.ts)', `${bar('on\\_tool\\*')} ${bar('*a* b c\\`d')}`],
   ] as const) {
     expect(await drawn($, wrote)).toBe(shown)
   }
 
   for (const wrote of [
-    // No such file, a folder, a file whose name a click cannot open.
-    '[bar.ts](plugin/hooks/gone.ts) [the hooks](plugin/hooks) [it](my%20notes/a.ts) [top](#top) [x]() [license](LICENSE)',
-    // A label that is an address.
-    '[https://claude.com](bar.ts) [claude.com/a](bar.ts)',
-    // A label that would read otherwise out of its link, by itself or beside what is around it.
-    '[1. one](bar.ts)',
-    '[# one](bar.ts)',
-    '[- one](bar.ts)',
-    '[a *b](bar.ts) c*',
-    '[a <b>](bar.ts)',
-    '[see x@y.com](bar.ts)',
-    'foo[the bar](bar.ts)',
-    '`a`[`b` c](bar.ts)',
-    '[the bar](bar.ts)s [](bar.ts) [ a](bar.ts)',
-    '![the bar](bar.ts) [![the bar](bar.ts)](bar.ts)',
+    // No such file, a folder, no address.
+    '[bar.ts](plugin/hooks/gone.ts) [the hooks](plugin/hooks) [it](my%20notes/a.ts) [top](#top) [x]()',
+    // A label that is an address, or holds one.
+    '[https://claude.com](bar.ts) [claude.com/a](bar.ts) [see https://claude.com](bar.ts) [see www.claude.com](bar.ts)',
+    // No label, and images.
+    '[](bar.ts) [ ](bar.ts) ![the bar](bar.ts) [![the bar](bar.ts)](bar.ts)',
   ]) {
     expect(await drawn($, wrote)).toBe(wrote)
+  }
+})
+
+test('a label that reads as another path than its link opens keeps the path of the file beside it', async ($, on) => {
+  engine(on, { files: FILES })
+  await start($)
+  await laidOut($, 1)
+
+  for (const [wrote, shown] of [
+    ['See [old.ts](plugin/hooks/bar.ts).', `See old.ts (${bar('plugin/hooks/bar.ts')}).`],
+    ['[old.ts:12](plugin/hooks/bar.ts#L42) [`src/old.ts`](plugin/hooks/bar.ts)', `old.ts:12 (${bar('plugin/hooks/bar.ts:42')}) \`src/old.ts\` (${bar('plugin/hooks/bar.ts')})`],
+    // A folder, a name that starts with a dot, one with a blank, one in bold.
+    ['[plugin/hooks](plugin/hooks/bar.ts) [plugin/hooks/](plugin/hooks/bar.ts)', `plugin/hooks (${bar('plugin/hooks/bar.ts')}) plugin/hooks/ (${bar('plugin/hooks/bar.ts')})`],
+    ['[.env](.gitignore) [my notes/old.md](docs/manual.md)', `.env (${linked('.gitignore')}) my notes/old.md (${linked('docs/manual.md')})`],
+    ['- [**old.ts**](bar.ts) [**claude.com**](bar.ts)', `- **old.ts** (${linked('bar.ts')}) **claude.com** (${linked('bar.ts')})`],
+    ['| a |\n|-|\n| [old.ts](bar.ts) |', `| a |\n|-|\n| old.ts (${linked('bar.ts')}) |`],
+    // Where the label can't stand out of its link.
+    ['foo[old.ts](bar.ts) [old.ts](bar.ts)s', 'foo[old.ts](bar.ts) [old.ts](bar.ts)s'],
+    // What only holds a name, or names the file itself, is a description.
+    ['[the old.ts tests](bar.ts) [the read/write path](bar.ts) [`f`](bar.ts)', `${linked('bar.ts', 'the old.ts tests')} ${linked('bar.ts', 'the read/write path')} ${linked('bar.ts', 'f')}`],
+    ['[see docs/manual.md](docs/manual.md)', linked('docs/manual.md', 'see docs/manual.md')],
+    // The file's own name in bold is its path in bold.
+    ['[**bar.ts**](plugin/hooks/bar.ts#L42) [_`bar.ts:7`_](plugin/hooks/bar.ts)', `${bar('**plugin/hooks/bar.ts:42**')} ${bar('_plugin/hooks/bar.ts:7_')}`],
+  ] as const) {
+    expect(await drawn($, wrote)).toBe(shown)
+  }
+})
+
+test("a label that names a folder, a path with its line in words, or another file that is there keeps the file's path beside it", async ($, on) => {
+  engine(on, { files: FILES })
+  await start($)
+  await laidOut($, 1)
+  const beside = (label: string, path = 'bar.ts') => `${label} (${linked(path)})`
+
+  for (const [wrote, shown] of [
+    ['[docs/](docs/manual.md) [a/docs/](docs/manual.md)', `${beside('docs/', 'docs/manual.md')} ${beside('a/docs/', 'docs/manual.md')}`],
+    // Each way to say a line.
+    ['[old.ts (line 3)](bar.ts) [old.ts, lines 3-5](bar.ts) [src/old.ts at line 3](bar.ts)', `${beside('old.ts (line 3)')} ${beside('old.ts, lines 3-5')} ${beside('src/old.ts at line 3')}`],
+    ['[old.ts lines 3 to 5](bar.ts) [`old.ts` (L3-L5)](bar.ts)', `${beside('old.ts lines 3 to 5')} ${beside('`old.ts` (L3-L5)')}`],
+    // A name of any shape, where such a file is there: alone, in code, in bold, with a line.
+    ['[LICENSE](bar.ts) [`Makefile`](bar.ts) [**LICENSE**](bar.ts)', `${beside('LICENSE')} ${beside('`Makefile`')} ${beside('**LICENSE**')}`],
+    ['[LICENSE:3](bar.ts) [LICENSE (line 3)](bar.ts)', `${beside('LICENSE:3')} ${beside('LICENSE (line 3)')}`],
+    // Where it can't stand out of its link.
+    ...['foo[LICENSE](bar.ts) [docs/](docs/manual.md)s [docs\\\\](docs/manual.md)'].map(wrote => [wrote, wrote] as const),
+    // No such file, or the link's own under its name: descriptions.
+    ['[COPYING](bar.ts) [the baseline 3](bar.ts) [the LICENSE](bar.ts)', `${linked('bar.ts', 'COPYING')} ${linked('bar.ts', 'the baseline 3')} ${linked('bar.ts', 'the LICENSE')}`],
+    ['[bar.ts (line 3)](plugin/hooks/bar.ts)', bar('bar.ts (line 3)')],
+  ] as const) {
+    expect(await drawn($, wrote)).toBe(shown)
+  }
+})
+
+test('a description that would read otherwise out of its link stands in it as written, with any text around the link', async ($, on) => {
+  engine(on, { files: FILES })
+  await start($)
+  await laidOut($, 1)
+  const link = (shown: string) => linked('bar.ts').replace('bar.ts]', () => `${shown}]`)
+
+  for (const [wrote, shown] of [
+    // What starts a list or a heading, HTML, a mail address, brackets.
+    ['[1. one](bar.ts)', link('1. one')],
+    ['[# one](bar.ts)', link('# one')],
+    ['[- one](bar.ts)', link('- one')],
+    ['[a <b>](bar.ts)', link('a <b>')],
+    ['[see x@y.com](bar.ts)', link('see x@y.com')],
+    ['[the [x] bar \\[y\\]](bar.ts)', link('the [x] bar \\[y\\]')],
+    // A mark with no other in the label, and one after it.
+    ['[a *b](bar.ts) c*', `${link('a *b')} c*`],
+    // Text right beside the link.
+    ['foo[the bar](bar.ts)', `foo${link('the bar')}`],
+    ['`a`[`b` c](bar.ts)', `\`a\`${link('b c')}`],
+    ['[the bar](bar.ts)s', `${link('the bar')}s`],
+    ['[ a](bar.ts)', link(' a')],
+    // Code that would not be text without its backticks keeps them.
+    ['[`a\nb` `c`](bar.ts) [a ` `](bar.ts)', `${link('`a\nb` c')} ${link('a ` `')}`],
+    ['| a |\n|-|\n| [`a\\|b` c](bar.ts) |', `| a |\n|-|\n| ${link('`a\\|b` c')} |`],
+    // At the start of a line it could start a list or a heading.
+    ['[the\n`# a` b](bar.ts) [the\n  `- a`](bar.ts) [the\n`a` b](bar.ts)', `${link('the\n`# a` b')} ${link('the\n  `- a`')} ${link('the\na b')}`],
+    // A strike that starts before the link and could end in it: no link for some (marked 15, run on 2026-12-27).
+    ['~~a [b~~ c](bar.ts)', '~~a [b~~ c](bar.ts)'],
+    ['~5 min, [~~old~~](bar.ts)', `~5 min, ~~old~~ (${linked('bar.ts')})`],
+    ['~~a~~ [~~b~~ c](bar.ts)', `~~a~~ ${link('~~b~~ c')}`],
+  ] as const) {
+    expect(await drawn($, wrote)).toBe(shown)
   }
 })
 
@@ -298,8 +511,7 @@ test('a reply cut off anywhere keeps every character that is not in a link', asy
     const said = (await shows.find({ type: 'Text' }))?.text ?? ''
     // Each link back to what it stands for: a short address to the whole one, a path to itself.
     const back = said
-      .replace(/ \(\[\u{F15C}\u00A0([^\]]*)\]\([^)]*\)\)/gu, '](plugin/hooks/bar.ts)')
-      .replace(/^See the bar/, 'See [the bar')
+      .replace(bar('the bar'), '[the bar](plugin/hooks/bar.ts)')
       .replace(/\[\u{F15C}\u00A0([^\]]*)\]\([^)]*\)/gu, '$1')
       .replace(/\[\u{F08E}\u00A0([^\]]*)\]\((\S*?)( "t")?\)/gu, (_, label, address, title) => (label === 'a' ? `[a](${address}${title ?? ''})` : address))
     expect(back).toBe(wrote.replace(/`(bar\.ts:4)`/, '$1'))
@@ -313,8 +525,9 @@ test('a reply on screen is drawn again with its links once the terminal is known
   engine(on, { files: FILES, calls })
   await start($)
   calls.length = 0
-  const wrote = `See bar.ts, [#55](${ISSUE}) and ${PAGE}.`
-  const reply = await $.ui.mount(REPLY(wrote))
+  // Each place a file is named in, and an address.
+  const wrote = `See bar.ts, \`LICENSE\`, [the plan](my%20notes/plan.md), [#55](${ISSUE}) and ${PAGE}.`
+  const reply =await $.ui.mount(REPLY(wrote))
   const said = async () => (await reply.find({ type: 'Text' }))?.text
   expect(await said()).toBe(wrote)
   await laidOut($, 44)
@@ -322,7 +535,7 @@ test('a reply on screen is drawn again with its links once the terminal is known
   expect(calls).toEqual([])
 
   await laidOut($, 1)
-  expect(await said()).toBe(`See [${FILE}bar.ts](file:///C:/dev/claude-setup/bar.ts), [${WEB}#55](${ISSUE}) and ${SHORT_PAGE}.`)
+  expect(await said()).toBe(`See ${linked('bar.ts')}, ${linked('LICENSE')}, ${linked('my notes/plan.md', 'the plan')}, [${WEB}#55](${ISSUE}) and ${SHORT_PAGE}.`)
   await laidOut($, 44)
   expect(await said()).toBe(wrote)
   await reply.unmount()
@@ -410,6 +623,27 @@ test('a reply asks for at most 200 files, the same ones at each draw', async ($,
   expect(calls.length).toBe(200)
 })
 
+test('in a long reply the targets of links and what reads as a path are looked up before other words in backticks', async ($, on) => {
+  const words = Array.from({ length: 260 }, (_, i) => `word${i}`)
+  const calls: string[] = []
+  engine(on, { files: { ...FILES, [`${CWD}/word0`]: 'x', [`${CWD}/word259`]: 'x' }, calls })
+  await start($)
+  await laidOut($, 1)
+  calls.length = 0
+  const wrote = `${words.map(word => `\`${word}\``).join(' ')} \`bar.ts\` docs/manual.md [the plan](my%20notes/plan.md) [LICENSE](bar.ts)`
+  const shown = wrote
+    .replace('`word0`', linked('word0'))
+    .replace('`bar.ts` docs/manual.md', `${linked('bar.ts')} ${linked('docs/manual.md')}`)
+    .replace('[the plan](my%20notes/plan.md)', linked('my notes/plan.md', 'the plan'))
+    .replace('[LICENSE](bar.ts)', `LICENSE (${linked('bar.ts')})`)
+  expect(await drawn($, wrote)).toBe(shown)
+  // Each once: three files, and what the two labels may name; then the words, in the reply's order.
+  expect(calls.length).toBe(200)
+  expect(calls.slice(5)).toEqual(words.slice(0, 195).map(word => `fs.stat ${CWD}/${word}`))
+  expect(await drawn($, wrote)).toBe(shown)
+  expect(calls.length).toBe(200)
+})
+
 for (const [where, platform, env, gap] of [
   ['with no Nerd Font', 'windows', { BETTER_TUI_NERD_FONT: '0' }, '\u00A0'],
   ['on Linux', 'linux', { BETTER_TUI_NERD_FONT: '0' }, '\u00A0\u00A0'],
@@ -433,17 +667,15 @@ test('where the rewrite fails the reply is drawn as written', async ($, on) => {
   expect(await drawn($, `bar.ts [a](${PAGE})`)).toBe(`bar.ts [a](${PAGE})`)
 })
 
-test('a path that names no file, a folder, a command, and a file Marshell would not open by the text around it stay as written', async ($, on) => {
+test('a path that names no file, a folder, a command, a plain word, and a file that is part of a longer word stay as written', async ($, on) => {
   engine(on, { files: FILES })
   await start($)
   await laidOut($, 1)
 
   for (const wrote of [
-    'plugin/hooks/gone.ts:42 `plugin/hooks/gone.ts` plugin/hooks `plugin/hooks` docs/ LICENSE `LICENSE` and/or Node.js e.g. 1.2.3',
-    '`cat bar.ts` `bar.ts --fix` `bar.ts, docs/manual.md`',
-    // Marshell reads to the next blank, and takes off only some of what follows a path.
-    'bar.ts? bar.ts! `bar.ts`? bar.ts’s `bar.ts`’s bar.ts—a `bar.ts`/`docs/manual.md` `bar.ts`s',
-    'x`bar.ts`y a`x`bar.ts bar.ts`x` bar.ts#L12-L20 bar.ts:12-20',
+    'plugin/hooks/gone.ts:42 `plugin/hooks/gone.ts` plugin/hooks `plugin/hooks` docs/ `docs/` LICENSE .gitignore my notes/plan.md and/or Node.js e.g. 1.2.3',
+    '`cat bar.ts` `bar.ts --fix` `bar.ts, docs/manual.md` `license.md` `LICENSE/`',
+    'bar.ts—a bar.ts?a a!bar.ts a`x`bar.ts bar.ts`x` bar.ts#L12-L20 bar.ts:12-20',
     // What stands before a link's [ would be read with it.
     '!`bar.ts`',
     '\\\\`bar.ts`',

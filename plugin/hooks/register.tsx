@@ -4,6 +4,8 @@ import type { EngineInterface, Register, SessionContextBreakdown, Timer } from '
 import type { BarData, PromptTimes, TurnRecord } from '../types'
 import {
   barInk,
+  BLOCKS,
+  CACHE_RANK,
   cellsOf,
   effortRole,
   familyOf,
@@ -11,17 +13,17 @@ import {
   HEADROOM,
   modelRole,
   type BarInk,
-  type Flat,
   layout,
   type Layout,
   MARGIN,
+  type Moved,
   type Overflow,
-  type Placed,
-  type Ranked,
-  remoteRepo,
   SEPARATOR,
   type Span,
+  type Time,
+  toBlock,
   widthOf,
+  withTime,
 } from './bar'
 import { envBackground, fragmentFolders, isSettingsText, readBackground, resolveBackground, terminalBackground, terminalSettings, themeBackground, themeFile, themeKind } from './background'
 import { nerdFont, terminalFont, vscodeFont, vscodeSettings } from './font'
@@ -32,12 +34,14 @@ import { diffTree, patchOf } from './diff'
 import { callRow, fetchTree, field, groupTree, noticeTree, readTree, SHELL_TOOLS, searchTree, shellTree } from './results'
 import { folders, noColourIn } from './home'
 import { type FileAt, fileAt, type Files, isFileAt, LINK_BLUE, type Linked, linkTree, outdate, relative, webLink } from './links'
+import { badgeLinks, remoteRepo } from './remotes'
 import { linkedReply } from './replies'
 import { type Found, themeFor, type Themed } from './theme'
 
 export type { BarData, Overflow, Palette, Role, TurnRecord }
 export { chipFill, conversions, correct, kindOf, PILL_COLOUR, palette, REFERENCE, REFERENCE_COLOURS, tracks }
-export { barInk, fmtReset, fmtSession, layout, remoteRepo, shortRepo } from './bar'
+export { barInk, fmtReset, fmtSession, layout, shortRepo } from './bar'
+export { remoteRepo } from './remotes'
 export { envBackground, resolveBackground, terminalBackground, terminalSettings, themeBackground, themeFile }
 export { LIGHT_REFERENCE } from './background'
 export { fileAt, looksLikePath, shortAddress } from './links'
@@ -828,10 +832,11 @@ const CYCLE_HINT = '(shift+tab to cycle)'
 
 /**
  * The hints: parts of Claude Code's `hint` that only name a key. None stands on a row with a piece of the bar, whether or
- * not the pieces need the room (the owner, 2026-12-27, Doofess/better-tui#67). Observed on 2.1.358, in each mode, idle
- * and while a turn runs: agent-wiki shared/notes/claude-code/2026-12-27-hint-line-hint-strings-and-pills-2.1.358.md.
- * Left out on purpose, so a line with one stays Claude Code's: shell mode's `! for shell mode`, and `enter to view
- * tasks`, there while the pill is selected.
+ * not the pieces need the room (the owner, 2026-12-27, Doofess/better-tui#67), but beside a `$ 0.00` alone, which tells
+ * nothing yet (2026-12-28, Doofess/better-tui#73). Observed on 2.1.358, in each mode, idle and while a turn runs:
+ * agent-wiki shared/notes/claude-code/2026-12-27-hint-line-hint-strings-and-pills-2.1.358.md. Left out on purpose, so a
+ * line with one stays Claude Code's: shell mode's `! for shell mode`, and `enter to view tasks`, there while the pill is
+ * selected.
  */
 const HINTS: ReadonlySet<string> = new Set([
   CYCLE_HINT,
@@ -915,169 +920,175 @@ export function hintPieces(hint: string): HintPiece[] {
 }
 
 /**
- * The bar between pieces `arranged` joins. It has no colour of its own: a draw gives it the text colour of the background
+ * The separator `inRow` puts between two pieces. It has no colour of its own: a draw gives it the text colour of the background
  * it draws on.
  */
 const separatorSpan: Span = { text: SEPARATOR, colour: null, bold: false }
 
-/** The pieces joined by the separator, as one run of spans. */
-const joined = (pieces: Span[][]): Span[] => pieces.flatMap((piece, i) => (i === 0 ? piece : [separatorSpan, ...piece]))
+/** Spans at a column of the hook's tree. */
+type Placed = { col: number; spans: Span[] }
+
+/** Blank cells at least after a piece, and after the row's own front. */
+const ROW_GAP = 2
 
 /**
- * One arrangement of pieces on the hint line, as offsets inside the hook's tree, or null where they do not all have room
- * from `start` to `end`. Each of `fixed`, left to right, stands in its own place, a separator's cells at least after the
- * one before. The `group`, joined by the separator, ends at `end`, or, where a fixed piece blocks it there, in the
- * rightmost gap that fits, a separator before a piece. One that `hasPlan`, a moved plan meter, takes no gap, which would
- * leave the meters' order; the cache meter's place is before theirs.
+ * The one placement step: what stands in the second row from `start` to `end`, left to right, or null where not all of it
+ * has a place. `blocks` are the columns of the first block of each of the top row's meters, and nothing but blocks stands
+ * under them. Each of `standing` is at its own column, a stacked meter's blocks `under` those at one of these. The `loose`
+ * pieces, in order from the right, each stand as far right as they have a place, a separator's cells before the piece after
+ * them. Two pieces just that far apart have the separator.
  */
-function arranged(fixed: Placed[], group: Ranked[], hasPlan: boolean, start: number, end: number): Placed[] | null {
+function inRow(standing: (Placed & { under?: number })[], loose: Span[][], blocks: number[], start: number, end: number): Placed[] | null {
   const endOf = (piece: Placed) => piece.col + widthOf(piece.spans)
-  const ends = [start, ...fixed.map(endOf)]
+  const row: Placed[] = [...standing].sort((a, b) => a.col - b.col)
+  const isUnder = (piece: Placed, first: number) => piece.col < first + BLOCKS && endOf(piece) > first
+  const isFree = row.every((piece, i) => {
+    const before = row[i - 1]
+    return piece.col >= (before === undefined ? start : endOf(before) + ROW_GAP) && endOf(piece) <= end
+  })
 
-  if (fixed.some((piece, i) => piece.col < (ends[i] ?? start) + (i === 0 ? 0 : SEPARATOR.length) || endOf(piece) > end)) {
+  if (!isFree || standing.some(piece => blocks.some(first => first !== piece.under && isUnder(piece, first)))) {
     return null
   }
 
-  const row = [...fixed]
+  // The cells a loose piece may not reach into: under the blocks above, and the standing pieces with the cells around them.
+  const taken = [
+    ...blocks.map(first => ({ from: first, to: first + BLOCKS })),
+    ...row.map(piece => ({ from: piece.col - SEPARATOR.length, to: endOf(piece) + ROW_GAP })),
+  ]
+  let limit = end
 
-  if (group.length > 0) {
-    const spans = joined(group.map(piece => piece.spans))
-    // Two blank cells between a piece before and the group, as after the hint; before one with a moved plan meter a
-    // separator's cells, as where the meter stands after a reset time (Doofess/better-tui#42).
-    const apart = hasPlan ? SEPARATOR.length : 2
-    const cols = [...fixed.map(piece => piece.col - SEPARATOR.length), end].map(limit => limit - widthOf(spans))
-    const col = cols.findLast((at, i) => at >= (i === 0 ? start : (ends[i] ?? end) + apart) && (!hasPlan || i === fixed.length))
+  for (const spans of [...loose].reverse()) {
+    const cells = widthOf(spans)
+    let col = limit - cells
+    const inWay = () => taken.find(({ from, to }) => col < to && col + cells > from)
 
-    if (col === undefined) {
+    for (let next = inWay(); next !== undefined; next = inWay()) {
+      col = next.from - cells
+    }
+
+    if (col < start) {
       return null
     }
 
     row.push({ col, spans })
-    row.sort((a, b) => a.col - b.col)
+    limit = col - SEPARATOR.length
   }
 
-  const placed: Placed[] = []
+  row.sort((a, b) => a.col - b.col)
+  return row.map((piece, i) => (row[i + 1]?.col === endOf(piece) + SEPARATOR.length ? { ...piece, spans: [...piece.spans, separatorSpan] } : piece))
+}
 
-  for (const { col, spans } of row) {
-    const before = placed.at(-1)
+/** Every way to put `meters` under the top row's `blocks`, one under each: the first meter chooses first, the leftmost blocks first, and none (undefined) last. */
+function stackings(meters: Moved[], blocks: number[]): (number | undefined)[][] {
+  return meters.length === 0
+    ? [[]]
+    : [...blocks, undefined].flatMap(first => stackings(meters.slice(1), blocks.filter(other => other !== first)).map(rest => [first, ...rest]))
+}
 
-    // A piece a separator after the one before it is drawn with the separator, as on the top row.
-    if (before !== undefined && endOf(before) + SEPARATOR.length === col) {
-      before.spans = [...before.spans, separatorSpan, ...spans]
-    } else {
-      placed.push({ col, spans })
-    }
-  }
+const isMeter = (piece: Moved | Time) => 'stacked' in piece
 
-  return placed
+/**
+ * Whether `piece` waits for a meter that is not among the `drawn`: a time never stands without its meter, nor the 7-day
+ * meter without the 5-hour one, the more important (the review of Doofess/better-tui#72). The cache meter, below both,
+ * waits for neither.
+ */
+const isHeldBack = (piece: Moved | Time, pieces: Moved[], drawn: ReadonlySet<Moved | Time>) => {
+  const isPlanMeter = isMeter(piece) && piece.rank < CACHE_RANK
+  return pieces.some(meter => !drawn.has(meter) && (meter.time === piece || (isPlanMeter && isMeter(meter) && meter.rank < piece.rank)))
 }
 
 /**
- * The hint line: the pieces (null where none has room), as offsets inside the hook's tree, which starts after the mode
- * label at screen column `HINT_X + record.label` and opens with `front` cells of its own (the shield, the pill, the PR
- * badge) and two blank cells, or with the pieces where it has none.
+ * The second row (null where no piece has a place), as offsets inside the hook's tree, which starts after the mode label at
+ * screen column `HINT_X + record.label` and opens with `front` cells of its own (the shield, the pill, the PR badge) and
+ * ROW_GAP blank cells, or with the pieces where it has none.
  *
- * No piece drops while an arrangement has room for it (the owner, Doofess/better-tui#60). By rank, the lowest first, which
- * is the order the bar keeps them in but for the session time, last here (`TIME_RANK` in bar.ts), each is drawn that has
- * room beside those already in; at one rank the record's order holds, the branch before the model before the effort. A
- * moved plan meter and its reset time are one piece; the cache meter's time is one of its own, never drawn without the
- * meter, nor where the moved plan meters would stand in their places only without it: the percentage beside it says the
- * same (the lead, 2026-12-26, Doofess/better-tui#30). Of the arrangements that draw them all, the first in this order:
+ * The owner's rules (2026-12-27, Doofess/better-tui#73): a meter's blocks here stand right under a meter's of the top row,
+ * first block under first block; a time stands right after its own meter; the cost stands under the session time; and
+ * nothing else stands under blocks. The cache meter, the first of the meters, takes the leftmost blocks with a place under
+ * them, the context meter's but where `front` reaches it, and a plan meter those that are left. A meter with no place under
+ * blocks has its percentage for its own and stands with the other pieces, as far right as they have a place (`inRow`).
  *
- * 1. The most times under their meters, name under name (the owner's Q103, #42). One with no place there, as a
- *    moved meter or another piece needs the room or `front` reaches it, opens the group at the row's end (`rowEnd`).
- * 2. The moved meters where the record lines them up (#55, and the cache meter's place, Doofess/better-tui#30), together,
- *    as each one's column depends on the one before; else in that group, after the reset times.
+ * The cost under the session time goes in before any other piece, as the two are a pair (the owner, 2026-12-28): only
+ * `front` keeps it off. Then by rank, the lowest first (`TIME_RANK` in bar.ts), each piece is drawn that has a place beside
+ * those already in; at one rank the record's order holds, the branch before the model before the effort. A meter coming in
+ * may move those before it, or cost one its blocks, as a meter without them still says how full it is. No other piece may:
+ * the cache's time takes only the room the meters leave. Some pieces wait for another (`isHeldBack`).
  */
 export function placeRow(record: Overflow, front: number, columns: number): Placed[] | null {
-  const start = front === 0 ? 0 : front + 2
+  const start = front === 0 ? 0 : front + ROW_GAP
   const origin = HINT_X + (record.label ?? 0)
   const end = rowEnd(columns) - origin
-  const inTree = <P extends Placed>(piece: P): P => ({ ...piece, col: piece.col - origin })
-  const under = (record.under ?? []).map(inTree)
-  const bars = (record.bars ?? []).map(inTree)
-  const right = record.right ?? []
-  const after = (piece: Placed) => piece.col + widthOf(piece.spans) + SEPARATOR.length
-  // Every choice of times to take from under their meters, the fewest first, and of as many the ones that drop sooner.
-  const ranks = (set: Ranked[]) => set.reduce((sum, piece) => sum + piece.rank, 0)
-  const taken = under
-    .reduceRight<Ranked[][]>((sets, reset) => [...sets, ...sets.map(set => [reset, ...set])], [[]])
-    .sort((a, b) => a.length - b.length || ranks(b) - ranks(a))
+  const blocks = (record.blocks ?? []).map(first => first - origin)
+  // The meters first: one without blocks then has the cells before a branch, model or effort that is loose too.
+  const pieces = [...record.pieces.filter(isMeter), ...record.pieces.filter(piece => !isMeter(piece))]
 
-  const rowWith = (drawn: readonly Ranked[]) => {
-    const has = (piece: Ranked) => drawn.includes(piece)
-    const [resets, others] = [under.filter(has), right.filter(has)]
-    const meters = bars.filter(has).map(bar => (bar.time !== undefined && has(bar.time) ? { ...bar, spans: [...bar.spans, ...bar.time.spans] } : bar))
-    // The plan meters stand in their places all or none; the cache meter left out does not keep them from it.
-    const canStack = meters.length > 0 && bars.every(bar => bar.isCache === true || has(bar))
+  /** The row of `drawn`, each meter under the blocks `under` gives it. */
+  const rowWith = (drawn: ReadonlySet<Moved | Time>, under: (number | undefined)[]) => {
+    const standing: (Placed & { under?: number })[] = []
+    const loose: Span[][] = []
+    const meters = pieces.filter(piece => isMeter(piece) && drawn.has(piece))
 
-    for (const loose of taken.filter(set => set.every(has))) {
-      const standing = resets.filter(reset => !loose.includes(reset))
+    for (const piece of pieces.filter(piece => drawn.has(piece))) {
+      const time = piece.time === undefined || (piece.time.mayDrop === true && !drawn.has(piece.time)) ? undefined : piece.time
+      const first = under[meters.indexOf(piece)]
 
-      // With a reset time taken from under its meter the moved meters have no place under it either.
-      for (const isStacked of canStack && loose.length === 0 ? [true, false] : [false]) {
-        // Each in its place, or a separator after the plan meter before it; the plan meters a separator after the reset
-        // times too, which stand under the plan meter still on the bar. The cache meter moves none of them: one it reaches
-        // has no place beside it.
-        const plans: Placed[] = []
-        const stack: Placed[] = []
-
-        for (const { spans, col, isCache } of meters) {
-          const before = [...plans.slice(-1), ...(isCache === true ? [] : standing)]
-          const placed = { spans, col: Math.max(col, ...before.map(after)) }
-          stack.push(placed)
-
-          if (isCache !== true) {
-            plans.push(placed)
-          }
-        }
-
-        const pieces = isStacked
-          ? arranged([...standing, ...stack].sort((a, b) => a.col - b.col), others, false, start, end)
-          : arranged(standing, [...loose, ...meters, ...others], meters.some(meter => meter.isCache !== true), start, end)
-
-        if (pieces !== null) {
-          return { pieces, hasPlanInPlace: isStacked && meters.some(meter => meter.isCache !== true) }
-        }
+      if (first !== undefined && piece.stacked !== undefined) {
+        standing.push({ col: first - toBlock(piece.stacked), spans: withTime(piece.stacked, time), under: first })
+      } else if (piece.col !== undefined) {
+        standing.push({ col: piece.col - origin, spans: piece.spans })
+      } else {
+        loose.push(withTime(piece.spans, time))
       }
     }
 
-    return null
+    return inRow(standing, loose, blocks, start, end)
   }
-  let drawn: Ranked[] = []
-  let best: { pieces: Placed[] | null; hasPlanInPlace: boolean } = { pieces: null, hasPlanInPlace: false }
 
-  for (const piece of [...under, ...bars, ...bars.flatMap(bar => bar.time ?? []), ...right].sort((a, b) => a.rank - b.rank)) {
-    const meter = bars.find(bar => bar.time === piece) // the moved cache meter, where the piece is its time
-    const row = meter !== undefined && !drawn.includes(meter) ? null : rowWith([...drawn, piece])
-    const costsPlace = meter !== undefined && best.hasPlanInPlace && row?.hasPlanInPlace !== true
+  let drawn: ReadonlySet<Moved | Time> = new Set()
+  let under: (number | undefined)[] = []
+  let row: Placed[] | null = null
+  const byRank = pieces.flatMap(piece => (piece.time?.mayDrop === true ? [piece, piece.time] : [piece])).sort((a, b) => a.rank - b.rank)
+  const hasColumn = (piece: Moved | Time) => 'col' in piece
 
-    if (row !== null && !costsPlace) {
-      drawn = [...drawn, piece]
-      best = row
+  for (const piece of [...byRank.filter(hasColumn), ...byRank.filter(piece => !hasColumn(piece))]) {
+    const more = new Set([...drawn, piece])
+
+    if (isHeldBack(piece, pieces, drawn)) {
+      continue
+    }
+
+    for (const next of isMeter(piece) ? stackings(pieces.filter(other => isMeter(other) && more.has(other)), blocks) : [under]) {
+      const wider = rowWith(more, next)
+
+      if (wider !== null) {
+        ;[drawn, under, row] = [more, next, wider]
+        break
+      }
     }
   }
 
-  return best.pieces
+  return row
 }
 
 /**
  * The pieces that fit between the screen columns `start` and `end`, joined by the separator in the bar's order; '' where
  * none does. By rank, the lowest first, as on the row the mod draws (`placeRow`), each is kept that has room beside those
- * already kept, and a moved meter's time only with its meter. The engine squeezes the tail's spaces, so a piece's are
- * squeezed before it is counted.
+ * already kept, and a meter's time, here a piece of its own for a plan meter too, only right after its meter
+ * (`isHeldBack`). The engine squeezes the tail's spaces, so they are squeezed before they are counted.
  */
-export function fitPieces(pieces: Flat[], start: number, end: number): string {
-  const text = (kept: Flat[]) =>
-    kept
-      .map(piece => piece.spans.map(span => span.text).join('').replace(/ {2,}/g, ' '))
+export function fitPieces(pieces: Moved[], start: number, end: number): string {
+  const text = (kept: ReadonlySet<Moved | Time>) =>
+    pieces
+      .filter(piece => kept.has(piece))
+      .map(({ spans, time }) => withTime(spans, time !== undefined && kept.has(time) ? time : undefined).map(span => span.text).join('').replace(/ {2,}/g, ' '))
       .join(SEPARATOR)
-  let kept: Flat[] = []
+  let kept: ReadonlySet<Moved | Time> = new Set()
 
-  for (const piece of [...pieces].sort((a, b) => a.rank - b.rank)) {
-    const more = pieces.filter(p => p === piece || kept.includes(p))
+  for (const piece of pieces.flatMap(piece => [piece, ...(piece.time === undefined ? [] : [piece.time])]).sort((a, b) => a.rank - b.rank)) {
+    const more = new Set([...kept, piece])
 
-    if ((piece.meter === undefined || more.some(p => p === piece.meter)) && start + cellsOf(text(more)) <= end) {
+    if (!isHeldBack(piece, pieces, kept) && start + cellsOf(text(more)) <= end) {
       kept = more
     }
   }
@@ -1444,7 +1455,7 @@ const filesChanged = atom({ plugin: 'better-tui', key: 'filesChanged' } as const
 /** The tool rows whose detail is a file's path. */
 const FILE_SITES: ReadonlySet<ToolSite> = new Set<ToolSite>(['edit', 'write', 'read'])
 
-/** The file a tool row's detail names, by the text the row shows, as Marshell opens it by that; undefined for any other. */
+/** The file a tool row's detail names, whatever its name, as the tool gave the path whole; undefined for any other row. */
 async function fileNamed($: EngineInterface, d: Described, root: string): Promise<FileAt | undefined> {
   if (!FILE_SITES.has(d.site)) {
     return undefined
@@ -1666,10 +1677,15 @@ async function gatherNow($: EngineInterface, sources: Sources, effort?: string |
   const stepped = effort !== undefined || before?.stepped === true
   const heard = stepped ? undefined : welcome === undefined ? before?.welcome : { model: id, ...(welcome === null ? {} : { effort: welcome }) }
   const level = effort !== undefined ? (effort ?? undefined) : stepped ? before?.effort : heard?.model === id ? heard.effort : undefined
-  const repo = copy?.remote ? remoteRepo(copy.remote) : undefined
+  const origin = copy?.remote ?? undefined
+  const repo = origin === undefined ? undefined : remoteRepo(origin)
+  // The main working tree's config serves its linked worktrees too. One that cannot be read says nothing of a fork.
+  const config = copy === null ? undefined : await $.fs.read(`${copy.mainRoot ?? copy.root}/.git/config`).catch(() => undefined)
+  const links = badgeLinks(origin, typeof config === 'string' ? config : '')
   const branch = copy?.branch ?? copy?.revision?.slice(0, 7) ?? undefined
   const data: BarData = {
     ...(repo === undefined ? {} : { repo }),
+    ...(Object.keys(links).length === 0 ? {} : { badgeLinks: links }),
     ...(branch === undefined ? {} : { branch }),
     ...(id === '' ? {} : { model: { id, label: breakdown === undefined ? lastLabel : (breakdown.modelLabel ?? id) } }),
     ...(level === undefined ? {} : { effort: level }),
@@ -2742,7 +2758,7 @@ export const register: Register = on => {
     }
 
     // The folder the session started in, which a shell's `cd` does not move (d.ts 2.1.358, 3900): a finished row drawn
-    // again keeps its path, and Marshell opens a path from there.
+    // again keeps its path, and every path on screen starts from one folder.
     const root = await $.session.root()
     const d = describeTool(tool, input, root)
     const state: RowState = isInterrupted ? 'stopped' : isErrored ? 'failed' : stillRunning ? 'running' : 'done'
@@ -2970,7 +2986,7 @@ export const register: Register = on => {
         text = await linkedReply(text, {
           web: labelIcon(icons, 'web'),
           file: labelIcon(icons, 'file'),
-          // Where Marshell opens a path from, which a shell's `cd` does not move.
+          // The folder the session started in, as for a tool row's path: a shell's `cd` does not move it.
           root: await $.session.root(),
           home: text.includes('~') ? (await folders($)).home : '',
           isFile: path => isFileAt($, files, path),
@@ -3109,7 +3125,7 @@ export const register: Register = on => {
 
     const overflow: Overflow = record // for the closures below
     const withTail = () => {
-      // The engine squeezes the tail's spaces, so the pieces cannot line up under their bars: the flat list packs left.
+      // The engine squeezes the tail's spaces, so no blocks could line up under others: the flat list packs left.
       // The tail is one dim grey, so the list has each meter's percentage for its blocks.
       // The engine draws a ` · ` of its own between the hint and the tail; with an empty hint the tail comes right after
       // the label's (2.1.358, on the screens recorded for the note `rowEnd` names).
@@ -3118,30 +3134,25 @@ export const register: Register = on => {
       return next(tail === '' ? e : { ...e, props: { ...e.props, tail } })
     }
 
-    // A row with a piece of the bar keeps the pill and the PR badge, and no hint (`HINTS`), idle and while a turn runs. Only
-    // a line with a part the plugin does not know, which may be live (a cloud session, the bridge), keeps its hints (`kept`
-    // null), with the pieces in the engine's tail; where it opens with the mode's own hint, which the engine draws as plain
-    // text, they are drawn here, after all of it.
+    // A row with a piece of the bar that tells something keeps the pill and the PR badge, and no hint (`HINTS`), idle and
+    // while a turn runs. Only a line with a part the plugin does not know, which may be live (a cloud session, the bridge),
+    // keeps its hints (`kept` null), with the pieces in the engine's tail; where it opens with the mode's own hint, which
+    // the engine draws as plain text, they are drawn here, after all of it.
     const kept = withoutHints(hint)
 
     if (kept === null && !hint.startsWith(DEFAULT_HINT) && !hint.startsWith(CYCLE_HINT)) {
       return withTail()
     }
 
-    const after = kept ?? hint
-    const afterParts = hintPieces(after)
-    // Where the PR badge's number leads: known for a `#` one in a GitHub repo the status bar knows, never for a GitLab MR.
-    const hrefOf = (badge: { mark: string; number: string }) => (overflow.pull !== undefined && badge.mark === '#' ? `${overflow.pull}${badge.number}` : undefined)
-
-    // A badge the plugin cannot link, with no hint beside it to take off and no pill, keeps the engine's line, where a
-    // click on it works (the lead, 2026-12-27, the review of Doofess/better-tui#69). With a hint beside it the hint goes.
-    if (kept === hint && !afterParts.some(part => part.kind === 'pill') && afterParts.some(part => part.kind === 'badge' && hrefOf(part) === undefined)) {
-      return withTail()
+    const rowAfter = (after: string) => {
+      const front = after === '' ? shield.text : `${shield.text}${shield.after}${after}`
+      return { after, front, cells: cellsOf(front), placed: placeRow(record, cellsOf(front), columns) }
     }
-
-    const front = after === '' ? shield.text : `${shield.text}${shield.after}${after}`
-    const cells = cellsOf(front)
-    const placed = placeRow(record, cells, columns)
+    const withoutHint = rowAfter(kept ?? hint)
+    // A `$ 0.00` alone tells nothing yet, so the hints stay beside it, while the two fit (2026-12-28, Doofess/better-tui#73).
+    const zero = overflow.pieces.find(piece => piece.isZero)?.spans
+    const withHint = withoutHint.placed?.every(piece => piece.spans === zero) === true ? rowAfter(hint) : null
+    const { after, front, cells, placed } = withHint === null || withHint.placed === null ? withoutHint : withHint
 
     if (placed === null) {
       // With no hint on it the engine's line may still have a piece in its tail, whose meters are shorter.
@@ -3150,7 +3161,7 @@ export const register: Register = on => {
 
     // The shield apart from the rest, as a PR badge is told by a part of its own.
     const mark = front.slice(0, front.length - after.length)
-    const parts: HintPiece[] = [...(mark === '' ? [] : [{ kind: 'text' as const, text: mark }]), ...afterParts]
+    const parts: HintPiece[] = [...(mark === '' ? [] : [{ kind: 'text' as const, text: mark }]), ...hintPieces(after)]
 
     const { Box, Text, Link, Button } = $.ui.resolve(e)
     const ink = await inkOf($, colouring)
@@ -3175,22 +3186,23 @@ export const register: Register = on => {
       ]
     })
 
-    // The hint dim, but the PR badge: its mark in the palette's yellow and its number in its text colour, underlined, a
-    // link to the PR where `hrefOf` knows it (the engine's badge is one, and a rewritten line would lose it). And the pill
-    // as the engine draws it at rest (#420): its words in the palette's pill, the engine's cyan (PILL_COLOUR) corrected to
-    // the background, with no inverse and no fill.
+    // The hint dim, but the PR badge: its mark in the palette's yellow and its number in its text colour, underlined and a
+    // link to the PR where its repo is known (the engine's badge is a link, which a rewritten line loses; `badgeLinks`). And
+    // the pill as the engine draws it at rest (#420): its words in the palette's pill, the engine's cyan (PILL_COLOUR)
+    // corrected to the background, with no inverse and no fill.
     const run = (part: HintPiece) => {
       if (part.kind !== 'badge') {
         return <Text color={part.kind === 'pill' ? ink.pill : ink.dim}>{part.text}</Text>
       }
 
+      const before = overflow.badgeLinks?.[part.mark]
+      const href = before === undefined ? undefined : `${before}${part.number}`
       const number = [
         <Text color={ink[markOf(BADGE_MARK)]}>{part.mark}</Text>,
-        <Text color={ink[BADGE_NUMBER]} underline>
+        <Text color={ink[BADGE_NUMBER]} underline={href !== undefined}>
           {part.number}
         </Text>,
       ]
-      const href = hrefOf(part)
       return [<Text color={ink.dim}>{`${part.word} `}</Text>, href === undefined ? number : <Link href={href}>{number}</Link>]
     }
 
