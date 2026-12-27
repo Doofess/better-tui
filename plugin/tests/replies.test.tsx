@@ -356,7 +356,7 @@ test('the hook hands on what it was given but the text, and a reply with nothing
   }
 })
 
-test('a reply asks for its files together, once however often it is drawn, and again only for one that was missing once a tool call has finished', async ($, on) => {
+test('a reply asks for its files together, once however often it is drawn, and again once a tool call has finished', async ($, on) => {
   const files: Record<string, string> = { ...FILES }
   const calls: string[] = []
   engine(on, { files, calls })
@@ -378,7 +378,7 @@ test('a reply asks for its files together, once however often it is drawn, and a
   files[`${CWD}/late.ts`] = 'x'
   await $.tool.call({ tool: 'Bash', tool_use_id: 'b1', command: 'node build.mjs' } as never)
   expect(await drawn($, wrote)).toBe(`${linked} [${FILE}late.ts](file:///C:/dev/claude-setup/late.ts)`)
-  expect(calls).toEqual([`fs.stat ${CWD}/late.ts`])
+  expect(calls.sort()).toEqual([`fs.stat ${CWD}/bar.ts`, `fs.stat ${CWD}/docs/manual.md`, `fs.stat ${CWD}/late.ts`])
 })
 
 test("a reply's paths start from the folder the session started in, wherever a shell has gone since", async ($, on) => {

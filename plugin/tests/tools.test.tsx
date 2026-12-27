@@ -20,7 +20,7 @@ const TOOL = (tool: string, input: unknown, props: object = {}, extra: object = 
 // Nothing sits beneath the plugin: this hook stands for the engine (the shared fixture's `engine` reads files too).
 const toolEngine = (on: Parameters<TestBody>[1]) => {
   mock.env(on, ICONS)
-  on('session.cwd', () => ({ value: 'C:/dev' }))
+  on('session.root', () => ({ value: 'C:/dev' }))
   on('ui.render', ($, e) => {
     const { Text } = $.ui.resolve(e)
 

@@ -81,15 +81,15 @@ declare module 'claude-code' {
        */
       fontFound: number
       /**
-       * Whether the terminal shows links, as Claude Code last drew the test link (linkcheck.tsx); false until it has, so
+       * Whether the terminal shows links, as Claude Code last drew the test link (testlink.tsx); false until it has, so
        * an address stays in sight.
        */
       links: boolean
       /**
-       * Bumped when files are found after rows were drawn without knowing whether they are there (a resumed
-       * conversation's, as a draw reads no file): those rows redraw with their links.
+       * Bumped when a lookup says other than rows were drawn by, as a draw reads no file: a file is there (a resumed
+       * conversation's) or gone. Those rows redraw, with their links or without.
        */
-      filesFound: number
+      filesChanged: number
       /**
        * The kind of the theme Claude Code draws, by which a link takes the blue its own links have: read at the session's
        * start and after `/theme`; null where it is not known, `auto` among them, which follows the terminal's background.

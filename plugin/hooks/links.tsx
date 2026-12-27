@@ -18,6 +18,12 @@ const NOT_IN_PATH = /[\s"'`<>|*?,;]/
 const BARE_NAME = /^\.?[\w@+-][\w@+.-]*\.[A-Za-z][A-Za-z0-9]*$/
 /** A network or device path (`\\server\…`, `//server/…`, `\\?\…`): opening one can send the person's credentials. */
 const NETWORK = /^[\\/]{2}/
+/**
+ * A file a click would run. A guard: Windows Terminal (1.25) asks before it opens a file whose ending is in PATHEXT and
+ * not before these, so a click meant to read would run one; `.exe` and `.com` are never there to read. The scripts one
+ * does read (`.ps1`, `.bat`) stay links.
+ */
+const RUNS = /\.(?:lnk|hta|msi|msp|scr|pif|cpl|jar|reg|url|scf|appref-ms|application|command|exe|com)[. ]*$/i
 
 /**
  * Whether `text`, whole, is a path Marshell would look up on a Ctrl+click, so that no file is marked which does not open
@@ -97,22 +103,31 @@ const HREF_MAX = 2048
 const FILES_KEPT = 5000
 
 /**
- * What the lookups said of each path: a file is there, or none is. A file found stays found; what was not there is kept
- * until a tool call finishes (`forgetMissing`), which may have written it. `round` counts those, so that a lookup under
- * way as one finishes keeps no answer older than the call. `asked` holds the lookups under way since the last of them.
+ * What the lookups said of each path (`known`): a file is there, or none is, and in which `round` it was asked. Each tool
+ * call that finishes begins a new round (`outdate`), as it may have written, renamed or deleted any file: an answer of an
+ * earlier one is asked again by the next draw that wants it, and nothing before. `asked` holds the lookups of this round
+ * under way, and `wanted` the paths tool rows wait to have looked up, each with whether the row was drawn as if a file
+ * is there.
  */
-export type Files = { known: Map<string, boolean>; round: number; asked: Map<string, Promise<boolean>> }
+export type Files = {
+  known: Map<string, { isFile: boolean; round: number }>
+  round: number
+  asked: Map<string, Promise<boolean>>
+  wanted: Map<string, boolean>
+}
 
 /** Asks whether a file is at `path`: a link that leads to one counts, a folder does not. */
-export async function lookUp($: EngineInterface, files: Files, path: string): Promise<boolean> {
+async function lookUp($: EngineInterface, files: Files, path: string): Promise<boolean> {
   const { round } = files
   const isFile = await $.fs.stat(path).then(
     ({ kind }) => kind === 'file',
     () => false,
   )
 
-  if (isFile || round === files.round) {
-    files.known.set(path, isFile)
+  // Kept as of the round it was asked in, as a call that finished since may have changed it, and never over a newer one.
+  if ((files.known.get(path)?.round ?? -1) <= round) {
+    files.known.delete(path)
+    files.known.set(path, { isFile, round })
   }
 
   for (const oldest of files.known.keys()) {
@@ -126,12 +141,21 @@ export async function lookUp($: EngineInterface, files: Files, path: string): Pr
   return isFile
 }
 
-/** Whether a file is at `path`, as last looked up, else looked up now: once, however many ask while it is under way. */
+/**
+ * Whether a file is at `path`, as looked up since the last tool call finished, else looked up now: once, however many ask
+ * while it is under way.
+ */
 export function isFileAt($: EngineInterface, files: Files, path: string): boolean | Promise<boolean> {
-  const known = files.known.get(path) ?? files.asked.get(path)
+  const known = files.known.get(path)
 
-  if (known !== undefined) {
-    return known
+  if (known?.round === files.round) {
+    return known.isFile
+  }
+
+  const underWay = files.asked.get(path)
+
+  if (underWay !== undefined) {
+    return underWay
   }
 
   const asked = lookUp($, files, path).finally(() => {
@@ -144,24 +168,18 @@ export function isFileAt($: EngineInterface, files: Files, path: string): boolea
   return asked
 }
 
-/** A tool call has finished: what was not there may be now. */
-export function forgetMissing(files: Files): void {
+/** A tool call has finished: what was not there may be now, and what was may be gone. */
+export function outdate(files: Files): void {
   files.round++
   files.asked.clear()
-
-  for (const [path, isFile] of files.known) {
-    if (!isFile) {
-      files.known.delete(path)
-    }
-  }
 }
 
 /** A link: what it shows and where it goes. */
 export type Linked = { text: string; href: string }
 
 /**
- * A web address as a link under its short form. Undefined for any other text, and for one longer than a link takes,
- * each character past ASCII counted as the nine it may take percent-encoded: its short form would hide it.
+ * A web address as a link under its short address. Undefined for any other text, and for one longer than a link takes,
+ * each character past ASCII counted as the nine it may take percent-encoded: its short address would hide it.
  */
 export function webLink(address: string): Linked | undefined {
   if (!/^https?:\/\/\S+$/i.test(address) || address.replace(/[^!-~]/g, '%EF%BF%BD').length > HREF_MAX) {
@@ -213,7 +231,8 @@ const encoded = (part: string) => encodeURIComponent(part).replace(/[!'()*~]/g, 
 /**
  * The file `text` names, relative to the session's folder `cwd`, absolute, or from the home folder `home` (`~/`).
  * Undefined where `text` is no path (`looksLikePath`), the folder it starts from is not known, it leads to a network
- * folder, or its address is longer than a link takes. Whether the file is there, the lookup says.
+ * folder, a click would run it (`RUNS`), or its address is longer than a link takes. Whether the file is there, the
+ * lookup says.
  */
 export function fileAt(text: string, cwd: string, home: string): FileAt | undefined {
   if (!looksLikePath(text)) {
@@ -245,6 +264,11 @@ export function fileAt(text: string, cwd: string, home: string): FileAt | undefi
     } else if (part !== '' && part !== '.') {
       parts.push(part)
     }
+  }
+
+  // By the file it leads to, as `a.lnk/.` leads to `a.lnk`.
+  if (RUNS.test(parts.at(-1) ?? '')) {
+    return undefined
   }
 
   try {
