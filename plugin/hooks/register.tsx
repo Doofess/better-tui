@@ -25,12 +25,14 @@ import {
 } from './bar'
 import { envBackground, fragmentFolders, isSettingsText, readBackground, resolveBackground, terminalBackground, terminalSettings, themeBackground, themeFile, themeKind } from './background'
 import { nerdFont, terminalFont, vscodeFont, vscodeSettings } from './font'
-import { type IconSet, iconAt, iconText, type SymbolSet, type ToolSite } from './icons'
-import { type AgentColour, chipFill, chipOf, conversions, correct, type DiffInk, diffInk, kindOf, PILL_COLOUR, palette, REFERENCE, REFERENCE_COLOURS, tracks, type Palette, type Role } from './colour'
+import { type IconSet, iconAt, iconText, labelIcon, type SymbolSet, type ToolSite } from './icons'
+import { type AgentColour, chipFill, chipOf, conversions, correct, type DiffInk, diffInk, type Kind, kindOf, PILL_COLOUR, palette, REFERENCE, REFERENCE_COLOURS, tracks, type Palette, type Role } from './colour'
 import { addPlugin, colourOf, type Definitions, definitions, keptColour, lookedUpBefore } from './definitions'
 import { diffTree, patchOf } from './diff'
 import { callRow, fetchTree, field, groupTree, noticeTree, readTree, SHELL_TOOLS, searchTree, shellTree } from './results'
 import { folders, noColourIn } from './home'
+import { type FileAt, fileAt, type Files, isFileAt, LINK_BLUE, type Linked, linkTree, outdate, relative, webLink } from './links'
+import { linkedReply } from './replies'
 import { type Found, themeFor, type Themed } from './theme'
 
 export type { BarData, Overflow, Palette, Role, TurnRecord }
@@ -38,6 +40,7 @@ export { chipFill, conversions, correct, kindOf, PILL_COLOUR, palette, REFERENCE
 export { barInk, fmtReset, fmtSession, layout, remoteRepo, shortRepo } from './bar'
 export { envBackground, resolveBackground, terminalBackground, terminalSettings, themeBackground, themeFile }
 export { LIGHT_REFERENCE } from './background'
+export { fileAt, looksLikePath, shortAddress } from './links'
 
 /**
  * The terminal background the mod draws on (background.ts finds it): every draw reads it, so a new one draws every
@@ -264,20 +267,6 @@ type Described = { site: ToolSite; verb: [string, string]; detail: string }
 type RowState = 'running' | 'done' | 'failed' | 'stopped'
 
 const asString = (value: unknown): string => (typeof value === 'string' ? value : '')
-
-/** Forward slashes, relative to `cwd` when under it, else as given. */
-function relative(path: string, cwd: string): string {
-  const slashed = path.replace(/\\/g, '/')
-  const root = cwd.replace(/\\/g, '/').replace(/\/+$/, '')
-  const drive = /^[a-z]:/i.test(slashed)
-  const same = (a: string, b: string) => (drive ? a.toLowerCase() === b.toLowerCase() : a === b)
-
-  if (root !== '' && slashed.length > root.length && slashed[root.length] === '/' && same(slashed.slice(0, root.length), root)) {
-    return slashed.slice(root.length + 1)
-  }
-
-  return slashed
-}
 
 /** The cut to `width` cells: the end becomes `…` when anything was dropped. */
 function cut(text: string, width: number): string {
@@ -802,8 +791,8 @@ const tell = ($: EngineInterface, seen: { columns: number; aside: boolean }): Pr
 
 /**
  * Cells of the mode label the engine draws before the hint, its ` · ` among them, by the live permission mode (measured
- * on 2.1.358, the note `rowEnd` names). The default mode's is `⏸ manual mode on · `; it was measured before `← for
- * agents` and an empty hint, and `? for shortcuts`, that mode's own hint, was not seen there (`MODE_LABEL`).
+ * on 2.1.358, the note `rowEnd` names). The default mode's is `⏸ manual mode on · `, before `? for shortcuts` too
+ * (observed on 2.1.358, the note `HINTS` names).
  */
 const LABEL_CELLS: Record<string, number> = { default: 19, acceptEdits: 21, auto: 18, bypassPermissions: 27, dontAsk: 18, plan: 17 }
 
@@ -828,42 +817,39 @@ const tailEnd = (columns: number) => rowEnd(columns) - 1
  * Cells of the mode label the engine draws in front of the hint on the same row, the widest one with its
  * separator (`⏵⏵ bypass permissions on · `, 27 on 2.1.358), where the host serves no permission mode (LABEL_CELLS has
  * the rest). The hint text leaves the label out, so it is reserved in front of every hint, a background shell's `1 shell`
- * in any mode, but two: shell mode's `! for shell mode`, which has no label (2.1.358, the same note), and the default
- * mode's own `? for shortcuts`, counted with none since 2.1.310. Whether 2.1.358 draws one there is not known: its
- * probes never saw that hint.
+ * in any mode, but shell mode's `! for shell mode`, which has no label (2.1.358, the same note).
  */
 const MODE_LABEL = 27
 
-/**
- * The hints the engine draws as plain text, which the hook may rewrite. Any other hint may hold live pills (`1 shell`,
- * monitors, agents) that the user clicks to see what runs; a rewritten hint or a tree of the hook's own turns them
- * into dead text, so beside those the engine keeps its line and the pieces go in its dim `tail`.
- */
-const isPlainHint = (hint: string) => hint.startsWith(DEFAULT_HINT) || hint.startsWith(CYCLE_HINT)
-
-/** The default permission mode's hint. */
+/** The default permission mode's hint, which no other mode has. */
 const DEFAULT_HINT = '? for shortcuts'
-/** The hint of every permission mode but the default one, and the short form of it (`hintForms`). */
+/** The hint of every permission mode but the default one. */
 const CYCLE_HINT = '(shift+tab to cycle)'
-const SHORT_CYCLE_HINT = '(shift+tab)'
 
 /**
- * The forms `hint` may be drawn in behind `shield`, the longest first. The hint gives way before any piece of the bar
- * does (the owner, 2026-12-26, Doofess/better-tui#60), and shortens no more than the pieces drawn need, or than their
- * places under the bar's meters do (his Q124, #55): `placeRow` picks the form. `(shift+tab to cycle)` shortens to
- * `(shift+tab)`, then to the shield alone, which is no hint: it says that a permission mode is on. With no shield (null)
- * that hint is never empty. `? for shortcuts` is left out, an empty form. Any other hint, one of these with a PR badge
- * or a pill after it too, is information and has the one form.
+ * The hints: parts of Claude Code's `hint` that only name a key. None stands on a row with a piece of the bar, whether or
+ * not the pieces need the room (the owner, 2026-12-27, Doofess/better-tui#67). Observed on 2.1.358, in each mode, idle
+ * and while a turn runs: agent-wiki shared/notes/claude-code/2026-12-27-hint-line-hint-strings-and-pills-2.1.358.md.
+ * Left out on purpose, so a line with one stays Claude Code's: shell mode's `! for shell mode`, and `enter to view
+ * tasks`, there while the pill is selected.
  */
-const hintForms = (hint: string, shield: { text: string; after: string } | null): [string, ...string[]] => {
-  const mark = shield === null ? '' : `${shield.text}${shield.after}`
-  const whole = `${mark}${hint}`
+const HINTS: ReadonlySet<string> = new Set([
+  CYCLE_HINT,
+  DEFAULT_HINT,
+  'esc to interrupt',
+  '← for agents',
+  '↓ to manage',
+  'ctrl+t to hide tasks',
+  'ctrl+t to show tasks',
+])
 
-  if (hint === DEFAULT_HINT) {
-    return [whole, ''] // no mode label is counted before it, so it has no shield
-  }
-
-  return hint === CYCLE_HINT ? [whole, `${mark}${SHORT_CYCLE_HINT}`, ...(shield === null ? [] : [shield.text])] : [whole]
+/**
+ * What `hint` keeps on a row with a piece of the bar, the pill and the PR badge; null where another part is there too,
+ * information the plugin does not know.
+ */
+const withoutHints = (hint: string): string | null => {
+  const kept = hint.split(' · ').filter(part => part !== '' && !HINTS.has(part))
+  return kept.every(part => PILL.test(part) || PR_BADGE.test(part)) ? kept.join(' · ') : null
 }
 
 /**
@@ -987,9 +973,9 @@ function arranged(fixed: Placed[], group: Ranked[], hasPlan: boolean, start: num
 }
 
 /**
- * The hint line: the form of the hint drawn, of `forms`, the longest first, and the pieces beside it (null where none has
- * room), as offsets inside the hook's tree, which starts after the mode label at screen column `HINT_X + record.label`
- * and opens with the hint and two blank cells, or with the pieces where the hint is left out.
+ * The hint line: the pieces (null where none has room), as offsets inside the hook's tree, which starts after the mode
+ * label at screen column `HINT_X + record.label` and opens with `front` cells of its own (the shield, the pill, the PR
+ * badge) and two blank cells, or with the pieces where it has none.
  *
  * No piece drops while an arrangement has room for it (the owner, Doofess/better-tui#60). By rank, the lowest first, which
  * is the order the bar keeps them in but for the session time, last here (`TIME_RANK` in bar.ts), each is drawn that has
@@ -999,12 +985,12 @@ function arranged(fixed: Placed[], group: Ranked[], hasPlan: boolean, start: num
  * same (the lead, 2026-12-26, Doofess/better-tui#30). Of the arrangements that draw them all, the first in this order:
  *
  * 1. The most times under their meters, name under name (the owner's Q103, #42). One with no place there, as a
- *    moved meter or another piece needs the room or the hint reaches it, opens the group at the row's end (`rowEnd`).
+ *    moved meter or another piece needs the room or `front` reaches it, opens the group at the row's end (`rowEnd`).
  * 2. The moved meters where the record lines them up (#55, and the cache meter's place, Doofess/better-tui#30), together,
  *    as each one's column depends on the one before; else in that group, after the reset times.
- * 3. The longest form of the hint.
  */
-export function placeRow(record: Overflow, forms: readonly [string, ...string[]], columns: number): { shown: string; pieces: Placed[] | null } {
+export function placeRow(record: Overflow, front: number, columns: number): Placed[] | null {
+  const start = front === 0 ? 0 : front + 2
   const origin = HINT_X + (record.label ?? 0)
   const end = rowEnd(columns) - origin
   const inTree = <P extends Placed>(piece: P): P => ({ ...piece, col: piece.col - origin })
@@ -1046,17 +1032,12 @@ export function placeRow(record: Overflow, forms: readonly [string, ...string[]]
           }
         }
 
-        const fixed = isStacked ? [...standing, ...stack].sort((a, b) => a.col - b.col) : standing
+        const pieces = isStacked
+          ? arranged([...standing, ...stack].sort((a, b) => a.col - b.col), others, false, start, end)
+          : arranged(standing, [...loose, ...meters, ...others], meters.some(meter => meter.isCache !== true), start, end)
 
-        for (const shown of forms) {
-          const start = shown === '' ? 0 : cellsOf(shown) + 2
-          const pieces = isStacked
-            ? arranged(fixed, others, false, start, end)
-            : arranged(fixed, [...loose, ...meters, ...others], meters.some(meter => meter.isCache !== true), start, end)
-
-          if (pieces !== null) {
-            return { shown, pieces, hasPlanInPlace: isStacked && meters.some(meter => meter.isCache !== true) }
-          }
+        if (pieces !== null) {
+          return { pieces, hasPlanInPlace: isStacked && meters.some(meter => meter.isCache !== true) }
         }
       }
     }
@@ -1064,7 +1045,7 @@ export function placeRow(record: Overflow, forms: readonly [string, ...string[]]
     return null
   }
   let drawn: Ranked[] = []
-  let best: { shown: string; pieces: Placed[] | null; hasPlanInPlace: boolean } = { shown: forms[0], pieces: null, hasPlanInPlace: false }
+  let best: { pieces: Placed[] | null; hasPlanInPlace: boolean } = { pieces: null, hasPlanInPlace: false }
 
   for (const piece of [...under, ...bars, ...bars.flatMap(bar => bar.time ?? []), ...right].sort((a, b) => a.rank - b.rank)) {
     const meter = bars.find(bar => bar.time === piece) // the moved cache meter, where the piece is its time
@@ -1077,7 +1058,7 @@ export function placeRow(record: Overflow, forms: readonly [string, ...string[]]
     }
   }
 
-  return { shown: best.shown, pieces: best.pieces }
+  return best.pieces
 }
 
 /**
@@ -1235,9 +1216,9 @@ async function inkOf($: EngineInterface, colouring: Colouring): Promise<Ink> {
  * What a gather does not ask the engine for each time: whether anything draws the session, the minute, the last gather
  * asked for (`queue`), which the next waits for, the live welcome logo's model line last heard (`logo`,
  * `heardWelcome`), whether the engine is swapping the conversation (`swapping`, inside `session.load`), and the bar,
- * the terminal background and the status line's width as last found (`bar`, `background`, `footer`): the module's own
- * copies, which outlive the session state where a new conversation in the same process empties it (`carried`,
- * `putBack`).
+ * the terminal background, the status line's width, whether the terminal shows links and the theme's kind as last found
+ * (`bar`, `background`, `footer`, `links`, `theme`): the module's own copies, which outlive the session state where a
+ * new conversation in the same process empties it (`carried`, `putBack`).
  */
 type Sources = {
   interactive?: boolean
@@ -1250,6 +1231,8 @@ type Sources = {
   bar?: BarData
   background?: string
   footer?: { columns: number; aside: boolean }
+  links?: boolean
+  theme?: Kind | null
 }
 
 /**
@@ -1380,16 +1363,13 @@ async function readTheme($: EngineInterface, roots: ReadonlyMap<string, string>)
  * naming the fix, for HINT_MS, which changes no setting. The status line draws it, above the bar, in the palette's text
  * colour: an engine toast is drawn in the theme's grey, which the mismatched theme leaves unreadable (#415's live checks
  * on 2.1.353: 2.18:1 on light, 3.06:1 on dark), and takes no colour. None where the background was not read, as the
- * fallback comes from the theme itself, where the theme's kind is not known (`auto` among them), under NO_COLOR, where
- * no theme draws, nor in a session no one sees (`claude -p`, the SDK).
+ * fallback comes from the theme itself, nor where the kind of the theme (`theme`) is not known: `auto` among them.
  */
-async function hintTheme($: EngineInterface, roots: ReadonlyMap<string, string>, found: Found | undefined, seen: boolean, colourless: boolean): Promise<void> {
-  const { setting, file } = found?.read !== true || !seen || colourless ? {} : await readTheme($, roots)
-  const theme = themeKind(setting, file)
+async function hintTheme($: EngineInterface, found: Found | undefined, theme: Kind | undefined): Promise<void> {
   const terminal = found === undefined ? undefined : kindOf(found.background)
   const now = await $.clock.now()
   const hint =
-    theme === undefined || theme === terminal
+    found?.read !== true || theme === undefined || theme === terminal
       ? null
       : { text: `better-tui: This terminal is ${terminal} but your theme is ${theme}: pick Auto in /theme`, until: now + HINT_MS }
 
@@ -1438,9 +1418,126 @@ async function isEmptied($: EngineInterface, sources: Sources): Promise<boolean>
   return sources.background !== undefined && (await $.state.get({ plugin: 'better-tui', key: 'background' })).value === undefined
 }
 
+/** Whether the terminal shows links, which the rows that link what they name read (Doofess/better-tui#66). */
+const linksAtom = atom({ plugin: 'better-tui', key: 'links' } as const, false)
+
+/** The test link's address in the band above the prompt (testlink.tsx). */
+const TEST_LINK = 'links'
+
+/** The kind of the theme Claude Code draws, null where it is not known (`learnTheme`). */
+const themeKindAtom = atom({ plugin: 'better-tui', key: 'themeKind' } as const, null as Kind | null)
+
+/** Writes whether the terminal shows links and the kind of the theme, as last heard, each when it is news. */
+async function putLinksAndTheme($: EngineInterface, { links, theme }: Sources): Promise<void> {
+  if (links !== undefined && links !== (await read($, linksAtom))) {
+    await update($, linksAtom, () => links)
+  }
+
+  if (theme !== undefined && theme !== (await read($, themeKindAtom))) {
+    await update($, themeKindAtom, () => theme)
+  }
+}
+
+/** Bumped when a lookup after the draw says other than tool rows were drawn by, a file there or gone: those rows redraw. */
+const filesChanged = atom({ plugin: 'better-tui', key: 'filesChanged' } as const, 0)
+
+/** The tool rows whose detail is a file's path. */
+const FILE_SITES: ReadonlySet<ToolSite> = new Set<ToolSite>(['edit', 'write', 'read'])
+
+/** The file a tool row's detail names, by the text the row shows, as Marshell opens it by that; undefined for any other. */
+async function fileNamed($: EngineInterface, d: Described, root: string): Promise<FileAt | undefined> {
+  if (!FILE_SITES.has(d.site)) {
+    return undefined
+  }
+
+  return fileAt(d.detail, root, d.detail.startsWith('~') ? (await folders($)).home : '')
+}
+
+/**
+ * The link of a tool row's detail (Doofess/better-tui#66): a fetch's page under its short address, or a file's path where
+ * the file is there. Undefined where the terminal shows no links or there is none. As a draw reads no file, a row is
+ * drawn by the last answer, none being no file, and one from before a tool call finished, or none yet, as in a resumed
+ * conversation, is asked once the draw is over (`lookUpAfter`).
+ */
+async function linkOf($: EngineInterface, files: Files, d: Described, root: string): Promise<Linked | undefined> {
+  if ((d.site !== 'webFetch' && !FILE_SITES.has(d.site)) || !(await read($, linksAtom))) {
+    return undefined
+  }
+
+  const file = await fileNamed($, d, root)
+
+  if (file === undefined) {
+    return d.site === 'webFetch' ? webLink(d.detail) : undefined
+  }
+
+  const known = files.known.get(file.path)
+  const isFile = known?.isFile === true
+
+  // Only a row that waits for an answer is drawn again with it: one changed file does not have every row ask anew.
+  if (known?.round !== files.round) {
+    await read($, filesChanged)
+    lookUpAfter($, files, file.path, isFile)
+  }
+
+  return isFile ? { text: d.detail, href: file.href } : undefined
+}
+
+/**
+ * Looks `path` up once the draw that asks for it is over, with every other asked for by then (`files.wanted`), side by
+ * side, and draws the rows again once where any answer is not what its row was drawn by (`isFile`): a long
+ * conversation's rows redraw once, not once a file, and none where nothing changed. By what the row was drawn by, as a
+ * reply may have asked since. A clock that refuses the wait leaves the rows as drawn.
+ */
+function lookUpAfter($: EngineInterface, files: Files, path: string, isFile: boolean): void {
+  const { wanted } = files
+  const isFirst = wanted.size === 0
+  wanted.set(path, isFile)
+
+  if (!isFirst) {
+    return
+  }
+
+  const run = async () => {
+    const drawn = [...wanted]
+    wanted.clear()
+    const changed = await Promise.all(drawn.map(async ([each, was]) => (await isFileAt($, files, each)) !== was))
+
+    if (changed.includes(true)) {
+      await written($, async () => void (await update($, filesChanged, n => n + 1)))
+    }
+  }
+
+  try {
+    $.clock.after(0, () => void run().catch(() => undefined))
+  } catch {
+    wanted.clear()
+  }
+}
+
+/** Reads the kind of the theme Claude Code draws, which a link's blue goes by, and keeps it; undefined where it cannot say. */
+async function learnTheme($: EngineInterface, sources: Sources, roots: ReadonlyMap<string, string>): Promise<Kind | undefined> {
+  const { setting, file } = await readTheme($, roots)
+  const kind = themeKind(setting, file)
+  sources.theme = kind ?? null
+  await written($, () => putLinksAndTheme($, sources))
+
+  return kind
+}
+
+/**
+ * The blue of a link in Claude Code's own replies (`LINK_BLUE`): by its theme's kind, or, where that is not known, the
+ * kind of the terminal's background, which `auto` follows. None under NO_COLOR.
+ */
+async function linkBlue($: EngineInterface, colouring: Colouring): Promise<string | undefined> {
+  colouring.none ??= await noColourIn($)
+
+  return colouring.none ? undefined : LINK_BLUE[(await read($, themeKindAtom)) ?? kindOf(await read($, backgroundAtom))]
+}
+
 /**
  * Puts back what is the terminal's where a new conversation emptied the session state, from the module's own copies:
- * what the status line's draw saw, unless one has drawn since, then the background, last, as its lack is what tells.
+ * what the status line's draw saw, unless one has drawn since, whether links work and the theme's kind, as the test link
+ * posts its width once, then the background, last, as its lack is what tells.
  * A state that still stands (a `/compact`) is left, and so is one the session's start has yet to fill.
  */
 async function putBack($: EngineInterface, sources: Sources): Promise<void> {
@@ -1453,6 +1550,8 @@ async function putBack($: EngineInterface, sources: Sources): Promise<void> {
   if (footer !== undefined) {
     await update($, footerAtom, now => now ?? footer)
   }
+
+  await putLinksAndTheme($, sources)
 
   await useBackground($, sources, sources.background)
 }
@@ -1710,7 +1809,9 @@ export const register: Register = on => {
     themed.background = undefined
     themed.read = undefined
     await themeFor($, themed, found)
-    await hintTheme($, defs.roots, found, e.isInteractive, colouring.none === true)
+    // Not in a session no one sees (`claude -p`, the SDK), nor under NO_COLOR, where no theme draws.
+    const theme = e.isInteractive && !colouring.none ? await learnTheme($, sources, defs.roots) : undefined
+    await hintTheme($, found, theme)
 
     // The bar's figures, and from now on each minute: its session time, its reset times and the prompt cache's share left
     // move with the clock.
@@ -1802,6 +1903,12 @@ export const register: Register = on => {
 
       if (effort !== undefined || /Set model to /.test(text)) {
         await gather($, sources, effort)
+      }
+
+      // `/theme` stores the same kind of row (this PC's transcripts, 2.1.340; the words, a custom theme's too, in the
+      // 2.1.358 binary at 116101119): the links take the blue of the theme picked.
+      if (/Theme set to |(?:Using|Saved) custom theme "/.test(text) && !colouring.none) {
+        await learnTheme($, sources, defs.roots)
       }
     }
 
@@ -2104,6 +2211,32 @@ export const register: Register = on => {
 
     return id !== undefined && id !== ''
   }
+
+  // The files the tool rows (`linkOf`) and the replies link, as last looked up.
+  const files: Files = { known: new Map(), round: 0, asked: new Map(), wanted: new Map() }
+
+  // Any tool call may have written, renamed or deleted a file, so once it finishes each is asked for again by the next
+  // draw that wants it. Its own file is looked up here, before its finished row is drawn, as a draw reads no file. The
+  // call's answer waits on no failure of this.
+  on('tool.call', async ($, e, next) => {
+    const answer = await next(e)
+    outdate(files)
+
+    try {
+      if (await read($, linksAtom)) {
+        const root = await $.session.root()
+        const file = await fileNamed($, describeTool(e.tool, e, root), root)
+
+        if (file !== undefined) {
+          await isFileAt($, files, file.path)
+        }
+      }
+    } catch {
+      // The row's draw asks again.
+    }
+
+    return answer
+  })
 
   on('tool.call', { tool: 'Bash' }, async ($, e, next) => {
     const answer = await next(e)
@@ -2608,12 +2741,18 @@ export const register: Register = on => {
       )
     }
 
-    const d = describeTool(tool, input, await $.session.cwd())
+    // The folder the session started in, which a shell's `cd` does not move (d.ts 2.1.358, 3900): a finished row drawn
+    // again keeps its path, and Marshell opens a path from there.
+    const root = await $.session.root()
+    const d = describeTool(tool, input, root)
     const state: RowState = isInterrupted ? 'stopped' : isErrored ? 'failed' : stillRunning ? 'running' : 'done'
     const verb = state === 'running' ? d.verb[0] : d.verb[1]
     const mark = MARK[state]
     const lead = iconText(icons, d.site)
     const room = (e.viewport?.columns ?? 120) - cellsOf(`${lead}${verb} `) - mark.length
+    // A finished call's file or page is a link (`linkOf`) where it fits whole; else the row says it as far as it fits.
+    const found = state === 'running' ? undefined : await linkOf($, files, d, root)
+    const link = found !== undefined && cellsOf(found.text) <= room ? found : undefined
 
     // The icon and the verb in the permission colour (lavender on the dark reference), the detail in text.
     return (
@@ -2622,7 +2761,8 @@ export const register: Register = on => {
         <Text color={ink.permission} bold>
           {verb}
         </Text>
-        <Text color={ink.text}>{` ${cut(d.detail, room)}`}</Text>
+        <Text color={ink.text}>{link === undefined ? ` ${cut(d.detail, room)}` : ' '}</Text>
+        {link !== undefined && linkTree($.ui.resolve(e), link, await linkBlue($, colouring))}
         {state === 'failed' && <Text color={ink.errorMark}>{mark}</Text>}
         {state === 'stopped' && <Text color={ink.text}>{mark}</Text>}
       </Box>
@@ -2817,6 +2957,60 @@ export const register: Register = on => {
     )
   })
 
+  // A reply's links and files (d.ts 2.1.358 AssistantMessage, 15315), each with its icon, in the Markdown Claude Code
+  // draws the reply from (`linkedReply`); the stored message and `/copy` keep the original. Only where the terminal
+  // shows links, as Claude Code writes the address after every label where it does not. A rewrite that fails leaves the
+  // reply as written.
+  on('ui.render', { component: 'AssistantMessage' }, async ($, e, next) => {
+    let { text } = e.props
+
+    if (e.surface === 'terminal' && (await read($, linksAtom))) {
+      try {
+        const icons = await drawnIcons($, glyphs, waiting)
+        text = await linkedReply(text, {
+          web: labelIcon(icons, 'web'),
+          file: labelIcon(icons, 'file'),
+          // Where Marshell opens a path from, which a shell's `cd` does not move.
+          root: await $.session.root(),
+          home: text.includes('~') ? (await folders($)).home : '',
+          isFile: path => isFileAt($, files, path),
+        })
+      } catch {
+        // As written.
+      }
+    }
+
+    return next(text === e.props.text ? e : { ...e, props: { ...e.props, text } })
+  })
+
+  // The mod's row of the band above the prompt (d.ts 2.1.353 AbovePrompt, 15968: each plugin that hooks it is asked for
+  // its own): the test link (testlink.tsx) in a box of no height, which takes no row of the screen (2.1.358, observed),
+  // so that Claude Code says whether the terminal shows links. A survey has the band to itself.
+  on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
+    if (e.surface !== 'terminal' || e.plugin !== 'better-tui' || interactive === false || e.props.hasSurvey) {
+      return next(e)
+    }
+
+    const { Box, Client } = $.ui.resolve(e)
+
+    return (
+      <Box flexDirection="column">
+        <Box height={0} overflow="hidden" flexDirection="row">
+          <Client key={TEST_LINK} module="./testlink.tsx" />
+        </Box>
+        {await next(e)}
+      </Box>
+    )
+  })
+
+  // The test link's width: one cell, its label alone, means the terminal shows links. The newest answer counts, as
+  // Claude Code may learn the terminal's name after the first draw; the rows that read it are drawn again.
+  on('ui.message', { element: TEST_LINK }, async ($, e, next) => {
+    sources.links = field(e.data, 'columns') === 1
+    await written($, () => putLinksAndTheme($, sources))
+    return next(e)
+  })
+
   // The status bar: the bar's figures laid out at the footer's width, or, where the person's status line command
   // printed something (`text` non-null; null with no command, an empty or failing one, and before its first output,
   // 2.1.346 observed), that output untouched, and none of the bar's pieces on the hint line.
@@ -2892,20 +3086,20 @@ export const register: Register = on => {
     const icons = await drawnIcons($, glyphs, waiting)
 
     const { hint } = e.props
-    const defaultHint = hint.startsWith(DEFAULT_HINT)
-    const plain = isPlainHint(hint)
-    const pass = (shown: string) => next(shown === hint ? e : { ...e, props: { ...e.props, hint: shown } })
-    // No label is counted before the default mode's own hint or in shell mode; where no mode is served, the widest one is
-    // reserved (`MODE_LABEL` for each).
-    const label = defaultHint || e.props.isShellMode === true ? 0 : typeof mode === 'string' ? (LABEL_CELLS[mode] ?? MODE_LABEL) : MODE_LABEL
-    // The permissions shield stands behind a mode label alone. The engine draws the label's ` · ` itself, outside this hook,
+    // Shell mode has no label. Where no mode is served, the default mode's own hint names it, and before any other the
+    // widest label is reserved (`MODE_LABEL`).
+    const served = typeof mode === 'string' ? mode : hint.startsWith(DEFAULT_HINT) ? 'default' : ''
+    const label = e.props.isShellMode === true ? 0 : (LABEL_CELLS[served] ?? MODE_LABEL)
+    // The permissions shield stands behind the label of every mode but the default one, whose hint is never the cycle one,
+    // and before no pill, whose click a rewritten hint ends. The engine draws the label's ` · ` itself, outside this hook,
     // so the shield follows the dot: `⏵⏵ bypass permissions on · <shield> (…)`. The mode is not on the event, so the shield
     // is dim like the hint rather than in the mode's colour.
-    const forms = hintForms(hint, label === 0 || !plain ? null : iconAt(icons, 'shield'))
-    const [whole] = forms
+    const shield = label > 0 && hint.startsWith(CYCLE_HINT) ? iconAt(icons, 'shield') : { text: '', after: '' }
+    const whole = `${shield.text}${shield.after}${hint}`
+    const engineLine = () => next(whole === hint ? e : { ...e, props: { ...e.props, hint: whole } })
 
     if (laidAt === null || footer?.aside === true) {
-      return pass(whole)
+      return engineLine()
     }
 
     const columns = e.viewport?.columns ?? 80
@@ -2924,28 +3118,39 @@ export const register: Register = on => {
       return next(tail === '' ? e : { ...e, props: { ...e.props, tail } })
     }
 
-    // Idle, a hint of the pill and the PR badge alone is drawn here like a plain one, the pill as the hook's own
-    // Button. While a turn runs the engine's pill stays: a plugin's /tasks waits for the turn's end, the engine's opens
-    // at once. Any other part may be live too (a cloud session, the bridge), so such a hint keeps the engine's line.
-    const wholeParts = hintPieces(whole)
-    const hasPill = wholeParts.some(part => part.kind === 'pill')
-    const ownPill =
-      !e.props.isWorking && hasPill && wholeParts.every(part => part.kind !== 'text' || /^(?: · )+$/.test(part.text))
+    // A row with a piece of the bar keeps the pill and the PR badge, and no hint (`HINTS`), idle and while a turn runs. Only
+    // a line with a part the plugin does not know, which may be live (a cloud session, the bridge), keeps its hints (`kept`
+    // null), with the pieces in the engine's tail; where it opens with the mode's own hint, which the engine draws as plain
+    // text, they are drawn here, after all of it.
+    const kept = withoutHints(hint)
 
-    if (!plain && !ownPill) {
+    if (kept === null && !hint.startsWith(DEFAULT_HINT) && !hint.startsWith(CYCLE_HINT)) {
       return withTail()
     }
 
-    // A hint of more than one form gives way before any piece does, its cells counted from the text drawn; any other is
-    // information and stays whole.
-    const { shown, pieces: placed } = placeRow(record, forms, columns)
-    const cells = cellsOf(shown)
+    const after = kept ?? hint
+    const afterParts = hintPieces(after)
+    // Where the PR badge's number leads: known for a `#` one in a GitHub repo the status bar knows, never for a GitLab MR.
+    const hrefOf = (badge: { mark: string; number: string }) => (overflow.pull !== undefined && badge.mark === '#' ? `${overflow.pull}${badge.number}` : undefined)
 
-    if (placed === null) {
-      return plain ? pass(whole) : withTail()
+    // A badge the plugin cannot link, with no hint beside it to take off and no pill, keeps the engine's line, where a
+    // click on it works (the lead, 2026-12-27, the review of Doofess/better-tui#69). With a hint beside it the hint goes.
+    if (kept === hint && !afterParts.some(part => part.kind === 'pill') && afterParts.some(part => part.kind === 'badge' && hrefOf(part) === undefined)) {
+      return withTail()
     }
 
-    const parts = hintPieces(shown)
+    const front = after === '' ? shield.text : `${shield.text}${shield.after}${after}`
+    const cells = cellsOf(front)
+    const placed = placeRow(record, cells, columns)
+
+    if (placed === null) {
+      // With no hint on it the engine's line may still have a piece in its tail, whose meters are shorter.
+      return kept === hint ? withTail() : engineLine()
+    }
+
+    // The shield apart from the rest, as a PR badge is told by a part of its own.
+    const mark = front.slice(0, front.length - after.length)
+    const parts: HintPiece[] = [...(mark === '' ? [] : [{ kind: 'text' as const, text: mark }]), ...afterParts]
 
     const { Box, Text, Link, Button } = $.ui.resolve(e)
     const ink = await inkOf($, colouring)
@@ -2971,10 +3176,12 @@ export const register: Register = on => {
     })
 
     // The hint dim, but the PR badge: its mark in the palette's yellow and its number in its text colour, underlined, a
-    // link to the PR when the status bar knows the repo (the engine's badge is one, and a rewritten line would lose it).
-    const run = (part: Exclude<HintPiece, { kind: 'pill' }>) => {
-      if (part.kind === 'text') {
-        return <Text color={ink.dim}>{part.text}</Text>
+    // link to the PR where `hrefOf` knows it (the engine's badge is one, and a rewritten line would lose it). And the pill
+    // as the engine draws it at rest (#420): its words in the palette's pill, the engine's cyan (PILL_COLOUR) corrected to
+    // the background, with no inverse and no fill.
+    const run = (part: HintPiece) => {
+      if (part.kind !== 'badge') {
+        return <Text color={part.kind === 'pill' ? ink.pill : ink.dim}>{part.text}</Text>
       }
 
       const number = [
@@ -2983,30 +3190,29 @@ export const register: Register = on => {
           {part.number}
         </Text>,
       ]
-      return [
-        <Text color={ink.dim}>{`${part.word} `}</Text>,
-        overflow.pull !== undefined && part.mark === '#' ? <Link href={`${overflow.pull}${part.number}`}>{number}</Link> : number,
-      ]
+      const href = hrefOf(part)
+      return [<Text color={ink.dim}>{`${part.word} `}</Text>, href === undefined ? number : <Link href={href}>{number}</Link>]
     }
 
-    if (!hasPill) {
+    // While a turn runs the pill is text and no button: a press would only queue /tasks until the turn ends (the owner's
+    // Q149, 2026-12-27, Doofess/better-tui#67). ↓ then Enter opens the list then too (the note `HINTS` names).
+    if (e.props.isWorking || !parts.some(part => part.kind === 'pill')) {
       // One Text, so a row narrower than the estimate cuts its end instead of wrapping onto a second line.
       return (
         <Text wrap="truncate-end">
-          {parts.map(part => (part.kind === 'pill' ? null : run(part)))}
+          {parts.map(run)}
           {rest}
         </Text>
       )
     }
 
-    // The pill as the engine draws it at rest (#420): its words in the palette's pill, the engine's cyan (PILL_COLOUR)
-    // corrected to the background, with no inverse and no fill; a press opens the background tasks list.
+    // Idle, a press of the pill opens the background tasks list.
     return (
       <Box flexDirection="row">
         {parts.map(part =>
           part.kind === 'pill' ? (
             <Button key="tasks" plain onPress={() => void $.command.run({ command: 'tasks' })}>
-              <Text color={ink.pill}>{part.text}</Text>
+              {run(part)}
             </Button>
           ) : (
             <Text>{run(part)}</Text>

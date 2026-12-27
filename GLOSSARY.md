@@ -65,10 +65,14 @@ The pieces a narrow window dropped from the top row, drawn on the hint line and 
 _Avoid_: overflow row
 
 **Hint line**:
-Claude Code's own row under the status bar, with the permission mode, hints such as `? for shortcuts`, and the pills.
+Claude Code's own row under the status bar, with the permission mode, the hints and the pills.
+
+**Hint**:
+A part of the hint line that only names a key, such as `(shift+tab to cycle)`, `esc to interrupt` or `? for shortcuts`. None stands on a hint line that holds the second row, but for one with a part better-tui does not know.
+_Avoid_: calling the permission mode, the shield, a pill or the PR badge a hint
 
 **Pill**:
-A clickable label on the hint line for background work, such as `1 shell`, that opens the task list.
+A label on the hint line for background work, such as `1 shell`, that opens the task list when clicked. On a hint line that holds the second row it is plain text while a turn runs, and clickable again once Claude is idle.
 
 **Task list**:
 Claude Code's list under the hint line of the main session and its background agents.
@@ -79,7 +83,7 @@ The Claude Code theme a session draws its own text in; built-in Auto follows the
 _Avoid_: colour scheme (that is the terminal's), palette (that is the mod's)
 
 **Reference colours**:
-The colours Claude Code's dark theme draws, as on the reference background #0C0C0C; every colour better-tui draws or writes starts from them.
+The colours Claude Code's dark theme draws, as on the reference background #0C0C0C; every colour better-tui draws or writes starts from them, but for the links' blue, which is Claude Code's own.
 _Avoid_: base colours (a theme's base is something else), default colours
 
 **Colour correction**:
@@ -113,6 +117,22 @@ A slash command's output, drawn as a violet card of its own.
 **Tool row**:
 A tool call shrunk to one short row: an icon and a few words.
 
+**File link**:
+A file's path that opens the file when clicked, in the blue of Claude Code's own links, on a tool row or in one of Claude's replies, where an icon stands before it. Only a file that exists, written as Marshell can open it, gets one, and none that a click would run.
+_Avoid_: path link
+
+**Web link**:
+A web page's address, or the label Claude gave it, that opens the page when clicked, in the same blue; in a reply an icon stands before it.
+_Avoid_: URL, external link
+
+**Short address**:
+How a web link with no label of its own reads on screen while it opens the whole address: `better-tui#55` for a GitHub issue or pull request, `code.claude.com/…/hooks.md` for a long address.
+_Avoid_: short URL, short link (services that redirect)
+
+**Test link**:
+The link of no height better-tui has Claude Code draw above the prompt and measures, to learn whether the terminal shows links.
+_Avoid_: hyperlink check, probe
+
 **Full view**:
 Claude Code's detailed transcript, opened with ctrl+o, where each tool call is a row of its own with its result under it.
 _Avoid_: detailed view, ctrl+o view
@@ -130,7 +150,7 @@ better-tui's one line on the status bar, shown when the theme is of the other ki
 _Avoid_: the hint, theme warning; not the hint line, which is Claude Code's
 
 **Symbol icons**:
-The icons better-tui draws from ordinary Unicode symbols, which any font shows, on the status bar, the session cards and the hint line where no Nerd Font is recognised (`▲` on a prompt card, `⌘` on a command card, `☍` for the branch). The terminal of VS Code, Cursor and Devin Desktop on Windows has its own variant, with stand-ins for the symbols it squeezes (`❖` on a command card).
+The icons better-tui draws from ordinary Unicode symbols, which any font shows, on the status bar, the session cards, the hint line and the links in Claude's replies where no Nerd Font is recognised (`▲` on a prompt card, `⌘` on a command card, `☍` for the branch). The terminal of VS Code, Cursor and Devin Desktop on Windows has its own variant, with stand-ins for the symbols it squeezes (`❖` on a command card).
 _Avoid_: Unicode set, plain icons
 
 **Nerd Font icons**:

@@ -17,8 +17,12 @@ const CLOCK = '\u{F0150}'
 const HINT_X = 2
 const MARGIN = 4
 
-// A turn runs: the engine's pills stay, since a plugin's /tasks would wait for the turn to end.
+/** The hint line while a turn runs. */
 const WORKING = (hint: string, columns: number) => HINT_ROW(hint, columns, { props: { isDraft: false, isWorking: true, hint } })
+
+/** A hint the plugin does not know, as wide as `1 shell`: Claude Code's own line stays, with the pieces in its grey tail. */
+const UNKNOWN = '◉ cloud'
+const TAILED = (columns: number) => HINT_ROW(UNKNOWN, columns)
 
 type Texts = { findAll: (q: { type: 'Text' }) => Promise<{ text: string }[]> }
 
@@ -57,9 +61,9 @@ test("the pieces a narrow window drops go on the hint line: each reset time afte
   expect(bar).not.toContain('2h10m')
   expect(bar).toEndWith(`  ${CLOCK} 1h33m`)
   // The names stand 16 cells apart, as the meters' do (the test below): 10 cells of the first text, then 6 blank.
-  expect(row).toMatch(/^\? for shortcuts {2,}5H → 2h10m {6}7D → 3d4h {2,}\$ 1\.23$/)
+  expect(row).toMatch(/^ {2,}5H → 2h10m {6}7D → 3d4h {2,}\$ 1\.23$/)
   expect(row).not.toContain('1h33m')
-  expect(cellsOf(row)).toBe(122 - MARGIN)
+  expect(19 + cellsOf(row)).toBe(122 - MARGIN) // the default mode's label is the engine's
 })
 
 /** Screen column after a drawn line's last cell, `label` cells of the engine's before it: ☷ is two cells to Claude Code. */
@@ -133,8 +137,8 @@ for (const [name, options, columns, wide] of [
     const ui = await $.ui.mount(HINT_ROW(HINT, columns + MARGIN))
     const row = await line(ui as never)
 
-    expect(hintColumn(row, '5H → 2h10m  ', 0)).toBe(HINT_X + cellsBefore(bar, '5H'))
-    expect(hintColumn(row, '7D → 3d4h  ', 0)).toBe(HINT_X + cellsBefore(bar, '7D') + wide)
+    expect(hintColumn(row, '5H → 2h10m  ', 19)).toBe(HINT_X + cellsBefore(bar, '5H'))
+    expect(hintColumn(row, '7D → 3d4h  ', 19)).toBe(HINT_X + cellsBefore(bar, '7D') + wide)
     // The meter's icon is not drawn again: blank cells stand before each name.
     expect(row).toMatch(/ {2}5H → 2h10m {2,}7D → 3d4h {2}/)
 
@@ -168,7 +172,7 @@ for (const [name, options, columns, icon] of [
     const ui = await $.ui.mount(HINT_ROW(HINT, columns + MARGIN))
     const row = await line(ui as never)
     expect(row).toContain(`  ${icon}→ 28m  `)
-    expect(hintColumn(row, icon, 0)).toBe(HINT_X + cellsBefore(bar, icon))
+    expect(hintColumn(row, icon, 19)).toBe(HINT_X + cellsBefore(bar, icon))
     expect((await ui.find({ type: 'Text', text: new RegExp(`^${icon}$`) }))?.props.color).toBe(INK.meterMid)
     expect((await ui.find({ type: 'Text', text: /^→ 28m$/ }))?.props.color).toBe(INK.text)
     await ui.unmount()
@@ -191,19 +195,19 @@ test('one column too narrow for the context meter and the session time, the time
 
   expect(await drawnLine($, STATUS(33))).toBe('≡  ████████ → 112k/267k  ◴  1h33m')
   await time.advance(100)
-  expect(await drawnLine($, WORKING('1 shell', 37 + 19))).toBe('engine 1 shell · ✻ Opus')
+  expect(await drawnLine($, TAILED(37 + 19))).toBe(`engine ${UNKNOWN} · ✻ Opus`)
 
   expect(await drawnLine($, STATUS(32))).toBe('≡  ████████ → 112k/267k')
   await time.advance(100)
-  // In the engine's own tail while a turn runs, one cell after each symbol; idle, on the row the mod draws, in its colour.
-  expect(await drawnLine($, WORKING('1 shell', 36 + 19))).toBe('engine 1 shell · ✻ Opus │ ◴ 1h33m')
+  // In the engine's own tail one cell after each symbol; on the row the mod draws, in its colour.
+  expect(await drawnLine($, TAILED(36 + 19))).toBe(`engine ${UNKNOWN} · ✻ Opus │ ◴ 1h33m`)
   const ui = await $.ui.mount(HINT_ROW('1 shell', 36 + 19))
   const texts = (await ui.findAll({ type: 'Text' })).map(t => [t.text, t.props.color])
   expect(texts.slice(-2)).toEqual([['◴  ', INK.permission], ['1h33m', INK.permission]])
   await ui.unmount()
 })
 
-/** The bar and the hint line at a window of `columns`, the hint the default one (no mode label). */
+/** The bar and the hint line at a window of `columns`, the hint the default mode's. */
 const both = async ($: Raise, columns: number) => ({
   bar: await drawnLine($, STATUS(columns - MARGIN)),
   row: await drawnLine($, HINT_ROW(HINT, columns)),
@@ -222,7 +226,7 @@ const widest = async ($: Raise, test: (bar: string, row: string) => boolean) => 
   throw new Error('no such width')
 }
 
-/** Screen column of the first block after `name` on the hint line (no mode label). */
+/** Screen column of the first block after `name` on the hint line, less the mode label's cells. */
 const hintBlock = (row: string, name: string) => HINT_X + cellsOf(row.slice(0, row.indexOf('█', row.indexOf(name))))
 
 // statusbar.py's test_meter_and_reset_move_together, end to end: the bar's own layout, drawn on both lines.
@@ -244,7 +248,7 @@ test('a moved meter lines up on the hint line under the last meter left on the b
   await start($)
 
   const { bar, row } = await widest($, bar => !bar.includes('7D'))
-  expect(hintBlock(row, '7D')).toBe(blockColumn(bar, '5H'))
+  expect(hintBlock(row, '7D') + 19).toBe(blockColumn(bar, '5H'))
 })
 
 /** The figures of the owner's session of Doofess/better-tui#55: the 7-day window alone, no request made yet. */
@@ -274,21 +278,78 @@ const stacked = async ($: Raise, time: ReturnType<typeof engine>, columns: numbe
   return { bar, row: await drawnLine($, HINT_ROW(hint, columns)) }
 }
 
-// Doofess/better-tui#55 (the owner's Q124, 2026-12-26): the shift+tab hint shortens, no more than it must, where that
-// lets a moved meter stand under the context meter. The hint line starts after the bypass label's 27 cells.
-for (const [columns, hint] of [
-  [96, '⛊ (shift+tab)'],
-  [78, '⛊'],
-  [63, '⛊'],
-] as const) {
-  test(`at ${columns} columns the 7-day meter stands under the context meter, the hint shortened to ${hint}`, async ($, on) => {
+/** The 7-day meter of `owners`' session as the hint line draws it. */
+const SEVEN = '▦ 7D ████████ → 5d3h'
+
+/** A drawn hint line's whole text, the pill's Button among it. */
+const rowText = async ($: Raise, target: Parameters<Raise['ui']['mount']>[0]) => {
+  const ui = await $.ui.mount(target)
+  const text = (await ui.find({ type: 'Box' }))?.text ?? (await line(ui as never))
+  await ui.unmount()
+  return text
+}
+
+// Doofess/better-tui#67 (the owner, 2026-12-27: "Always hide the hints ... If there's nothing else to show, then we can
+// show the hints"). Each hint as 2.1.358 hands it, in each mode it was seen in, idle and while a turn runs (observed:
+// agent-wiki shared/notes/claude-code/2026-12-27-hint-line-hint-strings-and-pills-2.1.358.md, section 1). At 96 columns
+// the 7-day meter stands under the context meter, 49 cells after the line's start: 22 after the bypass label's 27.
+const CYCLE_HINTS = [
+  [false, BYPASS],
+  [false, `${BYPASS} · ← for agents`],
+  [false, `${BYPASS} · ↓ to manage`],
+  [false, `${BYPASS} · ctrl+t to hide tasks`],
+  [false, `${BYPASS} · ctrl+t to show tasks`],
+  [true, `${BYPASS} · esc to interrupt`],
+  [true, `${BYPASS} · esc to interrupt · ↓ to manage`],
+  [true, `${BYPASS} · esc to interrupt · ctrl+t to hide tasks`],
+] as const
+const DEFAULT_HINTS = [
+  [false, ''],
+  [false, '← for agents'],
+  [false, HINT],
+  [false, `${HINT} · ← for agents`],
+  [false, '↓ to manage'],
+  [true, 'esc to interrupt'],
+  [true, 'esc to interrupt · ↓ to manage'],
+] as const
+const MODES = [
+  ['bypassPermissions', 27, CYCLE_HINTS, '⛊'],
+  ['acceptEdits', 21, CYCLE_HINTS, '⛊'],
+  ['auto', 18, CYCLE_HINTS, '⛊'],
+  ['dontAsk', 18, CYCLE_HINTS, '⛊'],
+  ['plan', 17, CYCLE_HINTS, '⛊'],
+  ['default', 19, DEFAULT_HINTS, ''],
+] as const
+
+for (const [mode, label, hints, shield] of MODES) {
+  test(`in ${mode} a row with a piece of the bar holds no hint, and a row without one is Claude Code's own`, async ($, on) => {
+    const time = owners(on, { mode: () => mode })
+    await opened($, time, 'Opus 5.6 with high effort')
+
+    for (const [isWorking, hint] of hints) {
+      const asked = (columns: number) => HINT_ROW(hint, columns, { props: { isDraft: false, isWorking, hint } })
+      await drawnLine($, STATUS(96 - MARGIN))
+      await time.advance(100)
+      expect([hint, isWorking, await drawnLine($, asked(96))]).toEqual([hint, isWorking, `${shield.padEnd(49 - label)}${SEVEN}`])
+
+      await drawnLine($, STATUS(200 - MARGIN))
+      await time.advance(100)
+      expect([hint, isWorking, await drawnLine($, asked(200))]).toEqual([hint, isWorking, `engine ${shield === '' ? '' : `${shield} `}${hint}`])
+    }
+  })
+}
+
+// Doofess/better-tui#55 (the owner's Q124, 2026-12-26): a moved meter stands under the context meter. The hint line
+// starts after the bypass label's 27 cells.
+for (const columns of [96, 78, 63]) {
+  test(`at ${columns} columns the 7-day meter stands under the context meter, the shield alone before it`, async ($, on) => {
     const time = owners(on)
     await opened($, time, 'Opus 5.6 with high effort')
 
     const { bar, row } = await stacked($, time, columns)
     expect(bar).not.toContain('7D')
     expect(row).toMatch(/▦ 7D █{8} → 5d3h/)
-    expect(row.split(/ {2,}/)[0]).toBe(hint)
+    expect(row.split(/ {2,}/)[0]).toBe('⛊')
     expect(hintBlock(row, '7D') + 27).toBe(blockColumn(bar, '≡'))
   })
 }
@@ -300,16 +361,14 @@ test('with no colour a moved meter says in percent how full it is', async ($, on
 
   const { bar, row } = await stacked($, time, 96)
   expect(bar).toContain('≡ ████████ 0%  0/267k │ $ 0.00 ')
-  expect(row).toBe(`⛊ (shift+tab)${' '.repeat(9)}▦ 7D ████████ 20%  → 5d3h`)
+  expect(row).toBe(`⛊${' '.repeat(21)}▦ 7D ████████ 20%  → 5d3h`)
   expect(hintBlock(row, '7D') + 27).toBe(blockColumn(bar, '≡'))
 })
 
-// Doofess/better-tui#60 (the owner, 2026-12-26: "its better to hide the hints first then Other info in the status bar"):
-// the hint gives way before any piece does. The rows are worked out from the cells of each piece: after the bypass
-// label's 27 the row has the window's less 31, the meter with its reset time takes 20, a cost of $0 and the effort 6 each,
-// one of $10 or more 7, a separator 3, and the hint keeps two blank cells after it. Under the context meter the moved one
-// ends 8 cells before the row does where the bar has no blank cell to spare: a cost of 6 has room there, one of 7 none.
-const SEVEN = '▦ 7D ████████ → 5d3h'
+// The rows are worked out from the cells of each piece: after the bypass label's 27 the row has the window's less 31, the
+// meter with its reset time takes 20, a cost of $0 and the effort 6 each, one of $10 or more 7, a separator 3, and the
+// shield keeps two blank cells after it. Under the context meter the moved one ends 8 cells before the row does where the
+// bar has no blank cell to spare: a cost of 6 has room there, one of 7 none.
 for (const [columns, cost, why, expected] of [
   [72, 0, 'the cost has room after the meter, stacked', `⛊${' '.repeat(12)}${SEVEN}  $ 0.00`],
   [72, 12.34, 'the cost has room before the meter, still stacked', `⛊${' '.repeat(2)}$ 12.34 │ ${SEVEN}`],
@@ -317,7 +376,7 @@ for (const [columns, cost, why, expected] of [
   [62, 0, 'the meter, which the bar keeps longer than the cost, has room', `⛊${' '.repeat(10)}${SEVEN}`],
   [55, 0, 'the effort and the cost have room, the meter none beside the effort', `⛊${' '.repeat(8)}↯ high │ $ 0.00`],
 ] as const) {
-  test(`at ${columns} columns and $${cost} the hint gives way to the shield alone: ${why}`, async ($, on) => {
+  test(`at ${columns} columns and $${cost}, behind the shield alone: ${why}`, async ($, on) => {
     const time = owners(on, {}, 'main', cost)
     await opened($, time, 'Opus 5.6 with high effort')
 
@@ -326,33 +385,15 @@ for (const [columns, cost, why, expected] of [
 }
 
 // Outside a repo the bar opens with the model, so the 7-day meter's name, still on the bar, is 44 cells in and 17 after
-// the label: the whole hint reaches it, `(shift+tab)` does not.
-test('the hint gives way to a reset time that stands under its meter\'s name', async ($, on) => {
+// the label.
+test('a reset time stands under its meter\'s name where the hint would have reached it', async ($, on) => {
   const time = owners(on, { vcs: () => null })
   await opened($, time, 'Opus 5.6 with high effort')
 
   const { bar, row } = await stacked($, time, 65)
   expect(bar).toMatch(/▦ 7D █{8} {2}◴ 8m$/)
-  expect(row).toBe(`⛊ (shift+tab)${' '.repeat(4)}7D → 5d3h${' '.repeat(2)}$ 0.00`)
+  expect(row).toBe(`⛊${' '.repeat(16)}7D → 5d3h${' '.repeat(2)}$ 0.00`)
   expect(hintColumn(row, '7D', 27)).toBe(HINT_X + cellsBefore(bar, '7D'))
-})
-
-// `? for shortcuts` has no label counted before it and no shield, so without it the row is the pieces' alone, from the
-// bar's own first column. At 50 columns the 7-day meter under the context meter starts 18 cells in, just what the effort,
-// the cost and a separator after each take; at 49, 17 cells in, so all three stand at the row's end, 38 cells of its 45.
-test('the default mode\'s own hint is left out where a piece needs its room, and stays whole where none does', async ($, on) => {
-  const time = owners(on, { mode: () => 'default' })
-  await opened($, time, 'Opus 5.6 with high effort')
-
-  const { bar, row } = await stacked($, time, 50, HINT)
-  expect(row).toBe(`↯ high │ $ 0.00 │ ${SEVEN}`)
-  expect(hintBlock(row, '7D')).toBe(blockColumn(bar, '≡'))
-  expect((await stacked($, time, 49, HINT)).row).toBe(`${' '.repeat(7)}${SEVEN} │ ↯ high │ $ 0.00`)
-
-  // Every piece has room beside it.
-  expect((await stacked($, time, 60, HINT)).row).toBe(`${HINT}${' '.repeat(11)}${SEVEN}${' '.repeat(4)}$ 0.00`)
-  // With a PR badge it is information too, and stays.
-  expect((await stacked($, time, 49, `${HINT} · PR #66`)).row).toStartWith(`${HINT} · PR `)
 })
 
 /** The cells of a text as Claude Code counts them, ☷'s two among them, where `cellsOf` counts characters. */
@@ -402,21 +443,19 @@ const gathered = (figures: ReturnType<typeof usage> & { promptCache?: ReturnType
 /** A prompt cache of an hour at 62%, 37 minutes left for as long as a test runs, and one that has expired. */
 const [WARM, EXPIRED] = [promptCache(37.25 * 60_000), promptCache(-1)]
 
-/** The forms of the shift+tab hint behind the shield `mark` with its cells, the longest first. */
-const cycleForms = (mark: string): [string, ...string[]] => [`${mark}${BYPASS}`, `${mark}(shift+tab)`, mark.trimEnd()]
-
 /**
  * The two rows of a window of `columns` as the mod works them out, with no session and no drawing: the bar, the hint line
- * behind a mode label of `label` cells with the hint in one of `forms`, and the engine's grey tail after `hint`.
+ * behind a mode label of `label` cells with `front` before the pieces (`whole`, Claude Code's own line, where there is
+ * none), and the engine's grey tail after `hint`.
  */
 const laidOut = (data: BarData, set: IconSet, ink: typeof BAR_INK, columns: number) => {
   const textOf = (spans: { text: string }[]) => spans.map(span => span.text).join('')
   const { line, overflow } = layout(data, ink, set, columns - MARGIN)
   return {
     bar: textOf(line),
-    rowOf: (label: number, forms: readonly [string, ...string[]]) => {
-      const { shown, pieces } = placeRow({ ...overflow, label }, forms, columns)
-      return pieces === null ? forms[0] : pieces.reduce((row, piece) => `${row}${' '.repeat(piece.col - engineCells(row))}${textOf(piece.spans)}`, shown)
+    rowOf: (label: number, front: string, whole = front) => {
+      const pieces = placeRow({ ...overflow, label }, engineCells(front), columns)
+      return pieces === null ? whole : pieces.reduce((row, piece) => `${row}${' '.repeat(piece.col - engineCells(row))}${textOf(piece.spans)}`, front)
     },
     // The line starts at HINT_X, a ` · ` stands before the tail, and Claude Code draws one whole up to the window's
     // columns less 3 (the test of the tail that fills its room, below).
@@ -426,14 +465,14 @@ const laidOut = (data: BarData, set: IconSet, ink: typeof BAR_INK, columns: numb
 
 // At 106 columns the bar keeps the 5-hour meter without its reset time. Its name is 52 cells after the label: the reset
 // time (10 cells) under it, a separator and the moved 7-day meter (20) need 85 of the row's 75. Side by side the three
-// pieces take 42, from 33 cells in. The hint keeps its words, which are no piece's price; so does one that never shortens.
-for (const [hint, shown, label] of [
-  [BYPASS, `⛊ ${BYPASS}${' '.repeat(11)}`, 27],
-  [`${BYPASS} · PR #55`, `⛊ ${BYPASS} · PR #55${' '.repeat(2)}`, 27],
-  [HINT, `${HINT}${' '.repeat(45)}`, 0],
+// pieces take 42, from 33 cells in, or 41 behind the default mode's shorter label.
+for (const [hint, shown, mode] of [
+  [BYPASS, '⛊'.padEnd(33), 'bypassPermissions'],
+  [`${BYPASS} · PR #55`, '⛊ PR #55'.padEnd(33), 'bypassPermissions'],
+  [HINT, ' '.repeat(41), 'default'],
 ] as const) {
-  test(`a reset time a moved meter leaves no place under its own stands ahead of it, behind the hint ${hint}`, async ($, on) => {
-    const time = owners(on, { usage: twoWindows, mode: () => (label === 0 ? 'default' : 'bypassPermissions'), vcs: () => copy('https://gitlab.com/Doofess/better-tui.git', 'main') })
+  test(`a reset time a moved meter leaves no place under its own stands ahead of it, where the hint was ${hint}`, async ($, on) => {
+    const time = owners(on, { usage: twoWindows, mode: () => mode, vcs: () => copy('https://gitlab.com/Doofess/better-tui.git', 'main') })
     await opened($, time, 'Opus 5.6 with high effort')
 
     const { bar, row } = await stacked($, time, 106, hint)
@@ -445,15 +484,16 @@ for (const [hint, shown, label] of [
 // Every window, one column at a time (Doofess/better-tui#60, #55, #42), in each icon set and mode, with one plan window and
 // with two. The rows are `layout`'s and `placeRow`'s own, with no session and no drawing (`laidOut`), as a drawing at every
 // width took the suite over a minute; the test after this one holds what a session draws to them. A mode is only its
-// label's width and its hint to them, so dontAsk, whose label is as wide as auto's, is in that test alone.
+// label's width and what the row keeps of its hint to them, so dontAsk, whose label is as wide as auto's, is in that test
+// alone.
 //
 // What the row must hold is worked out from the bar's text and the cells of the pieces alone, each read off a bar
 // wide enough for all of them: `room` cells after the mode label's `label` (2.1.358, measured: the note cited in the test
 // of the right ends, above). The pieces stand each in its place: a reset time under its meter's name, the moved meters
 // side by side under the bar's last one or a separator after that reset time, the others two blank cells after them or a
 // separator before one of them. Or they stand side by side at the row's end, the reset times first. A piece that has room
-// in either, beside the shortest hint and the pieces that outrank it, is drawn; its place comes before the row's end, and
-// then the longest hint. A moved plan meter and its reset time are one piece.
+// in either, beside the shield or the pill and the pieces that outrank it, is drawn; its place comes before the row's end.
+// A moved plan meter and its reset time are one piece. No hint is on a row with a piece (Doofess/better-tui#67).
 //
 // The same with a prompt cache, warm and expired (Doofess/better-tui#30, the contract and the lead's answers of
 // 2026-12-26). A moved cache meter comes after every plan meter and reset time, and its place is under the context meter
@@ -478,15 +518,17 @@ const SETUPS = [
   ['the word labels', {}, 'words', '⛊ ', COMMON],
   ['no colour', { env: { BETTER_TUI_NERD_FONT: '0', NO_COLOR: '1' } }, 'symbols', '⛊ ', COMMON],
   ['the modes acceptEdits, auto and dontAsk', {}, 'symbols', '⛊ ', [['acceptEdits', BYPASS], ['auto', BYPASS], ['dontAsk', BYPASS]]],
-  ["the mode plan and the default mode's label", {}, 'symbols', '⛊ ', [['plan', BYPASS], ['default', BYPASS]]],
+  ['the mode plan, and a pill behind the default mode\'s label', {}, 'symbols', '⛊ ', [['plan', BYPASS], ['default', '1 shell · ↓ to manage']]],
 ] as const
-/** The forms a mode's hint may be drawn in behind the shield `mark`, the longest first, and the cells of its label. */
-const drawnBehind = (mode: keyof typeof LABELS, hint: string, mark: string): { label: number; forms: readonly [string, ...string[]] } =>
-  hint === HINT ? { label: 0, forms: [HINT, ''] } : { label: LABELS[mode], forms: cycleForms(mark) }
+/** The cells of a mode's label, what the row has of `hint` before the pieces, and the line with no piece, behind the shield `mark`. */
+const drawnBehind = (mode: keyof typeof LABELS, hint: string, mark: string) => ({
+  label: LABELS[mode],
+  ...(hint === BYPASS ? { front: mark.trimEnd(), whole: `${mark}${BYPASS}` } : { front: hint === HINT ? '' : '1 shell', whole: hint }),
+})
 
 for (const [name, , set, mark, modes] of SETUPS) {
   for (const [windows, cached, cache, figures] of FIGURES) {
-    test(`with ${name}, ${windows} plan window${windows === 1 ? '' : 's'} and ${cached}, no piece that has room is missing at any width, and the hint is no shorter than it must be`, () => {
+    test(`with ${name}, ${windows} plan window${windows === 1 ? '' : 's'} and ${cached}, no piece that has room is missing at any width, and no hint stands beside one`, () => {
       // The word labels are drawn after a hot reload, when no effort is known yet (the test below).
       const isWords = set === 'words'
       const data = gathered(figures, isWords ? null : 'high')
@@ -503,7 +545,6 @@ for (const [name, , set, mark, modes] of SETUPS) {
       const [, cacheIcon = '', cacheText = '', cacheTime] = /^(\S +)(█{8} \d+%)(?: {2}(→ 37m))?$/.exec(cache === undefined ? '' : (wideParts[4] ?? '')) ?? []
       const cacheMeter = `${cacheIcon}${cacheText}`
       expect([cacheMeter !== '', cacheTime !== undefined]).toEqual([cache !== undefined, cache?.isWarm === true])
-      const seen = new Set<string>()
       const kinds = new Set<string>()
 
       // A cache makes the bar wider: from 175 the pieces start to drop on it too.
@@ -516,8 +557,8 @@ for (const [name, , set, mark, modes] of SETUPS) {
           }
 
           const at = [mode, columns]
-          const { label, forms } = drawnBehind(mode, hint, mark)
-          const row = rowOf(label, forms)
+          const { label, front, whole } = drawnBehind(mode, hint, mark)
+          const row = rowOf(label, front, whole)
           const room = columns - MARGIN - label
           const onRow = (text: string) => engineCells(bar.slice(0, bar.indexOf(text))) - label
 
@@ -546,7 +587,7 @@ for (const [name, , set, mark, modes] of SETUPS) {
           /** The pieces side by side, a moved cache meter's time with its meter. */
           const total = (pieces: Piece[]) =>
             engineCells(pieces.filter(piece => piece.kind !== 'cache' || !pieces.some(other => other.kind === 'time')).map(piece => piece.text).join(' │ '))
-          const from = (form: string) => (form === '' ? 0 : engineCells(form) + 2)
+          const from = front === '' ? 0 : engineCells(front) + 2
           const isCache = (piece: Piece) => piece.kind === 'cache' || piece.kind === 'time'
           /** Each time and the meters with their places, left to right, the plan meters as one; undefined where a moved plan meter is left out. */
           const placesOf = (pieces: Piece[]) => {
@@ -560,24 +601,22 @@ for (const [name, , set, mark, modes] of SETUPS) {
             const places = [...resets, ...plans, ...(own.length === 0 ? [] : [{ from: after, to: after + total(own) }])]
             return isAll ? places.sort((a, b) => a.from - b.from) : undefined
           }
-          const inPlace = (pieces: Piece[], form: string) => {
+          const inPlace = (pieces: Piece[]) => {
             const places = placesOf(pieces) ?? []
             const others = total(pieces.filter(piece => piece.kind === 'other'))
-            const free = [from(form), ...places.map(place => place.to + 2)] // where the others may start, after each
+            const free = [from, ...places.map(place => place.to + 2)] // where the others may start, after each
             return (
               places.length > 0 &&
-              places.every((place, i) => place.from >= (i === 0 ? from(form) : (places[i - 1]?.to ?? 0) + 3)) &&
+              places.every((place, i) => place.from >= (i === 0 ? from : (places[i - 1]?.to ?? 0) + 3)) &&
               (places.at(-1)?.to ?? 0) <= room &&
               (others === 0 || free.some((start, i) => start + others <= (places[i] === undefined ? room : places[i].from - 3)))
             )
           }
-          const atEnd = (pieces: Piece[], form: string) => from(form) + total(pieces) <= room
-          const shortest = forms.at(-1) as string
-          const hasPlanInPlace = (pieces: Piece[]) => pieces.some(piece => piece.kind === 'meter') && inPlace(pieces, shortest)
+          const hasPlanInPlace = (pieces: Piece[]) => pieces.some(piece => piece.kind === 'meter') && inPlace(pieces)
           const drawn = moved.reduce<Piece[]>((kept, piece) => {
             const more = [...kept, piece]
             const mayStand = piece.kind !== 'time' || (kept.some(isCache) && (!hasPlanInPlace(kept) || hasPlanInPlace(more)))
-            return mayStand && (inPlace(more, shortest) || atEnd(more, shortest)) ? more : kept
+            return mayStand && (inPlace(more) || from + total(more) <= room) ? more : kept
           }, [])
 
           // On the bar the cache meter goes before every plan meter, and does not come back while one is off it.
@@ -585,11 +624,8 @@ for (const [name, , set, mark, modes] of SETUPS) {
           expect([...at, moved.filter(piece => row.includes(piece.text))]).toEqual([...at, drawn])
           expect([...at, engineCells(row) <= room]).toEqual([...at, true])
 
-          const placed = forms.find(form => inPlace(drawn, form))
-          const shown = drawn.length === 0 ? forms[0] : (placed ?? forms.find(form => atEnd(drawn, form)))
           const first = Math.min(row.length, ...drawn.map(piece => row.indexOf(piece.text)))
-          expect([...at, row.slice(0, first).trimEnd()]).toEqual([...at, shown])
-          seen.add(shown as string)
+          expect([...at, row.slice(0, first).trimEnd()]).toEqual([...at, drawn.length === 0 ? whole : front])
 
           const colOf = (piece: Piece | undefined) => engineCells(row.slice(0, row.indexOf(piece?.text ?? '')))
           // In the bar's order, which the cache's time under its icon opens.
@@ -598,7 +634,7 @@ for (const [name, , set, mark, modes] of SETUPS) {
           // The cache meter with its time where that is drawn too, before the plan meters while one is on the bar.
           const own = drawn.filter(isCache).slice(-1)
 
-          if (placed !== undefined) {
+          if (inPlace(drawn)) {
             const cols = [...resets, ...moving.slice(0, 1), ...own].map(colOf).sort((a, b) => a - b)
             expect([...at, cols]).toEqual([...at, placesOf(drawn)?.map(place => place.from)])
             kinds.add('in place')
@@ -613,11 +649,7 @@ for (const [name, , set, mark, modes] of SETUPS) {
         }
       }
 
-      // Every form of the hint and each kind of row is drawn in some window, so the loop has not passed by meeting none.
-      // With a cache the row can be so full that the middle form never is the longest with room.
-      const middle = cache === undefined ? [`${mark}(shift+tab)`] : []
-      const forms = modes.flatMap(([, hint]) => (hint === HINT ? [HINT, ''] : [`${mark}${BYPASS}`, ...middle, mark.trimEnd()]))
-      expect(forms.filter(form => !seen.has(form))).toEqual([])
+      // Each kind of row is drawn in some window, so the loop has not passed by meeting none.
       expect([...kinds].filter(kind => windows === 2 || cache === undefined || kind !== 'a reset time at the end').sort()).toEqual([...(windows === 2 ? ['a reset time at the end'] : []), 'at the end', 'in place'])
     })
   }
@@ -651,13 +683,13 @@ for (const [name, options, set, mark, modes] of SETUPS) {
 
         for (const [now, hint] of modes) {
           mode = now
-          const { label, forms } = drawnBehind(mode, hint, mark)
-          const row = (await drawnLine($, HINT_ROW(hint, columns))).replace(/^engine /, '')
-          expect([...at, mode, row]).toEqual([...at, mode, rowOf(label, forms)])
+          const { label, front, whole } = drawnBehind(mode, hint, mark)
+          const row = (await rowText($, HINT_ROW(hint, columns))).replace(/^engine /, '')
+          expect([...at, mode, row]).toEqual([...at, mode, rowOf(label, front, whole)])
         }
 
-        const tail = tailOf(LABELS[mode], '1 shell')
-        expect([...at, await drawnLine($, WORKING('1 shell', columns))]).toEqual([...at, `engine 1 shell${tail === '' ? '' : ` · ${tail}`}`])
+        const tail = tailOf(LABELS[mode], UNKNOWN)
+        expect([...at, await drawnLine($, TAILED(columns))]).toEqual([...at, `engine ${UNKNOWN}${tail === '' ? '' : ` · ${tail}`}`])
       }
     }
   })
@@ -668,9 +700,9 @@ for (const [name, options, set, mark, modes] of SETUPS) {
 // with no cache. With no plan meter on the bar the moved ones come first, the 7-day meter under the context meter as in
 // 1.2.7 (#55).
 for (const [windows, columns, onBar, underContext, row] of [
-  [2, 120, ['5H', '7D'], '↻', '⛊ (shift+tab to cycle)   ↻ ████████ 62%  → 37m      5H → 2h10m      7D → 5d3h      $ 1.23'],
-  [2, 116, ['5H'], '↻', '⛊ (shift+tab to cycle)   ↻ ████████ 62%  → 37m    ▦ 7D ████████ → 5d3h         $ 1.23'],
-  [1, 98, [], '7D', '⛊ (shift+tab)         ▦ 7D ████████ → 5d3h │ ↻ ████████ 62%  → 37m'],
+  [2, 120, ['5H', '7D'], '↻', '⛊                        ↻ ████████ 62%  → 37m      5H → 2h10m      7D → 5d3h      $ 1.23'],
+  [2, 116, ['5H'], '↻', '⛊                        ↻ ████████ 62%  → 37m    ▦ 7D ████████ → 5d3h         $ 1.23'],
+  [1, 98, [], '7D', '⛊                     ▦ 7D ████████ → 5d3h │ ↻ ████████ 62%  → 37m'],
   // The cache's time costs the 7-day meter no place: with it the two would stand at the row's end.
   [1, 94, [], '7D', '⛊            $ 1.23 │ ▦ 7D ████████ → 5d3h │ ↻ ████████ 62%'],
   // Too long together for any place under the bar's meters: at the row's end, the cache's time first to give way.
@@ -704,7 +736,7 @@ test('while the 5-hour meter is on the bar the moved 7-day meter stands where it
   for (let columns = 175; columns > 44; columns--) {
     const [before, now] = [undefined, WARM].map(cache => {
       const { bar, rowOf } = laidOut(gathered({ ...figures, promptCache: cache }), 'symbols', BAR_INK, columns)
-      return { bar, row: rowOf(27, cycleForms('⛊ ')) }
+      return { bar, row: rowOf(27, '⛊') }
     }) as [{ bar: string; row: string }, { bar: string; row: string }]
 
     if (now.bar.includes('5H █') && !now.bar.includes('7D █')) {
@@ -722,15 +754,15 @@ test('while the 5-hour meter is on the bar the moved 7-day meter stands where it
 // time stays at 62 to 66 columns, where the cache's percentage once took its room. What stands before the context meter
 // moves every width a piece goes at, so the repo and the effort vary too: with no repo the cache meter once took the room
 // of a reset time under its plan meter, at 80 to 83 columns.
-for (const [name, set, ink, mark, icon, repo, effort] of [
-  ['the Symbol icons', 'symbols', BAR_INK, '⛊ ', '↻', 'Doofess/better-tui', 'high'],
-  ['the Symbol icons and no effort', 'symbols', BAR_INK, '⛊ ', '↻', 'Doofess/better-tui', null],
-  ['the Symbol icons and no repo', 'symbols', BAR_INK, '⛊ ', '↻', null, 'high'],
-  ['the Symbol icons and neither repo nor effort', 'symbols', BAR_INK, '⛊ ', '↻', null, null],
-  ['the Symbol icons and a short repo', 'symbols', BAR_INK, '⛊ ', '↻', 'a/b', 'high'],
-  ['the Symbol icons, a short repo and no effort', 'symbols', BAR_INK, '⛊ ', '↻', 'a/b', null],
-  ['the Nerd Font icons', 'nerd', BAR_INK, `${SHIELD} `, '\u{F01E}', 'Doofess/better-tui', 'high'],
-  ['no colour', 'symbols', NO_INK, '⛊ ', '↻', 'Doofess/better-tui', 'high'],
+for (const [name, set, ink, shield, icon, repo, effort] of [
+  ['the Symbol icons', 'symbols', BAR_INK, '⛊', '↻', 'Doofess/better-tui', 'high'],
+  ['the Symbol icons and no effort', 'symbols', BAR_INK, '⛊', '↻', 'Doofess/better-tui', null],
+  ['the Symbol icons and no repo', 'symbols', BAR_INK, '⛊', '↻', null, 'high'],
+  ['the Symbol icons and neither repo nor effort', 'symbols', BAR_INK, '⛊', '↻', null, null],
+  ['the Symbol icons and a short repo', 'symbols', BAR_INK, '⛊', '↻', 'a/b', 'high'],
+  ['the Symbol icons, a short repo and no effort', 'symbols', BAR_INK, '⛊', '↻', 'a/b', null],
+  ['the Nerd Font icons', 'nerd', BAR_INK, SHIELD, '\u{F01E}', 'Doofess/better-tui', 'high'],
+  ['no colour', 'symbols', NO_INK, '⛊', '↻', 'Doofess/better-tui', 'high'],
 ] as const) {
   for (const windows of [1, 2]) {
     test(`with ${name}, ${windows} plan window${windows === 1 ? '' : 's'}, a prompt cache leaves no piece out of the bar and the hint line, nor of the grey tail, at any width but the cost`, () => {
@@ -744,7 +776,7 @@ for (const [name, set, ink, mark, icon, repo, effort] of [
         const data = gathered({ ...figures, rateLimits: figures.rateLimits.slice(-windows), promptCache: cache }, effort, repo)
         return Array.from({ length: 131 }, (_, i) => {
           const { bar, rowOf, tailOf } = laidOut(data, set, ink, 175 - i)
-          return { 'the hint line': `${bar}\n${rowOf(27, cycleForms(mark))}`, 'the grey tail': `${bar}\n${tailOf(27, '1 shell')}` }
+          return { 'the hint line': `${bar}\n${rowOf(27, shield)}`, 'the grey tail': `${bar}\n${tailOf(27, UNKNOWN)}` }
         })
       }
       const without = rows()
@@ -774,10 +806,7 @@ for (const [name, set, ink, mark, icon, repo, effort] of [
 
 // The fifth icon set, the word labels: drawn after a hot reload, which runs `register` with no session.start, until the
 // environment's own set is found after the draw (bar.test.tsx's hot-reload test), so no time passes here.
-for (const [columns, hint] of [
-  [82, '⛊ (shift+tab)'],
-  [70, '⛊'],
-] as const) {
+for (const columns of [82, 70]) {
   test(`with word labels, before a hot reload has found the icons, the meter stands under the context meter at ${columns} columns`, async ($, on) => {
     owners(on)
     await measure($)
@@ -786,21 +815,10 @@ for (const [columns, hint] of [
     const row = await drawnLine($, HINT_ROW(BYPASS, columns))
     // This set's branch has a word label or, where the room is short, none: never the ☍ of the Symbol icons.
     expect(bar).toMatch(/ │ (?:Branch → )?main │ ✻ Opus 5\.6 │ /)
-    expect(row.split(/ {2,}/)[0]).toBe(hint)
+    expect(row.split(/ {2,}/)[0]).toBe('⛊')
     expect(hintBlock(row, '7D') + 27).toBe(blockColumn(bar, '≡'))
   })
 }
-
-// Where the whole hint already leaves the meter its place it is drawn whole: a longer branch moves the context meter right.
-test('a hint that leaves the moved meter its place under the context meter as it is stays whole', async ($, on) => {
-  const time = owners(on, {}, 'a-longer-branch')
-  await opened($, time, 'Opus 5.6 with high effort')
-
-  const { bar, row } = await stacked($, time, 105)
-  expect(bar).not.toContain('7D')
-  expect(row).toMatch(/^⛊ \(shift\+tab to cycle\) {2,}▦ 7D █{8} → 5d3h/)
-  expect(hintBlock(row, '7D') + 27).toBe(blockColumn(bar, '≡'))
-})
 
 // The mode label ends at column 29, so the shield and two blank cells leave a meter column 32 on, where a branch of eight
 // letters puts its icon at this width; one of seven, a cell short, so the meter stands at the row's end, 11 cells in.
@@ -819,10 +837,10 @@ test('the shield alone is counted as its own cell, with none after it', async ($
 })
 
 // The effort, moved too, outranks a moved meter: plan mode's short label would let the shield alone line the meter up at
-// this width, but the effort has no room beside it there, so the meter gives way, and the hint shortens no more than the
-// effort and the cost need: 15 cells of the row's 31, 16 before them. The context meter ends at `1M`, a model's whole
-// window with auto-compact off, as beside a longer figure the bar, and so the row, has room for the effort too.
-test('where a moved meter would line up but gives way to the effort, the hint leaves the effort and the cost their room', async ($, on) => {
+// this width, but the effort has no room beside it there, so the meter gives way: the effort and the cost take 15 cells of
+// the row's 31, 16 before them. The context meter ends at `1M`, a model's whole window with auto-compact off, as beside a
+// longer figure the bar, and so the row, has room for the effort too.
+test('a moved meter that would line up gives way to the effort, and the cost has the room it leaves', async ($, on) => {
   const time = owners(on, { mode: () => 'plan', breakdown: () => breakdown(1_000_000) }, 'develop')
   await opened($, time, 'Opus 5.6 with high effort')
 
@@ -830,7 +848,7 @@ test('where a moved meter would line up but gives way to the effort, the hint le
   expect(bar).toStartWith('☍ develop │ ✻ Opus 5.6 │ ≡ ████████ → 0/1M ')
   // Two blank cells after the label's 17 and the shield, the meter's icon, `▦ 7D ` before its blocks, has its place.
   expect(17 + HINT_X + 1 + 2).toBeLessThanOrEqual(blockColumn(bar, '≡') - 5)
-  expect(row).toBe(`⛊ (shift+tab)${' '.repeat(3)}↯ high │ $ 0.00`)
+  expect(row).toBe(`⛊${' '.repeat(15)}↯ high │ $ 0.00`)
 })
 
 // The context meter's icon is 50 cells in on the bar, so 23 after the label, and the first meter's name takes 3 more than
@@ -841,13 +859,12 @@ test('two moved meters stand side by side under the context meter where the row 
 
   const { bar, row } = await stacked($, time, 95)
   expect(bar).not.toMatch(/5H|7D/)
-  expect(row).toBe(`⛊ (shift+tab)${' '.repeat(7)}◷ 5H ████████ → 2h10m │ ▦ 7D ████████ → 3d4h`)
+  expect(row).toBe(`⛊${' '.repeat(19)}◷ 5H ████████ → 2h10m │ ▦ 7D ████████ → 3d4h`)
   expect(hintBlock(row, '5H') + 27).toBe(blockColumn(bar, '≡'))
 })
 
-// At 93 columns the cost leaves the bar too: with it the meters take 53 cells of the row's 62, so `(shift+tab)`, its
-// shield and two blank cells, 15, are too many.
-test('two moved meters too long to stand side by side under the context meter stand at the row\'s end, the hint giving way', async ($, on) => {
+// At 93 columns the cost leaves the bar too: with it the meters take 53 cells of the row's 62.
+test('two moved meters too long to stand side by side under the context meter stand at the row\'s end', async ($, on) => {
   const time = engine(on, { mode: () => 'bypassPermissions', env: { BETTER_TUI_NERD_FONT: '0' } })
   await opened($, time)
 
@@ -856,56 +873,107 @@ test('two moved meters too long to stand side by side under the context meter st
   expect(row).toBe(`⛊${' '.repeat(8)}◷ 5H ████████ → 2h10m │ ▦ 7D ████████ → 3d4h │ $ 1.23`)
 })
 
-// Only the hint that is `(shift+tab to cycle)` and nothing more shortens, at a width where that one does (the first).
-for (const [hint, shown] of [
-  [BYPASS, '⛊ (shift+tab)  '],
-  [`${BYPASS} · PR #55`, `⛊ ${BYPASS} · PR `],
-  [`${BYPASS} · 1 shell`, `⛊ ${BYPASS} · `],
-  [HINT, `${HINT}  `],
-  ['1 shell', '1 shell'],
-  ['PR #55 · 1 shell', 'PR '],
-  ['← for agents', 'engine ← for agents · '],
-  ['(shift+tab to go round)', 'engine (shift+tab to go round) · '],
-] as const) {
-  test(`the hint ${hint} ${hint === BYPASS ? 'shortens' : 'reads as before'} at 96 columns, the 7-day meter moved`, async ($, on) => {
-    const time = owners(on)
+// Doofess/better-tui#67: the row keeps the PR badge behind the shield, and no hint. The meter stands where it does beside
+// any hint, 22 cells after the bypass label.
+for (const hint of [`${BYPASS} · PR #55`, `${BYPASS} · PR #55 · ← for agents`]) {
+  test(`beside a piece of the bar the hint ${hint} keeps the PR badge, and with no piece there it is whole`, async ($, on) => {
+    // On GitLab, as a Link's text carries its address.
+    const time = owners(on, { vcs: () => copy('https://gitlab.com/Doofess/better-tui.git', 'main') })
     await opened($, time, 'Opus 5.6 with high effort')
 
-    const { bar, row } = await stacked($, time, 96, hint)
-    expect(bar).not.toContain('7D')
-    expect(row).toStartWith(shown)
+    expect((await stacked($, time, 96, hint)).row).toBe(`${'⛊ PR #55'.padEnd(22)}${SEVEN}`)
+    expect((await stacked($, time, 200, hint)).row).toBe(`engine ⛊ ${hint}`)
   })
 }
 
-test('with no meter moved the hint is whole, whatever else the bar gave up', async ($, on) => {
+// The row keeps the pill too, in one place and colour: idle a Button of the plugin's own, and while a turn runs text, as
+// a press would only queue /tasks until the turn ends (the owner's Q149, 2026-12-27, Doofess/better-tui#67). The strings
+// as 2.1.358 hands them, the same in both modes (the note cited at `CYCLE_HINTS`); the PR badge before them as on 2.1.310.
+for (const [mode, label] of [['bypassPermissions', 27], ['default', 19]] as const) {
+  for (const [idle, working, shown] of [
+    ['1 shell · ↓ to manage', '1 shell · esc to interrupt · ↓ to manage', '1 shell'],
+    ['2 background tasks · ↓ to manage', '2 background tasks · esc to interrupt · ↓ to manage', '2 background tasks'],
+    ['PR #55 · 1 shell · ↓ to manage', 'PR #55 · 1 shell · esc to interrupt · ↓ to manage', 'PR #55 · 1 shell'],
+  ] as const) {
+    test(`in ${mode} beside a piece of the bar the hint ${idle} keeps ${shown}, a button idle and text while a turn runs`, async ($, on) => {
+      const time = owners(on, { mode: () => mode, vcs: () => copy('https://gitlab.com/Doofess/better-tui.git', 'main') })
+      const commands = ran(on)
+      await opened($, time, 'Opus 5.6 with high effort')
+      const pill = new RegExp(`^${shown.replace('PR #55 · ', '')}$`)
+
+      // Wide to narrow: one row, and where the meter alone is on it, under the context meter.
+      for (const columns of [115, 96, 78, 60]) {
+        await drawnLine($, STATUS(columns - MARGIN))
+        await time.advance(100)
+        const rows = [await rowText($, HINT_ROW(idle, columns)), await rowText($, WORKING(working, columns))]
+        expect([columns, rows[1]]).toEqual([columns, rows[0]?.replace(`engine ${idle}`, `engine ${working}`)])
+        expect([columns, columns === 96 ? rows[0] : '']).toEqual([columns, columns === 96 ? `${shown.padEnd(49 - label)}${SEVEN}` : ''])
+      }
+
+      await drawnLine($, STATUS(96 - MARGIN))
+      await time.advance(100)
+      const still = await $.ui.mount(HINT_ROW(idle, 96))
+      expect(await still.find({ type: 'Button' })).toBeDefined()
+      expect((await still.find({ type: 'Text', text: pill }))?.props.color).toBe(INK.pill)
+      await still.press({ plugin: 'better-tui', key: 'tasks' })
+      expect(commands).toEqual(['tasks'])
+      await still.unmount()
+
+      const running = await $.ui.mount(WORKING(working, 96))
+      expect(await running.find({ type: 'Button' })).toBeUndefined()
+      expect((await running.find({ type: 'Text', text: pill }))?.props.color).toBe(INK.pill)
+      await running.unmount()
+
+      await drawnLine($, STATUS(200 - MARGIN))
+      await time.advance(100)
+      expect(await drawnLine($, HINT_ROW(idle, 200))).toBe(`engine ${idle}`)
+      expect(await drawnLine($, WORKING(working, 200))).toBe(`engine ${working}`)
+    })
+  }
+}
+
+// Lines that stay Claude Code's own with the pieces in their tail, their hints with them (the contract of 2026-12-27,
+// Doofess/better-tui#67): the pill selected with ↓, and a part the plugin does not know. The first as 2.1.358 hands it
+// (the note cited at `CYCLE_HINTS`).
+for (const [isWorking, hint] of [
+  [false, '1 shell · enter to view tasks'],
+  [true, '1 shell · enter to view tasks'],
+  [false, '← for agents · something new'],
+  [true, '1 shell · something new'],
+] as const) {
+  test(`${isWorking ? 'while a turn runs' : 'idle'} the hint ${hint} stays whole, the pieces in its tail`, async ($, on) => {
+    const time = owners(on)
+    await opened($, time, 'Opus 5.6 with high effort')
+    await drawnLine($, STATUS(96 - MARGIN))
+    await time.advance(100)
+
+    expect(await drawnLine($, HINT_ROW(hint, 96, { props: { isDraft: false, isWorking, hint } }))).toStartWith(`engine ${hint} · `)
+  })
+}
+
+// The 7-day meter with its blocks takes 20 cells, and in the engine's tail 8. With it alone moved and less room than the
+// 20, a line with a hint is Claude Code's own, as no piece stands beside one, and a line with none has the tail.
+for (const [mode, hint, columns, row] of [
+  ['bypassPermissions', BYPASS, 50, `engine ⛊ ${BYPASS}`],
+  ['bypassPermissions', '1 shell · ↓ to manage', 52, 'engine 1 shell · ↓ to manage'],
+  ['bypassPermissions', '1 shell', 52, 'engine 1 shell · ▦ 7D 20%'],
+  ['default', '← for agents', 42, 'engine ← for agents'],
+  ['default', '', 42, 'engine ▦ 7D 20% │ → 5d3h'],
+] as const) {
+  test(`in ${mode}, where the moved meter has no room, the hint "${hint}" is drawn as ${row}`, async ($, on) => {
+    const time = owners(on, { mode: () => mode, vcs: () => null, files: {}, usage: () => ({ ...oneWindow(), cost: undefined }) })
+    await start($)
+
+    expect((await stacked($, time, columns, hint)).row).toBe(row)
+  })
+}
+
+// As before #67. The line's 28 cells reach the meter's place, 22 in, so it stands at the end of the row's 65.
+test('a part the plugin does not know keeps the hint before it, the pieces after them in the bar\'s colours', async ($, on) => {
   const time = owners(on)
   await opened($, time, 'Opus 5.6 with high effort')
 
-  for (const columns of [200, 115, 105]) {
-    const { bar, row } = await stacked($, time, columns)
-    expect([columns, bar]).toEqual([columns, expect.stringContaining('7D')])
-    expect([columns, row]).toEqual([columns, expect.stringContaining(`⛊ ${BYPASS}`)])
-  }
-})
-
-// Shell mode draws no label and so no shield. The engine was seen to hand it `! for shell mode` alone (2.1.358, the note
-// cited in the test of its tail, below), so this hint there is a guard, not a line it draws: it never becomes empty.
-test('with no shield the shortest hint is (shift+tab)', async ($, on) => {
-  // Outside a repo, so that the model alone stands before the context meter, close enough to need a short hint.
-  const time = owners(on, { vcs: () => null })
-  await opened($, time, 'Opus 5.6 with high effort')
-  const shell = (columns: number) =>
-    HINT_ROW(BYPASS, columns, { props: { isDraft: false, isShellMode: true, isWorking: false, hint: BYPASS } })
-
-  const drawn = new Set<string>()
-
-  for (let columns = 125; columns > 40; columns--) {
-    await drawnLine($, STATUS(columns - MARGIN))
-    await time.advance(100)
-    drawn.add((await drawnLine($, shell(columns))).replace(/^engine /, '').split('  ')[0] ?? '')
-  }
-
-  expect([...drawn]).toEqual([BYPASS, '(shift+tab)'])
+  expect((await stacked($, time, 96, `${BYPASS} · new`)).row).toBe(`⛊ ${BYPASS} · new${' '.repeat(65 - 28 - 20)}${SEVEN}`)
 })
 
 // In VS Code's terminal on Windows the 7-day meter's ☷ is two cells to Claude Code and one character to `cellsOf`
@@ -919,8 +987,8 @@ test("in VS Code's terminal on Windows a moved 7-day meter lines up, and the pie
   expect(bar).toEndWith(`⧗  5H ████████ → 2h10m${' '.repeat(8)}✇  1h33m`)
   expect(row).toContain('☷ 7D ████████ → 3d4h')
   expect(row).toEndWith('  $ 1.23')
-  expect(hintBlock(row, '7D') + 1).toBe(blockColumn(bar, '5H'))
-  expect(cellsOf(row) + 1).toBe(122 - MARGIN)
+  expect(hintBlock(row, '7D') + 19 + 1).toBe(blockColumn(bar, '5H'))
+  expect(19 + cellsOf(row) + 1).toBe(122 - MARGIN)
 })
 
 // statusbar.py's test_put_back_never_keeps_a_reset_without_its_meter, at every width.
@@ -947,15 +1015,16 @@ test('the hint line lays out at the width the status line was drawn at', async (
   const row = await drawnLine($, HINT_ROW(HINT, 122))
   expect(bar).not.toContain('7D')
   expect(row).toContain('7D ████████ → 3d4h')
-  expect(hintBlock(row, '7D')).toBe(blockColumn(bar, '5H'))
+  expect(hintBlock(row, '7D') + 19).toBe(blockColumn(bar, '5H'))
 })
 
 // Live at 60 columns in dontAsk mode (c60.png, the live check of f3c5690): the hint line showed none of the dropped
 // pieces. The plan meters, which outrank the cost on the bar, can never fit the 12 cells after the hint, yet the cost
 // and the session time dropped first, by rank, and then the meters too. Since the owner's Q40 (#414) the effort moves
-// off the bar where it cannot fit, then the model, and they outrank every other dropped piece. Since #60 the hint gives
-// way to both: at 50 columns they take 19 of the row's 28 cells, and the cost with its separator needs 9.
-test('at a 50-column window the hint leaves the model and the effort their room', async ($, on) => {
+// off the bar where it cannot fit, then the model, and they outrank every other dropped piece. With no hint beside them
+// (Doofess/better-tui#67) both fit: at 50 columns they take 19 of the row's 28 cells, and the cost with its separator
+// needs 9.
+test('at a 50-column window the model and the effort have their room', async ($, on) => {
   const time = engine(on, {
     usage: () => usage({ startedAt: NOW - 20_000, context: { tokens: 37_000, window: 1_000_000 }, cost: { usd: 0.05 } }),
     label: () => 'Opus 5.5',
@@ -979,7 +1048,7 @@ test('with only the cost dropped, it ends at the margin', async ($, on) => {
 
   const row = await drawnLine($, HINT_ROW(HINT, 80))
   expect(row).toEndWith('  $ 1.23')
-  expect(cellsOf(row)).toBe(80 - MARGIN)
+  expect(19 + cellsOf(row)).toBe(80 - MARGIN)
 })
 
 test('the pieces keep the bar\'s colours, and the separator is the text colour', async ($, on) => {
@@ -991,7 +1060,6 @@ test('the pieces keep the bar\'s colours, and the separator is the text colour',
   expect((await ui.find({ type: 'Text', text: /^\$ $/ }))?.props.color).toBe(INK.success)
   expect((await ui.find({ type: 'Text', text: /^1\.23$/ }))?.props.color).toBe(INK.text)
   expect((await ui.find({ type: 'Text', text: /^ │ $/ }))?.props.color).toBe(INK.text)
-  expect((await ui.find({ type: 'Text', text: /^\? for shortcuts$/ }))?.props.color).toBe(INK.dim)
   await ui.unmount()
 })
 
@@ -1006,16 +1074,16 @@ test('the live permission mode says how wide the label in front of the hint is',
   for (const [now, label] of [['plan', 17], ['acceptEdits', 21], ['bypassPermissions', 27]] as const) {
     mode = now
     const row = await drawnLine($, HINT_ROW(BYPASS, 122))
-    expect([now, row.startsWith(`${SHIELD} ${BYPASS}  `)]).toEqual([now, true])
+    expect([now, row.startsWith(`${SHIELD}  `)]).toEqual([now, true])
     expect([now, hintColumn(row, '5H → 2h10m', label)]).toEqual([now, HINT_X + cellsBefore(bar, '5H')])
   }
 })
 
-test('where the hint reaches the name of a moved reset time, all of it moves and none is cut', async ($, on) => {
+test('where a hint the plugin does not know reaches the name of a moved reset time, all of it moves and none is cut', async ($, on) => {
   const time = engine(on)
   await opened($, time)
   const bar = await drawnLine($, STATUS(118))
-  const before = cellsBefore(bar, '5H')
+  const before = cellsBefore(bar, '5H') - 19 // after the default mode's label
 
   // Two blank cells after the hint, the 5-hour name still fits; a cell less, its time alone would. The row then has 42
   // cells after the hint, and the three pieces, side by side at its end, take 31.
@@ -1079,7 +1147,7 @@ test('no overflow file is written or read: the hint line draws from the layout i
 
   await drawnLine($, STATUS(120))
   await drawnLine($, HINT_ROW(HINT, 124))
-  await drawnLine($, WORKING('1 shell', 124))
+  await drawnLine($, TAILED(124))
   expect(paths.length).toBe(atStart)
   // The session's start writes its generated theme (#358, theme.test.tsx), and nothing else.
   const theme = /^fs\.write .*[\\/]themes[\\/]better-tui-dark\.json$/
@@ -1183,13 +1251,13 @@ test('a write refused while a draw still runs is made again a moment later', asy
   await hint.unmount()
 })
 
-test('while a turn runs, a pill hint keeps the engine\'s line and the pieces go in its tail, a meter without its blocks', async ($, on) => {
+test('beside a hint the plugin does not know the engine\'s line stays and the pieces go in its tail, a meter without its blocks', async ($, on) => {
   engine(on)
   await start($)
 
   // The tail is one dim grey, so a meter's full and empty blocks would look alike: its percentage stays.
-  const tail = await drawnLine($, WORKING('1 shell', 90))
-  expect(tail.startsWith('engine 1 shell · ')).toBe(true)
+  const tail = await drawnLine($, TAILED(90))
+  expect(tail).toStartWith(`engine ${UNKNOWN} · `)
   expect(tail).toContain('7D 41%')
   expect(tail).not.toContain('█')
 })
@@ -1218,7 +1286,7 @@ for (const [name, options, tails] of [
     await opened($, time)
 
     for (const [columns, tail] of tails) {
-      expect([columns, await drawnLine($, WORKING('1 shell', columns))]).toEqual([columns, `engine 1 shell · ${tail}`])
+      expect([columns, await drawnLine($, TAILED(columns))]).toEqual([columns, `engine ${UNKNOWN} · ${tail}`])
     }
   })
 }
@@ -1266,7 +1334,7 @@ for (const [name, cache, tails] of [
     const drawn: string[] = []
 
     for (let columns = 130; columns > 30; columns--) {
-      const tail = (await drawnLine($, WORKING('1 shell', columns))).replace(/^engine 1 shell(?: · )?/, '')
+      const tail = (await drawnLine($, TAILED(columns))).replace(/^engine ◉ cloud(?: · )?/, '')
 
       if (tail !== drawn.at(-1)) {
         drawn.push(tail)
@@ -1280,17 +1348,15 @@ for (const [name, cache, tails] of [
 // Doofess/better-tui#52: Claude Code draws its tail whole up to the window's columns less 3, one short of the bar's end,
 // and ends a longer one in an ellipsis (2.1.358, measured: the note cited in the test of the right ends, above). `exact`
 // is the window that leaves the whole run just its cells: the 2 before the line, the mode label's (27 in bypass, 19 in
-// the default mode), the hint's 7 and the ` · `'s 3 where there is a hint, the run as the tail shows it, and the 3
-// after. The bar is drawn once, so its pieces stay the same at both windows.
-for (const [name, options, footer, hint, exact, rest] of [
-  ['of moved reset times', {}, 118, '1 shell', 73, '5H → 2h10m │ 7D → 3d4h'],
-  ['with no hint before it', {}, 118, '', 63, '5H → 2h10m │ 7D → 3d4h'],
-  ['behind the default mode\'s label', { mode: () => 'default' }, 118, '1 shell', 65, '5H → 2h10m │ 7D → 3d4h'],
-  ['right after the default mode\'s label', { mode: () => 'default' }, 118, '', 55, '5H → 2h10m │ 7D → 3d4h'],
+// the default mode), the hint's 7 and the ` · `'s 3, the run as the tail shows it, and the 3 after. The bar is drawn
+// once, so its pieces stay the same at both windows.
+for (const [name, options, footer, exact, rest] of [
+  ['of moved reset times', {}, 118, 73, '5H → 2h10m │ 7D → 3d4h'],
+  ['behind the default mode\'s label', { mode: () => 'default' }, 118, 65, '5H → 2h10m │ 7D → 3d4h'],
   // Two cells follow each symbol on the bar, and a meter's blocks stand there: the tail shows one cell and no blocks.
-  ['of whole meters', { env: { BETTER_TUI_NERD_FONT: '0' }, platform: () => 'linux' }, 86, '1 shell', 89, '◷ 5H 23% │ → 2h10m │ ▦ 7D 41% │ → 3d4h'],
+  ['of whole meters', { env: { BETTER_TUI_NERD_FONT: '0' }, platform: () => 'linux' }, 86, 89, '◷ 5H 23% │ → 2h10m │ ▦ 7D 41% │ → 3d4h'],
   // ☷ is two cells to Claude Code.
-  ['with a two-cell symbol', { env: IN_VSCODE }, 86, '1 shell', 90, '⧗ 5H 23% │ → 2h10m │ ☷ 7D 41% │ → 3d4h'],
+  ['with a two-cell symbol', { env: IN_VSCODE }, 86, 90, '⧗ 5H 23% │ → 2h10m │ ☷ 7D 41% │ → 3d4h'],
 ] as const) {
   test(`a tail ${name} that fills the room exactly is whole, and a cell less drops its last piece`, async ($, on) => {
     const time = engine(on, { mode: () => 'bypassPermissions', ...options })
@@ -1298,9 +1364,8 @@ for (const [name, options, footer, hint, exact, rest] of [
     await drawnLine($, STATUS(footer))
     await time.advance(100)
 
-    const before = hint === '' ? 'engine ' : `engine ${hint} · `
-    expect(await drawnLine($, WORKING(hint, exact))).toBe(`${before}${rest} │ $ 1.23`)
-    expect(await drawnLine($, WORKING(hint, exact - 1))).toBe(`${before}${rest}`)
+    expect(await drawnLine($, TAILED(exact))).toBe(`engine ${UNKNOWN} · ${rest} │ $ 1.23`)
+    expect(await drawnLine($, TAILED(exact - 1))).toBe(`engine ${UNKNOWN} · ${rest}`)
   })
 }
 
@@ -1321,9 +1386,10 @@ for (const mode of ['default', 'bypassPermissions']) {
   })
 }
 
-// The default mode draws `⏸ manual mode on · ` (19 cells, 2.1.358, measured: the same note) before every hint but its
-// own `? for shortcuts`, whose count stays none. The pill is the row's first Text and the pieces its last run.
-test("in the default mode the hint line's right end is the session time's column, behind its label and after its own hint", async ($, on) => {
+// The default mode draws `⏸ manual mode on · ` (19 cells, 2.1.358, measured: the same note) before every hint, its own
+// `? for shortcuts` too (2.1.358, observed: the note cited at `CYCLE_HINTS`, above). The pill is the row's first Text and
+// the pieces its last run.
+test("in the default mode the hint line's right end is the session time's column, behind its label, with its own hint and with a pill", async ($, on) => {
   const time = engine(on, { mode: () => 'default' })
   await opened($, time)
 
@@ -1333,7 +1399,7 @@ test("in the default mode the hint line's right end is the session time's column
 
     const own = await drawnLine($, HINT_ROW(HINT, columns))
     expect([columns, own]).toEqual([columns, expect.stringMatching(PIECES_AT_END)])
-    expect([columns, endColumn(own)]).toEqual([columns, end])
+    expect([columns, endColumn(own, 19)]).toEqual([columns, end])
 
     const ui = await $.ui.mount(HINT_ROW('1 shell', columns))
     const texts = (await ui.findAll({ type: 'Text' })).map(t => t.text)
@@ -1367,11 +1433,11 @@ for (const [name, env, shield, dim] of [
     await start($)
 
     expect(await drawnLine($, HINT_ROW(BYPASS, 204))).toBe(`engine ${shield} ${BYPASS}`)
-    // At 80 cells the mod draws the row itself: its first run is the shield and the hint, and the dropped cost, after the
-    // mode label's 27 cells (the engine's), ends at the margin, the shield's two cells counted.
+    // At 80 cells the mod draws the row itself: its first run is the shield alone, and the dropped cost, after the mode
+    // label's 27 cells (the engine's), ends at the margin.
     const ui = await $.ui.mount(HINT_ROW(BYPASS, 80))
-    const [row, hint] = await ui.findAll({ type: 'Text' })
-    expect([hint?.text, hint?.props.color]).toEqual([`${shield} ${BYPASS}`, dim])
+    const [row, first] = await ui.findAll({ type: 'Text' })
+    expect([first?.text, first?.props.color]).toEqual([shield, dim])
     expect(row?.text).toEndWith('  $ 1.23')
     expect(27 + cellsOf(row?.text ?? '')).toBe(80 - MARGIN)
     await ui.unmount()
@@ -1389,13 +1455,13 @@ test('with no Nerd Font on Linux the shield is ♜ and two cells, and the pieces
   // margin, after the mode label's 27 cells (the engine's), the wider gaps counted.
   await drawnLine($, STATUS(136 - MARGIN))
   const row = await drawnLine($, HINT_ROW(BYPASS, 136))
-  expect(row).toStartWith(`♜  ${BYPASS}  `)
+  expect(row).toStartWith('♜  ')
   expect(row).toContain('  ▦  7D ████████ → 3d4h  ')
   expect(row).toEndWith('  $ 1.23')
   expect(27 + cellsOf(row)).toBe(136 - MARGIN)
 })
 
-test("with no Nerd Font the default mode's own hint, counted with no label before it, has no shield", async ($, on) => {
+test("with no Nerd Font the default mode's own hint has no shield", async ($, on) => {
   engine(on, { mode: () => 'default', env: { BETTER_TUI_NERD_FONT: '0' } })
   await start($)
 
@@ -1468,42 +1534,81 @@ test('the PR badge: its mark in the warning colour, its number in text and under
   await pill.unmount()
 })
 
+// The review of Doofess/better-tui#69: Claude Code's own badge is a link to the PR, and the plugin can make one only for
+// a `#` number in a GitHub repo it knows. A badge it cannot link, alone in the hint, keeps Claude Code's line, and its
+// click with it; a hint beside it goes, and the click too, as no hint stands beside a piece (Doofess/better-tui#67).
+for (const [name, remote, hint, columns, row] of [
+  ['a GitLab MR', 'https://gitlab.com/Doofess/better-tui.git', 'MR !12', 96, 'engine MR !12 · ▦ 7D 20% │ → 5d3h'],
+  ['a PR in no known repo', null, 'PR #12', 65, 'engine PR #12 · 7D → 5d3h │ $ 0.00'],
+] as const) {
+  test(`${name}, which the plugin cannot link, keeps Claude Code's line where it is all of the hint`, async ($, on) => {
+    const time = owners(on, { mode: () => 'default', vcs: () => (remote === null ? null : copy(remote, 'main')) })
+    await opened($, time, 'Opus 5.6 with high effort')
+
+    expect((await stacked($, time, columns, hint)).row).toBe(row)
+  })
+}
+
+test('beside a hint, a badge the plugin cannot link is drawn without a link, and the hint goes', async ($, on) => {
+  const time = owners(on, { mode: () => 'default', vcs: () => copy('https://gitlab.com/Doofess/better-tui.git', 'main') })
+  await opened($, time, 'Opus 5.6 with high effort')
+
+  for (const hint of ['MR !12 · ← for agents', `${HINT} · MR !12`]) {
+    expect([hint, (await stacked($, time, 96, hint)).row]).toEqual([hint, `${'MR !12'.padEnd(30)}${SEVEN}`])
+    const ui = await $.ui.mount(HINT_ROW(hint, 96))
+    expect(await ui.find({ type: 'Link' })).toBeUndefined()
+    await ui.unmount()
+  }
+})
+
+test('a badge the plugin can link, alone in the hint, is drawn with its link beside the pieces', async ($, on) => {
+  const time = owners(on, { mode: () => 'default' })
+  await opened($, time, 'Opus 5.6 with high effort')
+
+  expect((await stacked($, time, 96, 'PR #12')).row).toEndWith(`${' '.repeat(24)}${SEVEN}`)
+  const ui = await $.ui.mount(HINT_ROW('PR #12', 96))
+  expect((await ui.find({ type: 'Link' }))?.props.href).toBe('https://github.com/Doofess/better-tui/pull/12')
+  await ui.unmount()
+})
+
 test('the PR badge comes from Claude Code\'s own hint, so a branch with an open PR shows it at 80 columns too', async ($, on) => {
   // The mod writes no PR piece (statusbar.py has had none since #29): Claude Code adds `· PR #328` to the hint of a
   // branch with an open PR (B80.png in #322's live check), and the mod keeps it, with its link from the remote.
   engine(on, { mode: () => 'dontAsk' })
   await start($)
 
-  // At 80 the 5-hour meter fits after it; the badge's number is its link (a Link's text carries its href).
+  // At 80 both plan meters fit after it, with no hint beside it (Doofess/better-tui#67); the badge's number is its link (a
+  // Link's text carries its href).
   for (const columns of [80, 124]) {
     const ui = await $.ui.mount(HINT_ROW(`${BYPASS} · PR #328`, columns))
     expect([columns, (await ui.find({ type: 'Link' }))?.props.href]).toEqual([columns, 'https://github.com/Doofess/claude-setup/pull/328'])
     expect([columns, (await ui.find({ type: 'Text', text: /^328$/ }))?.props.underline]).toEqual([columns, true])
     await ui.unmount()
   }
-  expect(await drawnLine($, HINT_ROW(`${BYPASS} · PR #328`, 80))).toEndWith('  \u{F017} 5H ████████ → 2h10m')
+  const row = await drawnLine($, HINT_ROW(`${BYPASS} · PR #328`, 80))
+  expect(row).toStartWith(`${SHIELD} PR `)
+  expect(row).toEndWith('#328     \u{F017} 5H ████████ → 2h10m │ \u{F073} 7D ████████ → 3d4h')
 
   // No PR on the branch, no badge: the mod adds none of its own.
   expect(await drawnLine($, HINT_ROW(BYPASS, 80))).not.toContain('PR #')
 })
 
-// placeRow lays a layout's overflow out on the hint line: `under` reset times at their meter's name's screen column, moved
-// `bars` lined up under the top row, the `right` group ending at the margin.
+// placeRow lays a layout's overflow out on the hint line, after the cells the row opens with (22 in most of these):
+// `under` reset times at their meter's name's screen column, moved `bars` lined up under the top row, the `right` group
+// ending at the margin.
 const span = (text: string, colour: string | null = null, bold = false) => ({ text, colour, bold })
 const record = (extra: object) => ({ pieces: [], label: 27, under: [], bars: [], right: [], ...extra })
-/** A hint of so many cells that never shortens. */
-const hintOf = (cells: number) => ['.'.repeat(cells)] as const
-const placedText = ({ pieces }: ReturnType<typeof placeRow>) => pieces?.map(p => ({ col: p.col, text: p.spans.map(s => s.text).join('') }))
+const placedText = (pieces: ReturnType<typeof placeRow>) => pieces?.map(p => ({ col: p.col, text: p.spans.map(s => s.text).join('') }))
 
 test('under piece lands at its column', () => {
   const r = record({ under: [{ col: 60, rank: 4, spans: [span('7D → 3d4h')] }] })
-  expect(placedText(placeRow(r, hintOf(22), 120))).toEqual([{ col: 60 - HINT_X - 27, text: '7D → 3d4h' }])
-  expect(placedText(placeRow({ ...r, label: 0 }, hintOf(15), 120))).toEqual([{ col: 60 - HINT_X, text: '7D → 3d4h' }])
+  expect(placedText(placeRow(r, 22, 120))).toEqual([{ col: 60 - HINT_X - 27, text: '7D → 3d4h' }])
+  expect(placedText(placeRow({ ...r, label: 0 }, 0, 120))).toEqual([{ col: 60 - HINT_X, text: '7D → 3d4h' }])
 })
 
 test('right pieces end at the margin', () => {
   const r = record({ right: [{ rank: 5, spans: [span('$1.23', 'green')] }, { rank: 6, spans: [span('1h 33m')] }] })
-  expect(placedText(placeRow(r, hintOf(22), 120))).toEqual([{ col: 120 - MARGIN - 27 - cellsOf('$1.23 │ 1h 33m'), text: '$1.23 │ 1h 33m' }])
+  expect(placedText(placeRow(r, 22, 120))).toEqual([{ col: 120 - MARGIN - 27 - cellsOf('$1.23 │ 1h 33m'), text: '$1.23 │ 1h 33m' }])
 })
 
 test('right pieces drop by rank on collision', () => {
@@ -1511,10 +1616,10 @@ test('right pieces drop by rank on collision', () => {
   // At 81 columns the margin is tree offset 50; an under piece at 29 ends 11 cells before it. `$1.23 │ 1h 33m` (14)
   // fits neither beside it nor in the gap after the 22-cell hint, `$1.23` does beside it.
   const at = (offset: number) => offset + HINT_X + 27
-  const one = placedText(placeRow(record({ under: [{ col: at(29), rank: 3, spans: [span('5H → 2h10m')] }], right }), hintOf(22), 81))
+  const one = placedText(placeRow(record({ under: [{ col: at(29), rank: 3, spans: [span('5H → 2h10m')] }], right }), 22, 81))
   expect(one).toEqual([{ col: 29, text: '5H → 2h10m' }, { col: 45, text: '$1.23' }])
   // Narrower still: the cost goes too, and the reset time keeps its place.
-  const none = placedText(placeRow(record({ under: [{ col: at(24), rank: 3, spans: [span('5H → 2h10m')] }], right }), hintOf(22), 68))
+  const none = placedText(placeRow(record({ under: [{ col: at(24), rank: 3, spans: [span('5H → 2h10m')] }], right }), 22, 68))
   expect(none).toEqual([{ col: 24, text: '5H → 2h10m' }])
 })
 
@@ -1522,7 +1627,7 @@ test('right pieces drop by rank on collision', () => {
 // effort and the cost need, and a 25-cell meter that outranks the cost but can never fit there.
 test('a piece too wide for all the room after the hint drops before any that could fit', () => {
   const right = [{ rank: 0, spans: [span('↯ high')] }, { rank: 2, spans: [span(SEVEN)] }, { rank: 5, spans: [span('$ 0.00')] }]
-  expect(placedText(placeRow(record({ right }), hintOf(22), 70))).toEqual([{ col: 24, text: '↯ high │ $ 0.00' }])
+  expect(placedText(placeRow(record({ right }), 22, 70))).toEqual([{ col: 24, text: '↯ high │ $ 0.00' }])
 })
 
 test('right pieces the margin has no room for go in the gap before the piece there', () => {
@@ -1530,45 +1635,45 @@ test('right pieces the margin has no room for go in the gap before the piece the
   const end = 120 - MARGIN - 27
   const at = (offset: number) => offset + HINT_X + 27
   // A reset time 16 cells before the margin: the pair ends a separator before it and is drawn with the separator.
-  const placed = placedText(placeRow(record({ under: [{ col: at(end - 16), rank: 3, spans: [span('5H → 2h10m')] }], right }), hintOf(22), 120))
+  const placed = placedText(placeRow(record({ under: [{ col: at(end - 16), rank: 3, spans: [span('5H → 2h10m')] }], right }), 22, 120))
   expect(placed).toEqual([{ col: end - 16 - 3 - 14, text: '$1.23 │ 1h 33m │ 5H → 2h10m' }])
 
   // Live at 117 columns, when the margin was two cells earlier, so 115 now: the 7D bar lined up under the 5H bar holds
   // the margin, so the cost goes in the free cells between the hint and the bar. The session time is on the status bar.
   const bar = { col: 82, rank: 2, spans: [span(' 7D ████████ 33%  → 4d21h')] }
   const live = record({ bars: [bar], right: [{ rank: 5, spans: [span('$29.73')] }] })
-  expect(placedText(placeRow(live, hintOf(22), 115))).toEqual([{ col: 82 - HINT_X - 27 - 3 - cellsOf('$29.73'), text: '$29.73 │  7D ████████ 33%  → 4d21h' }])
+  expect(placedText(placeRow(live, 22, 115))).toEqual([{ col: 82 - HINT_X - 27 - 3 - cellsOf('$29.73'), text: '$29.73 │  7D ████████ 33%  → 4d21h' }])
 })
 
 test('moved bar lines up', () => {
   const seven = '7D ████████ 41%  → 3d4h'
   const bar = { col: 70, rank: 2, spans: [span(seven)] }
-  const placed = placedText(placeRow(record({ bars: [bar], right: [{ rank: 6, spans: [span('1h 33m')] }] }), hintOf(22), 120))
+  const placed = placedText(placeRow(record({ bars: [bar], right: [{ rank: 6, spans: [span('1h 33m')] }] }), 22, 120))
   expect(placed?.[0]).toEqual({ col: 70 - HINT_X - 27, text: '7D ████████ 41%  → 3d4h' })
   const last = placed?.[placed.length - 1]
   expect(last && last.col + cellsOf(last.text)).toBe(120 - MARGIN - 27)
 
   // A second bar a separator after the first is drawn with the separator.
   const second = { col: 70 + cellsOf(seven) + 3, rank: 1, spans: [span('5H ████████ 23%')] }
-  expect(placedText(placeRow(record({ bars: [bar, second] }), hintOf(22), 140))).toEqual([{ col: 70 - HINT_X - 27, text: '7D ████████ 41%  → 3d4h │ 5H ████████ 23%' }])
+  expect(placedText(placeRow(record({ bars: [bar, second] }), 22, 140))).toEqual([{ col: 70 - HINT_X - 27, text: '7D ████████ 41%  → 3d4h │ 5H ████████ 23%' }])
 })
 
 test('bar that cannot line up goes right', () => {
   const bar = { col: 40, rank: 2, spans: [span('7D ████████ 41%')] } // tree offset 11, inside the 22-cell hint
-  const placed = placedText(placeRow(record({ bars: [bar], right: [{ rank: 6, spans: [span('1h 33m')] }] }), hintOf(22), 120))
+  const placed = placedText(placeRow(record({ bars: [bar], right: [{ rank: 6, spans: [span('1h 33m')] }] }), 22, 120))
   expect(placed).toEqual([{ col: 120 - MARGIN - 27 - cellsOf('7D ████████ 41% │ 1h 33m'), text: '7D ████████ 41% │ 1h 33m' }])
   // Ranks are kept: on a narrower row the session time (6) drops before the moved bar (2).
-  expect(placedText(placeRow(record({ bars: [bar], right: [{ rank: 6, spans: [span('1h 33m')] }] }), hintOf(22), 72))?.map(p => p.text)).toEqual(['7D ████████ 41%'])
+  expect(placedText(placeRow(record({ bars: [bar], right: [{ rank: 6, spans: [span('1h 33m')] }] }), 22, 72))?.map(p => p.text)).toEqual(['7D ████████ 41%'])
 })
 
 test('a reset time the hint reaches leaves its meter for the gap before the one that stands, a separator before it', () => {
   const r = record({ under: [{ col: 20, rank: 3, spans: [span('5H → 2h10m')] }, { col: 100, rank: 4, spans: [span('7D → 3d4h')] }] })
-  expect(placedText(placeRow(r, hintOf(50), 120))).toEqual([{ col: 100 - HINT_X - 27 - 3 - 10, text: '5H → 2h10m │ 7D → 3d4h' }])
+  expect(placedText(placeRow(r, 50, 120))).toEqual([{ col: 100 - HINT_X - 27 - 3 - 10, text: '5H → 2h10m │ 7D → 3d4h' }])
 })
 
 test('too narrow places nothing', () => {
   const r = record({ under: [{ col: 60, rank: 4, spans: [span('7D → 3d4h')] }], right: [{ rank: 6, spans: [span('1h 33m')] }] })
-  expect(placeRow(r, hintOf(22), 48).pieces).toBeNull()
+  expect(placeRow(r, 22, 48)).toBeNull()
 })
 
 test('a reset time a moved meter collides with goes ahead of it, and rank decides which piece drops', () => {
@@ -1582,11 +1687,11 @@ test('a reset time a moved meter collides with goes ahead of it, and rank decide
   })
   const end = 102 - MARGIN - 27
   const bar = '\u{F073} 7D ████████ 32%  → 4d21h'
-  expect(placedText(placeRow(r, hintOf(22), 102))).toEqual([{ col: 24, text: `5H → 1h59m │ ${bar} │ $0.12` }])
-  expect(placedText(placeRow(r, hintOf(22), 101))).toEqual([{ col: end - 1 - 39, text: `5H → 1h59m │ ${bar}` }])
-  expect(placedText(placeRow(r, hintOf(22), 86))).toEqual([{ col: end - 16 - cellsOf(bar), text: bar }])
+  expect(placedText(placeRow(r, 22, 102))).toEqual([{ col: 24, text: `5H → 1h59m │ ${bar} │ $0.12` }])
+  expect(placedText(placeRow(r, 22, 101))).toEqual([{ col: end - 1 - 39, text: `5H → 1h59m │ ${bar}` }])
+  expect(placedText(placeRow(r, 22, 86))).toEqual([{ col: end - 16 - cellsOf(bar), text: bar }])
   // With room for both, the reset keeps its place and the bar lines up after it with a separator.
-  expect(placedText(placeRow(r, hintOf(22), 145))).toEqual([
+  expect(placedText(placeRow(r, 22, 145))).toEqual([
     { col: 81 - HINT_X - 27, text: `5H → 1h59m │ ${bar}` },
     { col: 145 - MARGIN - 27 - cellsOf('$0.12'), text: '$0.12' },
   ])

@@ -12,9 +12,10 @@ export type ToolSite = 'shell' | 'edit' | 'write' | 'read' | 'search' | 'skill' 
 
 /**
  * A place that draws an icon: a card's head, a tool row, an agent row's head, the permission mode's shield on the hint
- * line, a piece of the status bar (its model's and its effort's icons are the agent row's too).
+ * line, a link in a reply to the web or to a file, a piece of the status bar (its model's and its effort's icons are the
+ * agent row's too).
  */
-export type Site = 'prompt' | 'command' | ToolSite | 'agent' | 'shield' | 'github' | 'gitlab' | 'git' | 'branch' | 'model' | 'effort' | 'ctx' | 'cache' | '5h' | '7d' | 'time'
+export type Site = 'prompt' | 'command' | ToolSite | 'agent' | 'shield' | 'web' | 'file' | 'github' | 'gitlab' | 'git' | 'branch' | 'model' | 'effort' | 'ctx' | 'cache' | '5h' | '7d' | 'time'
 
 /**
  * What a set has at a place: an icon, or a word label where no icon can be drawn safely (`Branch →`). It takes the
@@ -46,6 +47,8 @@ const NERD: Icons = {
     tool: '\u{F111}',
     agent: '\u{F0C0}',
     shield: '\u{F0BC5}', // md-shield_key_outline
+    web: '\u{F08E}', // fa-external-link
+    file: '\u{F15C}',
     github: '\u{F09B}',
     gitlab: '\u{F296}',
     git: '\u{F1D3}',
@@ -87,6 +90,8 @@ const SYMBOLS: Icons = {
     tool: '\u263C', // ☼
     agent: '\u2B22', // ⬢
     shield: '\u26CA', // ⛊
+    web: '\u279A', // ➚, not ↗, which has the Emoji property, nor ⬈, which reads as a slash (Doofess/better-tui#65, Q148)
+    file: '\u25A4', // ▤
     github: REPO,
     gitlab: REPO,
     git: REPO,
@@ -184,4 +189,13 @@ export function iconAt(set: IconSet, site: Site): { text: string; after: string;
 export function iconText(set: IconSet, site: Site): string {
   const { text, after } = iconAt(set, site)
   return `${text}${after}`
+}
+
+/**
+ * What `set` draws at `site` in front of a link's text, in its label: its icon and the cells after it as U+00A0, so that
+ * no line ends between the icon and the text (2.1.358, observed: agent-wiki shared/notes/claude-code/
+ * 2026-12-27-link-colour-redraw-labels-streaming-2.1.358.md, Q3).
+ */
+export function labelIcon(set: IconSet, site: 'web' | 'file'): string {
+  return iconText(set, site).replaceAll(' ', '\u00A0')
 }

@@ -559,6 +559,7 @@ async function everyRow($: Raise, on: On, env: Record<string, string> = {}, file
   mock.clock(on)
   mock.env(on, { HOME: 'C:/Users/me', ...ICONS, ...env })
   on('session.cwd', () => ({ value: 'C:/dev' }))
+  on('session.root', () => ({ value: 'C:/dev' }))
   on('session.id', () => ({ value: 's1' }))
   // The user's agent folder holds the worker's definition, which sets its colour (#331): its rows draw its name on its chip (#348).
   // `fs.list` answers FsEntry rows (d.ts 2.1.346 at 7627), `fs.read` the text, or rejects for a file that is not there.

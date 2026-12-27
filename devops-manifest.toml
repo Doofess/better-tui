@@ -59,7 +59,7 @@ decided = "Doofess/claude-setup#409 (the owner's Q1–Q31 of 2026-12-18 and 2026
 name = "better-tui reference colours"
 status = "shipped"
 area = "mod-dev"
-does = "Holds one table of the colours Claude Code's dark theme draws, measured from the running program, as the start of every colour better-tui draws or writes."
+does = "Holds one table of the colours Claude Code's dark theme draws, measured from the running program, as the start of every colour better-tui draws or writes but the links' blue, which is Claude Code's own."
 decided = "Doofess/claude-setup#353, Doofess/claude-setup#395, Doofess/claude-setup#398, Doofess/claude-setup#407, Doofess/claude-setup#467"
 
 [feature.better-tui-releases]
@@ -73,8 +73,8 @@ decided = "Doofess/claude-setup#334, Doofess/claude-setup#400, Doofess/claude-se
 name = "better-tui Symbol icons"
 status = "shipped"
 area = "mod-dev"
-does = "Draws the icons of the status bar, the cards, the tool and agent rows and the hint line as ordinary Unicode symbols any font shows where no Nerd Font is recognised, with a variant for Linux and one for the terminal of VS Code, Cursor and Devin Desktop on Windows."
-decided = "Doofess/claude-setup#409 (the owner's Q1–Q31 of 2026-12-18 and 2026-12-19, wiki claude-setup/2026-12-18-better-tui-bundled-font.md), Doofess/claude-setup#414, Doofess/claude-setup#437, Doofess/claude-setup#466, Doofess/better-tui#28"
+does = "Draws the icons of the status bar, the cards, the tool and agent rows, the hint line and the links in Claude's replies as ordinary Unicode symbols any font shows where no Nerd Font is recognised, with a variant for Linux and one for the terminal of VS Code, Cursor and Devin Desktop on Windows."
+decided = "Doofess/claude-setup#409 (the owner's Q1–Q31 of 2026-12-18 and 2026-12-19, wiki claude-setup/2026-12-18-better-tui-bundled-font.md), Doofess/claude-setup#414, Doofess/claude-setup#437, Doofess/claude-setup#466, Doofess/better-tui#28, Doofess/better-tui#65 (the links' symbols, the owner's Q148, 2026-12-27)"
 
 [feature.better-tui-theme-mismatch-hint]
 name = "better-tui theme mismatch hint"
@@ -108,8 +108,8 @@ decided = "Doofess/claude-setup#480, Doofess/claude-setup#486, Doofess/better-tu
 name = "dev:live-check demo capture"
 status = "shipped"
 area = "mod-dev"
-does = "Starts a demo window with a checkout's copy of the plugin and takes its picture, at a chosen size, background, theme, font and prompt, without touching the owner's own sessions."
-decided = "Doofess/claude-setup#480, Doofess/claude-setup#485, Doofess/better-tui#10; its behaviour from Doofess/claude-setup#45, Doofess/claude-setup#113, Doofess/claude-setup#223, Doofess/claude-setup#226, Doofess/claude-setup#317, Doofess/claude-setup#320, Doofess/claude-setup#351, Doofess/claude-setup#361, Doofess/claude-setup#364, Doofess/claude-setup#375, Doofess/claude-setup#430, Doofess/claude-setup#431, Doofess/claude-setup#440, Doofess/claude-setup#447, Doofess/claude-setup#448"
+does = "Starts a demo window with a checkout's copy of the plugin and takes its picture, at a chosen size, background, theme, font and prompt, with links on or off, without touching the owner's own sessions."
+decided = "Doofess/claude-setup#480, Doofess/claude-setup#485, Doofess/better-tui#10, Doofess/better-tui#68 (links on or off); its behaviour from Doofess/claude-setup#45, Doofess/claude-setup#113, Doofess/claude-setup#223, Doofess/claude-setup#226, Doofess/claude-setup#317, Doofess/claude-setup#320, Doofess/claude-setup#351, Doofess/claude-setup#361, Doofess/claude-setup#364, Doofess/claude-setup#375, Doofess/claude-setup#430, Doofess/claude-setup#431, Doofess/claude-setup#440, Doofess/claude-setup#447, Doofess/claude-setup#448"
 
 [feature.dev-live-check-contrast]
 name = "dev:live-check contrast measure"
@@ -333,15 +333,15 @@ replaced_by = "feature:session-cards-agent-model-effort"
 name = "Session cards status bar overflow on the hint line"
 status = "shipped"
 area = "mod-dev"
-does = "Shows the pieces a narrow status bar had no room for on Claude Code's hint line, in the bar's colours, as far as they fit, Claude Code's own `(shift+tab to cycle)` shortening and the default mode's shortcuts hint left out before any piece gives way, or where that lets a moved meter stand under one on the bar at no piece's cost."
-decided = "Doofess/claude-setup#17, Doofess/claude-setup#24, Doofess/claude-setup#25, Doofess/claude-setup#40, Doofess/claude-setup#42, Doofess/claude-setup#317, Doofess/claude-setup#322, Doofess/better-tui#42 (the owner's Q103 and Q104, 2026-12-24), Doofess/better-tui#52, Doofess/better-tui#55 (the owner's Q124, 2026-12-26), Doofess/better-tui#60 (the owner, 2026-12-26), Doofess/better-tui#30 (the cache meter's place, 2026-12-26)"
+does = "Shows the pieces a narrow status bar had no room for on Claude Code's hint line, in the bar's colours, as far as they fit, with none of Claude Code's key hints beside them (`(shift+tab to cycle)`, `esc to interrupt` and the like), in every permission mode, idle and while a turn runs; a line with a part the plugin does not know keeps its hints, and one with no piece is Claude Code's own."
+decided = "Doofess/claude-setup#17, Doofess/claude-setup#24, Doofess/claude-setup#25, Doofess/claude-setup#40, Doofess/claude-setup#42, Doofess/claude-setup#317, Doofess/claude-setup#322, Doofess/better-tui#42 (the owner's Q103 and Q104, 2026-12-24), Doofess/better-tui#52, Doofess/better-tui#55 (the owner's Q124, 2026-12-26), Doofess/better-tui#60 (the owner, 2026-12-26; its shortened hint replaced by Doofess/better-tui#67), Doofess/better-tui#30 (the cache meter's place, 2026-12-26), Doofess/better-tui#67 (the owner, 2026-12-27), Doofess/better-tui#56"
 
 [feature.session-cards-hint-pill]
 name = "Session cards background-tasks pill"
 status = "shipped"
 area = "mod-dev"
-does = "Draws the hint line's pill itself, readable on any background and opening /tasks when clicked, when Claude is idle, the status bar has moved pieces to place there and the hint holds nothing but the pill and the PR badge."
-decided = "Doofess/claude-setup#51, Doofess/claude-setup#52, Doofess/claude-setup#55, Doofess/claude-setup#116, Doofess/claude-setup#317, Doofess/claude-setup#321, Doofess/claude-setup#322, Doofess/claude-setup#420"
+does = "Draws the hint line's pill itself, readable on any background, when the status bar has moved pieces to place there and the line holds nothing but the pill, the PR badge and key hints, which it leaves out: a button that opens /tasks when clicked while Claude is idle, and plain text while a turn runs."
+decided = "Doofess/claude-setup#51, Doofess/claude-setup#52, Doofess/claude-setup#55, Doofess/claude-setup#116, Doofess/claude-setup#317, Doofess/claude-setup#321, Doofess/claude-setup#322, Doofess/claude-setup#420, Doofess/better-tui#67 (the owner's Q149, 2026-12-27)"
 
 [feature.session-cards-hint-shield]
 name = "Session cards permissions shield"
@@ -349,6 +349,13 @@ status = "shipped"
 area = "mod-dev"
 does = "Puts a dim shield icon after the permission mode's label on the hint line, with or without a Nerd Font."
 decided = "Doofess/claude-setup#34, Doofess/claude-setup#317, Doofess/claude-setup#321, Doofess/claude-setup#322, Doofess/claude-setup#340, Doofess/better-tui#28"
+
+[feature.session-cards-links]
+name = "Session cards links and files"
+status = "shipped"
+area = "mod-dev"
+does = "Makes the file or page a finished tool row names a link in the blue of Claude Code's own, and gives each web link and file in Claude's replies that blue with an icon before it, code blocks left as written; a file only where it exists, Marshell would open it and a click would not run it, a page with no label under a short address, wherever Claude Code itself shows links in the terminal."
+decided = "Doofess/better-tui#65 (the owner's Q126 to Q130, Q134 and Q145 to Q147, 2026-12-26; the replies' contract, 2026-12-27), Doofess/better-tui#66"
 
 [feature.session-cards-nerd-font-detection]
 name = "Session cards Nerd Font recognition"
@@ -369,8 +376,8 @@ replaced_by = "feature:better-tui-symbol-icons"
 name = "Session cards PR badge"
 status = "shipped"
 area = "mod-dev"
-does = "Keeps Claude Code's pull request badge in colour on a hint line the mod draws, with its number linked to the pull request in a GitHub repo."
-decided = "Doofess/claude-setup#55, Doofess/claude-setup#231, Doofess/claude-setup#317, Doofess/claude-setup#321, Doofess/claude-setup#322"
+does = "Keeps Claude Code's pull request badge in colour on a hint line the mod draws, with its number linked to the pull request in a GitHub repo; a badge it cannot link, with no key hint or pill beside it, stays on Claude Code's own line, where it can be clicked."
+decided = "Doofess/claude-setup#55, Doofess/claude-setup#231, Doofess/claude-setup#317, Doofess/claude-setup#321, Doofess/claude-setup#322, Doofess/better-tui#67 (the review of Doofess/better-tui#69, 2026-12-27)"
 
 [feature.session-cards-prompt-card]
 name = "Session cards prompt card"
@@ -412,8 +419,8 @@ replaced_by = "the mod's own prompt card, which draws no grey bar under Claude C
 name = "Session cards tool rows"
 status = "shipped"
 area = "mod-dev"
-does = "Shrinks each tool call to one row with an icon for its kind of tool, whether or not a Nerd Font is recognised, a verb and a short detail, marked when it failed or was stopped."
-decided = "Doofess/claude-setup#17, Doofess/claude-setup#231, Doofess/claude-setup#317, Doofess/claude-setup#321, Doofess/claude-setup#443, Doofess/better-tui#28"
+does = "Shrinks each tool call to one row with an icon for its kind of tool, whether or not a Nerd Font is recognised, a verb and a short detail, a link where it names a file or a page that opens, marked when it failed or was stopped."
+decided = "Doofess/claude-setup#17, Doofess/claude-setup#231, Doofess/claude-setup#317, Doofess/claude-setup#321, Doofess/claude-setup#443, Doofess/better-tui#28, Doofess/better-tui#66"
 
 [feature.session-cards-turn-line]
 name = "Session cards turn-end line"

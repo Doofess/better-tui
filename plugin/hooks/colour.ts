@@ -1,5 +1,6 @@
 /**
- * The colour module: every colour the better-tui mod draws, worked out from the terminal background.
+ * The colour module: every colour the better-tui mod draws, worked out from the terminal background, but for the links'
+ * blue, Claude Code's own and not corrected (`LINK_BLUE`, links.tsx).
  *
  * Every colour starts as a reference colour (REFERENCE_COLOURS, Claude Code's dark theme, or one of the mod's own as
  * it is on REFERENCE) and is moved to the background by colour correction (`correct`, #355). The colour becomes an

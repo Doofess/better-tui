@@ -233,6 +233,8 @@ describe("capture.ps1, a demo window's screenshot", { skip: SKIP }, () => {
       [["-Background", "white"], "-Background takes a colour"],
       [["-Theme", "my theme"], "-Theme takes"],
       [["-NoColor", "-Theme", "dark"], "-NoColor or -Theme"],
+      [["-Links", "yes"], "-Links takes on or off, not 'yes'"],
+      [["-Links", ""], "-Links takes on or off, not ''"],
       [["-Theme", "custom:better-tui:nope"], "loads no nope.json"],
       [["-Theme", "custom:other:x"], "is named 'other'"],
       [["-Frames", "31"], "1 to 30 frames"],
@@ -316,6 +318,14 @@ describe("capture.ps1, a demo window's screenshot", { skip: SKIP }, () => {
       env: { FAKE_SCRATCH: "1" },
     }));
     assert.equal(cfg.env.CLAUDE_CODE_FORK_SUBAGENT, "0");
+  });
+
+  test("a demo draws links, or none, as -Links says, whatever the caller's terminal is set to", (t) => {
+    assert.equal(kept(t, ["-Links", "on"], { env: { FORCE_HYPERLINK: "0" } }).cfg.env.FORCE_HYPERLINK, "1");
+    assert.equal(kept(t, ["-Links", "off"], { env: { FORCE_HYPERLINK: "1" } }).cfg.env.FORCE_HYPERLINK, "0");
+    const { cfg, out } = kept(t, [], { env: { FORCE_HYPERLINK: "1" } });
+    assert.equal(cfg.env.FORCE_HYPERLINK, undefined, "unset without -Links");
+    assert.match(out, /demo FORCE_HYPERLINK=\[\]/, "the caller's own is stripped");
   });
 
   test("a plugin theme passes where the checkout's plugin or a probe plugin ships it", (t) => {

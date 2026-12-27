@@ -12,6 +12,8 @@ terminal background, keeping its hue and its contrast. It writes those colours a
 one once in `/theme`; a host app that starts Claude Code on the other kind of background picks the other for its
 sessions through `--settings`. The mod's own rows draw from the same corrected colours in every session.
 
+Update (2026-12-27): the links' blue is the exception, Claude Code's own and not corrected (Doofess/better-tui#66).
+
 ## Considered Options
 
 - **The mod redraws Claude Code's text itself.** A mod can change the colours of only the components it may replace (2.1.348):

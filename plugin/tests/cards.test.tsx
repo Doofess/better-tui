@@ -701,7 +701,7 @@ async function cardTexts($: Parameters<TestBody>[0], on: Parameters<TestBody>[1]
 
     return <Text>{e.component === 'PromptHint' ? (e.props as { hint: string }).hint : 'engine'}</Text>
   })
-  on('session.cwd', () => ({ value: 'C:/dev' }))
+  on('session.root', () => ({ value: 'C:/dev' }))
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   on('agent.spawn', (_, e) => ({ model: 'claude-opus-5-5', agentId: `a-${e.tool_use_id}` }))
   on('turn.step', async function* () {
