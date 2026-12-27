@@ -3120,6 +3120,16 @@ export const register: Register = on => {
     }
 
     const after = kept ?? hint
+    const afterParts = hintPieces(after)
+    // Where the PR badge's number leads: known for a `#` one in a GitHub repo the status bar knows, never for a GitLab MR.
+    const hrefOf = (badge: { mark: string; number: string }) => (overflow.pull !== undefined && badge.mark === '#' ? `${overflow.pull}${badge.number}` : undefined)
+
+    // A badge the plugin cannot link, with no hint beside it to take off and no pill, keeps the engine's line, where a
+    // click on it works (the lead, 2026-12-27, the review of Doofess/better-tui#69). With a hint beside it the hint goes.
+    if (kept === hint && !afterParts.some(part => part.kind === 'pill') && afterParts.some(part => part.kind === 'badge' && hrefOf(part) === undefined)) {
+      return withTail()
+    }
+
     const front = after === '' ? shield.text : `${shield.text}${shield.after}${after}`
     const cells = cellsOf(front)
     const placed = placeRow(record, cells, columns)
@@ -3131,7 +3141,7 @@ export const register: Register = on => {
 
     // The shield apart from the rest, as a PR badge is told by a part of its own.
     const mark = front.slice(0, front.length - after.length)
-    const parts: HintPiece[] = [...(mark === '' ? [] : [{ kind: 'text' as const, text: mark }]), ...hintPieces(after)]
+    const parts: HintPiece[] = [...(mark === '' ? [] : [{ kind: 'text' as const, text: mark }]), ...afterParts]
 
     const { Box, Text, Link, Button } = $.ui.resolve(e)
     const ink = await inkOf($, colouring)
@@ -3157,9 +3167,9 @@ export const register: Register = on => {
     })
 
     // The hint dim, but the PR badge: its mark in the palette's yellow and its number in its text colour, underlined, a
-    // link to the PR when the status bar knows the repo (the engine's badge is one, and a rewritten line would lose it).
-    // And the pill as the engine draws it at rest (#420): its words in the palette's pill, the engine's cyan (PILL_COLOUR)
-    // corrected to the background, with no inverse and no fill.
+    // link to the PR where `hrefOf` knows it (the engine's badge is one, and a rewritten line would lose it). And the pill
+    // as the engine draws it at rest (#420): its words in the palette's pill, the engine's cyan (PILL_COLOUR) corrected to
+    // the background, with no inverse and no fill.
     const run = (part: HintPiece) => {
       if (part.kind !== 'badge') {
         return <Text color={part.kind === 'pill' ? ink.pill : ink.dim}>{part.text}</Text>
@@ -3171,10 +3181,8 @@ export const register: Register = on => {
           {part.number}
         </Text>,
       ]
-      return [
-        <Text color={ink.dim}>{`${part.word} `}</Text>,
-        overflow.pull !== undefined && part.mark === '#' ? <Link href={`${overflow.pull}${part.number}`}>{number}</Link> : number,
-      ]
+      const href = hrefOf(part)
+      return [<Text color={ink.dim}>{`${part.word} `}</Text>, href === undefined ? number : <Link href={href}>{number}</Link>]
     }
 
     // While a turn runs the pill is text and no button: a press would only queue /tasks until the turn ends (the owner's

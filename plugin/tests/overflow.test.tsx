@@ -1534,6 +1534,43 @@ test('the PR badge: its mark in the warning colour, its number in text and under
   await pill.unmount()
 })
 
+// The review of Doofess/better-tui#69: Claude Code's own badge is a link to the PR, and the plugin can make one only for
+// a `#` number in a GitHub repo it knows. A badge it cannot link, alone in the hint, keeps Claude Code's line, and its
+// click with it; a hint beside it goes, and the click too, as no hint stands beside a piece (Doofess/better-tui#67).
+for (const [name, remote, hint, columns, row] of [
+  ['a GitLab MR', 'https://gitlab.com/Doofess/better-tui.git', 'MR !12', 96, 'engine MR !12 · ▦ 7D 20% │ → 5d3h'],
+  ['a PR in no known repo', null, 'PR #12', 65, 'engine PR #12 · 7D → 5d3h │ $ 0.00'],
+] as const) {
+  test(`${name}, which the plugin cannot link, keeps Claude Code's line where it is all of the hint`, async ($, on) => {
+    const time = owners(on, { mode: () => 'default', vcs: () => (remote === null ? null : copy(remote, 'main')) })
+    await opened($, time, 'Opus 5.6 with high effort')
+
+    expect((await stacked($, time, columns, hint)).row).toBe(row)
+  })
+}
+
+test('beside a hint, a badge the plugin cannot link is drawn without a link, and the hint goes', async ($, on) => {
+  const time = owners(on, { mode: () => 'default', vcs: () => copy('https://gitlab.com/Doofess/better-tui.git', 'main') })
+  await opened($, time, 'Opus 5.6 with high effort')
+
+  for (const hint of ['MR !12 · ← for agents', `${HINT} · MR !12`]) {
+    expect([hint, (await stacked($, time, 96, hint)).row]).toEqual([hint, `${'MR !12'.padEnd(30)}${SEVEN}`])
+    const ui = await $.ui.mount(HINT_ROW(hint, 96))
+    expect(await ui.find({ type: 'Link' })).toBeUndefined()
+    await ui.unmount()
+  }
+})
+
+test('a badge the plugin can link, alone in the hint, is drawn with its link beside the pieces', async ($, on) => {
+  const time = owners(on, { mode: () => 'default' })
+  await opened($, time, 'Opus 5.6 with high effort')
+
+  expect((await stacked($, time, 96, 'PR #12')).row).toEndWith(`${' '.repeat(24)}${SEVEN}`)
+  const ui = await $.ui.mount(HINT_ROW('PR #12', 96))
+  expect((await ui.find({ type: 'Link' }))?.props.href).toBe('https://github.com/Doofess/better-tui/pull/12')
+  await ui.unmount()
+})
+
 test('the PR badge comes from Claude Code\'s own hint, so a branch with an open PR shows it at 80 columns too', async ($, on) => {
   // The mod writes no PR piece (statusbar.py has had none since #29): Claude Code adds `· PR #328` to the hint of a
   // branch with an open PR (B80.png in #322's live check), and the mod keeps it, with its link from the remote.
