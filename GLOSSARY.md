@@ -118,7 +118,7 @@ A slash command's output, drawn as a violet card of its own.
 A tool call shrunk to one short row: an icon and a few words.
 
 **File link**:
-A file's path that opens the file when clicked, in the blue of Claude Code's own links, on a tool row or in one of Claude's replies, where an icon stands before it. Only a file that exists, written as Marshell can open it, gets one, and none that a click would run.
+A file's path that opens the file when clicked, in the blue of Claude Code's own links, on a tool row or in one of Claude's replies, where an icon stands before it. Only a file that exists gets one, and none that a click would run: any where a tool row, backticks or a link names it, and in plain text one whose name reads as a path, as `LICENSE` or `notes` may be any word there.
 _Avoid_: path link
 
 **Web link**:
