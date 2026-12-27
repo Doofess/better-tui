@@ -108,8 +108,8 @@ decided = "Doofess/claude-setup#480, Doofess/claude-setup#486, Doofess/better-tu
 name = "dev:live-check demo capture"
 status = "shipped"
 area = "mod-dev"
-does = "Starts a demo window with a checkout's copy of the plugin and takes its picture, at a chosen size, background, theme, font and prompt, without touching the owner's own sessions."
-decided = "Doofess/claude-setup#480, Doofess/claude-setup#485, Doofess/better-tui#10; its behaviour from Doofess/claude-setup#45, Doofess/claude-setup#113, Doofess/claude-setup#223, Doofess/claude-setup#226, Doofess/claude-setup#317, Doofess/claude-setup#320, Doofess/claude-setup#351, Doofess/claude-setup#361, Doofess/claude-setup#364, Doofess/claude-setup#375, Doofess/claude-setup#430, Doofess/claude-setup#431, Doofess/claude-setup#440, Doofess/claude-setup#447, Doofess/claude-setup#448"
+does = "Starts a demo window with a checkout's copy of the plugin and takes its picture, at a chosen size, background, theme, font and prompt, with links on or off, without touching the owner's own sessions."
+decided = "Doofess/claude-setup#480, Doofess/claude-setup#485, Doofess/better-tui#10, Doofess/better-tui#68 (links on or off); its behaviour from Doofess/claude-setup#45, Doofess/claude-setup#113, Doofess/claude-setup#223, Doofess/claude-setup#226, Doofess/claude-setup#317, Doofess/claude-setup#320, Doofess/claude-setup#351, Doofess/claude-setup#361, Doofess/claude-setup#364, Doofess/claude-setup#375, Doofess/claude-setup#430, Doofess/claude-setup#431, Doofess/claude-setup#440, Doofess/claude-setup#447, Doofess/claude-setup#448"
 
 [feature.dev-live-check-contrast]
 name = "dev:live-check contrast measure"
