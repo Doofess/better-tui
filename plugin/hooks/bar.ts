@@ -512,21 +512,40 @@ export type Ranked = { rank: number; spans: Span[] }
  */
 export type Moved = Placed & Ranked & { isCache?: true; time?: Ranked }
 
+/**
+ * The cache meter's icon and the cells after it, for its moved time out of its place under the meter: it has no window's
+ * name to say whose it is. `from` up to `to` are the columns of the meter, still on the bar.
+ */
+export type Icon = { spans: Span[]; from: number; to: number }
+
+/** A piece as it stands out of its place, the cache's time after its icon. */
+export const withIcon = ({ spans, icon }: { spans: Span[]; icon?: Icon }): Span[] => [...(icon?.spans ?? []), ...spans]
+
+/**
+ * Whether a time that starts at column `col`, after its `icon`, is under its own meter all the same. The meter above names
+ * it then, and the icon, which would stand under the meter's own, is not drawn (the owner, 2026-12-27,
+ * Doofess/better-tui#71); its cells count for the row's room either way, so no piece comes or goes with it.
+ */
+export const isUnderMeter = (icon: Icon, col: number): boolean => col >= icon.from && col < icon.to
+
+/** A moved time whose meter stays on the bar, `col` its place under it, where it has no icon. */
+export type Under = Placed & Ranked & { icon?: Icon }
+
 /** A piece in the engine's dim tail: a moved meter's time has the `meter` it stands behind, and is not drawn without it. */
-export type Flat = Ranked & { meter?: Ranked }
+export type Flat = Ranked & { meter?: Ranked; icon?: Icon }
 
 /**
  * The pieces a narrow window dropped, and the place the hint line has for each: `under` a kept meter (its reset time after
  * its window's name, `7D → 3d4h`, at the screen column of the meter's own name: Doofess/better-tui#42; the cache meter's
- * time after its icon, under the icon), `bars` (the moved meters, in the order they stand in: the cache meter first while a
- * plan meter is on the bar, else last), `right` (the rest). One with no room in its place goes to the row's end
- * (`placeRow`). `pieces` is the flat list, for the engine's dim tail: a meter with its percentage and without its blocks
- * (Segment's `tail`). `pull` is where a pull request's number goes after, in a GitHub repo.
+ * time alone, under the meter's first block: Doofess/better-tui#71), `bars` (the moved meters, in the order they stand in:
+ * the cache meter first while a plan meter is on the bar, else last), `right` (the rest). One with no room in its place
+ * goes to the row's end (`placeRow`). `pieces` is the flat list, for the engine's dim tail: a meter with its percentage
+ * and without its blocks (Segment's `tail`). `pull` is where a pull request's number goes after, in a GitHub repo.
  */
 export type Overflow = {
   pieces: Flat[]
   label?: number
-  under?: (Placed & Ranked)[]
+  under?: Under[]
   bars?: Moved[]
   right?: Ranked[]
   pull?: string
@@ -548,7 +567,7 @@ function overflowOf(row: Segment[], kept: Segment[], time: Span[], separator: Sp
   const meters = new Map(kept.filter(s => s.role.startsWith('meter:')).map(s => [s.role.split(':')[1], s]))
   const last = [...kept].reverse().find(s => s.role.startsWith('meter:'))
   const resets = new Map(dropped.filter(s => s.role.startsWith('reset:')).map(s => [s.role.split(':')[1], s]))
-  const under: (Placed & Ranked)[] = []
+  const under: Under[] = []
   const plans: Moved[] = []
   const cache: Moved[] = []
   const right: Ranked[] = []
@@ -560,12 +579,17 @@ function overflowOf(row: Segment[], kept: Segment[], time: Span[], separator: Sp
     const meter = meters.get(key)
 
     if (kind === 'reset' && meter !== undefined) {
-      // The meter's name and the space after it, or the cache meter's icon and the cells after it, as the meter on the bar
-      // draws them, then the time as the bar writes it.
-      const [from, to] = key === 'cache' ? [0, 1] : [1, 3]
-      const spans = [...meter.spans.slice(from, to), ...s.spans]
-      under.push({ col: startOf(meter) + widthOf(meter.spans.slice(0, from)), rank: s.priority, spans })
-      pieces.push({ rank: s.priority, spans })
+      if (key === 'cache') {
+        const icon = { spans: meter.spans.slice(0, 1), from: startOf(meter), to: startOf(meter) + widthOf(meter.spans) }
+        under.push({ col: firstBlock(meter), rank: s.priority, spans: s.spans, icon })
+        pieces.push({ rank: s.priority, spans: s.spans, icon })
+      } else {
+        // The meter's name and the space after it, as the meter on the bar draws them, then the time as the bar writes it.
+        const spans = [...meter.spans.slice(1, 3), ...s.spans]
+        under.push({ col: startOf(meter) + widthOf(meter.spans.slice(0, 1)), rank: s.priority, spans })
+        pieces.push({ rank: s.priority, spans })
+      }
+
       continue
     }
 
