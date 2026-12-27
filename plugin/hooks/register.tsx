@@ -3109,14 +3109,11 @@ export const register: Register = on => {
       return next(tail === '' ? e : { ...e, props: { ...e.props, tail } })
     }
 
-    // A row with a piece of the bar keeps the pill, as the hook's own Button, and the PR badge, and no hint (`HINTS`). Two
-    // lines keep their hints (`kept` null), with the pieces in the engine's tail:
-    // - one with a pill while a turn runs, as any change of the hint makes the engine's pill dead text, and a plugin's
-    //   /tasks waits for the turn's end where the engine's opens at once;
-    // - one with a part the plugin does not know, which may be live too (a cloud session, the bridge). Where it opens with
-    //   the mode's own hint, which the engine draws as plain text, the pieces are drawn here, after all of it.
-    const hasPill = hintPieces(hint).some(part => part.kind === 'pill')
-    const kept = hasPill && e.props.isWorking ? null : withoutHints(hint)
+    // A row with a piece of the bar keeps the pill and the PR badge, and no hint (`HINTS`), idle and while a turn runs. Only
+    // a line with a part the plugin does not know, which may be live (a cloud session, the bridge), keeps its hints (`kept`
+    // null), with the pieces in the engine's tail; where it opens with the mode's own hint, which the engine draws as plain
+    // text, they are drawn here, after all of it.
+    const kept = withoutHints(hint)
 
     if (kept === null && !hint.startsWith(DEFAULT_HINT) && !hint.startsWith(CYCLE_HINT)) {
       return withTail()
@@ -3161,9 +3158,11 @@ export const register: Register = on => {
 
     // The hint dim, but the PR badge: its mark in the palette's yellow and its number in its text colour, underlined, a
     // link to the PR when the status bar knows the repo (the engine's badge is one, and a rewritten line would lose it).
-    const run = (part: Exclude<HintPiece, { kind: 'pill' }>) => {
-      if (part.kind === 'text') {
-        return <Text color={ink.dim}>{part.text}</Text>
+    // And the pill as the engine draws it at rest (#420): its words in the palette's pill, the engine's cyan (PILL_COLOUR)
+    // corrected to the background, with no inverse and no fill.
+    const run = (part: HintPiece) => {
+      if (part.kind !== 'badge') {
+        return <Text color={part.kind === 'pill' ? ink.pill : ink.dim}>{part.text}</Text>
       }
 
       const number = [
@@ -3178,24 +3177,25 @@ export const register: Register = on => {
       ]
     }
 
-    if (!hasPill) {
+    // While a turn runs the pill is text and no button: a press would only queue /tasks until the turn ends (the owner's
+    // Q149, 2026-12-27, Doofess/better-tui#67). ↓ then Enter opens the list then too (the note `HINTS` names).
+    if (e.props.isWorking || !parts.some(part => part.kind === 'pill')) {
       // One Text, so a row narrower than the estimate cuts its end instead of wrapping onto a second line.
       return (
         <Text wrap="truncate-end">
-          {parts.map(part => (part.kind === 'pill' ? null : run(part)))}
+          {parts.map(run)}
           {rest}
         </Text>
       )
     }
 
-    // The pill as the engine draws it at rest (#420): its words in the palette's pill, the engine's cyan (PILL_COLOUR)
-    // corrected to the background, with no inverse and no fill; a press opens the background tasks list.
+    // Idle, a press of the pill opens the background tasks list.
     return (
       <Box flexDirection="row">
         {parts.map(part =>
           part.kind === 'pill' ? (
             <Button key="tasks" plain onPress={() => void $.command.run({ command: 'tasks' })}>
-              <Text color={ink.pill}>{part.text}</Text>
+              {run(part)}
             </Button>
           ) : (
             <Text>{run(part)}</Text>
