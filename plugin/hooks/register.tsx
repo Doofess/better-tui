@@ -12,6 +12,8 @@ import {
   modelRole,
   type BarInk,
   type Flat,
+  type Icon,
+  isUnderMeter,
   layout,
   type Layout,
   MARGIN,
@@ -21,7 +23,9 @@ import {
   remoteRepo,
   SEPARATOR,
   type Span,
+  type Under,
   widthOf,
+  withIcon,
 } from './bar'
 import { envBackground, fragmentFolders, isSettingsText, readBackground, resolveBackground, terminalBackground, terminalSettings, themeBackground, themeFile, themeKind } from './background'
 import { nerdFont, terminalFont, vscodeFont, vscodeSettings } from './font'
@@ -928,9 +932,10 @@ const joined = (pieces: Span[][]): Span[] => pieces.flatMap((piece, i) => (i ===
  * from `start` to `end`. Each of `fixed`, left to right, stands in its own place, a separator's cells at least after the
  * one before. The `group`, joined by the separator, ends at `end`, or, where a fixed piece blocks it there, in the
  * rightmost gap that fits, a separator before a piece. One that `hasPlan`, a moved plan meter, takes no gap, which would
- * leave the meters' order; the cache meter's place is before theirs.
+ * leave the meters' order; the cache meter's place is before theirs. A time in the group, not in its place, has its `icon`
+ * (`isUnderMeter`); only the cache's has one, and it opens the group, as its meter comes first on the bar.
  */
-function arranged(fixed: Placed[], group: Ranked[], hasPlan: boolean, start: number, end: number): Placed[] | null {
+function arranged(fixed: Placed[], group: (Ranked & { icon?: Icon })[], hasPlan: boolean, start: number, end: number): Placed[] | null {
   const endOf = (piece: Placed) => piece.col + widthOf(piece.spans)
   const ends = [start, ...fixed.map(endOf)]
 
@@ -941,7 +946,7 @@ function arranged(fixed: Placed[], group: Ranked[], hasPlan: boolean, start: num
   const row = [...fixed]
 
   if (group.length > 0) {
-    const spans = joined(group.map(piece => piece.spans))
+    const spans = joined(group.map(withIcon))
     // Two blank cells between a piece before and the group, as after the hint; before one with a moved plan meter a
     // separator's cells, as where the meter stands after a reset time (Doofess/better-tui#42).
     const apart = hasPlan ? SEPARATOR.length : 2
@@ -952,7 +957,9 @@ function arranged(fixed: Placed[], group: Ranked[], hasPlan: boolean, start: num
       return null
     }
 
-    row.push({ col, spans })
+    const icon = group[0]?.icon
+    const time = col + widthOf(icon?.spans ?? [])
+    row.push(icon !== undefined && isUnderMeter(icon, time) ? { col: time, spans: spans.slice(icon.spans.length) } : { col, spans })
     row.sort((a, b) => a.col - b.col)
   }
 
@@ -984,8 +991,9 @@ function arranged(fixed: Placed[], group: Ranked[], hasPlan: boolean, start: num
  * meter, nor where the moved plan meters would stand in their places only without it: the percentage beside it says the
  * same (the lead, 2026-12-26, Doofess/better-tui#30). Of the arrangements that draw them all, the first in this order:
  *
- * 1. The most times under their meters, name under name (the owner's Q103, #42). One with no place there, as a
- *    moved meter or another piece needs the room or `front` reaches it, opens the group at the row's end (`rowEnd`).
+ * 1. The most times under their meters, name under name (the owner's Q103, #42), the cache's under its meter's first block
+ *    (Doofess/better-tui#71). One with no place there, as a moved meter or another piece needs the room or `front` reaches
+ *    it, opens the group at the row's end (`rowEnd`).
  * 2. The moved meters where the record lines them up (#55, and the cache meter's place, Doofess/better-tui#30), together,
  *    as each one's column depends on the one before; else in that group, after the reset times.
  */
@@ -994,14 +1002,16 @@ export function placeRow(record: Overflow, front: number, columns: number): Plac
   const origin = HINT_X + (record.label ?? 0)
   const end = rowEnd(columns) - origin
   const inTree = <P extends Placed>(piece: P): P => ({ ...piece, col: piece.col - origin })
-  const under = (record.under ?? []).map(inTree)
+  const under = (record.under ?? [])
+    .map(inTree)
+    .map(({ icon, ...time }): Under => (icon === undefined ? time : { ...time, icon: { ...icon, from: icon.from - origin, to: icon.to - origin } }))
   const bars = (record.bars ?? []).map(inTree)
   const right = record.right ?? []
   const after = (piece: Placed) => piece.col + widthOf(piece.spans) + SEPARATOR.length
   // Every choice of times to take from under their meters, the fewest first, and of as many the ones that drop sooner.
   const ranks = (set: Ranked[]) => set.reduce((sum, piece) => sum + piece.rank, 0)
   const taken = under
-    .reduceRight<Ranked[][]>((sets, reset) => [...sets, ...sets.map(set => [reset, ...set])], [[]])
+    .reduceRight<Under[][]>((sets, reset) => [...sets, ...sets.map(set => [reset, ...set])], [[]])
     .sort((a, b) => a.length - b.length || ranks(b) - ranks(a))
 
   const rowWith = (drawn: readonly Ranked[]) => {
@@ -1064,14 +1074,13 @@ export function placeRow(record: Overflow, front: number, columns: number): Plac
 /**
  * The pieces that fit between the screen columns `start` and `end`, joined by the separator in the bar's order; '' where
  * none does. By rank, the lowest first, as on the row the mod draws (`placeRow`), each is kept that has room beside those
- * already kept, and a moved meter's time only with its meter. The engine squeezes the tail's spaces, so a piece's are
- * squeezed before it is counted.
+ * already kept, and a moved meter's time only with its meter. The cache's moved time, the first piece where there is one,
+ * has its meter's icon but where it starts under that meter (`isUnderMeter`). The engine squeezes the tail's spaces, so a
+ * piece's are squeezed before it is counted.
  */
 export function fitPieces(pieces: Flat[], start: number, end: number): string {
-  const text = (kept: Flat[]) =>
-    kept
-      .map(piece => piece.spans.map(span => span.text).join('').replace(/ {2,}/g, ' '))
-      .join(SEPARATOR)
+  const squeezed = (spans: Span[]) => spans.map(span => span.text).join('').replace(/ {2,}/g, ' ')
+  const text = (kept: Flat[]) => kept.map(piece => squeezed(withIcon(piece))).join(SEPARATOR)
   let kept: Flat[] = []
 
   for (const piece of [...pieces].sort((a, b) => a.rank - b.rank)) {
@@ -1082,7 +1091,9 @@ export function fitPieces(pieces: Flat[], start: number, end: number): string {
     }
   }
 
-  return text(kept)
+  const icon = kept[0]?.icon
+  const mark = squeezed(icon?.spans ?? [])
+  return icon !== undefined && isUnderMeter(icon, start + cellsOf(mark)) ? text(kept).slice(mark.length) : text(kept)
 }
 
 /**
