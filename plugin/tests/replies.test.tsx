@@ -170,9 +170,26 @@ test('a file alone in backticks is a link whatever its name and whatever stands 
     // A name that ends as a line does, and one that only has a line after it.
     ['`notes(1)` `notes(2)`', `${linked('notes(1)')} ${linked('notes', 'notes(2)')}`],
     // What stands around the backticks stays outside.
-    ['`bar.ts`? `bar.ts`! `bar.ts`’s `bar.ts`s x`bar.ts`y `bar.ts`/`LICENSE`', 'B? B! B’s Bs xBy B/L'.replaceAll('B', linked('bar.ts')).replace('L', linked('LICENSE'))],
+    ['`bar.ts`? `bar.ts`! `bar.ts`’s `bar.ts`—a "`bar.ts`", **`bar.ts`**: _`bar.ts`_... `bar.ts`:42 `bar.ts`<br>`bar.ts`', 'B? B! B’s B—a "B", **B**: _B_... B:42 B<br>B'.replaceAll('B', linked('bar.ts'))],
   ] as const) {
     expect(await drawn($, wrote)).toBe(shown)
+  }
+})
+
+test('a file in backticks that goes on as a longer path or word is another file, or none, and stays as written', async ($, on) => {
+  engine(on, { files: FILES })
+  await start($)
+  await laidOut($, 1)
+
+  for (const wrote of [
+    // The path starts before the backticks, or before the marks around them.
+    'plugin/`bar.ts` C:/other/`bar.ts` C:\\other\\\\`bar.ts` ../`bar.ts` plugin/**`bar.ts`** **plugin/**`bar.ts`',
+    'x`bar.ts` old-`bar.ts` old_`bar.ts` @`bar.ts` old.`bar.ts`',
+    // It goes on after them.
+    '`LICENSE`/a.md `LICENSE`\\\\a.md `LICENSE`.md **`LICENSE`**/a.md `LICENSE`.`md`',
+    '`bar.ts`s `bar.ts`x `bar.ts`-old `bar.ts`_old `bar.ts`#L12 `LICENSE`(1) `bar.ts`/`LICENSE`',
+  ]) {
+    expect(await drawn($, wrote)).toBe(wrote)
   }
 })
 
@@ -332,6 +349,30 @@ test('a label that reads as another path than its link opens keeps the path of t
     ['[see docs/manual.md](docs/manual.md)', linked('docs/manual.md', 'see docs/manual.md')],
     // The file's own name in bold is its path in bold.
     ['[**bar.ts**](plugin/hooks/bar.ts#L42) [_`bar.ts:7`_](plugin/hooks/bar.ts)', `${bar('**plugin/hooks/bar.ts:42**')} ${bar('_plugin/hooks/bar.ts:7_')}`],
+  ] as const) {
+    expect(await drawn($, wrote)).toBe(shown)
+  }
+})
+
+test("a label that names a folder, a path with its line in words, or another file that is there keeps the file's path beside it", async ($, on) => {
+  engine(on, { files: FILES })
+  await start($)
+  await laidOut($, 1)
+  const beside = (label: string, path = 'bar.ts') => `${label} (${linked(path)})`
+
+  for (const [wrote, shown] of [
+    ['[docs/](docs/manual.md) [a/docs/](docs/manual.md)', `${beside('docs/', 'docs/manual.md')} ${beside('a/docs/', 'docs/manual.md')}`],
+    // Each way to say a line.
+    ['[old.ts (line 3)](bar.ts) [old.ts, lines 3-5](bar.ts) [src/old.ts at line 3](bar.ts)', `${beside('old.ts (line 3)')} ${beside('old.ts, lines 3-5')} ${beside('src/old.ts at line 3')}`],
+    ['[old.ts lines 3 to 5](bar.ts) [`old.ts` (L3-L5)](bar.ts)', `${beside('old.ts lines 3 to 5')} ${beside('`old.ts` (L3-L5)')}`],
+    // A name of any shape, where such a file is there: alone, in code, in bold, with a line.
+    ['[LICENSE](bar.ts) [`Makefile`](bar.ts) [**LICENSE**](bar.ts)', `${beside('LICENSE')} ${beside('`Makefile`')} ${beside('**LICENSE**')}`],
+    ['[LICENSE:3](bar.ts) [LICENSE (line 3)](bar.ts)', `${beside('LICENSE:3')} ${beside('LICENSE (line 3)')}`],
+    // Where it can't stand out of its link.
+    ...['foo[LICENSE](bar.ts) [docs/](docs/manual.md)s [docs\\\\](docs/manual.md)'].map(wrote => [wrote, wrote] as const),
+    // No such file, or the link's own under its name: descriptions.
+    ['[COPYING](bar.ts) [the baseline 3](bar.ts) [the LICENSE](bar.ts)', `${linked('bar.ts', 'COPYING')} ${linked('bar.ts', 'the baseline 3')} ${linked('bar.ts', 'the LICENSE')}`],
+    ['[bar.ts (line 3)](plugin/hooks/bar.ts)', bar('bar.ts (line 3)')],
   ] as const) {
     expect(await drawn($, wrote)).toBe(shown)
   }
@@ -579,6 +620,27 @@ test('a reply asks for at most 200 files, the same ones at each draw', async ($,
   expect(first?.split('\n').filter(line => line.startsWith('[')).length).toBe(200)
   expect(first?.endsWith('src/f258.ts\nsrc/f259.ts')).toBe(true)
   expect(await drawn($, names.join('\n'))).toBe(first)
+  expect(calls.length).toBe(200)
+})
+
+test('in a long reply the targets of links and what reads as a path are looked up before other words in backticks', async ($, on) => {
+  const words = Array.from({ length: 260 }, (_, i) => `word${i}`)
+  const calls: string[] = []
+  engine(on, { files: { ...FILES, [`${CWD}/word0`]: 'x', [`${CWD}/word259`]: 'x' }, calls })
+  await start($)
+  await laidOut($, 1)
+  calls.length = 0
+  const wrote = `${words.map(word => `\`${word}\``).join(' ')} \`bar.ts\` docs/manual.md [the plan](my%20notes/plan.md) [LICENSE](bar.ts)`
+  const shown = wrote
+    .replace('`word0`', linked('word0'))
+    .replace('`bar.ts` docs/manual.md', `${linked('bar.ts')} ${linked('docs/manual.md')}`)
+    .replace('[the plan](my%20notes/plan.md)', linked('my notes/plan.md', 'the plan'))
+    .replace('[LICENSE](bar.ts)', `LICENSE (${linked('bar.ts')})`)
+  expect(await drawn($, wrote)).toBe(shown)
+  // Each once: three files, and what the two labels may name; then the words, in the reply's order.
+  expect(calls.length).toBe(200)
+  expect(calls.slice(5)).toEqual(words.slice(0, 195).map(word => `fs.stat ${CWD}/${word}`))
+  expect(await drawn($, wrote)).toBe(shown)
   expect(calls.length).toBe(200)
 })
 
