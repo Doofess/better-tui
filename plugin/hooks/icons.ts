@@ -90,7 +90,7 @@ const SYMBOLS: Icons = {
     tool: '\u263C', // ☼
     agent: '\u2B22', // ⬢
     shield: '\u26CA', // ⛊
-    web: '\u2B08', // ⬈, not the ↗ of its shape, which has the Emoji property (Doofess/better-tui#65, Q148)
+    web: '\u279A', // ➚, not ↗, which has the Emoji property, nor ⬈, which reads as a slash (Doofess/better-tui#65, Q148)
     file: '\u25A4', // ▤
     github: REPO,
     gitlab: REPO,

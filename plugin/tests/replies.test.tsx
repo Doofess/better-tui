@@ -17,7 +17,7 @@ const drawn = async ($: Raise, text: string, requestId = 'r1') => {
 
 const ISSUE = 'https://github.com/Doofess/better-tui/issues/55'
 const PAGE = 'https://code.claude.com/docs/en/agent-sdk/hooks.md'
-/** `PAGE` as a link under its short form. */
+/** `PAGE` as a link under its short address. */
 const SHORT_PAGE = `[${WEB}code.claude.com/…/hooks.md](${PAGE})`
 
 test('a web link shows its label alone after the web icon, in the link', async ($, on) => {
@@ -43,7 +43,7 @@ test('a web link shows its label alone after the web icon, in the link', async (
   }
 })
 
-test('a bare address is a link under its short form after the web icon, and one alone in backticks under the whole of it', async ($, on) => {
+test('a bare address is a link under its short address after the web icon, and one alone in backticks under the whole of it', async ($, on) => {
   engine(on)
   await start($)
   await laidOut($, 1)
@@ -61,7 +61,7 @@ test('a bare address is a link under its short form after the web icon, and one 
     // In backticks it may be there to be copied.
     [`Open \`${PAGE}\`.`, `Open [${WEB}${PAGE}](${PAGE}).`],
     ['`https://x.com/a_b?c=d&e=~f`', `[${WEB}https://x.com/a\\_b?c=d\\&e=\\~f](https://x.com/a_b?c=d&e=~f)`],
-    // A label that is its own address, with or without what a short form leaves out.
+    // A label that is its own address, with or without what a short address leaves out.
     [`[${PAGE}](${PAGE})`, SHORT_PAGE],
     [`[\`${PAGE}\`](${PAGE} "t")`, `[${WEB}code.claude.com/…/hooks.md](${PAGE} "t")`],
     [`[code.claude.com/docs/en/agent-sdk/hooks.md](${PAGE})`, SHORT_PAGE],
@@ -76,7 +76,7 @@ test('a bare address is a link under its short form after the web icon, and one 
   }
 })
 
-test('a link whose label is another address, and an address a short form could hide something of, stay as written', async ($, on) => {
+test('a link whose label is another address, and an address a short address could hide something of, stay as written', async ($, on) => {
   engine(on)
   await start($)
   await laidOut($, 1)
@@ -250,6 +250,28 @@ test('text after code, HTML and tables is linked again, and none is where a fenc
     ['bar.ts\n- a\n  ```\nb\n  ```\n\nbar.ts', `${link}\n- a\n  \`\`\`\nb\n  \`\`\`\n\nbar.ts`],
     ['> ```\n> a\nb\n```\nbar.ts', '> ```\n> a\nb\n```\nbar.ts'],
     ['<b>a</b>\n```\nbar.ts\n\nbar.ts\n```', '<b>a</b>\n```\nbar.ts\n\nbar.ts\n```'],
+    // Past a list's mark, one tab or blanks before text, but any blank beside a tab before indented code for some
+    // (marked 15, run on 2026-12-27: `<li><pre><code>`).
+    ['-\tbar.ts\n- bar.ts', `-\t${link}\n- ${link}`],
+    ['- \tbar.ts\n\nbar.ts', `- \tbar.ts\n\n${link}`],
+    ['1. \tbar.ts\n\nbar.ts', `1. \tbar.ts\n\n${link}`],
+    ['-  \tbar.ts\n\nbar.ts', `-  \tbar.ts\n\n${link}`],
+    ['-\t bar.ts\n\nbar.ts', `-\t bar.ts\n\n${link}`],
+    ['- a\n  - \tbar.ts\n\nbar.ts', `- a\n  - \tbar.ts\n\n${link}`],
+    // Such code, or a fence that starts there.
+    ['- \t```\n\n  bar.ts\n', '- \t```\n\n  bar.ts\n'],
+    // A ~ alone before a backtick hides it from some, and what is code then swaps with what is not (marked 15).
+    ['~`5 min` bar.ts `b`\n\nbar.ts', `~\`5 min\` bar.ts \`b\`\n\n${link}`],
+    ['~~`5 min`~~ bar.ts', `~~\`5 min\`~~ ${link}`],
+    // An address in angle brackets that ends a list or stands over a rule for some (marked 15): a link of another shape
+    // would join the item, or be a heading.
+    [`- bar.ts\n<${ISSUE}>\n\nbar.ts`, `- ${link}\n<${ISSUE}>\n\n${link}`],
+    [`<${ISSUE}>\n---\nbar.ts`, `<${ISSUE}>\n---\n${link}`],
+    [`- a\n  <${ISSUE}>\n\nb\n<${ISSUE}>`, `- a\n  [${WEB}better-tui#55](${ISSUE})\n\nb\n[${WEB}better-tui#55](${ISSUE})`],
+    ['~~`5 min` bar.ts `b`\n\nbar.ts', `~~\`5 min\` bar.ts \`b\`\n\n${link}`],
+    [`See\n<${ISSUE}>\n---\nbar.ts`, `See\n<${ISSUE}>\n---\n${link}`],
+    // Left of its item's text and four columns in: code for some.
+    ['*    a\n    bar.ts\n\nbar.ts', `*    a\n    bar.ts\n\n${link}`],
     // Taking the backticks off would start a fence.
     ['``` ``` `bar.ts`', '``` ``` `bar.ts`'],
     // What its emphasis marks pair with would change.
@@ -274,7 +296,7 @@ test('a reply cut off anywhere keeps every character that is not in a link', asy
     const wrote = whole.slice(0, length)
     await shows.redraw(REPLY(wrote).props)
     const said = (await shows.find({ type: 'Text' }))?.text ?? ''
-    // Each link back to what it stands for: a short form to its address, a path to itself.
+    // Each link back to what it stands for: a short address to the whole one, a path to itself.
     const back = said
       .replace(/ \(\[\u{F15C}\u00A0([^\]]*)\]\([^)]*\)\)/gu, '](plugin/hooks/bar.ts)')
       .replace(/^See the bar/, 'See [the bar')
@@ -359,6 +381,20 @@ test('a reply asks for its files together, once however often it is drawn, and a
   expect(calls).toEqual([`fs.stat ${CWD}/late.ts`])
 })
 
+test("a reply's paths start from the folder the session started in, wherever a shell has gone since", async ($, on) => {
+  let cwd = CWD
+  // A shell's `cd` moves `$.session.cwd()` and leaves `$.session.root()` (d.ts 2.1.358, 3892-3906).
+  on('*', (_, e, next) => (next.is('session.cwd', e) ? ({ value: cwd } as never) : next(e as never)))
+  engine(on, { files: { ...FILES, [`${CWD}/docs/bar.ts`]: 'x' } })
+  await start($)
+  await laidOut($, 1)
+  const wrote = `bar.ts [manual.md](docs/manual.md) [bar.ts](${CWD}/plugin/hooks/bar.ts)`
+  const shown = `[${FILE}bar.ts](file:///C:/dev/claude-setup/bar.ts) [${FILE}docs/manual.md](file:///C:/dev/claude-setup/docs/manual.md) ${bar('plugin/hooks/bar.ts')}`
+  expect(await drawn($, wrote)).toBe(shown)
+  cwd = `${CWD}/docs`
+  expect(await drawn($, wrote)).toBe(shown)
+})
+
 test('a reply asks for at most 200 files, the same ones at each draw', async ($, on) => {
   const names = Array.from({ length: 260 }, (_, i) => `src/f${i}.ts`)
   const calls: string[] = []
@@ -383,13 +419,13 @@ for (const [where, platform, env, gap] of [
     engine(on, { files: FILES, env, platform: () => platform })
     await start($)
     await laidOut($, 1)
-    expect(await drawn($, `[a](${PAGE}) bar.ts`)).toBe(`[⬈${gap}a](${PAGE}) [▤${gap}bar.ts](file:///C:/dev/claude-setup/bar.ts)`)
+    expect(await drawn($, `[a](${PAGE}) bar.ts`)).toBe(`[➚${gap}a](${PAGE}) [▤${gap}bar.ts](file:///C:/dev/claude-setup/bar.ts)`)
   })
 }
 
 test('where the rewrite fails the reply is drawn as written', async ($, on) => {
   let isBroken = false
-  on('*', (_, e, next) => (isBroken && next.is('session.cwd', e) ? ({ deny: 'gone' } as never) : next(e as never)))
+  on('*', (_, e, next) => (isBroken && next.is('session.root', e) ? ({ deny: 'gone' } as never) : next(e as never)))
   engine(on, { files: FILES })
   await start($)
   await laidOut($, 1)

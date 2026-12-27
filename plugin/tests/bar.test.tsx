@@ -322,9 +322,9 @@ const TOOLS = ['Bash', 'Edit', 'NotebookEdit', 'Write', 'Read', 'Grep', 'Skill',
 const COUNTED = /^[!-~\u03A6\u2000-\u2BFF]$/u
 
 /** Every icon each set of Symbol icons draws, and those of them that are two cells. */
-const BASE_SET = { icons: '⚷☍✻↯≡↻◷▦◴▲⌘⛊❯✎↓⌸⌕★?⊕⏚☼⬢⬈▤', twoCells: [] }
-const LINUX_SET = { icons: '✻↯≡↻◷▦◴▲⌘♜❯✎↓⌸⌕★?⊕⇄☼◆⬈▤', twoCells: [] }
-const VSCODE_SET = { icons: '⚷☍✻↯≡↻⧗☷✇▲❖⛊❯✎↓☰⌕★?Φ⏚☼☗⬈▤', twoCells: ['☰', '☷'] }
+const BASE_SET = { icons: '⚷☍✻↯≡↻◷▦◴▲⌘⛊❯✎↓⌸⌕★?⊕⏚☼⬢➚▤', twoCells: [] }
+const LINUX_SET = { icons: '✻↯≡↻◷▦◴▲⌘♜❯✎↓⌸⌕★?⊕⇄☼◆➚▤', twoCells: [] }
+const VSCODE_SET = { icons: '⚷☍✻↯≡↻⧗☷✇▲❖⛊❯✎↓☰⌕★?Φ⏚☼☗➚▤', twoCells: ['☰', '☷'] }
 
 // The rule for every Symbol icon (Doofess/better-tui#28): one code point, one cell, no Emoji property. Its only
 // exception is the owner's (Q84, Doofess/better-tui#36): ☰ and ☷ in VS Code's terminal on Windows, two cells each. Read
