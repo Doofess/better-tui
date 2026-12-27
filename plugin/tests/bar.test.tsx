@@ -95,19 +95,15 @@ test('the window meters name their window once, in the meter\'s colour', async (
   expect(plain(line).split('5H').length - 1).toBe(1)
 })
 
-test('leftover room is filled again with smaller pieces', async ($, on) => {
-  // At 98 cells, 89 of them beside the session time and its gap, the 7-day meter drops before the 5-hour one, but once the
-  // 5-hour one (a cell wider with its reset time) has gone too, the 7-day meter fits again and comes back.
-  const time = engine(on)
-  await opened($, time)
-
-  const { line } = await drawn($, 98)
-  expect([...line].length).toBe(98)
-  expect(line).toEndWith(`7D █████ → 3d4h  ${ICON.clock}1h33m`)
-  expect(line).not.toContain('5H')
-  expect((await drawn($, 99)).line).toEndWith(`5H █████ → 2h10m  ${ICON.clock}1h33m`)
-  for (const piece of ['Doofess/claude-setup', 'high', '→ 112k/267k']) {
-    expect(line).toContain(piece)
+// The review of Doofess/better-tui#72: the 5-hour meter is the more important one, so the 7-day one does not take the room
+// it leaves, however short its time (`→ 5d` at five days to the hour).
+test('at no width is the 7-day meter on the bar without the 5-hour one', () => {
+  for (const hours of [5 * 24, 3 * 24 + 4]) {
+    const data: BarData = { ...DEMO, plans: { ...DEMO.plans, seven_day: { percent: 41, resetsAt: NOW + hours * 3_600_000 } } }
+    const lines = Array.from({ length: 171 }, (_, i) => textOf(layout(data, BAR_INK, 'symbols', 200 - i).line))
+    expect(lines.filter(line => line.includes('7D') && !line.includes('5H'))).toEqual([])
+    // Each meter is met on the bar, the 5-hour one alone too.
+    expect([lines.some(line => line.includes('7D')), lines.some(line => line.includes('5H') && !line.includes('7D'))]).toEqual([true, true])
   }
 })
 
@@ -511,16 +507,14 @@ test("in VS Code's terminal on Windows the bar gives up its pieces in the same o
   await opened($, time)
 
   // VSCODE_ROW is 117 cells, ☷ being two, and the session time and its gap 10: at each width the line that fits, whole at
-  // exactly 127 cells and a piece fewer at one less: the 7-day meter with its reset time, then the 5-hour one, a cell
-  // wider, whose room the 7-day one takes back, then both. The blank cells before the time are what each leaves of the
-  // width.
+  // exactly 127 cells and a piece fewer at one less: the 7-day meter with its reset time, then the 5-hour one, whose room
+  // the 7-day one, a cell narrower, does not take. The blank cells before the time are what each leaves of the width.
   const context = '⚷  Doofess/claude-setup │ ☍  main │ ✻  Opus ↯  high │ ≡  █████ → 112k/267k'
   for (const [columns, row, blank] of [
     [127, VSCODE_ROW, 2],
     [126, `${context} │ ⧗  5H █████ → 2h10m`, 22],
     [106, `${context} │ ⧗  5H █████ → 2h10m`, 2],
-    [105, `${context} │ ☷ 7D █████ → 3d4h`, 2],
-    [104, context, 22],
+    [105, context, 23],
   ] as const) {
     expect([columns, (await drawn($, columns)).line]).toEqual([columns, `${row}${' '.repeat(blank)}✇  1h33m`])
   }
@@ -936,7 +930,7 @@ test('with NO_COLOR set, the bar draws no colour, and each meter says in percent
 const MINUTE = 60_000
 
 // Doofess/better-tui#30 (the owner, 2026-12-23 to 2026-12-26): the time left before the prompt cache expires, a meter that
-// drains, with its percentage where there is colour too. In the second row, bar under bar (Doofess/better-tui#73).
+// drains, with its percentage where there is colour too. In the second row, blocks under blocks (Doofess/better-tui#73).
 for (const [name, options, meter] of [
   ['the Nerd Font icons', {}, '\u{F01E} █████ 62%  → 37m'],
   ['the Symbol icons', { env: { BETTER_TUI_NERD_FONT: '0' } }, '↻ █████ 62%  → 37m'],
@@ -2369,7 +2363,7 @@ test('with icons the names alone give up cells: the icons stay, the repo shorten
 test('a dropped meter moves with its reset time, as one piece of its rank', () => {
   const { overflow } = recordWhere(line => !line.includes('7D'))
 
-  // With its blocks for a place under a bar, else with its percentage; the cost beside it, always in the second row.
+  // With its blocks for a place under a meter's, else with its percentage; the cost beside it, always in the second row.
   expect(overflow.pieces.map(piece => [textOf(piece.stacked ?? []).trim(), textOf(piece.spans).trim(), textOf(piece.time?.spans ?? [])])).toEqual([
     ['7D █████', '7D 41%', '→ 3d4h'],
     ['', '$ 1.23', ''],
@@ -2380,10 +2374,10 @@ test('a dropped meter moves with its reset time, as one piece of its rank', () =
 
 test('the record holds the column of each meter\'s first block left on the bar', () => {
   const one = recordWhere(line => !line.includes('7D'))
-  expect(one.overflow.bars).toEqual([STATUS_X + blockAt(one.line), STATUS_X + blockAt(one.line, one.line.indexOf('5H'))])
+  expect(one.overflow.blocks).toEqual([STATUS_X + blockAt(one.line), STATUS_X + blockAt(one.line, one.line.indexOf('5H'))])
 
   const two = recordWhere(line => !line.includes('5H') && !line.includes('7D'))
-  expect(two.overflow.bars).toEqual([STATUS_X + blockAt(two.line)])
+  expect(two.overflow.blocks).toEqual([STATUS_X + blockAt(two.line)])
 })
 
 test('the pieces of the second row carry their rank: there the session time drops before the cost', () => {

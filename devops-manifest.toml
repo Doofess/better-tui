@@ -376,8 +376,8 @@ replaced_by = "feature:better-tui-symbol-icons"
 name = "Session cards PR badge"
 status = "shipped"
 area = "mod-dev"
-does = "Keeps Claude Code's pull request badge in colour on a hint line the mod draws, with its number linked to the pull request in a GitHub repo; a badge it cannot link, with no key hint or pill beside it, stays on Claude Code's own line, where it can be clicked."
-decided = "Doofess/claude-setup#55, Doofess/claude-setup#231, Doofess/claude-setup#317, Doofess/claude-setup#321, Doofess/claude-setup#322, Doofess/better-tui#67 (the review of Doofess/better-tui#69, 2026-12-27)"
+does = "Keeps Claude Code's pull request badge in colour on a hint line the mod draws, with its number linked to the pull request on GitHub (`github` in the host's name) or the merge request on GitLab, in a fork's checkout on the repo `gh` keeps in the git config, and draws it plain, with no link or underline, where that repo is not known."
+decided = "Doofess/claude-setup#55, Doofess/claude-setup#231, Doofess/claude-setup#317, Doofess/claude-setup#321, Doofess/claude-setup#322, Doofess/better-tui#67 (the review of Doofess/better-tui#69, 2026-12-27), Doofess/better-tui#73 (always the plugin's row, and its link on GitLab, on any GitHub host and in a fork, the review of Doofess/better-tui#72, 2026-12-28)"
 
 [feature.session-cards-prompt-card]
 name = "Session cards prompt card"
