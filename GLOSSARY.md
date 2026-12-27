@@ -65,7 +65,11 @@ The pieces a narrow window dropped from the top row, drawn on the hint line and 
 _Avoid_: overflow row
 
 **Hint line**:
-Claude Code's own row under the status bar, with the permission mode, hints such as `? for shortcuts`, and the pills.
+Claude Code's own row under the status bar, with the permission mode, the hints and the pills.
+
+**Hint**:
+A part of the hint line that only names a key, such as `(shift+tab to cycle)`, `esc to interrupt` or `? for shortcuts`. None stands on a hint line that holds the second row, but for one with a pill while a turn runs, or with a part better-tui does not know.
+_Avoid_: calling the permission mode, the shield, a pill or the PR badge a hint
 
 **Pill**:
 A clickable label on the hint line for background work, such as `1 shell`, that opens the task list.
