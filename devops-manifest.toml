@@ -73,7 +73,7 @@ decided = "Doofess/claude-setup#334, Doofess/claude-setup#400, Doofess/claude-se
 name = "better-tui Symbol icons"
 status = "shipped"
 area = "mod-dev"
-does = "Draws the icons of the status bar, the cards, the tool and agent rows and the hint line as ordinary Unicode symbols any font shows where no Nerd Font is recognised, with a variant for Linux and one for the terminal of VS Code, Cursor and Devin Desktop on Windows."
+does = "Draws the icons of the status bar, the cards, the tool and agent rows, the hint line and the links in Claude's replies as ordinary Unicode symbols any font shows where no Nerd Font is recognised, with a variant for Linux and one for the terminal of VS Code, Cursor and Devin Desktop on Windows."
 decided = "Doofess/claude-setup#409 (the owner's Q1–Q31 of 2026-12-18 and 2026-12-19, wiki claude-setup/2026-12-18-better-tui-bundled-font.md), Doofess/claude-setup#414, Doofess/claude-setup#437, Doofess/claude-setup#466, Doofess/better-tui#28"
 
 [feature.better-tui-theme-mismatch-hint]
@@ -354,8 +354,8 @@ decided = "Doofess/claude-setup#34, Doofess/claude-setup#317, Doofess/claude-set
 name = "Session cards links and files"
 status = "shipped"
 area = "mod-dev"
-does = "Makes the file or page a finished tool row names a link in the blue of Claude Code's own, a file only where it exists and Marshell would open it and a page under a short address, wherever Claude Code itself shows links in the terminal."
-decided = "Doofess/better-tui#65 (the owner's Q126 to Q130, Q134 and Q145 to Q147, 2026-12-26), Doofess/better-tui#66"
+does = "Makes the file or page a finished tool row names a link in the blue of Claude Code's own, and gives each web link and file in Claude's replies that blue with an icon before it, code blocks left as written; a file only where it exists and Marshell would open it, a page with no label under a short address, wherever Claude Code itself shows links in the terminal."
+decided = "Doofess/better-tui#65 (the owner's Q126 to Q130, Q134 and Q145 to Q147, 2026-12-26; the replies' contract, 2026-12-27), Doofess/better-tui#66"
 
 [feature.session-cards-nerd-font-detection]
 name = "Session cards Nerd Font recognition"

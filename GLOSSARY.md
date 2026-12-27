@@ -118,11 +118,15 @@ A slash command's output, drawn as a violet card of its own.
 A tool call shrunk to one short row: an icon and a few words.
 
 **File link**:
-A file's path that opens the file when clicked, in the blue of Claude Code's own links. Only a file that exists, written as Marshell can open it, gets one.
+A file's path that opens the file when clicked, in the blue of Claude Code's own links, on a tool row or in one of Claude's replies, where an icon stands before it. Only a file that exists, written as Marshell can open it, gets one.
 _Avoid_: path link
 
+**Web link**:
+A web page's address, or the label Claude gave it, that opens the page when clicked, in the same blue; in a reply an icon stands before it.
+_Avoid_: URL, external link
+
 **Short address**:
-How a web link reads on screen while it opens the whole address: `better-tui#55` for a GitHub issue or pull request, `code.claude.com/…/hooks.md` for a long address.
+How a web link with no label of its own reads on screen while it opens the whole address: `better-tui#55` for a GitHub issue or pull request, `code.claude.com/…/hooks.md` for a long address.
 _Avoid_: short URL, short link (services that redirect)
 
 **Test link**:
@@ -146,7 +150,7 @@ better-tui's one line on the status bar, shown when the theme is of the other ki
 _Avoid_: the hint, theme warning; not the hint line, which is Claude Code's
 
 **Symbol icons**:
-The icons better-tui draws from ordinary Unicode symbols, which any font shows, on the status bar, the session cards and the hint line where no Nerd Font is recognised (`▲` on a prompt card, `⌘` on a command card, `☍` for the branch). The terminal of VS Code, Cursor and Devin Desktop on Windows has its own variant, with stand-ins for the symbols it squeezes (`❖` on a command card).
+The icons better-tui draws from ordinary Unicode symbols, which any font shows, on the status bar, the session cards, the hint line and the links in Claude's replies where no Nerd Font is recognised (`▲` on a prompt card, `⌘` on a command card, `☍` for the branch). The terminal of VS Code, Cursor and Devin Desktop on Windows has its own variant, with stand-ins for the symbols it squeezes (`❖` on a command card).
 _Avoid_: Unicode set, plain icons
 
 **Nerd Font icons**:

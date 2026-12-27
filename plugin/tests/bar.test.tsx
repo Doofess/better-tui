@@ -14,7 +14,7 @@ import {
   shortRepo,
   tracks,
 } from '../hooks/register'
-import { breakdown, CWD, conversations, copy, engine, HINT_ROW, IN_VSCODE, measure, NOW, type On, opened, plain, promptCache, type Raise, STATUS, start, themeHint, themeSetting, USER_SETTINGS, usage, welcome } from './engine'
+import { breakdown, CWD, conversations, copy, engine, HINT_ROW, IN_VSCODE, laidOut, measure, NOW, type On, opened, plain, promptCache, type Raise, REPLY, STATUS, start, themeHint, themeSetting, USER_SETTINGS, usage, welcome } from './engine'
 
 /** The palette on the dark reference background, which a session that finds no other draws on. */
 const INK = palette(REFERENCE)
@@ -306,8 +306,11 @@ for (const background of [REFERENCE, '#f6f5f3']) {
 const TWO_CELLS =
   /[\u231A\u231B\u2329\u232A\u23E9-\u23EC\u23F0\u23F3\u25FD\u25FE\u2614\u2615\u2630-\u2637\u2648-\u2653\u267F\u268A-\u268F\u2693\u26A1\u26AA\u26AB\u26BD\u26BE\u26C4\u26C5\u26CE\u26D4\u26EA\u26F2\u26F3\u26F5\u26FA\u26FD\u2705\u270A\u270B\u2728\u274C\u274E\u2753-\u2755\u2757\u2795-\u2797\u27B0\u27BF\u2B1B\u2B1C\u2B50\u2B55]/u
 
-/** What the bar, the cards, the agent rows and the hint line draw past ASCII that is no icon: separators, blocks, arrows. */
-const NO_ICON = new Set([...'│█→·'])
+/**
+ * What the bar, the cards, the agent rows, the hint line and the replies draw past ASCII that is no icon: separators,
+ * blocks, arrows, and the blank after a link's icon.
+ */
+const NO_ICON = new Set([...'│█→·\u00A0'])
 
 /** A tool of each kind a tool row has an icon for (Doofess/better-tui#33), the last any other tool. */
 const TOOLS = ['Bash', 'Edit', 'NotebookEdit', 'Write', 'Read', 'Grep', 'Skill', 'AskUserQuestion', 'WebFetch', 'WebSearch', 'mcp__docs__query', 'SendMessage']
@@ -319,9 +322,9 @@ const TOOLS = ['Bash', 'Edit', 'NotebookEdit', 'Write', 'Read', 'Grep', 'Skill',
 const COUNTED = /^[!-~\u03A6\u2000-\u2BFF]$/u
 
 /** Every icon each set of Symbol icons draws, and those of them that are two cells. */
-const BASE_SET = { icons: '⚷☍✻↯≡↻◷▦◴▲⌘⛊❯✎↓⌸⌕★?⊕⏚☼⬢', twoCells: [] }
-const LINUX_SET = { icons: '✻↯≡↻◷▦◴▲⌘♜❯✎↓⌸⌕★?⊕⇄☼◆', twoCells: [] }
-const VSCODE_SET = { icons: '⚷☍✻↯≡↻⧗☷✇▲❖⛊❯✎↓☰⌕★?Φ⏚☼☗', twoCells: ['☰', '☷'] }
+const BASE_SET = { icons: '⚷☍✻↯≡↻◷▦◴▲⌘⛊❯✎↓⌸⌕★?⊕⏚☼⬢⬈▤', twoCells: [] }
+const LINUX_SET = { icons: '✻↯≡↻◷▦◴▲⌘♜❯✎↓⌸⌕★?⊕⇄☼◆⬈▤', twoCells: [] }
+const VSCODE_SET = { icons: '⚷☍✻↯≡↻⧗☷✇▲❖⛊❯✎↓☰⌕★?Φ⏚☼☗⬈▤', twoCells: ['☰', '☷'] }
 
 // The rule for every Symbol icon (Doofess/better-tui#28): one code point, one cell, no Emoji property. Its only
 // exception is the owner's (Q84, Doofess/better-tui#36): ☰ and ☷ in VS Code's terminal on Windows, two cells each. Read
@@ -368,6 +371,8 @@ for (const [name, platform, env, { icons, twoCells }] of [
       isHidden: false,
     }
     const found = new Set<string>()
+    // Where the terminal shows links, a reply's have icons: the web's and a file's.
+    await laidOut($, 1)
 
     // Each place that draws an icon, in the shapes the cards' tests give them (cards.test.tsx).
     for (const target of [
@@ -378,6 +383,7 @@ for (const [name, platform, env, { icons, twoCells }] of [
       { ...terminal, component: 'ToolUse', requestId: 't1', props: agentCall },
       { ...terminal, component: 'AgentRow', requestId: 'a1', props: agentInfo },
       HINT_ROW('(shift+tab to cycle)', 200),
+      REPLY('[a](https://example.com/a) ~/.claude/settings.json'),
     ] as const) {
       const ui = await $.ui.mount(target)
       const text = (await ui.findAll({ type: 'Text' })).map(t => t.text).join('')

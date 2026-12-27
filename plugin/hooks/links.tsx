@@ -99,9 +99,9 @@ const FILES_KEPT = 5000
 /**
  * What the lookups said of each path: a file is there, or none is. A file found stays found; what was not there is kept
  * until a tool call finishes (`forgetMissing`), which may have written it. `round` counts those, so that a lookup under
- * way as one finishes keeps no answer older than the call.
+ * way as one finishes keeps no answer older than the call. `asked` holds the lookups under way since the last of them.
  */
-export type Files = { known: Map<string, boolean>; round: number }
+export type Files = { known: Map<string, boolean>; round: number; asked: Map<string, Promise<boolean>> }
 
 /** Asks whether a file is at `path`: a link that leads to one counts, a folder does not. */
 export async function lookUp($: EngineInterface, files: Files, path: string): Promise<boolean> {
@@ -126,9 +126,28 @@ export async function lookUp($: EngineInterface, files: Files, path: string): Pr
   return isFile
 }
 
+/** Whether a file is at `path`, as last looked up, else looked up now: once, however many ask while it is under way. */
+export function isFileAt($: EngineInterface, files: Files, path: string): boolean | Promise<boolean> {
+  const known = files.known.get(path) ?? files.asked.get(path)
+
+  if (known !== undefined) {
+    return known
+  }
+
+  const asked = lookUp($, files, path).finally(() => {
+    if (files.asked.get(path) === asked) {
+      files.asked.delete(path)
+    }
+  })
+  files.asked.set(path, asked)
+
+  return asked
+}
+
 /** A tool call has finished: what was not there may be now. */
 export function forgetMissing(files: Files): void {
   files.round++
+  files.asked.clear()
 
   for (const [path, isFile] of files.known) {
     if (!isFile) {
@@ -171,11 +190,25 @@ export function linkTree(el: Pick<Elements['terminal'], 'Text' | 'Link'>, link: 
   )
 }
 
+/** Forward slashes, relative to `cwd` when under it, else as given. */
+export function relative(path: string, cwd: string): string {
+  const slashed = path.replace(/\\/g, '/')
+  const root = cwd.replace(/\\/g, '/').replace(/\/+$/, '')
+  const drive = /^[a-z]:/i.test(slashed)
+  const same = (a: string, b: string) => (drive ? a.toLowerCase() === b.toLowerCase() : a === b)
+
+  if (root !== '' && slashed.length > root.length && slashed[root.length] === '/' && same(slashed.slice(0, root.length), root)) {
+    return slashed.slice(root.length + 1)
+  }
+
+  return slashed
+}
+
 /** A file a text names: its absolute path, with forward slashes, and its address. */
 export type FileAt = { path: string; href: string }
 
-/** One part of a path as an address holds it: `(` and `)` too, which would end a link in Markdown. */
-const encoded = (part: string) => encodeURIComponent(part).replace(/[!'()*]/g, char => `%${char.charCodeAt(0).toString(16).toUpperCase()}`)
+/** One part of a path as an address holds it: `(` and `)` too, which would end a link in Markdown, and `~`, a mark there. */
+const encoded = (part: string) => encodeURIComponent(part).replace(/[!'()*~]/g, char => `%${char.charCodeAt(0).toString(16).toUpperCase()}`)
 
 /**
  * The file `text` names, relative to the session's folder `cwd`, absolute, or from the home folder `home` (`~/`).

@@ -2,7 +2,7 @@ import { expect, mock, test, type TestBody } from 'claude-code/testing'
 
 import { describeTool, palette, REFERENCE, rowText } from '../hooks/register'
 import { contrast, distance } from './colours'
-import { CWD, engine, ICONS, IN_VSCODE, start } from './engine'
+import { CWD, engine, ICONS, IN_VSCODE, REPLY, start } from './engine'
 
 /** The cards' colours: the palette on the dark reference background, which a session that finds no other draws on. */
 const INK = palette(REFERENCE)
@@ -1315,9 +1315,14 @@ test("Claude's own text, its markdown and code blocks, and a tool's progress pil
   await start($)
   const at = (component: string, props: object) => ({ plugin: 'better-tui', surface: 'terminal', component, requestId: 'x1', props }) as never
 
-  // AssistantMessage (d.ts 2.1.352 at 15251: `text`, `isFirstOfReply`), CodeBlock (15300: `language`, `source`,
-  // `isClosed`), ToolProgress (15553: `tool_use_id`, `kind`, `hint`).
-  expect(await drawnByEngine($, at('AssistantMessage', { text: '## Done\n\n- **one**', isFirstOfReply: true }))).toBe(true)
+  // The fixture's engine draws a reply as the Markdown it was handed; what of it changes: replies.test.tsx.
+  const wrote = '## Done\n\n- **one**'
+  const reply = await $.ui.mount(REPLY(wrote))
+  expect((await reply.findAll({ type: 'Text' })).map(({ text }) => text)).toEqual([wrote])
+  await reply.unmount()
+
+  // CodeBlock (d.ts 2.1.352 at 15300: `language`, `source`, `isClosed`), ToolProgress (15553: `tool_use_id`, `kind`,
+  // `hint`).
   expect(await drawnByEngine($, at('CodeBlock', { language: 'js', source: 'const x = 1', isClosed: true }))).toBe(true)
   expect(await drawnByEngine($, at('ToolProgress', { tool_use_id: 't1', kind: 'background_hint', hint: '(ctrl+b to run in background)' }))).toBe(true)
 })
