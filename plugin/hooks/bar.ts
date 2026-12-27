@@ -56,7 +56,7 @@ type Segment = { spans: Span[]; gap?: number; rank: number; group: number; role:
 const TIME_RANK = 9
 const COST_RANK = 8
 const CACHE_TIME_RANK = 7
-const CACHE_RANK = 6
+export const CACHE_RANK = 6
 const RESET_RANKS = { '5h': 4, '7d': 5 } as const
 const PLAN_RANKS = { '5h': 1, '7d': 2 } as const
 const [G_REPO, G_BRANCH, G_MODEL, G_CONTEXT] = [0, 1, 2, 3]
@@ -454,12 +454,12 @@ function join(kept: Segment[], separator: Span): Span[] {
 }
 
 /**
- * The pieces fitted to `room` cells: drops the highest rank until the line fits, then puts back, most important first,
- * each dropped piece that still fits. Returns what it kept.
+ * What stays of the pieces in `room` cells: the highest rank drops until the line fits. None comes back for the room a more
+ * important one leaves: the 5-hour meter gives way after the 7-day one, never before it (the review of
+ * Doofess/better-tui#72).
  */
 function fit(row: Segment[], room: number, separator: Span): Segment[] {
   let kept = [...row]
-  const dropped: Segment[] = []
 
   while (widthOf(join(kept, separator)) > room) {
     const droppable = kept.filter(s => s.rank > 0)
@@ -470,38 +470,32 @@ function fit(row: Segment[], room: number, separator: Span): Segment[] {
 
     const victim = droppable.reduce((a, b) => (b.rank > a.rank ? b : a))
     kept = kept.filter(s => s !== victim)
-    dropped.push(victim)
-  }
-
-  for (const candidate of [...dropped].sort((a, b) => a.rank - b.rank)) {
-    const trial = row.filter(s => kept.includes(s) || s === candidate)
-
-    if (widthOf(join(trial, separator)) <= room) {
-      kept = trial
-    }
   }
 
   return kept
 }
 
-/** A meter's time: `gap` blank cells after the meter, never apart from it. One that `mayDrop` leaves its meter where the row is short of room. */
+/**
+ * A meter's time: `gap` blank cells after the meter, never apart from it. Where the row is short of room, one that `mayDrop`
+ * goes and its meter stays; in the engine's grey tail (`fitPieces`) any may.
+ */
 export type Time = { spans: Span[]; gap: number; rank: number; mayDrop?: true }
 
 /**
  * A piece of the second row, a higher `rank` dropping sooner. One with a `col` stands at that screen column or not at all,
  * and has its cells before any other piece has a place: the cost, under the session time. `isZero` is a cost of 0.00, which
- * tells nothing yet. A meter has two forms: `stacked`, with its blocks, for a place right under a bar of the first row, and
- * `spans`, its percentage in their stead, for anywhere else and for the engine's grey tail, where full and empty blocks
+ * tells nothing yet. A meter has two forms: `stacked`, with its blocks, for a place right under a meter's of the top row,
+ * and `spans`, its percentage in their stead, for anywhere else and for the engine's grey tail, where full and empty blocks
  * look the same.
  */
 export type Moved = { spans: Span[]; rank: number; col?: number; isZero?: boolean; stacked?: Span[]; time?: Time }
 
 /**
  * What the second row, the hint line, is laid out from (`placeRow`): its pieces in the bar's order, the cache meter before
- * the plan meters; `bars`, the screen column of each bar's first block on the first row; `label`, the cells of the mode
- * label before the row; and `pull`, where a pull request's number goes after, in a GitHub repo.
+ * the plan meters; `blocks`, the screen column of the first block of each meter on the top row; `label`, the cells of the
+ * mode label before the row; and `badgeLinks`, what the PR badge's number goes after in its link (BarData).
  */
-export type Overflow = { pieces: Moved[]; bars?: number[]; label?: number; pull?: string }
+export type Overflow = { pieces: Moved[]; blocks?: number[]; label?: number; badgeLinks?: BarData['badgeLinks'] }
 
 /** The bar laid out at a width: the line it draws, and what the hint line draws of the rest. */
 export type Layout = { line: Span[]; overflow: Overflow }
@@ -583,14 +577,13 @@ export function layout(data: BarData, ink: BarInk, set: IconSet, room: number): 
     ...(time.length === 0 || isTimeOnBar ? [] : [{ spans: time, rank: TIME_RANK }]),
   ]
   // A meter is the only piece of its group, so the line up to it ends with it.
-  const bars = kept.flatMap((s, i) =>
+  const blocks = kept.flatMap((s, i) =>
     s.role === 'context' || s.moved !== undefined ? [STATUS_X + widthOf(join(kept.slice(0, i + 1), separator)) - widthOf(s.spans) + toBlock(s.spans)] : [],
   )
-  const pull = data.repo?.kind === 'github' ? { pull: `https://github.com/${data.repo.path}/pull/` } : {}
 
   return {
     line: isTimeOnBar ? [...line, blank(room - widthOf(line) - endCells), ...time] : line,
-    overflow: { pieces, bars, ...pull },
+    overflow: { pieces, blocks, ...(data.badgeLinks === undefined ? {} : { badgeLinks: data.badgeLinks }) },
   }
 }
 
@@ -599,21 +592,3 @@ export function layout(data: BarData, ink: BarInk, set: IconSet, room: number): 
  * meter's limit is the model's window less these only where Claude Code has not said where it compacts.
  */
 export const HEADROOM = 33_000
-
-/** (host kind, "owner/name") of a remote URL, https or scp style; undefined when it names no path. */
-export function remoteRepo(url: string): BarData['repo'] {
-  const match = /^[\w+.-]+:\/\/(?:[^@/]*@)?([^/:]+)(?::\d+)?\/(.+)$/.exec(url) ?? /^(?:[^@/:]+@)?([^/:]+):(?!\/\/)(.+)$/.exec(url)
-
-  if (match === null) {
-    return undefined
-  }
-
-  const host = (match[1] ?? '').toLowerCase()
-  const path = (match[2] ?? '').replace(/^\/+|\/+$/g, '').replace(/\.git$/, '')
-
-  if (path === '') {
-    return undefined
-  }
-
-  return { kind: host === 'github.com' ? 'github' : host === 'gitlab.com' || host.includes('gitlab') ? 'gitlab' : 'other', path }
-}

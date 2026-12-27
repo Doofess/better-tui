@@ -1,7 +1,7 @@
 import { expect, test } from 'claude-code/testing'
 import type { IconSet } from '../hooks/icons'
 import { type BarData, barInk, fitPieces, hintPieces, layout, PILL_COLOUR, palette, placeRow, REFERENCE, tracks } from '../hooks/register'
-import { breakdown, conversations, copy, engine, HINT_ROW, IN_VSCODE, measure, NOW, type On, opened, promptCache, type Raise, STATUS, start, USER_SETTINGS, usage } from './engine'
+import { breakdown, conversations, copy, CWD, engine, HINT_ROW, IN_VSCODE, measure, NOW, type On, opened, promptCache, type Raise, STATUS, start, USER_SETTINGS, usage } from './engine'
 
 /** The palette on the dark reference background, which a session that finds no other draws on. */
 const INK = palette(REFERENCE)
@@ -129,7 +129,7 @@ test('a meter the bar drops moves to the hint line with its reset time, and neit
   const { bar, row } = await widest($, bar => !bar.includes('7D'))
   expect(row).toContain('7D █████ → 3d4h')
   expect(bar).not.toContain('3d4h')
-  // Once only: the reset is not also under a bar or at the margin.
+  // Once only: the reset is not also under a meter or at the margin.
   expect(row.split('3d4h').length).toBe(2)
 })
 
@@ -365,10 +365,12 @@ const cellTexts = (text: string) => [...text].flatMap(character => (character ==
 /** The whole pieces the second row may hold, a meter with its blocks or its percentage (with no colour, both), a plan's always with its time. */
 const CACHE_PIECE = /[↻\u{F01E}] {1,2}(█{5} )?(?:62|0)%( {2}→ 37m)?/u
 const PLAN_PIECE = /[◷⧗\u{F017}▦☷\u{F073}] {1,2}(?:5H (?:█{5}|(?:█{5} )?23%) {1,2}→ 2h10m|7D (?:█{5}|(?:█{5} )?20%) {1,2}→ 5d3h)/gu
+/** The same of windows past their reset with no new report: empty, and with no time. */
+const RESET_PIECE = /[◷⧗\u{F017}▦☷\u{F073}] {1,2}(?:5H|7D) (?:█{5}(?: 0%)?|0%)/gu
 const OTHER_PIECES = /\$ {1,2}\d+\.\d\d|[✻\u{F06A9}] {1,2}Opus 5\.6|[↯\u{F0E7}] {1,2}high|[◴✇\u{F0150}] {1,2}1h33m/gu
 
 /** What breaks a rule in the two rows of one window: `row` after a label of `label` cells and the row's own `front`. */
-const broken = (bar: string, row: string, label: number, front: string, columns: number, isWarm: boolean | undefined, cost: number): string[] => {
+const broken = (bar: string, row: string, label: number, front: string, columns: number, isWarm: boolean | undefined, cost: number, isReset: boolean): string[] => {
   const out: string[] = []
   const above = cellTexts(bar).slice(label)
   const end = columns - MARGIN - label
@@ -377,7 +379,7 @@ const broken = (bar: string, row: string, label: number, front: string, columns:
   const isBlock = (col: number) => above[col] === '█'
   const blocksOn = (texts: string[]) => texts.flatMap((text, col) => (text === '█' && texts[col - 1] !== '█' ? [col] : []))
   const isBlank = (from: number, to: number, texts = cells) => texts.slice(Math.max(from, start), Math.min(to, end)).every(text => text === ' ')
-  /** Whether a text of `length` cells has a place at `col`: blank there, two cells before and three after, and no bar above. */
+  /** Whether a text of `length` cells has a place at `col`: blank there, two cells before and three after, and no block above. */
   const hasPlace = (col: number, length: number, texts = cells) =>
     col >= start && col + length <= end && isBlank(col - 2, col + length + 3, texts) && !Array.from({ length }, (_, i) => isBlock(col + i)).includes(true)
   const own = row.slice(front.length)
@@ -386,14 +388,14 @@ const broken = (bar: string, row: string, label: number, front: string, columns:
   if (/[↻\u{F01E}$]/u.test(bar)) out.push('the cache meter or the cost on the bar')
   if (['↻\u{F01E}', '◷⧗\u{F017}', '▦☷\u{F073}'].some(icons => (`${bar}${row}`.match(new RegExp(`[${icons}]`, 'gu')) ?? []).length > 1)) out.push('an icon twice')
 
-  // Every bar five blocks (rule 4), one of the second row right under one of the first (rule 2), and nothing else of the
-  // plugin's under a bar (rule 3).
-  if (/(?<!█)(?:█{1,4}|█{6,})(?!█)/.test(`${bar} ${row}`)) out.push('a bar not of five blocks')
-  if (!blocksOn(cells).every(col => isBlock(col) && !isBlock(col - 1))) out.push('a bar not under a bar')
-  if (cells.some((text, col) => col >= start && text !== ' ' && text !== '█' && isBlock(col))) out.push('a text under a bar')
+  // Every meter five blocks (rule 4), those of the second row right under some of the top row's (rule 2), and nothing else
+  // of the plugin's under blocks (rule 3).
+  if (/(?<!█)(?:█{1,4}|█{6,})(?!█)/.test(`${bar} ${row}`)) out.push('a meter not of five blocks')
+  if (!blocksOn(cells).every(col => isBlock(col) && !isBlock(col - 1))) out.push('blocks not under blocks')
+  if (cells.some((text, col) => col >= start && text !== ' ' && text !== '█' && isBlock(col))) out.push('a text under blocks')
 
   // Nothing but whole pieces, a time only after its own meter (rule 3), and nothing past the row's end.
-  if (!row.startsWith(front) || !/^[ │]*$/.test(own.replace(CACHE_PIECE, '').replace(PLAN_PIECE, '').replace(OTHER_PIECES, ''))) out.push('something other than whole pieces')
+  if (!row.startsWith(front) || !/^[ │]*$/.test(own.replace(CACHE_PIECE, '').replace(isReset ? RESET_PIECE : PLAN_PIECE, '').replace(OTHER_PIECES, ''))) out.push('something other than whole pieces')
   // With no piece the row is Claude Code's own, whatever its cells.
   if (own !== '' && (cells.length > end || !own.startsWith(front === '' ? '' : '  '))) out.push('past the row\'s ends')
 
@@ -423,19 +425,22 @@ const broken = (bar: string, row: string, label: number, front: string, columns:
     if (isBlank(after, after + 12, free) && after + 7 <= end && ![2, 3, 4, 5, 6].some(i => isBlock(after + i))) out.push('no cache time, with a place for it')
   }
 
-  // A meter without its blocks has no bar free above it: no place under one, were the meter not there.
-  for (const [piece, icon, after] of [[CACHE_PIECE, 2, cacheCells - 1], [/[◷⧗\u{F017}] {1,2}5H[^│$]*?2h10m/u, 5, 8], [/[▦☷\u{F073}] {1,2}7D[^│$]*?5d3h/u, 5, 7]] as const) {
+  // A meter without its blocks has none free above it: no place under a meter's, were it not there itself.
+  const plans = isReset
+    ? ([[/[◷⧗\u{F017}] {1,2}5H (?:█{5}(?: 0%)?|0%)/u, 5, 0], [/[▦☷\u{F073}] {1,2}7D (?:█{5}(?: 0%)?|0%)/u, 5, 0]] as const)
+    : ([[/[◷⧗\u{F017}] {1,2}5H[^│$]*?2h10m/u, 5, 8], [/[▦☷\u{F073}] {1,2}7D[^│$]*?5d3h/u, 5, 7]] as const)
+  for (const [piece, icon, after] of [[CACHE_PIECE, 2, cacheCells - 1] as const, ...plans]) {
     const drawn = piece.exec(own)?.[0]
 
     if (drawn !== undefined && !drawn.includes('█')) {
       const without = blanked(piece)
-      const past = after + (piece !== CACHE_PIECE && /█ \d/.test(bar) ? ' 23% '.length : 0) // with no colour, the percentage too
+      const past = after + (piece !== CACHE_PIECE && /█ \d/.test(bar) ? (isReset ? ' 0%' : ' 23% ').length : 0) // with no colour, the percentage too
       const wider = engineCells(drawn.split(/\d+%/)[0] ?? '') - icon // the cells after an icon of two, or ☷'s second
       const isFree = blocksOn(above).some(
         col => cells[col] !== '█' && col - icon - wider >= start && col + 5 + past <= end &&
           isBlank(col - icon - wider - 2, col + 5 + past + 3, without) && !Array.from({ length: icon + wider }, (_, i) => isBlock(col - 1 - i)).includes(true) && !Array.from({ length: past }, (_, i) => isBlock(col + 5 + i)).includes(true),
       )
-      if (isFree) out.push(`${drawn} with a bar free above it`)
+      if (isFree) out.push(`${drawn} with blocks free above it`)
     }
   }
 
@@ -457,17 +462,18 @@ for (const [name, , set, mark] of SETUPS.slice(0, 6)) {
   // What stands before the context meter moves every width a piece goes at: no repo and no branch, no repo, a short one, a
   // long one. The word labels are drawn after a hot reload, when no effort is known yet (the test below).
   for (const [place, repo, branch] of [['no repo and no branch', null, undefined], ['no repo', null, 'main'], ['a short repo', 'a/b', 'main'], ['a long repo', 'Doofess/better-tui', 'worktree-spec-73']] as const) {
-    test(`with ${name} and ${place}, at every width the cache meter and the cost stand in the second row, each bar there under a bar, each time after its meter and the cost under the session time`, () => {
+    test(`with ${name} and ${place}, at every width the cache meter and the cost stand in the second row, blocks there under blocks, each time after its meter and the cost under the session time`, () => {
       const wrong: unknown[] = [] // checked once at the end: an expect at each width would take most of the test's time
       const met = new Set<string>()
       // Every fourth width, each set of figures one further on, as every width of each would take the test most of its 5
       // seconds: the figures, repos and icon sets between them meet them all.
       let from = 175 + SETUPS.findIndex(setup => setup[0] === name)
 
-      for (const [windows, cost] of [[0, 0], [1, 123.45], [2, 1.23]] as const) {
+      for (const [windows, cost, isReset] of [[0, 0, false], [1, 123.45, false], [2, 1.23, false], [2, 1.23, true]] as const) {
         for (const cache of [undefined, WARM, EXPIRED]) {
           const figures = twoWindows()
-          const { branch: _, ...rest } = gathered({ ...figures, rateLimits: windows === 0 ? [] : figures.rateLimits.slice(-windows), promptCache: cache }, set === 'words' ? null : 'high', repo)
+          const rateLimits = isReset ? figures.rateLimits.map(limit => ({ ...limit, resetsAt: new Date(NOW - 60_000).toISOString() })) : figures.rateLimits
+          const { branch: _, ...rest } = gathered({ ...figures, rateLimits: windows === 0 ? [] : rateLimits.slice(-windows), promptCache: cache }, set === 'words' ? null : 'high', repo)
           const data = { ...rest, ...(branch === undefined ? {} : { branch }), cost }
 
           from--
@@ -477,15 +483,18 @@ for (const [name, , set, mark] of SETUPS.slice(0, 6)) {
 
             for (const [label, front] of frontsOf(mark)) {
               const row = rowOf(label, front)
-              const faults = broken(bar, row, label, front, columns, cache?.isWarm, cost)
+              const faults = broken(bar, row, label, front, columns, cache?.isWarm, cost, isReset)
+              // The review of Doofess/better-tui#72: the 5-hour meter gives way after the 7-day one, on the two rows together.
+              const both = `${bar}${row}`
+              if (windows === 2 && both.includes('7D') && !both.includes('5H')) faults.push('the 7-day meter without the 5-hour one')
 
               if (faults.length > 0) {
                 wrong.push([columns, label, faults, bar, `${' '.repeat(label)}${row}`])
               }
 
               const [drawn, blocks, time] = CACHE_PIECE.exec(row) ?? []
-              met.add(drawn === undefined ? 'no cache meter' : blocks === undefined ? 'the cache meter without blocks' : time === undefined ? 'the cache meter under a bar, with no time' : 'the cache meter under a bar, with its time')
-              met.add(/(?:5H|7D) █/.test(row) ? 'a plan meter under a bar' : /(?:5H|7D) \d/.test(row) ? 'a plan meter without blocks' : 'no plan meter')
+              met.add(drawn === undefined ? 'no cache meter' : blocks === undefined ? 'the cache meter without blocks' : time === undefined ? 'the cache meter under blocks, with no time' : 'the cache meter under blocks, with its time')
+              met.add(/(?:5H|7D) █/.test(row) ? 'a plan meter under blocks' : /(?:5H|7D) \d/.test(row) ? 'a plan meter without blocks' : 'no plan meter')
             }
           }
         }
@@ -493,7 +502,7 @@ for (const [name, , set, mark] of SETUPS.slice(0, 6)) {
 
       expect([wrong.length, wrong.slice(0, 4)]).toEqual([0, []])
       // Each kind of row is met in some window, so the sweep has not passed by meeting none.
-      expect([...met].sort()).toEqual(['a plan meter under a bar', 'a plan meter without blocks', 'no cache meter', 'no plan meter', 'the cache meter under a bar, with its time', 'the cache meter under a bar, with no time', 'the cache meter without blocks'])
+      expect([...met].sort()).toEqual(['a plan meter under blocks', 'a plan meter without blocks', 'no cache meter', 'no plan meter', 'the cache meter under blocks, with its time', 'the cache meter under blocks, with no time','the cache meter without blocks'])
     })
   }
 }
@@ -546,7 +555,7 @@ for (const [name, columns, repo, windows, cache, bar, row] of [
     '⛊                          ↻ █████ 62%  → 37m               $ 1.23',
   ],
   [
-    'at 98 columns with a repo the 7-day meter has no bar free above it, and stands without blocks where the cost keeps its place', 98, true, 1, WARM,
+    'at 98 columns with a repo the 7-day meter has no blocks free above it, and stands without blocks where the cost keeps its place', 98, true, 1, WARM,
     '⚷ Doofess/better-tui │ ☍ main │ ✻ Opus 5.6 ↯ high │ ≡ █████ → 125k/267k                ◴ 1h33m',
     '⛊      ▦ 7D 20% → 5d3h │ ↻ █████ 62%  → 37m                 $ 1.23',
   ],
@@ -561,7 +570,7 @@ for (const [name, columns, repo, windows, cache, bar, row] of [
     '⛊                        ↻ █████ 62%  → 37m    ▦ 7D █████ → 5d3h          $ 1.23',
   ],
   [
-    'with no cache the 5-hour meter takes the one bar and the 7-day meter has none', 98, true, 2, undefined,
+    'with no cache the 5-hour meter takes the place under the context meter and the 7-day one has none', 98, true, 2, undefined,
     '⚷ Doofess/better-tui │ ☍ main │ ✻ Opus 5.6 ↯ high │ ≡ █████ → 125k/267k                ◴ 1h33m',
     '⛊                     ◷ 5H █████ → 2h10m  ▦ 7D 20% → 5d3h │ $ 1.23',
   ],
@@ -670,7 +679,7 @@ for (const columns of [82, 70]) {
 
 // The mode label ends at column 29, so the shield and two blank cells leave a meter column 32 on, where a branch of eight
 // letters puts its icon with no repo; one of seven, a cell short, so the meter has no place there, nor, without its blocks,
-// between the bar above and the cost.
+// between the context meter's above and the cost.
 test('the shield alone is counted as its own cell, with none after it', async ($, on) => {
   let branch = 'spec-155'
   const time = owners(on, { vcs: () => copy(null, branch) })
@@ -1353,28 +1362,71 @@ test('the PR badge: its mark in the warning colour, its number in text and under
   await pill.unmount()
 })
 
-// The review of Doofess/better-tui#69: Claude Code's own badge is a link to the PR, and the plugin can make one only for
-// a `#` number in a GitHub repo it knows. A badge it cannot link, alone in the hint, keeps Claude Code's line, and its
-// click with it; a hint beside it goes, and the click too, as no hint stands beside a piece (Doofess/better-tui#67).
-for (const [name, remote, hint, columns, row] of [
-  ['a GitLab MR', 'https://gitlab.com/Doofess/better-tui.git', 'MR !12', 96, 'engine MR !12 · ▦ 7D 20% → 5d3h │ $ 0.00'],
-  ['a PR in no known repo', null, 'PR #12', 65, 'engine PR #12 · ▦ 7D 20% → 5d3h │ $ 0.00'],
+// The review of Doofess/better-tui#72: the row is the plugin's at every width, so the badge's click is the plugin's to
+// keep. It leads to the repo the pull request is on, by the remote's host and path; `gh`, which Claude Code asks for the
+// number, keeps the repo it was told of in the main working tree's `.git/config` (`gh-resolved`, as `gh repo
+// set-default` writes it: https://cli.github.com/manual/gh_repo_set-default). The config is as git writes one.
+const REMOTES = (...remotes: [name: string, url: string, resolved?: string][]) =>
+  `[core]\n\tbare = false\n${remotes.map(([name, url, resolved]) => `[remote "${name}"]\n\turl = ${url}\n\tfetch = +refs/heads/*:refs/remotes/${name}/*\n${resolved === undefined ? '' : `\tgh-resolved = ${resolved}\n`}`).join('')}[branch "main"]\n\tremote = origin\n`
+const FORK = 'https://github.com/me/better-tui.git'
+const PARENT = 'https://github.com/Doofess/better-tui.git'
+for (const [name, remote, badge, config, href] of [
+  ['a GitLab MR leads to the merge request', 'https://gitlab.com/grp/sub/proj.git', 'MR !12', undefined, 'https://gitlab.com/grp/sub/proj/-/merge_requests/12'],
+  ["a GitLab MR leads to its remote's own host, with an https address's port", 'https://gitlab.example.org:8443/a/b', 'MR !12', undefined, 'https://gitlab.example.org:8443/a/b/-/merge_requests/12'],
+  ["an ssh remote's port is not the web's", 'ssh://git@gitlab.example.org:2222/a/b.git', 'MR !12', undefined, 'https://gitlab.example.org/a/b/-/merge_requests/12'],
+  ['an scp remote leads to its host', 'git@github.com:Doofess/better-tui.git', 'PR #12', undefined, 'https://github.com/Doofess/better-tui/pull/12'],
+  ['a PR on a GitHub Enterprise host leads there', 'git@github.example.com:a/b.git', 'PR #12', undefined, 'https://github.example.com/a/b/pull/12'],
+  ['a PR on a host that is not known to be GitHub has no link', 'https://git.example.com/a/b.git', 'PR #12', undefined, undefined],
+  ["a host only the user's ssh settings know has no link", 'git@github-work:a/b.git', 'PR #12', undefined, undefined],
+  ['nor has a second GitHub account\'s name for the host', 'git@github.com-work:a/b.git', 'PR #12', undefined, undefined],
+  ['a badge with no remote has no link', null, 'PR #12', undefined, undefined],
+  ["a fork's PR leads to the repo gh resolved", FORK, 'PR #12', REMOTES(['origin', FORK], ['upstream', PARENT, 'base']), 'https://github.com/Doofess/better-tui/pull/12'],
+  ['and to the fork itself where gh resolved that', FORK, 'PR #12', REMOTES(['origin', FORK, 'base'], ['upstream', PARENT]), 'https://github.com/me/better-tui/pull/12'],
+  ['and to the repo gh names outright', FORK, 'PR #12', REMOTES(['origin', FORK, 'Doofess/better-tui']), 'https://github.com/Doofess/better-tui/pull/12'],
+  ["a fork's PR has no link where nothing says which repo it is on", FORK, 'PR #12', REMOTES(['origin', FORK], ['upstream', 'git@github.com:Doofess/better-tui.git']), undefined],
+  ["nor where the other remote's host is a name of the user's own", FORK, 'PR #12', REMOTES(['origin', FORK], ['upstream', 'git@github-work:Doofess/better-tui.git']), undefined],
+  ['a copy on the disk is no other repo of the host', FORK, 'PR #12', REMOTES(['origin', FORK], ['backup', 'D:/backup/better-tui.git'], ['nas', '/mnt/nas/better-tui.git']), 'https://github.com/me/better-tui/pull/12'],
+  ["a merge request's repo is not a GitHub mirror gh resolved", 'https://gitlab.com/grp/proj.git', 'MR !12', REMOTES(['origin', 'https://gitlab.com/grp/proj.git'], ['mirror', PARENT, 'base']), 'https://gitlab.com/grp/proj/-/merge_requests/12'],
+  ["GitHub's host for ssh on port 443 is its web's", 'ssh://git@ssh.github.com:443/a/b.git', 'PR #12', undefined, 'https://github.com/a/b/pull/12'],
+  ['a second remote of the same repo leaves the link', FORK, 'PR #12', REMOTES(['origin', FORK], ['ssh', 'git@github.com:Me/better-tui.git']), 'https://github.com/me/better-tui/pull/12'],
+  ['so does one on another host', FORK, 'PR #12', REMOTES(['origin', FORK], ['heroku', 'https://git.heroku.com/app.git']), 'https://github.com/me/better-tui/pull/12'],
 ] as const) {
-  test(`${name}, which the plugin cannot link, keeps Claude Code's line where it is all of the hint`, async ($, on) => {
-    const time = owners(on, { mode: () => 'default', vcs: () => (remote === null ? null : copy(remote, 'main')) })
+  test(`the PR badge: ${name}`, async ($, on) => {
+    const files: Record<string, string> = config === undefined ? {} : { [`${CWD}/.git/config`]: config }
+    const time = owners(on, { mode: () => 'default', vcs: () => (remote === null ? null : copy(remote, 'main')), files })
     await opened($, time, 'Opus 5.6 with high effort')
+    await drawnLine($, STATUS(200 - MARGIN))
+    await time.advance(100)
 
-    expect((await stacked($, time, columns, hint)).row).toBe(row)
+    const ui = await $.ui.mount(HINT_ROW(badge, 200))
+    expect((await ui.find({ type: 'Link' }))?.props.href).toBe(href)
+    // One with no link does not look like one, and the row is the plugin's all the same, the cost at its end.
+    expect((await ui.find({ type: 'Text', text: /^12$/ }))?.props.underline === true).toBe(href !== undefined)
+    expect(await line(ui as never)).toMatch(/^[PM]R .*12 {2,}\$ 0\.00$/)
+    await ui.unmount()
   })
 }
 
-test('beside a hint, a badge the plugin cannot link is drawn without a link, and the hint goes', async ($, on) => {
-  const time = owners(on, { mode: () => 'default', vcs: () => copy('https://gitlab.com/Doofess/better-tui.git', 'main') })
+test("in a linked worktree the PR badge's repo comes from the main working tree's config", async ($, on) => {
+  const main = 'C:/dev/better-tui'
+  const files = { [`${main}/.git/config`]: REMOTES(['origin', FORK], ['upstream', PARENT, 'base']) }
+  const time = owners(on, { mode: () => 'default', vcs: () => ({ ...copy(FORK, 'main'), mainRoot: main }), files })
   await opened($, time, 'Opus 5.6 with high effort')
 
-  for (const hint of ['MR !12 · ← for agents', `${HINT} · MR !12`]) {
-    expect([hint, (await stacked($, time, 96, hint)).row]).toEqual([hint, withZero(`${'MR !12'.padEnd(30)}${SEVEN}`, 19, 96)])
-    const ui = await $.ui.mount(HINT_ROW(hint, 96))
+  const ui = await $.ui.mount(HINT_ROW('PR #12', 200))
+  expect((await ui.find({ type: 'Link' }))?.props.href).toBe('https://github.com/Doofess/better-tui/pull/12')
+  await ui.unmount()
+})
+
+test('beside a hint, a badge the plugin cannot link is drawn without a link, and the hint goes', async ($, on) => {
+  const time = owners(on, { mode: () => 'default', vcs: () => copy('https://git.example.com/a/bb.git', 'main') })
+  await opened($, time, 'Opus 5.6 with high effort')
+
+  for (const hint of ['PR #12', 'PR #12 · ← for agents', `${HINT} · PR #12`]) {
+    const { bar, row } = await stacked($, time, 84, hint)
+    expect([hint, bar.includes('7D')]).toEqual([hint, false])
+    expect([hint, row]).toEqual([hint, withZero(`${'PR #12'.padEnd(blockColumn(bar, '≡') - HINT_X - 19 - 5)}${SEVEN}`, 19, 84)])
+    const ui = await $.ui.mount(HINT_ROW(hint, 84))
     expect(await ui.find({ type: 'Link' })).toBeUndefined()
     await ui.unmount()
   }
@@ -1413,10 +1465,10 @@ test('the PR badge comes from Claude Code\'s own hint, so a branch with an open 
 })
 
 // placeRow lays a layout's overflow out on the hint line (Doofess/better-tui#73), after the cells the row opens with (22 in
-// most of these, so the pieces start 24 in): a meter under one of `bars`, the first row's by the screen column of their
-// first block, and the other pieces as far right as they have a place. A row of `columns` has 31 cells less.
+// most of these, so the pieces start 24 in): a meter under one of `blocks`, the top row's by the screen column of their
+// first, and the other pieces as far right as they have a place. A row of `columns` has 31 cells less.
 const span = (text: string, colour: string | null = null, bold = false) => ({ text, colour, bold })
-const record = (pieces: object[], ...offsets: number[]) => ({ pieces, label: 27, bars: offsets.map(offset => offset + HINT_X + 27) }) as Parameters<typeof placeRow>[0]
+const record = (pieces: object[], ...offsets: number[]) => ({ pieces, label: 27, blocks: offsets.map(offset => offset + HINT_X + 27) }) as Parameters<typeof placeRow>[0]
 const meter = (name: string, rank: number, time?: string) => ({
   rank,
   spans: [span(`${name} 41%`)],
@@ -1427,7 +1479,7 @@ const COST = { rank: 8, spans: [span('$1.23')] }
 const SESSION = { rank: 9, spans: [span('1h 33m')] }
 const placedText = (pieces: ReturnType<typeof placeRow>) => pieces?.map(p => ({ col: p.col, text: p.spans.map(s => s.text).join('') }))
 
-test('a meter stands with its first block under a bar, its time after it', () => {
+test("a meter stands with its first block under a meter's of the top row, its time after it", () => {
   const r = record([meter('7D', 2, '→ 3d4h')], 31)
   expect(placedText(placeRow(r, 22, 120))).toEqual([{ col: 28, text: '7D █████ → 3d4h' }])
   expect(placedText(placeRow({ ...r, label: 0 }, 0, 120))).toEqual([{ col: 28 + 27, text: '7D █████ → 3d4h' }])
@@ -1452,7 +1504,20 @@ test('a piece too wide for the room left drops, and one after it that fits is dr
   expect(placedText(placeRow(record(pieces), 22, 70))).toEqual([{ col: 24, text: '↯ high │ ' }, { col: 33, text: '$ 1.23' }])
 })
 
-test('two pieces a separator apart have one, whichever of them stands under a bar', () => {
+// The review of Doofess/better-tui#72. The row has 20 cells, 24 to 44: the 5-hour meter with its time needs 21, the 7-day
+// one 13.
+test('a plan meter has no place where a more important one has none, on the row or in the grey tail', () => {
+  const plans = [meter('5H', 1, '→ 12345678h10m'), meter('7D', 2, '→ 5d3h')]
+  expect(placeRow(record([plans[1] as (typeof plans)[0]]), 22, 75)).not.toBeNull()
+  expect(placeRow(record(plans), 22, 75)).toBeNull()
+  // The cache meter ranks below both, and still says something where no plan meter fits.
+  expect(placedText(placeRow(record([meter('↻', 6), ...plans]), 22, 75))).toEqual([{ col: 39, text: '↻ 41%' }])
+
+  const [five, seven] = [{ ...meter('5H', 1), spans: [span('5H 100%')] }, { ...meter('7D', 2), spans: [span('7D 9%')] }]
+  expect([fitPieces([five, seven], 0, 6), fitPieces([seven], 0, 6)]).toEqual(['', '7D 9%'])
+})
+
+test('two pieces a separator apart have one, whichever of them stands under a meter', () => {
   // The meter ends 36 in, and the row's end is 44, then 45: the cost starts 39 in, then 40.
   const r = record([meter('5H', 1), COST], 31)
   expect(placedText(placeRow(r, 22, 75))).toEqual([{ col: 28, text: '5H █████ │ ' }, { col: 39, text: '$1.23' }])
@@ -1460,20 +1525,20 @@ test('two pieces a separator apart have one, whichever of them stands under a ba
   expect(placedText(placeRow(record([meter('↻', 6), meter('7D', 2)], 31, 42), 22, 120))).toEqual([{ col: 29, text: '↻ █████ │ ' }, { col: 39, text: '7D █████' }])
 })
 
-test('no other piece stands under a bar, and one before a meter has a separator', () => {
-  // The bar is 80 to 85 in and the row's end 89: neither the session time nor the cost has a place after it.
+test('no other piece stands under blocks, and one before a meter has a separator', () => {
+  // The blocks are 80 to 85 in and the row's end 89: neither the session time nor the cost has a place after it.
   expect(placedText(placeRow(record([COST, SESSION], 80), 22, 120))).toEqual([{ col: 66, text: '$1.23 │ ' }, { col: 74, text: '1h 33m' }])
   expect(placedText(placeRow(record([meter('7D', 2), COST], 80), 22, 120))).toEqual([{ col: 69, text: '$1.23 │ ' }, { col: 77, text: '7D █████' }])
 })
 
-test('a meter with no place under a bar has its percentage for its blocks and stands with the other pieces', () => {
+test('a meter with no place under blocks has its percentage for its own and stands with the other pieces', () => {
   const r = record([meter('7D', 2), SESSION], 20) // its name would start 17 in, inside the 22-cell hint
   expect(placedText(placeRow(r, 22, 120))).toEqual([{ col: 74, text: '7D 41% │ ' }, { col: 83, text: '1h 33m' }])
   // Ranks are kept: on a narrower row the session time drops before the meter.
   expect(placedText(placeRow(r, 22, 67))).toEqual([{ col: 30, text: '7D 41%' }])
 })
 
-test('the first meter of the record has the leftmost bar, though the second outranks it', () => {
+test('the first meter of the record has the leftmost place, though the second outranks it', () => {
   const [cache, seven] = [meter('↻', 6), meter('7D', 2)]
   expect(placedText(placeRow(record([seven], 31, 60), 22, 120))).toEqual([{ col: 28, text: '7D █████' }])
   expect(placedText(placeRow(record([cache, seven], 31, 60), 22, 120))).toEqual([{ col: 29, text: '↻ █████' }, { col: 57, text: '7D █████' }])

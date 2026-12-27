@@ -11,7 +11,7 @@ An add-on that changes Claude Code's own interface through its mod API.
 _Avoid_: plugin (a mod is loaded as one, but most plugins change no interface)
 
 **better-tui**:
-The mod that makes a long session easier to scan and look the same on any terminal background: the status bar, the session cards (prompt cards, command cards, tool rows, agent rows, turn-end lines and the second row), and the generated theme. Anyone installs it from the marketplace.
+The mod that makes a long session easier to scan and look the same on any terminal background: the status bar, the session cards (prompt cards, command cards, tool rows, agent rows and turn-end lines), and the generated theme. Anyone installs it from the marketplace.
 _Avoid_: session-cards mod (its name before its first release), session mod, readable-session (its retired predecessor)
 
 **Marketplace**:
