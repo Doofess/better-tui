@@ -7,7 +7,7 @@ import type { ClientModule } from 'claude-code'
  * work (2.1.358, observed: agent-wiki shared/notes/claude-code/2026-12-26-mod-detects-hyperlink-support-2.1.358.md). No
  * field of the mod API says it, and a list of terminals would go stale.
  */
-const LinkCheck: ClientModule<null, number> = (_, surface) => {
+const TestLink: ClientModule<null, number> = (_, surface) => {
   const { Markdown } = surface.elements
 
   // 0 before the first layout. Once per width, as each call may post.
@@ -19,4 +19,4 @@ const LinkCheck: ClientModule<null, number> = (_, surface) => {
   return <Markdown text="[x](https://example.com/aaaaaaaaaaaaaaaaaaaa)" />
 }
 
-export default LinkCheck
+export default TestLink

@@ -83,7 +83,7 @@ The Claude Code theme a session draws its own text in; built-in Auto follows the
 _Avoid_: colour scheme (that is the terminal's), palette (that is the mod's)
 
 **Reference colours**:
-The colours Claude Code's dark theme draws, as on the reference background #0C0C0C; every colour better-tui draws or writes starts from them.
+The colours Claude Code's dark theme draws, as on the reference background #0C0C0C; every colour better-tui draws or writes starts from them, but for the links' blue, which is Claude Code's own.
 _Avoid_: base colours (a theme's base is something else), default colours
 
 **Colour correction**:
@@ -118,7 +118,7 @@ A slash command's output, drawn as a violet card of its own.
 A tool call shrunk to one short row: an icon and a few words.
 
 **File link**:
-A file's path that opens the file when clicked, in the blue of Claude Code's own links, on a tool row or in one of Claude's replies, where an icon stands before it. Only a file that exists, written as Marshell can open it, gets one.
+A file's path that opens the file when clicked, in the blue of Claude Code's own links, on a tool row or in one of Claude's replies, where an icon stands before it. Only a file that exists, written as Marshell can open it, gets one, and none that a click would run.
 _Avoid_: path link
 
 **Web link**:

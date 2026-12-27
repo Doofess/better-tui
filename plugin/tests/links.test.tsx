@@ -3,7 +3,7 @@
 import { expect, test } from 'claude-code/testing'
 
 import { fileAt, looksLikePath, shortAddress } from '../hooks/register'
-import { BAND, CWD, conversations, engine, HOME, laidOut, type On, type Raise, start, themeSetting } from './engine'
+import { BAND, CWD, conversations, engine, HOME, laidOut, type On, type Raise, REPLY, start, themeSetting } from './engine'
 
 /** A finished call's row as the engine asks for it (d.ts 2.1.353 ToolUse at 15400). */
 const ROW = (tool: string, input: object, props: object = {}, columns = 120) =>
@@ -25,7 +25,15 @@ const drawn = async ($: Raise, target: ReturnType<typeof ROW>) => {
   return link === undefined ? { row } : { row, link: link.text, href: link.props.href }
 }
 
-const HOOKS_PAGE = 'https://code.claude.com/docs/en/agent-sdk/hooks.md'
+/** A reply as the plugin hands it to Claude Code. */
+const replied = async ($: Raise, text: string) => {
+  const ui = await $.ui.mount(REPLY(text))
+  const shown = (await ui.find({ type: 'Text' }))?.text
+  await ui.unmount()
+  return shown
+}
+
+const HOOKS_PAGE ='https://code.claude.com/docs/en/agent-sdk/hooks.md'
 
 test('where the terminal shows links, a fetch links its whole address under a short one', async ($, on) => {
   engine(on)
@@ -67,7 +75,7 @@ test("the band above the prompt keeps what was there, over a test link of no hei
   engine(on)
   await start($)
   const own = await $.ui.mount(BAND())
-  expect((await own.find({ type: 'Client' }))?.props.module).toBe('hooks/linkcheck.tsx')
+  expect((await own.find({ type: 'Client' }))?.props.module).toBe('hooks/testlink.tsx')
   const host = (await own.findAll({ type: 'Box' })).find(box => box.props.height === 0)
   expect(host?.props).toEqual({ height: 0, overflow: 'hidden', flexDirection: 'row' })
   // The link Claude Code draws there: a label of one cell and an address, by which the two cases differ in width.
@@ -116,38 +124,45 @@ for (const [theme, background, blue, more] of [
 /**
  * `/theme`'s output row as session.append raises it: the shape `/effort`'s and `/model`'s was observed in (bar.test.tsx's
  * `commandRow`), as /theme's is stored as the same user row (this PC's transcripts, 2.1.337 and 2.1.340: `"type":"user"`,
- * `<local-command-stdout>Theme set to light</local-command-stdout>`), its words still in the 2.1.358 binary at 116101119.
+ * `<local-command-stdout>Theme set to light</local-command-stdout>`), its words still in the 2.1.358 binary at 116101119,
+ * with a custom theme's right after them: `Using custom theme "` and, for one made or edited there, `Saved custom theme "`.
  */
-const themePicked = ($: Raise, theme: string) =>
+const themePicked = ($: Raise, said: string) =>
   $.session.append({
-    message: { type: 'user', role: 'user', content: [{ type: 'text', text: `<local-command-stdout>Theme set to ${theme}</local-command-stdout>` }] },
+    message: { type: 'user', role: 'user', content: [{ type: 'text', text: `<local-command-stdout>${said}</local-command-stdout>` }] },
     door: 'command',
     origin: { kind: 'unclassified' },
     uuid: 'theme-1',
   } as never)
 
-test('a theme picked with /theme gives the links on screen its blue, and a new conversation keeps it and the links', async ($, on) => {
-  const talk = conversations(on)
-  let theme = 'dark'
-  themeSetting(on, () => theme)
-  engine(on)
-  await start($)
-  await laidOut($, 1)
-  const blue = async (row: { findAll: (q: { type: 'Text' }) => Promise<{ text: string; props: Record<string, unknown> }[]> }) =>
-    (await row.findAll({ type: 'Text' })).find(text => text.text === 'code.claude.com/…/hooks.md')?.props.color
-  const row = await $.ui.mount(ROW('WebFetch', { url: HOOKS_PAGE, prompt: 'x' }))
-  expect(await blue(row)).toBe('ansi256(12)')
+for (const [picked, said] of [
+  ['light', 'Theme set to light'],
+  ['custom:dusk', 'Using custom theme "Dusk"'],
+  ['custom:dusk', 'Saved custom theme "Dusk"'],
+] as const) {
+  test(`a theme picked with /theme (${said}) gives the links on screen its blue, and a new conversation keeps it and the links`, async ($, on) => {
+    const talk = conversations(on)
+    let theme = 'dark'
+    themeSetting(on, () => theme)
+    engine(on, { files: { [`${HOME}/.claude/themes/dusk.json`]: { name: 'Dusk', base: 'light' } } })
+    await start($)
+    await laidOut($, 1)
+    const blue = async (row: { findAll: (q: { type: 'Text' }) => Promise<{ text: string; props: Record<string, unknown> }[]> }) =>
+      (await row.findAll({ type: 'Text' })).find(text => text.text === 'code.claude.com/…/hooks.md')?.props.color
+    const row = await $.ui.mount(ROW('WebFetch', { url: HOOKS_PAGE, prompt: 'x' }))
+    expect(await blue(row)).toBe('ansi256(12)')
 
-  theme = 'light'
-  await themePicked($, 'light')
-  expect(await blue(row)).toBe('ansi256(4)')
-  await row.unmount()
+    theme = picked
+    await themePicked($, said)
+    expect(await blue(row)).toBe('ansi256(4)')
+    await row.unmount()
 
-  await talk.next($, 'clear')
-  const after = await $.ui.mount(ROW('WebFetch', { url: HOOKS_PAGE, prompt: 'x' }))
-  expect(await blue(after)).toBe('ansi256(4)')
-  await after.unmount()
-})
+    await talk.next($, 'clear')
+    const after = await $.ui.mount(ROW('WebFetch', { url: HOOKS_PAGE, prompt: 'x' }))
+    expect(await blue(after)).toBe('ansi256(4)')
+    await after.unmount()
+  })
+}
 
 test('looksLikePath takes a path Marshell would open, and no text it would read as another path or none', () => {
   // Each from Marshell's own rule and its tests (Doofess/marshell, branch simplify-app, commit 80e47c35,
@@ -213,7 +228,27 @@ test('the finished row of a call that names a file links it by its path alone, w
   }
 })
 
-test("a resumed conversation's rows are drawn plain, their files looked up once after, together, and those there drawn again with their links", async ($, on) => {
+test("a file's row keeps its path and its link, from the folder the session started in, when a shell moves to another", async ($, on) => {
+  let cwd = CWD
+  // A shell `cd` moves `$.session.cwd()` and not `$.session.root()` (d.ts 2.1.358 at 3892 to 3906).
+  on('*', (_, e, next) => (next.is('session.cwd', e) ? ({ value: cwd } as never) : next(e as never)))
+  const file = `${CWD}/plugin/a.ts`
+  engine(on, { files: { [file]: 'x' } })
+  runsTools(on)
+  await start($)
+  await laidOut($, 1)
+  const row = { row: '\u{F0F6} Read plugin/a.ts', link: 'plugin/a.ts', href: 'file:///C:/dev/claude-setup/plugin/a.ts' }
+
+  for (const moved of [CWD, `${CWD}/plugin`, 'D:/other']) {
+    cwd = moved
+    // Drawn again, and then a call that ran there.
+    expect([moved, (await drawn($, ROW('Read', { file_path: file }))).row]).toEqual([moved, row.row])
+    await $.tool.call({ tool: 'Read', tool_use_id: 't1', file_path: file } as never)
+    expect([moved, await drawn($, ROW('Read', { file_path: file }))]).toEqual([moved, row])
+  }
+})
+
+test("a resumed conversation's rows are drawn plain,their files looked up once after, together, and those there drawn again with their links", async ($, on) => {
   const calls: string[] = []
   const time = engine(on, { calls, files: { [`${CWD}/a.ts`]: 'x', [`${CWD}/docs/b.md`]: 'x', [`${CWD}/docs/api/d.md`]: 'x', [`${CWD}/LICENSE`]: 'x', [`${CWD}/my notes/c.md`]: 'x', [`${CWD}/${'d'.repeat(120)}.ts`]: 'x' } })
   await start($)
@@ -252,7 +287,113 @@ test("a resumed conversation's rows are drawn plain, their files looked up once 
   await Promise.all(rows.map(row => row.unmount()))
 })
 
-test('a file that was missing is not looked up again until a tool call finishes, and is then found', async ($, on) => {
+/** A call that may have changed any file, run to its end. */
+const shellRan = ($: Raise) => $.tool.call({ tool: 'Bash', tool_use_id: 'b1', command: 'node build.mjs' } as never)
+
+test('a row on screen whose file a tool call deleted keeps its link as it is drawn again, and loses it once the file is looked up', async ($, on) => {
+  const files: Record<string, string> = { [`${CWD}/a.ts`]: 'x' }
+  const time = engine(on, { files })
+  runsTools(on)
+  await start($)
+  await laidOut($, 1)
+  const target = ROW('Read', { file_path: `${CWD}/a.ts` })
+  await drawn($, target)
+  await time.advance(1)
+
+  delete files[`${CWD}/a.ts`]
+  await shellRan($)
+  const row = await $.ui.mount(target)
+  const href = async () => (await row.find({ type: 'Link' }))?.props.href
+  expect(await href()).toBe('file:///C:/dev/claude-setup/a.ts')
+  await time.advance(1)
+  expect(await href()).toBeUndefined()
+  expect((await row.find({ type: 'Box' }))?.text).toBe('\u{F0F6} Read a.ts')
+  await row.unmount()
+
+  // Made again by its own name.
+  files[`${CWD}/a.ts`] = 'x'
+  await shellRan($)
+  await drawn($, target)
+  await time.advance(1)
+  expect((await drawn($, target)).href).toBe('file:///C:/dev/claude-setup/a.ts')
+})
+
+test('after a tool call only what is drawn is looked up again, once, and where nothing changed no row is drawn anew', async ($, on) => {
+  const names = ['a.ts', 'b.ts', 'c.ts']
+  const calls: string[] = []
+  let writes = 0
+  on('*', (_, e, next) => {
+    writes += next.is('state.set', e) && (e as { key?: string }).key === 'filesChanged' ? 1 : 0
+    return next(e as never)
+  })
+  const time = engine(on, { calls, files: Object.fromEntries(names.map(name => [`${CWD}/${name}`, 'x'])) })
+  runsTools(on)
+  await start($)
+  await laidOut($, 1)
+  const target = (name: string) => ROW('Read', { file_path: `${CWD}/${name}` })
+
+  for (const name of names) {
+    await drawn($, target(name))
+  }
+
+  await time.advance(1)
+  expect(writes).toBe(1)
+
+  await shellRan($)
+  calls.length = 0
+  await time.advance(1)
+  expect(calls).toEqual([])
+  const before = await drawn($, target('b.ts'))
+  expect(before.href).toBe('file:///C:/dev/claude-setup/b.ts')
+  await time.advance(1)
+  expect(await drawn($, target('b.ts'))).toEqual(before)
+  await time.advance(1)
+  expect([calls, writes]).toEqual([[`fs.stat ${CWD}/b.ts`], 1])
+})
+
+test('a reply drawn after a tool call links no file the call deleted, and looks each up once', async ($, on) => {
+  const files: Record<string, string> = { [`${CWD}/a.ts`]: 'x', [`${CWD}/b.ts`]: 'x' }
+  const calls: string[] = []
+  engine(on, { files, calls })
+  runsTools(on)
+  await start($)
+  await laidOut($, 1)
+  const both = await replied($, 'In a.ts and b.ts')
+  expect(both).toContain('claude-setup/a.ts')
+
+  await shellRan($)
+  calls.length = 0
+  expect(await replied($, 'In a.ts and b.ts')).toBe(both)
+  delete files[`${CWD}/a.ts`]
+  // Kept until the next call ends.
+  expect(await replied($, 'In a.ts and b.ts')).toBe(both)
+  expect(calls).toEqual([`fs.stat ${CWD}/a.ts`, `fs.stat ${CWD}/b.ts`])
+
+  await shellRan($)
+  const after = await replied($, 'In a.ts and b.ts')
+  expect(after).toMatch(/^In a\.ts and \[/)
+  expect(after).toContain('claude-setup/b.ts')
+})
+
+test('a row drawn with its link is drawn anew where a reply learnt first that the file is gone', async ($, on) => {
+  const files: Record<string, string> = { [`${CWD}/a.ts`]: 'x' }
+  const time = engine(on, { files })
+  runsTools(on)
+  await start($)
+  await laidOut($, 1)
+  await replied($, 'In a.ts')
+
+  delete files[`${CWD}/a.ts`]
+  await shellRan($)
+  const row = await $.ui.mount(ROW('Read', { file_path: `${CWD}/a.ts` }))
+  expect((await row.find({ type: 'Link' }))?.props.href).toBe('file:///C:/dev/claude-setup/a.ts')
+  expect(await replied($, 'In a.ts')).toBe('In a.ts')
+  await time.advance(1)
+  expect(await row.find({ type: 'Link' })).toBeUndefined()
+  await row.unmount()
+})
+
+test('a file is not looked up again until a tool call finishes, and one that was missing is then found', async ($, on) => {
   const files: Record<string, string> = { [`${CWD}/there.ts`]: 'x' }
   const calls: string[] = []
   const time = engine(on, { files, calls })
@@ -272,8 +413,8 @@ test('a file that was missing is not looked up again until a tool call finishes,
   files[`${CWD}/late.ts`] = 'x'
   expect(await looks()).toEqual([])
 
-  await $.tool.call({ tool: 'Bash', tool_use_id: 'b1', command: 'node build.mjs' } as never)
-  expect(await looks()).toEqual([`fs.stat ${CWD}/late.ts`])
+  await shellRan($)
+  expect(await looks()).toEqual([`fs.stat ${CWD}/late.ts`, `fs.stat ${CWD}/there.ts`])
   expect((await drawn($, late)).href).toBe('file:///C:/dev/claude-setup/late.ts')
 })
 
@@ -308,7 +449,7 @@ test('a lookup under way as a tool call finishes keeps no miss from before it', 
   const looked = time.advance(1)
   await isAsked
   files[`${CWD}/late.ts`] = 'x'
-  await $.tool.call({ tool: 'Bash', tool_use_id: 'b1', command: 'node build.mjs' } as never)
+  await shellRan($)
   answer()
   await looked
   await time.advance(1)
@@ -316,6 +457,40 @@ test('a lookup under way as a tool call finishes keeps no miss from before it', 
   await drawn($, late)
   await time.advance(1)
   expect((await drawn($, late)).href).toBe('file:///C:/dev/claude-setup/late.ts')
+})
+
+test('a lookup slower than the next one does not take its answer back', async ($, on) => {
+  const files: Record<string, string> = {}
+  let answer = () => {}
+  const held = new Promise<void>(resolve => {
+    answer = resolve
+  })
+  let asked = () => {}
+  const isAsked = new Promise<void>(resolve => {
+    asked = resolve
+  })
+  let isHeld = true
+  on('*', async (_, e, next) => {
+    if (!isHeld || !next.is('fs.stat', e)) {
+      return next(e as never)
+    }
+
+    isHeld = false
+    asked()
+    await held
+    return { deny: 'ENOENT' } as never
+  })
+  engine(on, { files })
+  runsTools(on)
+  await start($)
+  await laidOut($, 1)
+  const slow = $.tool.call({ tool: 'Read', tool_use_id: 'r1', file_path: `${CWD}/late.ts` } as never)
+  await isAsked
+  files[`${CWD}/late.ts`] = 'x'
+  await $.tool.call({ tool: 'Write', tool_use_id: 'w1', file_path: `${CWD}/late.ts` } as never)
+  answer()
+  await slow
+  expect((await drawn($, ROW('Write', { file_path: `${CWD}/late.ts` }))).href).toBe('file:///C:/dev/claude-setup/late.ts')
 })
 
 test('where the terminal shows no links every row is as before and no file is looked up', async ($, on) => {
@@ -382,6 +557,42 @@ test('fileAt gives a path in the text its absolute path and its percent-encoded 
     ['a#b/50%(1)/é.ts', 'C:/dev', 'C:/dev/a#b/50%(1)/é.ts', 'file:///C:/dev/a%23b/50%25%281%29/%C3%A9.ts'],
   ] as const) {
     expect([text, fileAt(text, cwd, 'C:/Users/me')]).toEqual([text, { path, href }])
+  }
+})
+
+test('fileAt gives no address to a file a click would run, and one to a script', () => {
+  const at = (text: string) => fileAt(text, 'C:/dev', 'C:/Users/me')?.path
+
+  for (const ending of ['lnk', 'hta', 'msi', 'msp', 'scr', 'pif', 'cpl', 'jar', 'reg', 'url', 'scf', 'appref-ms', 'application', 'command', 'exe', 'com']) {
+    // However it is written, by the file it leads to; and an ending is only a name's last.
+    for (const text of [`a/x.${ending}`, `C:\\dev\\x.${ending.toUpperCase()}`, `C:/dev/x.${ending}/`, `a/x.${ending}/.`, `a/x.ts.${ending}`]) {
+      expect([text, at(text)]).toEqual([text, undefined])
+    }
+
+    expect(at(`a.${ending}/x.${ending}.md`)).toBe(`C:/dev/a.${ending}/x.${ending}.md`)
+  }
+
+  for (const ending of ['bat', 'cmd', 'js', 'ps1', 'py', 'sh', 'vbs']) {
+    expect(at(`a/x.${ending}`)).toBe(`C:/dev/a/x.${ending}`)
+  }
+
+  // Names that only sound alike.
+  expect(['a/exe', 'src/command', 'x.commands', 'x.jars'].map(at)).toEqual(['C:/dev/a/exe', 'C:/dev/src/command', 'C:/dev/x.commands', 'C:/dev/x.jars'])
+})
+
+test('a file a click would run is no link, on a tool row or in a reply', async ($, on) => {
+  engine(on, { files: { [`${CWD}/setup.lnk`]: 'x', [`${CWD}/setup.ps1`]: 'x' } })
+  runsTools(on)
+  await start($)
+  await laidOut($, 1)
+
+  for (const [name, isLink] of [
+    ['setup.lnk', false],
+    ['setup.ps1', true],
+  ] as const) {
+    await $.tool.call({ tool: 'Write', tool_use_id: 't1', file_path: `${CWD}/${name}` } as never)
+    expect([name, (await drawn($, ROW('Write', { file_path: `${CWD}/${name}` }))).link]).toEqual([name, isLink ? name : undefined])
+    expect([name, (await replied($, `See ${name} now`)) === `See ${name} now`]).toEqual([name, !isLink])
   }
 })
 

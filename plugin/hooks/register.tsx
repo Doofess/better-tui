@@ -31,7 +31,7 @@ import { addPlugin, colourOf, type Definitions, definitions, keptColour, lookedU
 import { diffTree, patchOf } from './diff'
 import { callRow, fetchTree, field, groupTree, noticeTree, readTree, SHELL_TOOLS, searchTree, shellTree } from './results'
 import { folders, noColourIn } from './home'
-import { type FileAt, fileAt, type Files, forgetMissing, isFileAt, LINK_BLUE, type Linked, linkTree, lookUp, relative, webLink } from './links'
+import { type FileAt, fileAt, type Files, isFileAt, LINK_BLUE, type Linked, linkTree, outdate, relative, webLink } from './links'
 import { linkedReply } from './replies'
 import { type Found, themeFor, type Themed } from './theme'
 
@@ -1421,14 +1421,14 @@ async function isEmptied($: EngineInterface, sources: Sources): Promise<boolean>
 /** Whether the terminal shows links, which the rows that link what they name read (Doofess/better-tui#66). */
 const linksAtom = atom({ plugin: 'better-tui', key: 'links' } as const, false)
 
-/** The test link's address in the band above the prompt (linkcheck.tsx). */
-const LINK_CHECK = 'links'
+/** The test link's address in the band above the prompt (testlink.tsx). */
+const TEST_LINK = 'links'
 
 /** The kind of the theme Claude Code draws, null where it is not known (`learnTheme`). */
 const themeKindAtom = atom({ plugin: 'better-tui', key: 'themeKind' } as const, null as Kind | null)
 
 /** Writes whether the terminal shows links and the kind of the theme, as last heard, each when it is news. */
-async function putLinks($: EngineInterface, { links, theme }: Sources): Promise<void> {
+async function putLinksAndTheme($: EngineInterface, { links, theme }: Sources): Promise<void> {
   if (links !== undefined && links !== (await read($, linksAtom))) {
     await update($, linksAtom, () => links)
   }
@@ -1438,65 +1438,72 @@ async function putLinks($: EngineInterface, { links, theme }: Sources): Promise<
   }
 }
 
-/** Bumped when files are found after rows were drawn without knowing whether they are there: those rows redraw. */
-const filesFound = atom({ plugin: 'better-tui', key: 'filesFound' } as const, 0)
+/** Bumped when a lookup after the draw says other than tool rows were drawn by, a file there or gone: those rows redraw. */
+const filesChanged = atom({ plugin: 'better-tui', key: 'filesChanged' } as const, 0)
 
 /** The tool rows whose detail is a file's path. */
 const FILE_SITES: ReadonlySet<ToolSite> = new Set<ToolSite>(['edit', 'write', 'read'])
 
 /** The file a tool row's detail names, by the text the row shows, as Marshell opens it by that; undefined for any other. */
-async function fileNamed($: EngineInterface, d: Described, cwd: string): Promise<FileAt | undefined> {
+async function fileNamed($: EngineInterface, d: Described, root: string): Promise<FileAt | undefined> {
   if (!FILE_SITES.has(d.site)) {
     return undefined
   }
 
-  return fileAt(d.detail, cwd, d.detail.startsWith('~') ? (await folders($)).home : '')
+  return fileAt(d.detail, root, d.detail.startsWith('~') ? (await folders($)).home : '')
 }
 
 /**
  * The link of a tool row's detail (Doofess/better-tui#66): a fetch's page under its short address, or a file's path where
- * the file is there. Undefined where the terminal shows no links or there is none. A file no lookup has asked for yet,
- * as in a resumed conversation, is looked up once the draw is over (`lookUpAfter`), as a draw reads no file.
+ * the file is there. Undefined where the terminal shows no links or there is none. As a draw reads no file, a row is
+ * drawn by the last answer, none being no file, and one from before a tool call finished, or none yet, as in a resumed
+ * conversation, is asked once the draw is over (`lookUpAfter`).
  */
-async function linkOf($: EngineInterface, files: Files, wanted: Set<string>, d: Described, cwd: string): Promise<Linked | undefined> {
+async function linkOf($: EngineInterface, files: Files, d: Described, root: string): Promise<Linked | undefined> {
   if ((d.site !== 'webFetch' && !FILE_SITES.has(d.site)) || !(await read($, linksAtom))) {
     return undefined
   }
 
-  const file = await fileNamed($, d, cwd)
+  const file = await fileNamed($, d, root)
 
   if (file === undefined) {
     return d.site === 'webFetch' ? webLink(d.detail) : undefined
   }
 
-  const isFile = files.known.get(file.path)
+  const known = files.known.get(file.path)
+  const isFile = known?.isFile === true
 
-  if (isFile === undefined) {
-    await read($, filesFound)
-    lookUpAfter($, files, wanted, file.path)
+  // Only a row that waits for an answer is drawn again with it: one changed file does not have every row ask anew.
+  if (known?.round !== files.round) {
+    await read($, filesChanged)
+    lookUpAfter($, files, file.path, isFile)
   }
 
-  return isFile === true ? { text: d.detail, href: file.href } : undefined
+  return isFile ? { text: d.detail, href: file.href } : undefined
 }
 
 /**
- * Looks `path` up once the draw that asks for it is over, with every other asked for by then (`wanted`), side by side,
- * and draws the rows again once where any is there: a long conversation's rows redraw once, not once a file. A clock that
- * refuses the wait leaves the rows as drawn.
+ * Looks `path` up once the draw that asks for it is over, with every other asked for by then (`files.wanted`), side by
+ * side, and draws the rows again once where any answer is not what its row was drawn by (`isFile`): a long
+ * conversation's rows redraw once, not once a file, and none where nothing changed. By what the row was drawn by, as a
+ * reply may have asked since. A clock that refuses the wait leaves the rows as drawn.
  */
-function lookUpAfter($: EngineInterface, files: Files, wanted: Set<string>, path: string): void {
-  wanted.add(path)
+function lookUpAfter($: EngineInterface, files: Files, path: string, isFile: boolean): void {
+  const { wanted } = files
+  const isFirst = wanted.size === 0
+  wanted.set(path, isFile)
 
-  if (wanted.size > 1) {
+  if (!isFirst) {
     return
   }
 
   const run = async () => {
-    const paths = [...wanted]
+    const drawn = [...wanted]
     wanted.clear()
+    const changed = await Promise.all(drawn.map(async ([each, was]) => (await isFileAt($, files, each)) !== was))
 
-    if ((await Promise.all(paths.map(each => lookUp($, files, each)))).includes(true)) {
-      await written($, async () => void (await update($, filesFound, n => n + 1)))
+    if (changed.includes(true)) {
+      await written($, async () => void (await update($, filesChanged, n => n + 1)))
     }
   }
 
@@ -1512,7 +1519,7 @@ async function learnTheme($: EngineInterface, sources: Sources, roots: ReadonlyM
   const { setting, file } = await readTheme($, roots)
   const kind = themeKind(setting, file)
   sources.theme = kind ?? null
-  await written($, () => putLinks($, sources))
+  await written($, () => putLinksAndTheme($, sources))
 
   return kind
 }
@@ -1544,7 +1551,7 @@ async function putBack($: EngineInterface, sources: Sources): Promise<void> {
     await update($, footerAtom, now => now ?? footer)
   }
 
-  await putLinks($, sources)
+  await putLinksAndTheme($, sources)
 
   await useBackground($, sources, sources.background)
 }
@@ -1898,9 +1905,9 @@ export const register: Register = on => {
         await gather($, sources, effort)
       }
 
-      // `/theme` stores the same kind of row (this PC's transcripts, 2.1.340; the words in the 2.1.358 binary at
-      // 116101119): the links take the blue of the theme picked.
-      if (/Theme set to /.test(text) && !colouring.none) {
+      // `/theme` stores the same kind of row (this PC's transcripts, 2.1.340; the words, a custom theme's too, in the
+      // 2.1.358 binary at 116101119): the links take the blue of the theme picked.
+      if (/Theme set to |(?:Using|Saved) custom theme "/.test(text) && !colouring.none) {
         await learnTheme($, sources, defs.roots)
       }
     }
@@ -2205,24 +2212,23 @@ export const register: Register = on => {
     return id !== undefined && id !== ''
   }
 
-  // The files the tool rows (`linkOf`) and the replies link, as last looked up, and those a tool row's draw waits for.
-  const files: Files = { known: new Map(), round: 0, asked: new Map() }
-  const wanted = new Set<string>()
+  // The files the tool rows (`linkOf`) and the replies link, as last looked up.
+  const files: Files = { known: new Map(), round: 0, asked: new Map(), wanted: new Map() }
 
-  // Any tool call may have written a file that was missing, so once it finishes the missing are looked up anew. Its own
-  // file is looked up here, before its finished row is drawn, as a draw reads no file. The call's answer waits on no
-  // failure of this.
+  // Any tool call may have written, renamed or deleted a file, so once it finishes each is asked for again by the next
+  // draw that wants it. Its own file is looked up here, before its finished row is drawn, as a draw reads no file. The
+  // call's answer waits on no failure of this.
   on('tool.call', async ($, e, next) => {
     const answer = await next(e)
-    forgetMissing(files)
+    outdate(files)
 
     try {
       if (await read($, linksAtom)) {
-        const cwd = await $.session.cwd()
-        const file = await fileNamed($, describeTool(e.tool, e, cwd), cwd)
+        const root = await $.session.root()
+        const file = await fileNamed($, describeTool(e.tool, e, root), root)
 
-        if (file !== undefined && !files.known.has(file.path)) {
-          await lookUp($, files, file.path)
+        if (file !== undefined) {
+          await isFileAt($, files, file.path)
         }
       }
     } catch {
@@ -2735,15 +2741,17 @@ export const register: Register = on => {
       )
     }
 
-    const cwd = await $.session.cwd()
-    const d = describeTool(tool, input, cwd)
+    // The folder the session started in, which a shell's `cd` does not move (d.ts 2.1.358, 3900): a finished row drawn
+    // again keeps its path, and Marshell opens a path from there.
+    const root = await $.session.root()
+    const d = describeTool(tool, input, root)
     const state: RowState = isInterrupted ? 'stopped' : isErrored ? 'failed' : stillRunning ? 'running' : 'done'
     const verb = state === 'running' ? d.verb[0] : d.verb[1]
     const mark = MARK[state]
     const lead = iconText(icons, d.site)
     const room = (e.viewport?.columns ?? 120) - cellsOf(`${lead}${verb} `) - mark.length
     // A finished call's file or page is a link (`linkOf`) where it fits whole; else the row says it as far as it fits.
-    const found = state === 'running' ? undefined : await linkOf($, files, wanted, d, cwd)
+    const found = state === 'running' ? undefined : await linkOf($, files, d, root)
     const link = found !== undefined && cellsOf(found.text) <= room ? found : undefined
 
     // The icon and the verb in the permission colour (lavender on the dark reference), the detail in text.
@@ -2975,7 +2983,7 @@ export const register: Register = on => {
   })
 
   // The mod's row of the band above the prompt (d.ts 2.1.353 AbovePrompt, 15968: each plugin that hooks it is asked for
-  // its own): the test link (linkcheck.tsx) in a box of no height, which takes no row of the screen (2.1.358, observed),
+  // its own): the test link (testlink.tsx) in a box of no height, which takes no row of the screen (2.1.358, observed),
   // so that Claude Code says whether the terminal shows links. A survey has the band to itself.
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
     if (e.surface !== 'terminal' || e.plugin !== 'better-tui' || interactive === false || e.props.hasSurvey) {
@@ -2987,7 +2995,7 @@ export const register: Register = on => {
     return (
       <Box flexDirection="column">
         <Box height={0} overflow="hidden" flexDirection="row">
-          <Client key={LINK_CHECK} module="./linkcheck.tsx" />
+          <Client key={TEST_LINK} module="./testlink.tsx" />
         </Box>
         {await next(e)}
       </Box>
@@ -2996,9 +3004,9 @@ export const register: Register = on => {
 
   // The test link's width: one cell, its label alone, means the terminal shows links. The newest answer counts, as
   // Claude Code may learn the terminal's name after the first draw; the rows that read it are drawn again.
-  on('ui.message', { element: LINK_CHECK }, async ($, e, next) => {
+  on('ui.message', { element: TEST_LINK }, async ($, e, next) => {
     sources.links = field(e.data, 'columns') === 1
-    await written($, () => putLinks($, sources))
+    await written($, () => putLinksAndTheme($, sources))
     return next(e)
   })
 
