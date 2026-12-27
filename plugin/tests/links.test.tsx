@@ -606,12 +606,15 @@ test('a file a click would run is no link, on a tool row or in a reply', async (
 })
 
 test('fileAt gives no address to a folder, a device, or what names a hidden part of a file', () => {
-  for (const text of ['', '.', '..', '~', '/', 'a/', 'LICENSE/', 'src\\', 'a.ts/.', 'a/..', 'NUL', 'docs/con', 'com1.', 'a.ts\nb.ts', 'a\u0000.ts', 'a.txt:hidden', 'C:/dev/a.exe::$DATA', 'what?.ts']) {
+  for (const text of ['', '.', '..', '~', '/', 'a/', 'LICENSE/', 'src\\', 'a.ts/.', 'a/..', 'NUL', 'docs/con', 'com1.', 'COM1.log', 'docs/nul.txt', 'aux .tar.gz', 'a.ts\nb.ts', 'a\u0000.ts', 'a.txt:hidden', 'C:/dev/a.exe::$DATA', 'what?.ts']) {
     expect([text, fileAt(text, 'C:/dev', 'C:/Users/me')]).toEqual([text, undefined])
   }
 
+  // A name that only starts or ends as a device's.
+  expect(['console.ts', 'com10.log', 'my.nul'].map(text => fileAt(text, 'C:/dev', '')?.path)).toEqual(['C:/dev/console.ts', 'C:/dev/com10.log', 'C:/dev/my.nul'])
+
   // Only Windows has such devices and hidden parts: elsewhere they are names like any other.
-  expect(['NUL', 'a:b.txt', 'what?.ts'].map(text => fileAt(text, '/home/u/p', '')?.path)).toEqual(['/home/u/p/NUL', '/home/u/p/a:b.txt', '/home/u/p/what?.ts'])
+  expect(['NUL', 'nul.txt', 'a:b.txt', 'what?.ts'].map(text => fileAt(text, '/home/u/p', '')?.path)).toEqual(['/home/u/p/NUL', '/home/u/p/nul.txt', '/home/u/p/a:b.txt', '/home/u/p/what?.ts'])
 })
 
 test('fileAt gives no address where the path leads to a network folder, or from a folder nobody names', () => {

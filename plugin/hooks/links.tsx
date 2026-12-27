@@ -26,8 +26,11 @@ const FOLDER = /(?:^~|(?:^|\/)\.{0,2})$/
  * to a click and not to `RUNS`.
  */
 const NOT_ON_WINDOWS = /[:*?"<>|]/
-/** A name Windows gives a device in every folder. A guard: asking about `COM1` can open the port. */
-const DEVICE = /^(?:con|prn|aux|nul|conin\$|conout\$|(?:com|lpt)[\d¹²³])[. ]*$/i
+/**
+ * A name Windows gives a device in every folder, before Windows 11 with any ending too (`COM1.log`). A guard: asking
+ * about `COM1` can open the port.
+ */
+const DEVICE = /^(?:con|prn|aux|nul|conin\$|conout\$|(?:com|lpt)[\d¹²³]) *(?:\..*)?$/i
 /**
  * A file a click would run. A guard: a click is meant to read, and a terminal may run one of these and not ask first
  * (Windows Terminal 1.25 asks for the endings in PATHEXT alone); `.exe` and `.com` are never there to read. The scripts
