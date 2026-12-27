@@ -17,8 +17,12 @@ const CLOCK = '\u{F0150}'
 const HINT_X = 2
 const MARGIN = 4
 
-// A turn runs: the engine's pills stay, since a plugin's /tasks would wait for the turn to end.
+/** The hint line while a turn runs. */
 const WORKING = (hint: string, columns: number) => HINT_ROW(hint, columns, { props: { isDraft: false, isWorking: true, hint } })
+
+/** A hint the plugin does not know, as wide as `1 shell`: Claude Code's own line stays, with the pieces in its grey tail. */
+const UNKNOWN = '◉ cloud'
+const TAILED = (columns: number) => HINT_ROW(UNKNOWN, columns)
 
 type Texts = { findAll: (q: { type: 'Text' }) => Promise<{ text: string }[]> }
 
@@ -191,12 +195,12 @@ test('one column too narrow for the context meter and the session time, the time
 
   expect(await drawnLine($, STATUS(33))).toBe('≡  ████████ → 112k/267k  ◴  1h33m')
   await time.advance(100)
-  expect(await drawnLine($, WORKING('1 shell', 37 + 19))).toBe('engine 1 shell · ✻ Opus')
+  expect(await drawnLine($, TAILED(37 + 19))).toBe(`engine ${UNKNOWN} · ✻ Opus`)
 
   expect(await drawnLine($, STATUS(32))).toBe('≡  ████████ → 112k/267k')
   await time.advance(100)
-  // In the engine's own tail while a turn runs, one cell after each symbol; idle, on the row the mod draws, in its colour.
-  expect(await drawnLine($, WORKING('1 shell', 36 + 19))).toBe('engine 1 shell · ✻ Opus │ ◴ 1h33m')
+  // In the engine's own tail one cell after each symbol; on the row the mod draws, in its colour.
+  expect(await drawnLine($, TAILED(36 + 19))).toBe(`engine ${UNKNOWN} · ✻ Opus │ ◴ 1h33m`)
   const ui = await $.ui.mount(HINT_ROW('1 shell', 36 + 19))
   const texts = (await ui.findAll({ type: 'Text' })).map(t => [t.text, t.props.color])
   expect(texts.slice(-2)).toEqual([['◴  ', INK.permission], ['1h33m', INK.permission]])
@@ -684,8 +688,8 @@ for (const [name, options, set, mark, modes] of SETUPS) {
           expect([...at, mode, row]).toEqual([...at, mode, rowOf(label, front, whole)])
         }
 
-        const tail = tailOf(LABELS[mode], '1 shell')
-        expect([...at, await drawnLine($, WORKING('1 shell', columns))]).toEqual([...at, `engine 1 shell${tail === '' ? '' : ` · ${tail}`}`])
+        const tail = tailOf(LABELS[mode], UNKNOWN)
+        expect([...at, await drawnLine($, TAILED(columns))]).toEqual([...at, `engine ${UNKNOWN}${tail === '' ? '' : ` · ${tail}`}`])
       }
     }
   })
@@ -772,7 +776,7 @@ for (const [name, set, ink, shield, icon, repo, effort] of [
         const data = gathered({ ...figures, rateLimits: figures.rateLimits.slice(-windows), promptCache: cache }, effort, repo)
         return Array.from({ length: 131 }, (_, i) => {
           const { bar, rowOf, tailOf } = laidOut(data, set, ink, 175 - i)
-          return { 'the hint line': `${bar}\n${rowOf(27, shield)}`, 'the grey tail': `${bar}\n${tailOf(27, '1 shell')}` }
+          return { 'the hint line': `${bar}\n${rowOf(27, shield)}`, 'the grey tail': `${bar}\n${tailOf(27, UNKNOWN)}` }
         })
       }
       const without = rows()
@@ -869,46 +873,73 @@ test('two moved meters too long to stand side by side under the context meter st
   expect(row).toBe(`⛊${' '.repeat(8)}◷ 5H ████████ → 2h10m │ ▦ 7D ████████ → 3d4h │ $ 1.23`)
 })
 
-// Doofess/better-tui#67: idle, the row keeps the pill, as a Button of the plugin's own, and the PR badge, and no hint.
-// The meter stands where it does beside any hint, 22 cells after the bypass label.
-for (const [hint, shown] of [
-  ['1 shell · ↓ to manage', '1 shell'],
-  ['2 background tasks · ↓ to manage', '2 background tasks'],
-  ['PR #55 · 1 shell · ↓ to manage', 'PR #55 · 1 shell'],
-  [`${BYPASS} · PR #55`, '⛊ PR #55'],
-  [`${BYPASS} · PR #55 · ← for agents`, '⛊ PR #55'],
-] as const) {
-  test(`idle, beside a piece of the bar the hint ${hint} keeps ${shown}, and with no piece there it is whole`, async ($, on) => {
+// Doofess/better-tui#67: the row keeps the PR badge behind the shield, and no hint. The meter stands where it does beside
+// any hint, 22 cells after the bypass label.
+for (const hint of [`${BYPASS} · PR #55`, `${BYPASS} · PR #55 · ← for agents`]) {
+  test(`beside a piece of the bar the hint ${hint} keeps the PR badge, and with no piece there it is whole`, async ($, on) => {
     // On GitLab, as a Link's text carries its address.
     const time = owners(on, { vcs: () => copy('https://gitlab.com/Doofess/better-tui.git', 'main') })
-    const commands = ran(on)
     await opened($, time, 'Opus 5.6 with high effort')
-    await drawnLine($, STATUS(96 - MARGIN))
-    await time.advance(100)
 
-    expect(await rowText($, HINT_ROW(hint, 96))).toBe(`${shown.padEnd(22)}${SEVEN}`)
-
-    if (hint.includes('manage')) {
-      const ui = await $.ui.mount(HINT_ROW(hint, 96))
-      await ui.press({ plugin: 'better-tui', key: 'tasks' })
-      expect(commands).toEqual(['tasks'])
-      await ui.unmount()
-    }
-
-    await drawnLine($, STATUS(200 - MARGIN))
-    await time.advance(100)
-    expect(await drawnLine($, HINT_ROW(hint, 200))).toBe(`engine ${hint.startsWith(BYPASS) ? '⛊ ' : ''}${hint}`)
+    expect((await stacked($, time, 96, hint)).row).toBe(`${'⛊ PR #55'.padEnd(22)}${SEVEN}`)
+    expect((await stacked($, time, 200, hint)).row).toBe(`engine ⛊ ${hint}`)
   })
 }
 
+// The row keeps the pill too, in one place and colour: idle a Button of the plugin's own, and while a turn runs text, as
+// a press would only queue /tasks until the turn ends (the owner's Q149, 2026-12-27, Doofess/better-tui#67). The strings
+// as 2.1.358 hands them, the same in both modes (the note cited at `CYCLE_HINTS`); the PR badge before them as on 2.1.310.
+for (const [mode, label] of [['bypassPermissions', 27], ['default', 19]] as const) {
+  for (const [idle, working, shown] of [
+    ['1 shell · ↓ to manage', '1 shell · esc to interrupt · ↓ to manage', '1 shell'],
+    ['2 background tasks · ↓ to manage', '2 background tasks · esc to interrupt · ↓ to manage', '2 background tasks'],
+    ['PR #55 · 1 shell · ↓ to manage', 'PR #55 · 1 shell · esc to interrupt · ↓ to manage', 'PR #55 · 1 shell'],
+  ] as const) {
+    test(`in ${mode} beside a piece of the bar the hint ${idle} keeps ${shown}, a button idle and text while a turn runs`, async ($, on) => {
+      const time = owners(on, { mode: () => mode, vcs: () => copy('https://gitlab.com/Doofess/better-tui.git', 'main') })
+      const commands = ran(on)
+      await opened($, time, 'Opus 5.6 with high effort')
+      const pill = new RegExp(`^${shown.replace('PR #55 · ', '')}$`)
+
+      // Wide to narrow: one row, and where the meter alone is on it, under the context meter.
+      for (const columns of [115, 96, 78, 60]) {
+        await drawnLine($, STATUS(columns - MARGIN))
+        await time.advance(100)
+        const rows = [await rowText($, HINT_ROW(idle, columns)), await rowText($, WORKING(working, columns))]
+        expect([columns, rows[1]]).toEqual([columns, rows[0]?.replace(`engine ${idle}`, `engine ${working}`)])
+        expect([columns, columns === 96 ? rows[0] : '']).toEqual([columns, columns === 96 ? `${shown.padEnd(49 - label)}${SEVEN}` : ''])
+      }
+
+      await drawnLine($, STATUS(96 - MARGIN))
+      await time.advance(100)
+      const still = await $.ui.mount(HINT_ROW(idle, 96))
+      expect(await still.find({ type: 'Button' })).toBeDefined()
+      expect((await still.find({ type: 'Text', text: pill }))?.props.color).toBe(INK.pill)
+      await still.press({ plugin: 'better-tui', key: 'tasks' })
+      expect(commands).toEqual(['tasks'])
+      await still.unmount()
+
+      const running = await $.ui.mount(WORKING(working, 96))
+      expect(await running.find({ type: 'Button' })).toBeUndefined()
+      expect((await running.find({ type: 'Text', text: pill }))?.props.color).toBe(INK.pill)
+      await running.unmount()
+
+      await drawnLine($, STATUS(200 - MARGIN))
+      await time.advance(100)
+      expect(await drawnLine($, HINT_ROW(idle, 200))).toBe(`engine ${idle}`)
+      expect(await drawnLine($, WORKING(working, 200))).toBe(`engine ${working}`)
+    })
+  }
+}
+
 // Lines that stay Claude Code's own with the pieces in their tail, their hints with them (the contract of 2026-12-27,
-// Doofess/better-tui#67): a pill while a turn runs, whose click any change of the hint ends; the pill selected with ↓;
-// and a part the plugin does not know. The strings as 2.1.358 hands them (the note cited at `CYCLE_HINTS`), but the last.
+// Doofess/better-tui#67): the pill selected with ↓, and a part the plugin does not know. The first as 2.1.358 hands it
+// (the note cited at `CYCLE_HINTS`).
 for (const [isWorking, hint] of [
-  [true, '1 shell · esc to interrupt · ↓ to manage'],
-  [true, '2 background tasks · esc to interrupt · ↓ to manage'],
   [false, '1 shell · enter to view tasks'],
+  [true, '1 shell · enter to view tasks'],
   [false, '← for agents · something new'],
+  [true, '1 shell · something new'],
 ] as const) {
   test(`${isWorking ? 'while a turn runs' : 'idle'} the hint ${hint} stays whole, the pieces in its tail`, async ($, on) => {
     const time = owners(on)
@@ -1116,7 +1147,7 @@ test('no overflow file is written or read: the hint line draws from the layout i
 
   await drawnLine($, STATUS(120))
   await drawnLine($, HINT_ROW(HINT, 124))
-  await drawnLine($, WORKING('1 shell', 124))
+  await drawnLine($, TAILED(124))
   expect(paths.length).toBe(atStart)
   // The session's start writes its generated theme (#358, theme.test.tsx), and nothing else.
   const theme = /^fs\.write .*[\\/]themes[\\/]better-tui-dark\.json$/
@@ -1220,13 +1251,13 @@ test('a write refused while a draw still runs is made again a moment later', asy
   await hint.unmount()
 })
 
-test('while a turn runs, a pill hint keeps the engine\'s line and the pieces go in its tail, a meter without its blocks', async ($, on) => {
+test('beside a hint the plugin does not know the engine\'s line stays and the pieces go in its tail, a meter without its blocks', async ($, on) => {
   engine(on)
   await start($)
 
   // The tail is one dim grey, so a meter's full and empty blocks would look alike: its percentage stays.
-  const tail = await drawnLine($, WORKING('1 shell', 90))
-  expect(tail.startsWith('engine 1 shell · ')).toBe(true)
+  const tail = await drawnLine($, TAILED(90))
+  expect(tail).toStartWith(`engine ${UNKNOWN} · `)
   expect(tail).toContain('7D 41%')
   expect(tail).not.toContain('█')
 })
@@ -1255,7 +1286,7 @@ for (const [name, options, tails] of [
     await opened($, time)
 
     for (const [columns, tail] of tails) {
-      expect([columns, await drawnLine($, WORKING('1 shell', columns))]).toEqual([columns, `engine 1 shell · ${tail}`])
+      expect([columns, await drawnLine($, TAILED(columns))]).toEqual([columns, `engine ${UNKNOWN} · ${tail}`])
     }
   })
 }
@@ -1303,7 +1334,7 @@ for (const [name, cache, tails] of [
     const drawn: string[] = []
 
     for (let columns = 130; columns > 30; columns--) {
-      const tail = (await drawnLine($, WORKING('1 shell', columns))).replace(/^engine 1 shell(?: · )?/, '')
+      const tail = (await drawnLine($, TAILED(columns))).replace(/^engine ◉ cloud(?: · )?/, '')
 
       if (tail !== drawn.at(-1)) {
         drawn.push(tail)
@@ -1333,8 +1364,8 @@ for (const [name, options, footer, exact, rest] of [
     await drawnLine($, STATUS(footer))
     await time.advance(100)
 
-    expect(await drawnLine($, WORKING('1 shell', exact))).toBe(`engine 1 shell · ${rest} │ $ 1.23`)
-    expect(await drawnLine($, WORKING('1 shell', exact - 1))).toBe(`engine 1 shell · ${rest}`)
+    expect(await drawnLine($, TAILED(exact))).toBe(`engine ${UNKNOWN} · ${rest} │ $ 1.23`)
+    expect(await drawnLine($, TAILED(exact - 1))).toBe(`engine ${UNKNOWN} · ${rest}`)
   })
 }
 
@@ -1501,6 +1532,43 @@ test('the PR badge: its mark in the warning colour, its number in text and under
   expect((await pill.find({ type: 'Text', text: /^1 shell$/ }))?.props.color).toBe(INK.pill)
   expect(await pill.find({ type: 'Link' })).toBeUndefined()
   await pill.unmount()
+})
+
+// The review of Doofess/better-tui#69: Claude Code's own badge is a link to the PR, and the plugin can make one only for
+// a `#` number in a GitHub repo it knows. A badge it cannot link, alone in the hint, keeps Claude Code's line, and its
+// click with it; a hint beside it goes, and the click too, as no hint stands beside a piece (Doofess/better-tui#67).
+for (const [name, remote, hint, columns, row] of [
+  ['a GitLab MR', 'https://gitlab.com/Doofess/better-tui.git', 'MR !12', 96, 'engine MR !12 · ▦ 7D 20% │ → 5d3h'],
+  ['a PR in no known repo', null, 'PR #12', 65, 'engine PR #12 · 7D → 5d3h │ $ 0.00'],
+] as const) {
+  test(`${name}, which the plugin cannot link, keeps Claude Code's line where it is all of the hint`, async ($, on) => {
+    const time = owners(on, { mode: () => 'default', vcs: () => (remote === null ? null : copy(remote, 'main')) })
+    await opened($, time, 'Opus 5.6 with high effort')
+
+    expect((await stacked($, time, columns, hint)).row).toBe(row)
+  })
+}
+
+test('beside a hint, a badge the plugin cannot link is drawn without a link, and the hint goes', async ($, on) => {
+  const time = owners(on, { mode: () => 'default', vcs: () => copy('https://gitlab.com/Doofess/better-tui.git', 'main') })
+  await opened($, time, 'Opus 5.6 with high effort')
+
+  for (const hint of ['MR !12 · ← for agents', `${HINT} · MR !12`]) {
+    expect([hint, (await stacked($, time, 96, hint)).row]).toEqual([hint, `${'MR !12'.padEnd(30)}${SEVEN}`])
+    const ui = await $.ui.mount(HINT_ROW(hint, 96))
+    expect(await ui.find({ type: 'Link' })).toBeUndefined()
+    await ui.unmount()
+  }
+})
+
+test('a badge the plugin can link, alone in the hint, is drawn with its link beside the pieces', async ($, on) => {
+  const time = owners(on, { mode: () => 'default' })
+  await opened($, time, 'Opus 5.6 with high effort')
+
+  expect((await stacked($, time, 96, 'PR #12')).row).toEndWith(`${' '.repeat(24)}${SEVEN}`)
+  const ui = await $.ui.mount(HINT_ROW('PR #12', 96))
+  expect((await ui.find({ type: 'Link' }))?.props.href).toBe('https://github.com/Doofess/better-tui/pull/12')
+  await ui.unmount()
 })
 
 test('the PR badge comes from Claude Code\'s own hint, so a branch with an open PR shows it at 80 columns too', async ($, on) => {

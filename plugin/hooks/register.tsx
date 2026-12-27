@@ -3118,20 +3118,27 @@ export const register: Register = on => {
       return next(tail === '' ? e : { ...e, props: { ...e.props, tail } })
     }
 
-    // A row with a piece of the bar keeps the pill, as the hook's own Button, and the PR badge, and no hint (`HINTS`). Two
-    // lines keep their hints (`kept` null), with the pieces in the engine's tail:
-    // - one with a pill while a turn runs, as any change of the hint makes the engine's pill dead text, and a plugin's
-    //   /tasks waits for the turn's end where the engine's opens at once;
-    // - one with a part the plugin does not know, which may be live too (a cloud session, the bridge). Where it opens with
-    //   the mode's own hint, which the engine draws as plain text, the pieces are drawn here, after all of it.
-    const hasPill = hintPieces(hint).some(part => part.kind === 'pill')
-    const kept = hasPill && e.props.isWorking ? null : withoutHints(hint)
+    // A row with a piece of the bar keeps the pill and the PR badge, and no hint (`HINTS`), idle and while a turn runs. Only
+    // a line with a part the plugin does not know, which may be live (a cloud session, the bridge), keeps its hints (`kept`
+    // null), with the pieces in the engine's tail; where it opens with the mode's own hint, which the engine draws as plain
+    // text, they are drawn here, after all of it.
+    const kept = withoutHints(hint)
 
     if (kept === null && !hint.startsWith(DEFAULT_HINT) && !hint.startsWith(CYCLE_HINT)) {
       return withTail()
     }
 
     const after = kept ?? hint
+    const afterParts = hintPieces(after)
+    // Where the PR badge's number leads: known for a `#` one in a GitHub repo the status bar knows, never for a GitLab MR.
+    const hrefOf = (badge: { mark: string; number: string }) => (overflow.pull !== undefined && badge.mark === '#' ? `${overflow.pull}${badge.number}` : undefined)
+
+    // A badge the plugin cannot link, with no hint beside it to take off and no pill, keeps the engine's line, where a
+    // click on it works (the lead, 2026-12-27, the review of Doofess/better-tui#69). With a hint beside it the hint goes.
+    if (kept === hint && !afterParts.some(part => part.kind === 'pill') && afterParts.some(part => part.kind === 'badge' && hrefOf(part) === undefined)) {
+      return withTail()
+    }
+
     const front = after === '' ? shield.text : `${shield.text}${shield.after}${after}`
     const cells = cellsOf(front)
     const placed = placeRow(record, cells, columns)
@@ -3143,7 +3150,7 @@ export const register: Register = on => {
 
     // The shield apart from the rest, as a PR badge is told by a part of its own.
     const mark = front.slice(0, front.length - after.length)
-    const parts: HintPiece[] = [...(mark === '' ? [] : [{ kind: 'text' as const, text: mark }]), ...hintPieces(after)]
+    const parts: HintPiece[] = [...(mark === '' ? [] : [{ kind: 'text' as const, text: mark }]), ...afterParts]
 
     const { Box, Text, Link, Button } = $.ui.resolve(e)
     const ink = await inkOf($, colouring)
@@ -3169,10 +3176,12 @@ export const register: Register = on => {
     })
 
     // The hint dim, but the PR badge: its mark in the palette's yellow and its number in its text colour, underlined, a
-    // link to the PR when the status bar knows the repo (the engine's badge is one, and a rewritten line would lose it).
-    const run = (part: Exclude<HintPiece, { kind: 'pill' }>) => {
-      if (part.kind === 'text') {
-        return <Text color={ink.dim}>{part.text}</Text>
+    // link to the PR where `hrefOf` knows it (the engine's badge is one, and a rewritten line would lose it). And the pill
+    // as the engine draws it at rest (#420): its words in the palette's pill, the engine's cyan (PILL_COLOUR) corrected to
+    // the background, with no inverse and no fill.
+    const run = (part: HintPiece) => {
+      if (part.kind !== 'badge') {
+        return <Text color={part.kind === 'pill' ? ink.pill : ink.dim}>{part.text}</Text>
       }
 
       const number = [
@@ -3181,30 +3190,29 @@ export const register: Register = on => {
           {part.number}
         </Text>,
       ]
-      return [
-        <Text color={ink.dim}>{`${part.word} `}</Text>,
-        overflow.pull !== undefined && part.mark === '#' ? <Link href={`${overflow.pull}${part.number}`}>{number}</Link> : number,
-      ]
+      const href = hrefOf(part)
+      return [<Text color={ink.dim}>{`${part.word} `}</Text>, href === undefined ? number : <Link href={href}>{number}</Link>]
     }
 
-    if (!hasPill) {
+    // While a turn runs the pill is text and no button: a press would only queue /tasks until the turn ends (the owner's
+    // Q149, 2026-12-27, Doofess/better-tui#67). ↓ then Enter opens the list then too (the note `HINTS` names).
+    if (e.props.isWorking || !parts.some(part => part.kind === 'pill')) {
       // One Text, so a row narrower than the estimate cuts its end instead of wrapping onto a second line.
       return (
         <Text wrap="truncate-end">
-          {parts.map(part => (part.kind === 'pill' ? null : run(part)))}
+          {parts.map(run)}
           {rest}
         </Text>
       )
     }
 
-    // The pill as the engine draws it at rest (#420): its words in the palette's pill, the engine's cyan (PILL_COLOUR)
-    // corrected to the background, with no inverse and no fill; a press opens the background tasks list.
+    // Idle, a press of the pill opens the background tasks list.
     return (
       <Box flexDirection="row">
         {parts.map(part =>
           part.kind === 'pill' ? (
             <Button key="tasks" plain onPress={() => void $.command.run({ command: 'tasks' })}>
-              <Text color={ink.pill}>{part.text}</Text>
+              {run(part)}
             </Button>
           ) : (
             <Text>{run(part)}</Text>
