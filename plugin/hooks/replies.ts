@@ -202,8 +202,8 @@ function decoded(text: string): string {
  * a place in the file; where it goes on as a path does, the `#` may be the name's own (`C#/a.cs`).
  */
 function targetFiles(address: string): Named[] {
-  // `file:///C:/a.ts` or `file:///home/u/a.ts`.
-  const path = address.replace(/^file:\/\/\/(?=[a-z]:)/i, '').replace(/^file:\/\/(?=\/)/i, '')
+  // `file:///C:/a.ts`, its `:` as `%3A` too, or `file:///home/u/a.ts`.
+  const path = address.replace(/^file:\/\/\/(?=[a-z](?::|%3a))/i, '').replace(/^file:\/\/(?=\/)/i, '')
 
   // Another scheme's address, `mailto:` or a file on another PC, and no line, `bar.ts:12`.
   if (/^[a-z][a-z\d+.-]+:(?!\d)/i.test(path)) {

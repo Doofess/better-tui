@@ -201,6 +201,8 @@ test("a link's target names a file as text in backticks does, a blank written as
     ['[plan.md](my%20notes/plan.md) [my notes/plan.md](my%20notes/plan.md) [my%20notes/plan.md](my%20notes/plan.md)', 'P P P'.replaceAll('P', linked('my notes/plan.md'))],
     ['[my\nnotes/plan.md:3](<my notes/plan.md>)', linked('my notes/plan.md', 'my notes/plan.md:3')],
     ["[Claude's plan.md](my%20notes/Claude's%20plan.md) [LICENSE](LICENSE) [.gitignore](./.gitignore)", `${linked("my notes/Claude's plan.md")} ${linked('LICENSE')} ${linked('.gitignore')}`],
+    // A drive's `:` encoded too.
+    ['[bar.ts:3](file:///C%3A/dev/claude-setup/bar.ts#L3)', linked('bar.ts', 'bar.ts:3')],
     // Any other label, with the path after it.
     ['[the plan](my%20notes/plan.md#L3), [make](Makefile)?', `the plan (${linked('my notes/plan.md', 'my notes/plan.md:3')}), make (${linked('Makefile')})?`],
     // A range of lines, in the target or the label.
