@@ -1,0 +1,422 @@
+// Links and files in Claude's replies (Doofess/better-tui#65): the Markdown the mod hands on in place of a reply's own,
+// where a link or a file that opens has an icon and the blue of a link, and everything else is as Claude wrote it.
+import { expect, test } from 'claude-code/testing'
+
+import { CWD, engine, HOME, IN_VSCODE, laidOut, type Raise, REPLY, start } from './engine'
+
+/** The web's icon as a link's label holds it: with its one blank, U+00A0, so that no line ends between it and the text. */
+const WEB = '\u{F08E}\u00A0'
+
+/** The Markdown Claude Code draws in place of `text`. */
+const drawn = async ($: Raise, text: string, requestId = 'r1') => {
+  const ui = await $.ui.mount(REPLY(text, {}, { requestId }))
+  const said = (await ui.find({ type: 'Text' }))?.text
+  await ui.unmount()
+  return said
+}
+
+const ISSUE = 'https://github.com/Doofess/better-tui/issues/55'
+const PAGE = 'https://code.claude.com/docs/en/agent-sdk/hooks.md'
+/** `PAGE` as a link under its short form. */
+const SHORT_PAGE = `[${WEB}code.claude.com/…/hooks.md](${PAGE})`
+
+test('a web link shows its label alone after the web icon, in the link', async ($, on) => {
+  engine(on)
+  await start($)
+  await laidOut($, 1)
+
+  for (const [wrote, shown] of [
+    [`Fixed in [#55](${ISSUE}).`, `Fixed in [${WEB}#55](${ISSUE}).`],
+    // What the link holds past its label stays as written: a title, blanks, an address in angle brackets.
+    [`[a page]( ${PAGE} "Hooks (all)" )`, `[${WEB}a page]( ${PAGE} "Hooks (all)" )`],
+    [`[a page](<${PAGE}> 'x')`, `[${WEB}a page](<${PAGE}> 'x')`],
+    ['[Bar](https://en.wikipedia.org/wiki/Bar_(unit)), a unit', `[${WEB}Bar](https://en.wikipedia.org/wiki/Bar_(unit)), a unit`],
+    // The label's own marks stay, but its backticks, which would take the link's blue.
+    [`[**bold** and [x] y](${PAGE})`, `[${WEB}**bold** and [x] y](${PAGE})`],
+    [`[the \`on_tool*\` hook](${PAGE})`, `[${WEB}the on\\_tool\\* hook](${PAGE})`],
+    [`[two\nlines](${PAGE})`, `[${WEB}two\nlines](${PAGE})`],
+    // Every place text stands in.
+    [`# [a](${PAGE})\n- [b](${PAGE})\n  1. **[c](${PAGE})**\n> [d](${PAGE})`, `# [${WEB}a](${PAGE})\n- [${WEB}b](${PAGE})\n  1. **[${WEB}c](${PAGE})**\n> [${WEB}d](${PAGE})`],
+    [`| a | b |\n|---|---|\n| [c](${PAGE}) | \`x\` |`, `| a | b |\n|---|---|\n| [${WEB}c](${PAGE}) | \`x\` |`],
+  ] as const) {
+    expect(await drawn($, wrote)).toBe(shown)
+  }
+})
+
+test('a bare address is a link under its short form after the web icon, and one alone in backticks under the whole of it', async ($, on) => {
+  engine(on)
+  await start($)
+  await laidOut($, 1)
+  const issue = `[${WEB}better-tui#55](${ISSUE})`
+
+  for (const [wrote, shown] of [
+    [`See ${ISSUE}`, `See ${issue}`],
+    [`See <${ISSUE}>.`, `See ${issue}.`],
+    // What ends the sentence, or wraps the address, is no part of it.
+    [`See ${ISSUE}, then (${PAGE}).`, `See ${issue}, then (${SHORT_PAGE}).`],
+    [`**${ISSUE}**: _${PAGE}_!`, `**${issue}**: _${SHORT_PAGE}_!`],
+    [`"${PAGE}"; [${PAGE}]`, `"${SHORT_PAGE}"; [${SHORT_PAGE}]`],
+    ['https://en.wikipedia.org/wiki/Bar_(unit) (https://en.wikipedia.org/wiki/Bar)', `[${WEB}en.wikipedia.org/wiki/Bar\\_(unit)](https://en.wikipedia.org/wiki/Bar_(unit)) ([${WEB}en.wikipedia.org/wiki/Bar](https://en.wikipedia.org/wiki/Bar))`],
+    ['http://localhost:3000/a_b', `[${WEB}http://localhost:3000/a\\_b](http://localhost:3000/a_b)`],
+    // In backticks it may be there to be copied.
+    [`Open \`${PAGE}\`.`, `Open [${WEB}${PAGE}](${PAGE}).`],
+    ['`https://x.com/a_b?c=d&e=~f`', `[${WEB}https://x.com/a\\_b?c=d\\&e=\\~f](https://x.com/a_b?c=d&e=~f)`],
+    // A label that is its own address, with or without what a short form leaves out.
+    [`[${PAGE}](${PAGE})`, SHORT_PAGE],
+    [`[\`${PAGE}\`](${PAGE} "t")`, `[${WEB}code.claude.com/…/hooks.md](${PAGE} "t")`],
+    [`[code.claude.com/docs/en/agent-sdk/hooks.md](${PAGE})`, SHORT_PAGE],
+    ['[https://www.x.com](https://x.com/)', `[${WEB}x.com/](https://x.com/)`],
+    // A site's name that is the link's own is a label like any other.
+    [`[claude.com](https://claude.com/docs)`, `[${WEB}claude.com](https://claude.com/docs)`],
+    // A file's name is no site's.
+    ['[README.md](https://github.com/a/b/blob/main/README.md)', `[${WEB}README.md](https://github.com/a/b/blob/main/README.md)`],
+    [`| ${ISSUE} | b |\n| - | :-: |\n| ${PAGE}| ${PAGE}<br>c |`, `| ${issue} | b |\n| - | :-: |\n| ${SHORT_PAGE}| ${SHORT_PAGE}<br>c |`],
+  ] as const) {
+    expect(await drawn($, wrote)).toBe(shown)
+  }
+})
+
+test('a link whose label is another address, and an address a short form could hide something of, stay as written', async ($, on) => {
+  engine(on)
+  await start($)
+  await laidOut($, 1)
+
+  for (const wrote of [
+    `[https://claude.com](https://evil.example/)`,
+    `[claude.com](https://evil.example/)`,
+    `[www.claude.com/a](https://evil.example/)`,
+    `[github.com/Doofess](https://evil.example/)`,
+    // A part of a longer word, a pattern, two addresses in one, and one longer than a link takes.
+    'git+https://github.com/a/b.git',
+    'BASE=https://x.com/a',
+    'https://x.com/{id}/a',
+    'https://x.com/<id>/a',
+    '`https://x.com/{id}`',
+    '`GET https://x.com/a`',
+    'https://x.com/a,https://x.com/b',
+    `https://x.com/${'a'.repeat(2100)}`,
+    `[a](https://x.com/${'a'.repeat(2100)})`,
+    'https://x.com/a|b `x`https://x.com/a',
+    // An address Claude Code reads on to the next blank.
+    `https://x.com/[a](${PAGE}) https://x.com/a!\`${PAGE}\` https://x.com/a<${PAGE}>`,
+    // The emphasis would end elsewhere.
+    '**https://x.com/a**b',
+    // Other schemes.
+    'ftp://x.com/a <mailto:a@b.com> [a](mailto:a@b.com) <a@b.com>',
+  ]) {
+    expect(await drawn($, wrote)).toBe(wrote)
+  }
+})
+
+/** The files the replies name: `CWD`'s, but for one on another drive and one in the home folder. */
+const FILES = Object.fromEntries(
+  [
+    ...['plugin/hooks/bar.ts', 'bar.ts', 'docs/manual.md', 'docs/LICENSE', 'LICENSE', '__init__.py', 'pkg/__init__.py', 'pages/[id].tsx', 'a_b/c_d.ts', '.claude/x.json', 'a&b/~c.ts'].map(path => `${CWD}/${path}`),
+    'D:/other/b.py',
+    `${HOME}/notes/n.md`,
+  ].map(path => [path, 'x']),
+)
+
+/** The file's icon in a link's label. */
+const FILE = '\u{F15C}\u00A0'
+const BAR = 'file:///C:/dev/claude-setup/plugin/hooks/bar.ts'
+/** A link to `BAR` under the text `shown`. */
+const bar = (shown: string) => `[${FILE}${shown}](${BAR})`
+
+test('a file that is there, bare or alone in backticks, is a link under its path and line after the file icon', async ($, on) => {
+  engine(on, { files: FILES })
+  await start($)
+  await laidOut($, 1)
+
+  for (const [wrote, shown] of [
+    ['The change is in plugin/hooks/bar.ts:42.', `The change is in ${bar('plugin/hooks/bar.ts:42')}.`],
+    ['The change is in `plugin/hooks/bar.ts:42`.', `The change is in ${bar('plugin/hooks/bar.ts:42')}.`],
+    // Each way to name a line; a page's own reads as a line's.
+    ['plugin/hooks/bar.ts:12:5 plugin/hooks/bar.ts(12,5) `plugin/hooks/bar.ts#L12` plugin/hooks/bar.ts#L12', `${bar('plugin/hooks/bar.ts:12:5')} ${bar('plugin/hooks/bar.ts(12,5)')} ${bar('plugin/hooks/bar.ts:12')} ${bar('plugin/hooks/bar.ts:12')}`],
+    // What wraps the path, or ends the sentence, is no part of it.
+    ['("plugin/hooks/bar.ts:3"), [plugin/hooks/bar.ts]; **plugin/hooks/bar.ts**: _plugin/hooks/bar.ts_', `("${bar('plugin/hooks/bar.ts:3')}"), [${bar('plugin/hooks/bar.ts')}]; **${bar('plugin/hooks/bar.ts')}**: _${bar('plugin/hooks/bar.ts')}_`],
+    ['**`plugin/hooks/bar.ts`**, (`plugin/hooks/bar.ts`:42)', `**${bar('plugin/hooks/bar.ts')}**, (${bar('plugin/hooks/bar.ts')}:42)`],
+    // As Windows writes it, and from another folder or the home folder.
+    ['`plugin\\hooks\\bar.ts` and plugin\\hooks\\bar.ts', `${bar('plugin\\\\hooks\\\\bar.ts')} and ${bar('plugin\\\\hooks\\\\bar.ts')}`],
+    ['C:\\dev\\claude-setup\\.claude\\x.json', `[${FILE}C:\\\\dev\\\\claude-setup\\\\.claude\\\\x.json](file:///C:/dev/claude-setup/.claude/x.json)`],
+    ['`D:/other/b.py` ~/notes/n.md', `[${FILE}D:/other/b.py](file:///D:/other/b.py) [${FILE}\\~/notes/n.md](file:///C:/Users/me/notes/n.md)`],
+    // A name with characters Markdown reads comes out as written.
+    ['`__init__.py` pkg/__init__.py', `[${FILE}\\_\\_init\\_\\_.py](file:///C:/dev/claude-setup/__init__.py) [${FILE}pkg/\\_\\_init\\_\\_.py](file:///C:/dev/claude-setup/pkg/__init__.py)`],
+    ['`pages/[id].tsx` a_b/c_d.ts `a&b/~c.ts`', `[${FILE}pages/\\[id\\].tsx](file:///C:/dev/claude-setup/pages/%5Bid%5D.tsx) [${FILE}a\\_b/c\\_d.ts](file:///C:/dev/claude-setup/a_b/c_d.ts) [${FILE}a\\&b/\\~c.ts](file:///C:/dev/claude-setup/a%26b/%7Ec.ts)`],
+    // Lists, quotes, headings and tables.
+    ['## bar.ts\n- [ ] bar.ts\n- [x] `bar.ts`\n    - bar.ts\n\n> 1. bar.ts', '## B\n- [ ] B\n- [x] B\n    - B\n\n> 1. B'.replaceAll('B', `[${FILE}bar.ts](file:///C:/dev/claude-setup/bar.ts)`)],
+    ['| File | Why |\n|:--|--:|\n| `bar.ts` | see docs/manual.md |\n|bar.ts|a \\| b|', `| File | Why |\n|:--|--:|\n| [${FILE}bar.ts](file:///C:/dev/claude-setup/bar.ts) | see [${FILE}docs/manual.md](file:///C:/dev/claude-setup/docs/manual.md) |\n|[${FILE}bar.ts](file:///C:/dev/claude-setup/bar.ts)|a \\| b|`],
+  ] as const) {
+    expect(await drawn($, wrote)).toBe(shown)
+  }
+})
+
+test('a link to a file is drawn under its path where its label names the file, and else as its label with the path after it', async ($, on) => {
+  engine(on, { files: FILES })
+  await start($)
+  await laidOut($, 1)
+
+  for (const [wrote, shown] of [
+    // The path as the label, or the file's name alone, with the line either names.
+    ['[plugin/hooks/bar.ts:42](plugin/hooks/bar.ts#L42)', bar('plugin/hooks/bar.ts:42')],
+    ['See [bar.ts](plugin/hooks/bar.ts), [hooks/bar.ts:7](plugin/hooks/bar.ts#L7-L9).', `See ${bar('plugin/hooks/bar.ts')}, ${bar('plugin/hooks/bar.ts:7')}.`],
+    ['[bar.ts](plugin/hooks/bar.ts:42) [bar.ts](<plugin/hooks/bar.ts#L42>)', `${bar('plugin/hooks/bar.ts:42')} ${bar('plugin/hooks/bar.ts:42')}`],
+    // In backticks the link's blue, not the colour of code.
+    ['[`bar.ts`](plugin/hooks/bar.ts) [`plugin/hooks/bar.ts`](./plugin/hooks/bar.ts "t")', `${bar('plugin/hooks/bar.ts')} [${FILE}plugin/hooks/bar.ts](${BAR} "t")`],
+    // A target from the root, as an address or not, in the session's folder and out of it.
+    [`[bar.ts](${BAR}#L3) [bar.ts](${CWD}/plugin/hooks/bar.ts)`, `${bar('plugin/hooks/bar.ts:3')} ${bar('plugin/hooks/bar.ts')}`],
+    ['[b.py](D:/other/b.py) [x](file:///D:/other/b.py)', `[${FILE}D:/other/b.py](file:///D:/other/b.py) x ([${FILE}D:/other/b.py](file:///D:/other/b.py))`],
+    // One with no ending Marshell knows a file by alone, and characters of an address's own.
+    ['[LICENSE](docs/LICENSE) [id](pages/%5Bid%5D.tsx) [`__init__.py`](pkg/__init__.py)', `[${FILE}docs/LICENSE](file:///C:/dev/claude-setup/docs/LICENSE) id ([${FILE}pages/\\[id\\].tsx](file:///C:/dev/claude-setup/pages/%5Bid%5D.tsx)) [${FILE}pkg/\\_\\_init\\_\\_.py](file:///C:/dev/claude-setup/pkg/__init__.py)`],
+    // Any other label stays, its own marks too.
+    ["Read [the bar's code](plugin/hooks/bar.ts#L42).", `Read the bar's code (${bar('plugin/hooks/bar.ts:42')}).`],
+    ['- **[the `bar`](plugin/hooks/bar.ts)**: [**this** ](a) x', `- **the \`bar\` (${bar('plugin/hooks/bar.ts')})**: [**this** ](a) x`],
+    ['[**the bar**](plugin/hooks/bar.ts) [my_bar\nfile](plugin/hooks/bar.ts)', `**the bar** (${bar('plugin/hooks/bar.ts')}) my_bar\nfile (${bar('plugin/hooks/bar.ts')})`],
+    ['[bar.ts:42-51](plugin/hooks/bar.ts#L42-L51) [install](docs/manual.md#install)', `bar.ts:42-51 (${bar('plugin/hooks/bar.ts:42')}) install ([${FILE}docs/manual.md](file:///C:/dev/claude-setup/docs/manual.md))`],
+    ['> [the\n> bar](plugin/hooks/bar.ts)', `> the\n> bar (${bar('plugin/hooks/bar.ts')})`],
+    ['| a |\n|-|\n| [the bar](plugin/hooks/bar.ts) |', `| a |\n|-|\n| the bar (${bar('plugin/hooks/bar.ts')}) |`],
+  ] as const) {
+    expect(await drawn($, wrote)).toBe(shown)
+  }
+
+  for (const wrote of [
+    // No such file, a folder, a file whose name a click cannot open.
+    '[bar.ts](plugin/hooks/gone.ts) [the hooks](plugin/hooks) [it](my%20notes/a.ts) [top](#top) [x]() [license](LICENSE)',
+    // A label that is an address.
+    '[https://claude.com](bar.ts) [claude.com/a](bar.ts)',
+    // A label that would read otherwise out of its link, by itself or beside what is around it.
+    '[1. one](bar.ts)',
+    '[# one](bar.ts)',
+    '[- one](bar.ts)',
+    '[a *b](bar.ts) c*',
+    '[a <b>](bar.ts)',
+    '[see x@y.com](bar.ts)',
+    'foo[the bar](bar.ts)',
+    '`a`[`b` c](bar.ts)',
+    '[the bar](bar.ts)s [](bar.ts) [ a](bar.ts)',
+    '![the bar](bar.ts) [![the bar](bar.ts)](bar.ts)',
+  ]) {
+    expect(await drawn($, wrote)).toBe(wrote)
+  }
+})
+
+/** What of a reply is never touched, each with a link and a file that would be links in a paragraph. */
+const HELD = `${PAGE} [a](${PAGE}) bar.ts \`bar.ts\``
+const UNTOUCHED = {
+  'a fence': `\`\`\`md\n${HELD}\n\n${HELD}\n\`\`\``,
+  'a fence of tildes, with backticks in it': `~~~ts bar.ts\n\`\`\`\n${HELD}\n\`\`\`\n~~~`,
+  'a longer fence, with a shorter one in it': `\`\`\`\`\n\`\`\`\n${HELD}\n\`\`\`\n${HELD}\n\`\`\`\``,
+  'a fence with no end': `\`\`\`ts\n${HELD}\n\n${HELD}\n`,
+  'fences in lists': `1. a\n   \`\`\`sh\n   ${HELD}\n\n   ${HELD}\n   \`\`\`\n2. b\n   - c\n\n     ~~~\n     ${HELD}\n     ~~~`,
+  'a fence in a quote': `> a\n>\n> \`\`\`\n> ${HELD}\n> \`\`\``,
+  'indented code': `a\n\n    ${HELD}\n\n\t${HELD}\n\n- b\n\n      ${HELD}`,
+  HTML: `<details>\n<summary>${HELD}</summary>\n${HELD}\n</details>\n\n<!-- ${HELD}\n\n${HELD} -->\n\n<pre>\n${HELD}\n\n${HELD}\n</pre>`,
+  'HTML in a line': `a <a href="bar.ts">bar.ts</a> <kbd title="${PAGE}">bar.ts</kbd> <!-- bar.ts --> <img src="bar.ts"/>`,
+  images: `![bar.ts](bar.ts) ![a][b] [![a](${PAGE})](${PAGE})`,
+  'reference links and their addresses': `[bar.ts][1] and [bar.ts][] and [bar.ts]\n\n[1]: ${PAGE} "bar.ts"\n[bar.ts]: bar.ts\n`,
+  'other code': `\`npm test bar.ts\` \`\`a \` bar.ts\`\` \`see ${PAGE}\``,
+  'plain text': 'Nothing here: *a* **b** ~~c~~ | \\* & &amp; 2 < 3 > 1\\\n# d\n===\n---\n* * *\n\n\n  - e\n\n\n1) f  \n',
+}
+
+for (const [name, wrote] of Object.entries(UNTOUCHED)) {
+  test(`a reply that holds only ${name} passes on as written, alone, beside text that is linked, and with Windows' line ends`, async ($, on) => {
+    engine(on, { files: FILES })
+    await start($)
+    await laidOut($, 1)
+    const link = `[${FILE}bar.ts](file:///C:/dev/claude-setup/bar.ts)`
+
+    for (const text of [wrote, wrote.replaceAll('\n', '\r\n')]) {
+      const end = text === wrote ? '\n' : '\r\n'
+      expect(await drawn($, text)).toBe(text)
+      expect(await drawn($, `See bar.ts:${end}${end}${text}`)).toBe(`See ${link}:${end}${end}${text}`)
+    }
+  })
+}
+
+test('text after code, HTML and tables is linked again, and none is where a fence may still be open', async ($, on) => {
+  engine(on, { files: FILES })
+  await start($)
+  await laidOut($, 1)
+  const link = `[${FILE}bar.ts](file:///C:/dev/claude-setup/bar.ts)`
+
+  for (const [wrote, shown] of [
+    ['```\na\n```\nbar.ts', `\`\`\`\na\n\`\`\`\n${link}`],
+    ['- a\n  ```\n  b\n  ```\n  bar.ts\n- bar.ts', `- a\n  \`\`\`\n  b\n  \`\`\`\n  ${link}\n- ${link}`],
+    ['<br>\n\nbar.ts\n\n    code\n\nbar.ts', `<br>\n\n${link}\n\n    code\n\n${link}`],
+    ['a <br> bar.ts <T> bar.ts', `a <br> ${link} <T> ${link}`],
+    ['1. a\n\n   bar.ts\n   - b\n     bar.ts', `1. a\n\n   ${link}\n   - b\n     ${link}`],
+    ['`a\nb` bar.ts\n> bar.ts\nbar.ts', `\`a\nb\` ${link}\n> ${link}\n${link}`],
+    // Code left of its list item: the fence ends there for some, and goes on for others.
+    ['bar.ts\n- a\n  ```\nb\n  ```\n\nbar.ts', `${link}\n- a\n  \`\`\`\nb\n  \`\`\`\n\nbar.ts`],
+    ['> ```\n> a\nb\n```\nbar.ts', '> ```\n> a\nb\n```\nbar.ts'],
+    ['<b>a</b>\n```\nbar.ts\n\nbar.ts\n```', '<b>a</b>\n```\nbar.ts\n\nbar.ts\n```'],
+    // Taking the backticks off would start a fence.
+    ['``` ``` `bar.ts`', '``` ``` `bar.ts`'],
+    // What its emphasis marks pair with would change.
+    ['foo**bar.ts**', 'foo**bar.ts**'],
+    ['_a https://x.com/_b_', '_a https://x.com/_b_'],
+    ['~/a https://x.com/~b', '~/a https://x.com/~b'],
+    // A table's own bars, and code with one.
+    ['a | b\n--|--\nbar.ts | `a \\| b`\n[`a\\|b`](https://x.com/a) | bar.ts', `a | b\n--|--\n${link} | \`a \\| b\`\n[\`a\\|b\`](https://x.com/a) | ${link}`],
+  ] as const) {
+    expect(await drawn($, wrote)).toBe(shown)
+  }
+})
+
+test('a reply cut off anywhere keeps every character that is not in a link', async ($, on) => {
+  engine(on, { files: FILES })
+  await start($)
+  await laidOut($, 1)
+  const whole = `See [the bar](plugin/hooks/bar.ts), \`bar.ts:4\` and ${ISSUE}.\n\n1. **bar.ts**\n   \`\`\`ts\n   bar.ts ${PAGE}\n   \`\`\`\n2. [a](${PAGE} "t") <b>x</b>\n\n| a | b |\n|---|---|\n| bar.ts | \`x\` |\n`
+  const shows = await $.ui.mount(REPLY(''))
+
+  for (let length = 0; length <= whole.length; length++) {
+    const wrote = whole.slice(0, length)
+    await shows.redraw(REPLY(wrote).props)
+    const said = (await shows.find({ type: 'Text' }))?.text ?? ''
+    // Each link back to what it stands for: a short form to its address, a path to itself.
+    const back = said
+      .replace(/ \(\[\u{F15C}\u00A0([^\]]*)\]\([^)]*\)\)/gu, '](plugin/hooks/bar.ts)')
+      .replace(/^See the bar/, 'See [the bar')
+      .replace(/\[\u{F15C}\u00A0([^\]]*)\]\([^)]*\)/gu, '$1')
+      .replace(/\[\u{F08E}\u00A0([^\]]*)\]\((\S*?)( "t")?\)/gu, (_, label, address, title) => (label === 'a' ? `[a](${address}${title ?? ''})` : address))
+    expect(back).toBe(wrote.replace(/`(bar\.ts:4)`/, '$1'))
+  }
+
+  await shows.unmount()
+})
+
+test('a reply on screen is drawn again with its links once the terminal is known to show them, and as written where it does not', async ($, on) => {
+  const calls: string[] = []
+  engine(on, { files: FILES, calls })
+  await start($)
+  calls.length = 0
+  const wrote = `See bar.ts, [#55](${ISSUE}) and ${PAGE}.`
+  const reply = await $.ui.mount(REPLY(wrote))
+  const said = async () => (await reply.find({ type: 'Text' }))?.text
+  expect(await said()).toBe(wrote)
+  await laidOut($, 44)
+  expect(await said()).toBe(wrote)
+  expect(calls).toEqual([])
+
+  await laidOut($, 1)
+  expect(await said()).toBe(`See [${FILE}bar.ts](file:///C:/dev/claude-setup/bar.ts), [${WEB}#55](${ISSUE}) and ${SHORT_PAGE}.`)
+  await laidOut($, 44)
+  expect(await said()).toBe(wrote)
+  await reply.unmount()
+
+  // Another surface draws links by its own rules.
+  await laidOut($, 1)
+  const desktop = await $.ui.mount(REPLY(wrote, {}, { surface: 'desktop' }) as never)
+  expect((await desktop.find({ type: 'Text' }))?.text).toBe(wrote)
+  await desktop.unmount()
+})
+
+test('the hook hands on what it was given but the text, and a reply with nothing to link as it came', async ($, on) => {
+  const seen: object[] = []
+  // Between the plugin and the engine.
+  on('ui.render', { component: 'AssistantMessage' }, (_, e, next) => {
+    seen.push(e.props)
+    return next(e)
+  })
+  engine(on, { files: FILES })
+  await start($)
+  await laidOut($, 1)
+  // A summary's block, at the viewport's edge (d.ts 2.1.358 AssistantMessage at 15315, OnScreen at 10230).
+  const props = { isFirstOfReply: false, isSummary: true, onScreen: { first: 1, last: 3, of: 4 } }
+
+  for (const [wrote, shown] of [
+    ['See bar.ts', `See [${FILE}bar.ts](file:///C:/dev/claude-setup/bar.ts)`],
+    ['See nothing', 'See nothing'],
+  ] as const) {
+    await (await $.ui.mount(REPLY(wrote, props))).unmount()
+    expect(seen.at(-1)).toEqual({ ...props, text: shown })
+  }
+})
+
+test('a reply asks for its files together, once however often it is drawn, and again only for one that was missing once a tool call has finished', async ($, on) => {
+  const files: Record<string, string> = { ...FILES }
+  const calls: string[] = []
+  engine(on, { files, calls })
+  on('tool.call', () => ({ ref: 'r', text: '', result: {} }) as never)
+  await start($)
+  await laidOut($, 1)
+  calls.length = 0
+  const wrote = 'bar.ts, `bar.ts:3`, docs/manual.md and late.ts'
+  const linked = `[${FILE}bar.ts](file:///C:/dev/claude-setup/bar.ts), [${FILE}bar.ts:3](file:///C:/dev/claude-setup/bar.ts), [${FILE}docs/manual.md](file:///C:/dev/claude-setup/docs/manual.md) and`
+
+  // The partial text Claude Code may ask for just before the whole one (2.1.358, observed: agent-wiki shared/notes/
+  // claude-code/2026-12-27-link-colour-redraw-labels-streaming-2.1.358.md, Q4) shares its lookups.
+  expect(await Promise.all([drawn($, wrote), drawn($, 'bar.ts, `bar.ts:3`', 'r2')])).toEqual([`${linked} late.ts`, linked.slice(0, linked.indexOf(', [\u{F15C}\u00A0docs'))])
+  expect(calls.sort()).toEqual([`fs.stat ${CWD}/bar.ts`, `fs.stat ${CWD}/docs/manual.md`, `fs.stat ${CWD}/late.ts`])
+  expect(await drawn($, wrote)).toBe(`${linked} late.ts`)
+  expect(calls.length).toBe(3)
+
+  calls.length = 0
+  files[`${CWD}/late.ts`] = 'x'
+  await $.tool.call({ tool: 'Bash', tool_use_id: 'b1', command: 'node build.mjs' } as never)
+  expect(await drawn($, wrote)).toBe(`${linked} [${FILE}late.ts](file:///C:/dev/claude-setup/late.ts)`)
+  expect(calls).toEqual([`fs.stat ${CWD}/late.ts`])
+})
+
+test('a reply asks for at most 200 files, the same ones at each draw', async ($, on) => {
+  const names = Array.from({ length: 260 }, (_, i) => `src/f${i}.ts`)
+  const calls: string[] = []
+  engine(on, { files: Object.fromEntries(names.map(name => [`${CWD}/${name}`, 'x'])), calls })
+  await start($)
+  await laidOut($, 1)
+  calls.length = 0
+  const first = await drawn($, names.join('\n'))
+  expect(calls.length).toBe(200)
+  expect(first?.split('\n').filter(line => line.startsWith('[')).length).toBe(200)
+  expect(first?.endsWith('src/f258.ts\nsrc/f259.ts')).toBe(true)
+  expect(await drawn($, names.join('\n'))).toBe(first)
+  expect(calls.length).toBe(200)
+})
+
+for (const [where, platform, env, gap] of [
+  ['with no Nerd Font', 'windows', { BETTER_TUI_NERD_FONT: '0' }, '\u00A0'],
+  ['on Linux', 'linux', { BETTER_TUI_NERD_FONT: '0' }, '\u00A0\u00A0'],
+  ["in VS Code's terminal on Windows", 'windows', IN_VSCODE, '\u00A0\u00A0'],
+] as const) {
+  test(`${where} a link's icon is a Symbol icon, with that set's blanks after it`, async ($, on) => {
+    engine(on, { files: FILES, env, platform: () => platform })
+    await start($)
+    await laidOut($, 1)
+    expect(await drawn($, `[a](${PAGE}) bar.ts`)).toBe(`[⬈${gap}a](${PAGE}) [▤${gap}bar.ts](file:///C:/dev/claude-setup/bar.ts)`)
+  })
+}
+
+test('where the rewrite fails the reply is drawn as written', async ($, on) => {
+  let isBroken = false
+  on('*', (_, e, next) => (isBroken && next.is('session.cwd', e) ? ({ deny: 'gone' } as never) : next(e as never)))
+  engine(on, { files: FILES })
+  await start($)
+  await laidOut($, 1)
+  isBroken = true
+  expect(await drawn($, `bar.ts [a](${PAGE})`)).toBe(`bar.ts [a](${PAGE})`)
+})
+
+test('a path that names no file, a folder, a command, and a file Marshell would not open by the text around it stay as written', async ($, on) => {
+  engine(on, { files: FILES })
+  await start($)
+  await laidOut($, 1)
+
+  for (const wrote of [
+    'plugin/hooks/gone.ts:42 `plugin/hooks/gone.ts` plugin/hooks `plugin/hooks` docs/ LICENSE `LICENSE` and/or Node.js e.g. 1.2.3',
+    '`cat bar.ts` `bar.ts --fix` `bar.ts, docs/manual.md`',
+    // Marshell reads to the next blank, and takes off only some of what follows a path.
+    'bar.ts? bar.ts! `bar.ts`? bar.ts’s `bar.ts`’s bar.ts—a `bar.ts`/`docs/manual.md` `bar.ts`s',
+    'x`bar.ts`y a`x`bar.ts bar.ts`x` bar.ts#L12-L20 bar.ts:12-20',
+    // What stands before a link's [ would be read with it.
+    '!`bar.ts`',
+    '\\\\`bar.ts`',
+    'a[0]`bar.ts`',
+    // A backtick with no other: what is code, its end would say.
+    'bar.ts `bar.ts bar.ts',
+    // Never a network path, asked for or not.
+    '\\\\server\\share\\a.ts `//server/share/a.ts`',
+  ]) {
+    expect(await drawn($, wrote)).toBe(wrote)
+  }
+})

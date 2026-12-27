@@ -25,13 +25,14 @@ import {
 } from './bar'
 import { envBackground, fragmentFolders, isSettingsText, readBackground, resolveBackground, terminalBackground, terminalSettings, themeBackground, themeFile, themeKind } from './background'
 import { nerdFont, terminalFont, vscodeFont, vscodeSettings } from './font'
-import { type IconSet, iconAt, iconText, type SymbolSet, type ToolSite } from './icons'
+import { type IconSet, iconAt, iconText, labelIcon, type SymbolSet, type ToolSite } from './icons'
 import { type AgentColour, chipFill, chipOf, conversions, correct, type DiffInk, diffInk, type Kind, kindOf, PILL_COLOUR, palette, REFERENCE, REFERENCE_COLOURS, tracks, type Palette, type Role } from './colour'
 import { addPlugin, colourOf, type Definitions, definitions, keptColour, lookedUpBefore } from './definitions'
 import { diffTree, patchOf } from './diff'
 import { callRow, fetchTree, field, groupTree, noticeTree, readTree, SHELL_TOOLS, searchTree, shellTree } from './results'
 import { folders, noColourIn } from './home'
-import { type FileAt, fileAt, type Files, forgetMissing, LINK_BLUE, type Linked, linkTree, lookUp, webLink } from './links'
+import { type FileAt, fileAt, type Files, forgetMissing, isFileAt, LINK_BLUE, type Linked, linkTree, lookUp, relative, webLink } from './links'
+import { linkedReply } from './replies'
 import { type Found, themeFor, type Themed } from './theme'
 
 export type { BarData, Overflow, Palette, Role, TurnRecord }
@@ -266,20 +267,6 @@ type Described = { site: ToolSite; verb: [string, string]; detail: string }
 type RowState = 'running' | 'done' | 'failed' | 'stopped'
 
 const asString = (value: unknown): string => (typeof value === 'string' ? value : '')
-
-/** Forward slashes, relative to `cwd` when under it, else as given. */
-function relative(path: string, cwd: string): string {
-  const slashed = path.replace(/\\/g, '/')
-  const root = cwd.replace(/\\/g, '/').replace(/\/+$/, '')
-  const drive = /^[a-z]:/i.test(slashed)
-  const same = (a: string, b: string) => (drive ? a.toLowerCase() === b.toLowerCase() : a === b)
-
-  if (root !== '' && slashed.length > root.length && slashed[root.length] === '/' && same(slashed.slice(0, root.length), root)) {
-    return slashed.slice(root.length + 1)
-  }
-
-  return slashed
-}
 
 /** The cut to `width` cells: the end becomes `…` when anything was dropped. */
 function cut(text: string, width: number): string {
@@ -2226,8 +2213,8 @@ export const register: Register = on => {
     return id !== undefined && id !== ''
   }
 
-  // The files the tool rows link (`linkOf`), as last looked up, and those a draw waits for.
-  const files: Files = { known: new Map(), round: 0 }
+  // The files the tool rows (`linkOf`) and the replies link, as last looked up, and those a tool row's draw waits for.
+  const files: Files = { known: new Map(), round: 0, asked: new Map() }
   const wanted = new Set<string>()
 
   // Any tool call may have written a file that was missing, so once it finishes the missing are looked up anew. Its own
@@ -2968,6 +2955,31 @@ export const register: Register = on => {
         <Text color={ink.text}>{`${' '.repeat(fit.gap)}${fit.figures}`}</Text>
       </Box>
     )
+  })
+
+  // A reply's links and files (d.ts 2.1.358 AssistantMessage, 15315), each with its icon, in the Markdown Claude Code
+  // draws the reply from (`linkedReply`); the stored message and `/copy` keep the original. Only where the terminal
+  // shows links, as Claude Code writes the address after every label where it does not. A rewrite that fails leaves the
+  // reply as written.
+  on('ui.render', { component: 'AssistantMessage' }, async ($, e, next) => {
+    let { text } = e.props
+
+    if (e.surface === 'terminal' && (await read($, linksAtom))) {
+      try {
+        const icons = await drawnIcons($, glyphs, waiting)
+        text = await linkedReply(text, {
+          web: labelIcon(icons, 'web'),
+          file: labelIcon(icons, 'file'),
+          cwd: await $.session.cwd(),
+          home: text.includes('~') ? (await folders($)).home : '',
+          isFile: path => isFileAt($, files, path),
+        })
+      } catch {
+        // As written.
+      }
+    }
+
+    return next(text === e.props.text ? e : { ...e, props: { ...e.props, text } })
   })
 
   // The mod's row of the band above the prompt (d.ts 2.1.353 AbovePrompt, 15968: each plugin that hooks it is asked for

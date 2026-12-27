@@ -1,0 +1,487 @@
+/**
+ * Where the text of a reply is, among its code, HTML and links (Doofess/better-tui#65), for replies.ts, which changes
+ * single places of it. Claude Code reads a reply with a parser of its own (2.1.358, read: its names are those of the
+ * `marked` library), which no mod can ask, so this finds the stretches that are text for either, and passes over every
+ * one the two could read differently.
+ */
+
+/** A stretch of a reply that Markdown reads by itself: a paragraph, a heading, a table's cell. `at` is its place. */
+export type Run = { at: number; text: string }
+
+/** A line of a reply without its end, `eol`, at its place `at`. */
+type Line = { at: number; text: string; eol: string }
+
+function linesOf(reply: string): Line[] {
+  const lines: Line[] = []
+  let at = 0
+
+  for (const end of reply.matchAll(/\r\n|\r|\n/g)) {
+    lines.push({ at, text: reply.slice(at, end.index), eol: end[0] })
+    at = end.index + end[0].length
+  }
+
+  return [...lines, { at, text: reply.slice(at), eol: '' }]
+}
+
+/** Past the blanks at `pos` of `text`, which is at column `column`: a tab reaches the next fourth column. */
+function pastBlanks(text: string, pos: number, column: number): { pos: number; column: number } {
+  let to = pos
+  let at = column
+
+  for (; text[to] === ' ' || text[to] === '\t'; to++) {
+    at += text[to] === '\t' ? 4 - (at % 4) : 1
+  }
+
+  return { pos: to, column: at }
+}
+
+/** A code fence's first line, and three of its characters anywhere, which a fence read differently may be. */
+const FENCE = /^(?:(`{3,})[^`]*|(~{3,}).*)$/
+const FENCE_LIKE = /`{3}|~{3}/
+const RULE = /^(?:(?:-[ \t]*){3,}|(?:_[ \t]*){3,}|(?:\*[ \t]*){3,})$/
+const HEADING = /^#{1,6}(?:[ \t]|$)/
+const BULLET = /^(?:[*+-]|\d{1,9}[.)])(?=[ \t]|$)/
+/** A tag, a comment or a declaration, not an address in angle brackets. */
+const HTML = /^<(?![a-z][a-z\d+.-]*:[^\s<>]*>|[^\s<>@]+@[^\s<>]+>)[a-z/?!]/i
+const DEFINITION = /^\[(?:\\.|[^[\]\\])+\]:/
+/** The line under a table's head. */
+const DELIMITERS = /^\|?[ \t]*:?-+:?[ \t]*(?:\|[ \t]*:?-+:?[ \t]*)*\|?[ \t]*$/
+const BLANK_LINE = /^[ \t]*$/
+/** The deepest list read: each level reads its line anew, and no reply nests so far. */
+const NESTED_MAX = 50
+
+/** The HTML that goes on past a blank line, by its start, and where it ends; any other ends at the first blank line. */
+const LONG_HTML = [
+  [/^<pre(?=[\s>]|$)/i, /<\/pre>/i],
+  [/^<script(?=[\s>]|$)/i, /<\/script>/i],
+  [/^<style(?=[\s>]|$)/i, /<\/style>/i],
+  [/^<textarea(?=[\s>]|$)/i, /<\/textarea>/i],
+  [/^<!--/, /-->/],
+  [/^<\?/, /\?>/],
+  [/^<!\[CDATA\[/, /\]\]>/],
+  [/^<![a-z]/i, />/],
+] as const
+
+/** The start of such HTML, anywhere in a line. */
+const LONG_TAG = /<(?:[!?]|(?:pre|script|style|textarea)(?=[\s>]|$))/i
+
+const startsBlock = (rest: string): boolean => rest.startsWith('>') || FENCE.test(rest) || RULE.test(rest) || HEADING.test(rest) || BULLET.test(rest) || HTML.test(rest)
+
+/** A link definition anywhere in a reply: brackets with no address may then be a link. */
+export const DEFINITIONS = /^[ \t>]*(?:(?:[*+-]|\d{1,9}[.)])[ \t]+)*\[(?:\\.|[^[\]\\])+\]:/m
+
+/** The cells of a table's row, each its own run: a `|` ends one, but not `\|`. */
+function cellsIn(at: number, row: string): Run[] {
+  const cells: Run[] = []
+  let from = 0
+
+  for (const { 0: found, index } of row.matchAll(/\\.|\|/g)) {
+    if (found === '|') {
+      cells.push({ at: at + from, text: row.slice(from, index) })
+      from = index + 1
+    }
+  }
+
+  cells.push({ at: at + from, text: row.slice(from) })
+
+  // What stands before a row's first `|` and after its last is no cell.
+  const isCell = ({ text }: Run, i: number) => (i > 0 && i < cells.length - 1) || !BLANK_LINE.test(text)
+
+  return cells.filter(isCell)
+}
+
+/**
+ * The runs of `reply`: its text, without fenced and indented code, HTML, link definitions and quotes in lists. A
+ * paragraph's run holds blanks for the quote marks and the indent its later lines start with. The runs end early where a
+ * fence may be open for Claude Code and closed here, or the other way round: from there code and text could be swapped.
+ */
+export function runsOf(reply: string): Run[] {
+  const runs: Run[] = []
+  // The quotes a line stands in, and the column each list item around it starts its text at.
+  let quotes = 0
+  let items: number[] = []
+  // Whether the last line was a list item's mark alone, whether it was blank, and whether the list around may be none.
+  let isBare = false
+  let isAfterBlank = false
+  let isDoubtful = false
+  let fence: string | undefined
+  // The end of the HTML or the definitions being passed over.
+  let skipTo: RegExp | undefined
+  let paragraph: { line: Line; from: number }[] = []
+  let isTable = false
+
+  const flush = () => {
+    const [first] = paragraph
+
+    if (first !== undefined) {
+      const text = paragraph.map(({ line, from }, i) => `${i === 0 ? '' : ' '.repeat(from)}${line.text.slice(from)}${line.eol}`).join('')
+      runs.push({ at: first.line.at + first.from, text })
+    }
+
+    paragraph = []
+    isTable = false
+  }
+
+  for (const line of linesOf(reply)) {
+    const { text } = line
+    let pos = 0
+    let depth = 0
+
+    // Inside a fence or HTML a `>` past its own quotes is part of it.
+    while ((fence === undefined && skipTo === undefined) || depth < quotes) {
+      const mark = /^ {0,3}> ?/.exec(text.slice(pos, pos + 5))
+
+      if (mark === null) {
+        break
+      }
+
+      pos += mark[0].length
+      depth++
+    }
+
+    let { pos: at, column } = pastBlanks(text, pos, 0)
+    const isBlank = at === text.length
+
+    // A paragraph goes on without its quote's marks, unless another block starts.
+    if (depth !== quotes && (depth > quotes || paragraph.length === 0 || isBlank || (column < 4 && startsBlock(text.slice(at))))) {
+      flush()
+
+      if (fence !== undefined || (skipTo !== undefined && skipTo !== BLANK_LINE)) {
+        return runs
+      }
+
+      quotes = depth
+      items = []
+    }
+
+    if (fence !== undefined) {
+      const base = items.at(-1) ?? 0
+      const rest = text.slice(at)
+
+      // Code left of its list item's text: the fence ends there for some, and goes on for others.
+      if (!isBlank && column < base) {
+        return runs
+      }
+
+      if (rest.startsWith(fence) && column - base < 4 && /^[`~]+[ \t]*$/.test(rest)) {
+        const marks = rest.trimEnd()
+
+        if (marks !== marks.charAt(0).repeat(marks.length) || rest.includes('\t')) {
+          return runs
+        }
+
+        fence = undefined
+      }
+
+      continue
+    }
+
+    if (skipTo !== undefined) {
+      while (!isBlank && column < (items.at(-1) ?? 0)) {
+        items.pop()
+      }
+
+      if (skipTo.test(text.slice(pos))) {
+        skipTo = undefined
+      } else if (skipTo === BLANK_LINE && (FENCE_LIKE.test(text) || LONG_TAG.test(text))) {
+        return runs
+      }
+
+      continue
+    }
+
+    if (isBlank) {
+      flush()
+
+      // An item with nothing on its first line ends at a blank one.
+      if (isBare) {
+        items.pop()
+        isBare = false
+      }
+
+      isAfterBlank = true
+      continue
+    }
+
+    isBare = false
+    const isFirst = isAfterBlank
+    isAfterBlank = false
+    const head = paragraph.at(-1)
+
+    if (head !== undefined && depth === quotes && column >= (items.at(-1) ?? 0) && text.includes('|', at) && DELIMITERS.test(text.slice(at))) {
+      const cells = cellsIn(head.line.at + head.from, head.line.text.slice(head.from))
+
+      // As many cells as the head, or it is no table, or one the two read differently.
+      if (cells.length !== cellsIn(0, text.slice(at)).length) {
+        paragraph = []
+        skipTo = BLANK_LINE
+        continue
+      }
+
+      paragraph.pop()
+      flush()
+      runs.push(...cells)
+      isTable = true
+      continue
+    }
+
+    let isMarked = false
+
+    // Each turn takes one list item's mark off the line.
+    for (;;) {
+      const rest = text.slice(at)
+      const isBlock = startsBlock(rest)
+      const before = items.length
+
+      // A line left of an item's text ends the item, but one that goes on with its paragraph.
+      while (column < (items.at(-1) ?? 0) && (isBlock || (paragraph.length === 0 && !isTable))) {
+        items.pop()
+      }
+
+      if (items.length === 0 && isFirst) {
+        isDoubtful = false
+      }
+
+      const isFarIn = column - (isDoubtful && !isMarked ? 0 : (items.at(-1) ?? 0)) >= 4
+
+      if (isDoubtful && /^=+[ \t]*$/.test(rest)) {
+        flush()
+        break
+      }
+
+      // Indented code, a quote in a list, or in a paragraph what would start a block further left.
+      if ((isFarIn && (paragraph.length === 0 || isBlock)) || rest.startsWith('>')) {
+        if (paragraph.length > 0) {
+          paragraph = []
+          skipTo = BLANK_LINE
+        }
+
+        flush()
+
+        if (FENCE_LIKE.test(rest)) {
+          return runs
+        }
+
+        break
+      }
+
+      if (paragraph.length > 0 && !isFarIn && items.length === before && column >= (items.at(-1) ?? 0) && depth === quotes) {
+        // The line under a heading's text.
+        if (/^(?:=+|-+)[ \t]*$/.test(rest)) {
+          flush()
+          break
+        }
+
+        // A list that starts empty, or not at 1, ends a paragraph for some and is part of it for others: what the
+        // paragraph leaves open could then end after it, and what is as far in as code be code.
+        if (/^(?:(?!1[.)])\d|(?:[*+-]|\d+[.)])[ \t]*$)/.test(rest) && isBlock) {
+          if (partsOf(paragraph.map(({ line: held, from }) => held.text.slice(from)).join('\n')) === undefined) {
+            return runs
+          }
+
+          isDoubtful = true
+        }
+      }
+
+      const opened = FENCE.exec(rest)
+
+      if (opened !== null) {
+        flush()
+        fence = opened[1] ?? opened[2]
+        break
+      }
+
+      if (RULE.test(rest)) {
+        flush()
+        break
+      }
+
+      if (HEADING.test(rest)) {
+        flush()
+        runs.push({ at: line.at + at, text: rest })
+        break
+      }
+
+      const bullet = BULLET.exec(rest)?.[0].length
+
+      if (bullet !== undefined) {
+        flush()
+        const after = pastBlanks(text, at + bullet, column + bullet)
+        const gap = after.column - column - bullet
+        const isEmpty = after.pos === text.length
+        items.push(column + bullet + (isEmpty || gap > 4 ? 1 : gap))
+
+        if (items.length > NESTED_MAX) {
+          return runs
+        }
+
+        if (isEmpty) {
+          isBare = true
+          break
+        }
+
+        // Code for some, text for others.
+        if (gap > 4 && text.slice(at, after.pos).includes('\t')) {
+          skipTo = BLANK_LINE
+          break
+        }
+
+        at = after.pos
+        column = after.column
+        isMarked = true
+        continue
+      }
+
+      if (HTML.test(rest)) {
+        flush()
+        const end = LONG_HTML.find(([from]) => from.test(rest))?.[1]
+        const isOpen = end !== undefined && !end.test(rest)
+
+        // A tag the line does not end, or longer HTML in a quote, a list or another tag: where it ends is not sure.
+        if (!/>|^<[!?]/.test(rest) || (isOpen && (quotes > 0 || items.length > 0)) || (end === undefined && LONG_TAG.test(rest))) {
+          return runs
+        }
+
+        skipTo = end === undefined ? BLANK_LINE : isOpen ? end : undefined
+        break
+      }
+
+      if (DEFINITION.test(rest)) {
+        flush()
+        skipTo = BLANK_LINE
+        break
+      }
+
+      if (isTable) {
+        runs.push(...cellsIn(line.at + at, rest))
+        break
+      }
+
+      paragraph.push({ line, from: at })
+      break
+    }
+  }
+
+  flush()
+
+  return runs
+}
+
+/**
+ * What a run holds that is more than text: `code` in backticks, an `address` in angle brackets, a `tag` with what it
+ * holds, and `brackets`, whose `end` is past their `]`. `text` is what stands inside.
+ */
+export type Part = { kind: 'code' | 'address' | 'tag' | 'brackets'; start: number; end: number; text: string }
+
+const TAG = /<\/?([a-z][\w:-]*)(?:\s(?:"[^"]*"|'[^']*'|[^'"<>])*)?\/?>/iy
+const ADDRESS = /<(https?:\/\/[^\s<>]*)>/iy
+const OTHER_ADDRESS = /<(?:[a-z][a-z\d+.-]*:[^\s<>]*|[^\s<>@]+@[^\s<>]+)>/iy
+/** The tags after which text is not read as text until their end: where there is none, no more of the run is. */
+const HOLDS = new Set(['a', 'pre', 'code', 'kbd', 'script', 'style', 'textarea'])
+
+/** What `rule`, a sticky or a global one, finds in `text` from `at` on. */
+export const matchAt = (rule: RegExp, text: string, at: number): RegExpExecArray | null => {
+  rule.lastIndex = at
+  return rule.exec(text)
+}
+
+/**
+ * The parts of a run, by where they start, the brackets of a link's label before what the label holds; brackets with no
+ * end are none. Undefined where code, a comment or a tag has no end, or a tag holds a backtick: more of the run may then
+ * be code than it says, as where a reply is cut off.
+ */
+export function partsOf(text: string): Part[] | undefined {
+  const parts: Part[] = []
+  const open: Part[] = []
+  // The tags no end was found for, so that each is looked for once.
+  const endless = new Set<string>()
+  const ticks = [...text.matchAll(/`+/g)]
+  let tick = 0
+  let at = 0
+
+  for (let next = matchAt(/[\\`<[\]]/g, text, at); next !== null; next = matchAt(/[\\`<[\]]/g, text, at)) {
+    const start = next.index
+    at = start + 1
+
+    if (next[0] === '\\') {
+      at = start + 2
+    } else if (next[0] === '[') {
+      const part: Part = { kind: 'brackets', start, end: -1, text: '' }
+      parts.push(part)
+      open.push(part)
+    } else if (next[0] === ']') {
+      const part = open.pop()
+
+      if (part !== undefined) {
+        part.end = start + 1
+        part.text = text.slice(part.start + 1, start)
+      }
+    } else if (next[0] === '`') {
+      const length = matchAt(/`+/y, text, start)?.[0].length ?? 1
+
+      while (tick < ticks.length && ((ticks[tick]?.index ?? 0) < start + length || ticks[tick]?.[0].length !== length)) {
+        tick++
+      }
+
+      const close = ticks[tick]?.index
+
+      if (close === undefined) {
+        return undefined
+      }
+
+      at = close + length
+      parts.push({ kind: 'code', start, end: at, text: text.slice(start + length, close) })
+    } else {
+      const address = matchAt(ADDRESS, text, start) ?? matchAt(OTHER_ADDRESS, text, start)
+      const tag = matchAt(TAG, text, start)
+
+      if (address !== null) {
+        at = start + address[0].length
+        parts.push({ kind: address[1] === undefined ? 'tag' : 'address', start, end: at, text: address[1] ?? '' })
+      } else if (/[!?]/.test(text[at] ?? '')) {
+        const mark = text.startsWith('<!--', start) ? '-->' : '>'
+        const close = text.indexOf(mark, start)
+
+        if (close < 0) {
+          return undefined
+        }
+
+        at = close + mark.length
+        parts.push({ kind: 'tag', start, end: at, text: '' })
+      } else if (tag !== null) {
+        const name = (tag[1] ?? '').toLowerCase()
+        at = start + tag[0].length
+
+        if (!tag[0].startsWith('</') && !tag[0].endsWith('/>') && !endless.has(name)) {
+          const close = matchAt(new RegExp(`</${name}`, 'gi'), text, at)
+          const end = close === null ? -1 : text.indexOf('>', close.index)
+
+          if (end >= 0 && !text.slice(at, end).includes('`')) {
+            at = end + 1
+          } else if (end >= 0 || HOLDS.has(name)) {
+            return undefined
+          } else {
+            endless.add(name)
+          }
+        }
+
+        parts.push({ kind: 'tag', start, end: at, text: '' })
+      }
+    }
+  }
+
+  return parts.filter(part => part.end >= 0)
+}
+
+/** Where a link leads, from its `(`: an address, in angle brackets or not, and a title. */
+const TARGET =
+  /\(\s*(?:<([^<>\\\n]*)>|((?:[^\s\\()<>`]|\\(?![!-/:-@[-`{-~])|\((?:[^\s\\()<>`]|\([^\s\\()<>`]*\))*\))*))(\s+(?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\((?:\\.|[^()\\])*\)))?\s*\)/y
+
+/**
+ * The target that starts at `at` of `text`: its address, its title with the blank before it, and its end. Undefined for
+ * one of another shape, which may be a link for Claude Code all the same.
+ */
+export function targetAt(text: string, at: number): { address: string; title: string; end: number } | undefined {
+  const found = matchAt(TARGET, text, at)
+  return found === null ? undefined : { address: found[1] ?? found[2] ?? '', title: found[3] ?? '', end: at + found[0].length }
+}

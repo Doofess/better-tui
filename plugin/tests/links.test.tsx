@@ -3,30 +3,7 @@
 import { expect, test } from 'claude-code/testing'
 
 import { fileAt, looksLikePath, shortAddress } from '../hooks/register'
-import { CWD, conversations, engine, HOME, type On, type Raise, start, themeSetting } from './engine'
-
-/** The band above the prompt as the engine asks for the plugin's own row of it (d.ts 2.1.353 AbovePrompt at 15968). */
-const BAND = (props: object = {}, extra: object = {}) =>
-  ({
-    plugin: 'better-tui',
-    surface: 'terminal',
-    component: 'AbovePrompt',
-    requestId: 'site:above-prompt',
-    props: { hasSurvey: false, isCollapsed: false, isWorking: false, maxRows: 15, bodyColumns: 115, scroll: { offset: 0, bodyRows: 15 }, view: {}, ...props },
-    viewport: { columns: 120, rows: 30 },
-    ...extra,
-  }) as const
-
-/**
- * The terminal shows links, or does not: the test link laid out as Claude Code draws it there, its label alone, one cell,
- * or the label with its address after it, 44 (2.1.358, observed: agent-wiki shared/notes/claude-code/
- * 2026-12-26-mod-detects-hyperlink-support-2.1.358.md, runs a to f; its zero-height host reports `rows: 0`).
- */
-const laidOut = async ($: Raise, columns: number) => {
-  const band = await $.ui.mount(BAND())
-  await band.resize({ columns, rows: 0 })
-  await band.unmount()
-}
+import { BAND, CWD, conversations, engine, HOME, laidOut, type On, type Raise, start, themeSetting } from './engine'
 
 /** A finished call's row as the engine asks for it (d.ts 2.1.353 ToolUse at 15400). */
 const ROW = (tool: string, input: object, props: object = {}, columns = 120) =>

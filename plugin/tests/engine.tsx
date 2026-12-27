@@ -258,6 +258,11 @@ export const engine = (
       return <Text>{`engine ${(e.props as { text: string | null }).text ?? ''}`}</Text>
     }
 
+    if (e.component === 'AssistantMessage') {
+      // The Markdown Claude Code draws the reply from: what the hooks passed on.
+      return <Text>{(e.props as { text: string }).text}</Text>
+    }
+
     return <Text>engine</Text>
   })
 
@@ -390,6 +395,44 @@ export const opened = async ($: Raise, time: ReturnType<typeof engine>, model = 
  */
 export const measure = ($: Raise, figures: { context: object; rateLimits: object[]; cost?: object } = usage()) =>
   $.session.measure({ context: figures.context, rateLimits: figures.rateLimits, ...(figures.cost ? { cost: figures.cost } : {}), changed: ['context', 'rateLimits', 'cost'] } as never)
+
+/** The band above the prompt as the engine asks for the plugin's own row of it (d.ts 2.1.353 AbovePrompt at 15968). */
+export const BAND = (props: object = {}, extra: object = {}) =>
+  ({
+    plugin: 'better-tui',
+    surface: 'terminal',
+    component: 'AbovePrompt',
+    requestId: 'site:above-prompt',
+    props: { hasSurvey: false, isCollapsed: false, isWorking: false, maxRows: 15, bodyColumns: 115, scroll: { offset: 0, bodyRows: 15 }, view: {}, ...props },
+    viewport: { columns: 120, rows: 30 },
+    ...extra,
+  }) as const
+
+/**
+ * The terminal shows links, or does not: the test link laid out as Claude Code draws it there, its label alone, one cell,
+ * or the label with its address after it, 44 (2.1.358, observed: agent-wiki shared/notes/claude-code/
+ * 2026-12-26-mod-detects-hyperlink-support-2.1.358.md, runs a to f; its zero-height host reports `rows: 0`).
+ */
+export const laidOut = async ($: Raise, columns: number) => {
+  const band = await $.ui.mount(BAND())
+  await band.resize({ columns, rows: 0 })
+  await band.unmount()
+}
+
+/**
+ * One block of a reply as the engine asks for it (d.ts 2.1.358 AssistantMessage at 15315: `text`, `isFirstOfReply`,
+ * `isSummary` on a summary alone, and `onScreen`, null while drawn outside the viewport).
+ */
+export const REPLY = (text: string, props: object = {}, extra: object = {}) =>
+  ({
+    plugin: 'better-tui',
+    surface: 'terminal',
+    component: 'AssistantMessage',
+    requestId: 'r1',
+    props: { text, isFirstOfReply: true, onScreen: null, ...props },
+    viewport: { columns: 120, rows: 30 },
+    ...extra,
+  }) as const
 
 /** The status line as the engine asks for it (d.ts StatusLine; `text` null with no command or an empty one, observed). */
 export const STATUS = (columns: number, text: string | null = null) =>
