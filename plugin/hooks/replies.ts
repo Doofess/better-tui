@@ -40,6 +40,9 @@ const plainLabel = (label: string): string =>
     .replace(/\\([!-/:-@[-`{-~])/g, '$1')
     .trim()
 
+/** Whether code in a label can stand there as text: not blanks alone, a line break, or a table's `\|`. */
+const isPlainCode = ({ text }: Part): boolean => text.trim() !== '' && !/[\r\n]|\\\|/.test(text)
+
 /**
  * A web address that reads the same alone and in a link: no character that ends one of the two for Claude Code, or that
  * stands for a part to fill in (`{id}`), and no brackets but pairs.
@@ -122,6 +125,12 @@ function addressEnd(text: string): number {
     }
   }
 }
+
+/**
+ * Whether a link's label, whole, reads as a path, a folder's too: a word that is one, a name that starts with a dot, or,
+ * as a name may hold blanks, what holds a slash and has an ending after it (`my notes/plan.md`).
+ */
+const readsAsPath = (label: string): boolean => looksLikePath(label.replace(/[\\/]$/, '')) || /^(?:\.[a-z][\w-]*|[^\\/]*[\\/].*\.[a-z][a-z\d]*)$/i.test(label)
 
 /** A path and the line after it, '' for none. */
 type Named = { path: string; line: string }
@@ -219,8 +228,9 @@ function targetFiles(address: string): Named[] {
 }
 
 /**
- * Whether a label can stand as text of its own after `before`, out of its link: it starts no list, heading or table,
- * holds no address and no HTML, its emphasis is all of it or none, and emphasis right before it starts with a word.
+ * Whether a label can stand as text of its own after `before`, out of its link (`besideLabel`): it starts no list, heading
+ * or table, holds no address and no HTML, its emphasis is all of it or none, and emphasis right before it starts with a
+ * word.
  */
 function isLoneText(label: string, before: string): boolean {
   const words = label
@@ -246,7 +256,7 @@ function placesIn({ at, text }: Run, linking: Linking, hasDefinitions: boolean):
   }
 
   const change = (start: number, end: number, to: string): Change => ({ start: at + start, end: at + end, text: to })
-  const fileLink = (shown: string, { href }: FileAt, title = '') => `[${linking.file}${asText(shown)}](${href}${title})`
+  const fileLink = (shown: string, { href }: FileAt, title = '', marks = '') => `[${linking.file}${marks}${asText(shown)}${marks}](${href}${title})`
 
   // Whether the text read so far holds a ~, or an underscore that may start emphasis.
   let hasTilde = false
@@ -319,20 +329,28 @@ function placesIn({ at, text }: Run, linking: Linking, hasDefinitions: boolean):
     }
   }
 
-  /** A web link: the icon in its label, which else stays, but for its backticks: code has a colour of its own. */
+  /** The code in a label. */
+  const codeIn = (label: Part) => (partsOf(label.text) ?? []).filter(part => part.kind === 'code')
+
+  /** An icon at the start of a label, and `code` in it without its backticks, as it has a colour of its own. */
+  const underIcon = (label: Part, icon: string, code: Part[]): Change[] => {
+    const from = label.start + 1
+    return [change(from, from, icon), ...code.map(part => change(from + part.start, from + part.end, asText(part.text.trim())))]
+  }
+
+  /** A web link: the icon in its label, which else stays, but for its backticks. */
   const addWeb = (label: Part, address: string) => {
     const link = webLink(address)
     const name = plainLabel(label.text)
-    const [from, to] = [label.start + 1, label.end - 1]
-    const code = (partsOf(label.text) ?? []).filter(part => part.kind === 'code')
+    const code = codeIn(label)
 
-    if (link === undefined || name === '' || code.some(({ text: held }) => held.trim() === '' || /[\r\n]|\\\|/.test(held))) {
+    if (link === undefined || name === '' || !code.every(isPlainCode)) {
       return
     }
 
     if (isAddress(name)) {
       if (bareAddress(name) === bareAddress(address)) {
-        places.push([{ changes: [change(from, to, `${linking.web}${asText(link.text)}`)] }])
+        places.push([{ changes: [change(label.start + 1, label.end - 1, `${linking.web}${asText(link.text)}`)] }])
         return
       }
 
@@ -342,16 +360,16 @@ function placesIn({ at, text }: Run, linking: Linking, hasDefinitions: boolean):
       }
     }
 
-    places.push([{ changes: [change(from, from, linking.web), ...code.map(part => change(from + part.start, from + part.end, asText(part.text.trim())))] }])
+    places.push([{ changes: underIcon(label, linking.web, code) }])
   }
 
   /**
-   * The one place a link whose label does not name its file is drawn: `the bar's code (▤ bar.ts)`, so that which file
-   * opens can be read.
+   * A link whose label reads as another path than its file's: `old.ts (▤ src/bar.ts)`, so that the link hides nothing. One
+   * a strike before the link could end in is drawn so too.
    */
   const besideLabel = (label: Part, end: number, link: string): Change[] => [change(label.start, label.start + 1, ''), change(label.end - 1, end, ` (${link})`)]
 
-  /** A link to a file: under its path where the label names it, else the label and the path after it. */
+  /** A link to a file: under its path where the label names it, else under the label, which describes it. */
   const addFile = (label: Part, { address, title, end }: { address: string; title: string; end: number }) => {
     const shown = plainLabel(label.text).replace(/\s*[\r\n]\s*/g, ' ')
 
@@ -359,9 +377,19 @@ function placesIn({ at, text }: Run, linking: Linking, hasDefinitions: boolean):
       return
     }
 
-    // The label as written, or as its target is, `%20` for a blank.
-    const names = [...new Set([shown, decoded(shown)])].flatMap(namesIn)
-    const isLone = !names.some(name => isAddress(name.path)) && isLoneText(label.text, text.slice(0, label.start)) && !/^[\p{L}\p{N}_]/u.test(text.slice(end, end + 2))
+    // A strike left open before the link could end in it, and leave no link.
+    const isStruck = label.text.includes('~') && (text.slice(0, label.start).match(/~+/g)?.length ?? 0) % 2 === 1
+    // At the start of a line, code could start a list or a heading.
+    const isText = (code: Part) => isPlainCode(code) && (/^\s*\p{L}/u.test(code.text) || !/[\r\n][ \t]*$/.test(label.text.slice(0, code.start)))
+
+    // The label as written, or as its target is, `%20` for a blank; and what emphasis around all of it holds.
+    const [, marks = '', marked = ''] = (isStruck ? null : /^(\*{1,3}|_{1,3}|~~)(.+)\1$/.exec(label.text)) ?? []
+    const namesOf = (label: string) => [...new Set([label, decoded(label)])].flatMap(namesIn)
+    const own = namesOf(shown).map(name => ({ ...name, marks: '' }))
+    const names = [...own, ...namesOf(plainLabel(marked)).map(name => ({ ...name, marks }))]
+    // A label with a web address in it stays as written.
+    const hasAddress = own.some(name => isAddress(name.path)) || /:\/\/|www\./i.test(shown)
+    const isLone = isLoneText(label.text, text.slice(0, label.start)) && !/^[\p{L}\p{N}_]/u.test(text.slice(end, end + 2))
 
     const readings = targetFiles(address).flatMap((target): Reading[] => {
       const file = fileAt(target.path, linking.root, linking.home)
@@ -380,10 +408,22 @@ function placesIn({ at, text }: Run, linking: Linking, hasDefinitions: boolean):
       const name = same ?? names.find(name => isItsEnd(name.path))
 
       if (name !== undefined) {
-        return [{ file: file.path, changes: [change(label.start, end, fileLink(`${same?.path ?? path}${name.line || target.line}`, file, title))] }]
+        return [{ file: file.path, changes: [change(label.start, end, fileLink(`${same?.path ?? path}${name.line || target.line}`, file, title, name.marks))] }]
       }
 
-      return isLone ? [{ file: file.path, changes: besideLabel(label, end, fileLink(`${path}${target.line}`, file, title)) }] : []
+      // `see docs/manual.md` ends in the file's own name.
+      const isOther = names.some(({ path }) => (isAddress(path) || readsAsPath(path)) && !isItsEnd(path.split(/\s/).at(-1) ?? ''))
+      const isBeside = isOther || isStruck
+
+      if (hasAddress || (isBeside && !isLone)) {
+        return []
+      }
+
+      const changes = isBeside
+        ? besideLabel(label, end, fileLink(`${path}${target.line}`, file, title))
+        : [...underIcon(label, linking.file, codeIn(label).filter(isText)), change(label.end, end, `(${file.href}${title})`)]
+
+      return [{ file: file.path, changes }]
     })
 
     if (readings.length > 0) {
