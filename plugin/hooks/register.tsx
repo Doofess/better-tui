@@ -830,10 +830,11 @@ const CYCLE_HINT = '(shift+tab to cycle)'
 
 /**
  * The hints: parts of Claude Code's `hint` that only name a key. None stands on a row with a piece of the bar, whether or
- * not the pieces need the room (the owner, 2026-12-27, Doofess/better-tui#67). Observed on 2.1.358, in each mode, idle
- * and while a turn runs: agent-wiki shared/notes/claude-code/2026-12-27-hint-line-hint-strings-and-pills-2.1.358.md.
- * Left out on purpose, so a line with one stays Claude Code's: shell mode's `! for shell mode`, and `enter to view
- * tasks`, there while the pill is selected.
+ * not the pieces need the room (the owner, 2026-12-27, Doofess/better-tui#67), but beside a `$ 0.00` alone, which tells
+ * nothing yet (2026-12-28, Doofess/better-tui#73). Observed on 2.1.358, in each mode, idle and while a turn runs:
+ * agent-wiki shared/notes/claude-code/2026-12-27-hint-line-hint-strings-and-pills-2.1.358.md. Left out on purpose, so a
+ * line with one stays Claude Code's: shell mode's `! for shell mode`, and `enter to view tasks`, there while the pill is
+ * selected.
  */
 const HINTS: ReadonlySet<string> = new Set([
   CYCLE_HINT,
@@ -993,10 +994,11 @@ function stackings(meters: Moved[], bars: number[]): (number | undefined)[][] {
  * meter's but where `front` reaches it, and a plan meter one that is left. A meter with no place under a bar has its
  * percentage for its blocks and stands with the other pieces, as far right as they have a place (`inRow`).
  *
- * By rank, the lowest first (`TIME_RANK` in bar.ts), each piece is drawn that has a place beside those already in; at one
- * rank the record's order holds, the branch before the model before the effort. A meter coming in may move those before it,
- * or cost one its blocks, as a meter without them still says how full it is. No other piece may: the cache's time, the cost
- * and the session time take only the room the meters leave.
+ * The cost under the session time goes in before any other piece, as the two are a pair (the owner, 2026-12-28): only
+ * `front` keeps it off. Then by rank, the lowest first (`TIME_RANK` in bar.ts), each piece is drawn that has a place beside
+ * those already in; at one rank the record's order holds, the branch before the model before the effort. A meter coming in
+ * may move those before it, or cost one its blocks, as a meter without them still says how full it is. No other piece may:
+ * the cache's time takes only the room the meters leave.
  */
 export function placeRow(record: Overflow, front: number, columns: number): Placed[] | null {
   const start = front === 0 ? 0 : front + ROW_GAP
@@ -1033,8 +1035,10 @@ export function placeRow(record: Overflow, front: number, columns: number): Plac
   let drawn: ReadonlySet<Moved | Time> = new Set()
   let under: (number | undefined)[] = []
   let row: Placed[] | null = null
+  const byRank = pieces.flatMap(piece => (piece.time?.mayDrop === true ? [piece, piece.time] : [piece])).sort((a, b) => a.rank - b.rank)
+  const hasColumn = (piece: Moved | Time) => 'col' in piece
 
-  for (const piece of pieces.flatMap(piece => (piece.time?.mayDrop === true ? [piece, piece.time] : [piece])).sort((a, b) => a.rank - b.rank)) {
+  for (const piece of [...byRank.filter(hasColumn), ...byRank.filter(piece => !hasColumn(piece))]) {
     const more = new Set([...drawn, piece])
 
     if (pieces.some(meter => meter.time === piece && !has(drawn, meter))) {
@@ -3112,30 +3116,36 @@ export const register: Register = on => {
       return next(tail === '' ? e : { ...e, props: { ...e.props, tail } })
     }
 
-    // A row with a piece of the bar keeps the pill and the PR badge, and no hint (`HINTS`), idle and while a turn runs. Only
-    // a line with a part the plugin does not know, which may be live (a cloud session, the bridge), keeps its hints (`kept`
-    // null), with the pieces in the engine's tail; where it opens with the mode's own hint, which the engine draws as plain
-    // text, they are drawn here, after all of it.
+    // A row with a piece of the bar that tells something keeps the pill and the PR badge, and no hint (`HINTS`), idle and
+    // while a turn runs. Only a line with a part the plugin does not know, which may be live (a cloud session, the bridge),
+    // keeps its hints (`kept` null), with the pieces in the engine's tail; where it opens with the mode's own hint, which
+    // the engine draws as plain text, they are drawn here, after all of it.
     const kept = withoutHints(hint)
 
     if (kept === null && !hint.startsWith(DEFAULT_HINT) && !hint.startsWith(CYCLE_HINT)) {
       return withTail()
     }
 
-    const after = kept ?? hint
-    const afterParts = hintPieces(after)
     // Where the PR badge's number leads: known for a `#` one in a GitHub repo the status bar knows, never for a GitLab MR.
     const hrefOf = (badge: { mark: string; number: string }) => (overflow.pull !== undefined && badge.mark === '#' ? `${overflow.pull}${badge.number}` : undefined)
 
     // A badge the plugin cannot link, with no hint beside it to take off and no pill, keeps the engine's line, where a
     // click on it works (the lead, 2026-12-27, the review of Doofess/better-tui#69). With a hint beside it the hint goes.
-    if (kept === hint && !afterParts.some(part => part.kind === 'pill') && afterParts.some(part => part.kind === 'badge' && hrefOf(part) === undefined)) {
+    const hintParts = hintPieces(hint)
+
+    if (kept === hint && !hintParts.some(part => part.kind === 'pill') && hintParts.some(part => part.kind === 'badge' && hrefOf(part) === undefined)) {
       return withTail()
     }
 
-    const front = after === '' ? shield.text : `${shield.text}${shield.after}${after}`
-    const cells = cellsOf(front)
-    const placed = placeRow(record, cells, columns)
+    const rowAfter = (after: string) => {
+      const front = after === '' ? shield.text : `${shield.text}${shield.after}${after}`
+      return { after, front, cells: cellsOf(front), placed: placeRow(record, cellsOf(front), columns) }
+    }
+    const withoutHint = rowAfter(kept ?? hint)
+    // A `$ 0.00` alone tells nothing yet, so the hints stay beside it, while the two fit (2026-12-28, Doofess/better-tui#73).
+    const zero = overflow.pieces.find(piece => piece.isZero)?.spans
+    const withHint = withoutHint.placed?.every(piece => piece.spans === zero) === true ? rowAfter(hint) : null
+    const { after, front, cells, placed } = withHint === null || withHint.placed === null ? withoutHint : withHint
 
     if (placed === null) {
       // With no hint on it the engine's line may still have a piece in its tail, whose meters are shorter.
@@ -3144,7 +3154,7 @@ export const register: Register = on => {
 
     // The shield apart from the rest, as a PR badge is told by a part of its own.
     const mark = front.slice(0, front.length - after.length)
-    const parts: HintPiece[] = [...(mark === '' ? [] : [{ kind: 'text' as const, text: mark }]), ...afterParts]
+    const parts: HintPiece[] = [...(mark === '' ? [] : [{ kind: 'text' as const, text: mark }]), ...hintPieces(after)]
 
     const { Box, Text, Link, Button } = $.ui.resolve(e)
     const ink = await inkOf($, colouring)

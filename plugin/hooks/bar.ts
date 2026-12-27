@@ -49,9 +49,10 @@ type Segment = { spans: Span[]; gap?: number; rank: number; group: number; role:
 // and the context meter drop for no rank (0); where they cannot fit even so, the repo goes, then the effort, the model and
 // the branch move to the second row (`layout`), then the session time, and only the context meter always stays.
 //
-// The rest is the second row's order alone, where the session time drops first, then the cost, the cache's time and the
-// cache meter, so all that a plan meter says stays longer. A plan meter's time has a rank of its own in the engine's grey
-// tail only (`fitPieces`).
+// The rest is the second row's order alone, where the cache's time drops first, then the cache meter, so all that a plan
+// meter says stays longer. The cost under a session time on the bar drops for none of them (`placeRow`): the two are a pair
+// (the owner, 2026-12-28, Doofess/better-tui#73). Its rank and the session time's, the first to drop, hold where the time
+// is off the bar, and in the engine's grey tail (`fitPieces`), where alone a plan meter's time has a rank of its own.
 const TIME_RANK = 9
 const COST_RANK = 8
 const CACHE_TIME_RANK = 7
@@ -290,12 +291,17 @@ function cacheMeter(cache: PromptCache, now: number, ink: BarInk, set: IconSet):
 
 /**
  * The cost, its dollar sign in as many cells as the session time's icon, so that the two stand icon under icon and digit
- * under digit. None for one that would read 0.00, as before a conversation's first answer: it says nothing, and would keep
- * Claude Code's hints off the row (the lead, 2026-12-27, Doofess/better-tui#73).
+ * under digit, from the 0.00 a session starts with (the owner, 2026-12-28, Doofess/better-tui#73). None where the host
+ * keeps no cost, which the CLI always does (d.ts `SessionUsage.cost`, 2.1.358).
  */
-function costOf(cost: number | undefined, ink: BarInk, set: IconSet): Span[] {
-  const amount = (cost ?? 0).toFixed(2)
-  return amount === '0.00' ? [] : [span('$'.padEnd(cellsOf(iconText(set, 'time'))), ink.success), span(amount, ink.text)]
+function costOf(cost: number | undefined, ink: BarInk, set: IconSet): Moved[] {
+  if (cost === undefined) {
+    return []
+  }
+
+  const amount = cost.toFixed(2)
+  const spans = [span('$'.padEnd(cellsOf(iconText(set, 'time'))), ink.success), span(amount, ink.text)]
+  return [{ spans, rank: COST_RANK, ...(amount === '0.00' ? { isZero: true } : {}) }]
 }
 
 function segments(data: BarData, ink: BarInk, set: IconSet, shrink: number): Segment[] {
@@ -482,12 +488,13 @@ function fit(row: Segment[], room: number, separator: Span): Segment[] {
 export type Time = { spans: Span[]; gap: number; rank: number; mayDrop?: true }
 
 /**
- * A piece of the second row, a higher `rank` dropping sooner. One with a `col` stands at that screen column or not at all:
- * the cost, under the session time. A meter has two forms: `stacked`, with its blocks, for a place right under a bar of the
- * first row, and `spans`, its percentage in their stead, for anywhere else and for the engine's grey tail, where full and
- * empty blocks look the same.
+ * A piece of the second row, a higher `rank` dropping sooner. One with a `col` stands at that screen column or not at all,
+ * and has its cells before any other piece has a place: the cost, under the session time. `isZero` is a cost of 0.00, which
+ * tells nothing yet. A meter has two forms: `stacked`, with its blocks, for a place right under a bar of the first row, and
+ * `spans`, its percentage in their stead, for anywhere else and for the engine's grey tail, where full and empty blocks
+ * look the same.
  */
-export type Moved = { spans: Span[]; rank: number; col?: number; stacked?: Span[]; time?: Time }
+export type Moved = { spans: Span[]; rank: number; col?: number; isZero?: boolean; stacked?: Span[]; time?: Time }
 
 /**
  * What the second row, the hint line, is laid out from (`placeRow`): its pieces in the bar's order, the cache meter before
@@ -547,7 +554,7 @@ export function layout(data: BarData, ink: BarInk, set: IconSet, room: number): 
   const noRepo = (shrink: number) => segments({ ...data, repo: undefined }, ink, set, shrink)
   const time = sessionTime(data, ink, set)
   const cost = costOf(data.cost, ink, set)
-  const endCells = time.length === 0 ? 0 : Math.max(widthOf(time), widthOf(cost))
+  const endCells = time.length === 0 ? 0 : Math.max(widthOf(time), ...cost.map(({ spans }) => widthOf(spans)))
   const beside = endCells === 0 ? room : room - endCells - TIME_GAP
   let laid = fitted(whole, beside)
 
@@ -572,7 +579,7 @@ export function layout(data: BarData, ink: BarInk, set: IconSet, room: number): 
     ...dropped.filter(s => s.moved === undefined).map(({ spans, rank }) => ({ spans, rank })),
     ...(data.cache === undefined ? [] : [cacheMeter(data.cache, data.now, ink, set)]),
     ...dropped.flatMap(s => s.moved ?? []),
-    ...(cost.length === 0 ? [] : [{ spans: cost, rank: COST_RANK, ...(isTimeOnBar ? { col: STATUS_X + room - endCells } : {}) }]),
+    ...cost.map(piece => (isTimeOnBar ? { ...piece, col: STATUS_X + room - endCells } : piece)),
     ...(time.length === 0 || isTimeOnBar ? [] : [{ spans: time, rank: TIME_RANK }]),
   ]
   // A meter is the only piece of its group, so the line up to it ends with it.

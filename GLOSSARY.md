@@ -61,14 +61,14 @@ How long until a plan meter's window starts again.
 The status bar's upper line, with the context meter, and every other piece but the cache meter and the cost as long as the window has room for it.
 
 **Second row**:
-The status bar's lower line, drawn on the hint line: the cache meter, the cost, and the pieces a narrow window dropped from the top row. A meter's blocks stand right under a meter's blocks of the top row, and the cost right under the session time.
+The status bar's lower line, drawn on the hint line: the cache meter, the cost, and the pieces a narrow window dropped from the top row. A meter's blocks stand right under a meter's blocks of the top row. The cost and the session time are a pair: wherever the session time is on the top row, the cost stands right under it, its place kept before any other piece's.
 _Avoid_: overflow row
 
 **Hint line**:
 Claude Code's own row under the status bar, with the permission mode, the hints and the pills.
 
 **Hint**:
-A part of the hint line that only names a key, such as `(shift+tab to cycle)`, `esc to interrupt` or `? for shortcuts`. None stands on a hint line that holds the second row, but for one with a part better-tui does not know.
+A part of the hint line that only names a key, such as `(shift+tab to cycle)`, `esc to interrupt` or `? for shortcuts`. None stands on a hint line that holds the second row, but beside a `$ 0.00` alone or a part better-tui does not know.
 _Avoid_: calling the permission mode, the shield, a pill or the PR badge a hint
 
 **Pill**:
