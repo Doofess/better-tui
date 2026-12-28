@@ -315,12 +315,13 @@ const textOf = (spans: readonly { text: string }[]) => spans.map(span => span.te
 /**
  * The two rows of a window of `columns` as the mod works them out, with no session and no drawing: the bar, the hint line
  * behind a mode label of `label` cells with `front` before the pieces (`whole`, Claude Code's own line, where there is
- * none, and with no piece that reads as `leftOut`), and the engine's grey tail after `hint`. `isNamed` false: with no name
- * for the cache meter to say, as before Doofess/better-tui#80.
+ * none, and with no piece that reads as `leftOut`), and the engine's grey tail after `hint`. `without` the `name`, the
+ * cache meter has none to say, as before Doofess/better-tui#80; without `noIcon`, a plan meter has only its whole forms, as
+ * before Doofess/better-tui#82.
  */
-const laidOut = (data: BarData, set: IconSet, ink: typeof BAR_INK, columns: number, isNamed = true) => {
+const laidOut = (data: BarData, set: IconSet, ink: typeof BAR_INK, columns: number, without?: 'name' | 'noIcon') => {
   const { line, overflow: whole } = layout(data, ink, set, columns - MARGIN)
-  const overflow = isNamed ? whole : { ...whole, pieces: whole.pieces.map(({ name: _, ...piece }) => piece) }
+  const overflow = without === undefined ? whole : { ...whole, pieces: whole.pieces.map(({ [without]: _, ...piece }) => piece as typeof whole.pieces[number]) }
   return {
     bar: textOf(line),
     overflow,
@@ -367,15 +368,23 @@ const drawnBehind = (mode: keyof typeof LABELS, hint: string, mark: string) => (
 /** A text's cells, a two-cell character's second one empty. */
 const cellTexts = (text: string) => [...text].flatMap(character => (character === '☷' ? [character, ''] : [character]))
 
-/** The whole pieces the second row may hold, a meter with its blocks or its percentage (with no colour, both), a plan's always with its time, the cache's with its name or without. */
+/**
+ * The whole pieces the second row may hold: the cache meter with its name or without, and with its blocks or its percentage
+ * alone; a plan meter with its blocks (with no colour, its percentage too) and its time, with its icon or without, or with
+ * its percentage alone, always behind its icon, with its time or without (Doofess/better-tui#82).
+ */
 const CACHE_PIECE = /[↻\u{F01E}] {1,2}(?:Cache )?(█{5} )?(?:62|0)%( {2}→ 37m)?/u
-const PLAN_PIECE = /[◷⧗\u{F017}▦☷\u{F073}] {1,2}(?:5H (?:█{5}|(?:█{5} )?23%) {1,2}→ 2h10m|7D (?:█{5}|(?:█{5} )?20%) {1,2}→ 5d3h)/gu
+const PLAN_PIECE =
+  /(?:[◷⧗\u{F017}▦☷\u{F073}] {1,2})?(?:5H █{5}(?: 23%)? {1,2}→ 2h10m|7D █{5}(?: 20%)? {1,2}→ 5d3h)|[◷⧗\u{F017}▦☷\u{F073}] {1,2}(?:5H 23%(?: {1,2}→ 2h10m)?|7D 20%(?: {1,2}→ 5d3h)?)/gu
 /** The same of windows past their reset with no new report: empty, and with no time. */
-const RESET_PIECE = /[◷⧗\u{F017}▦☷\u{F073}] {1,2}(?:5H|7D) (?:█{5}(?: 0%)?|0%)/gu
+const RESET_PIECE = /(?:[◷⧗\u{F017}▦☷\u{F073}] {1,2})?(?:5H|7D) █{5}(?: 0%)?|[◷⧗\u{F017}▦☷\u{F073}] {1,2}(?:5H|7D) 0%/gu
 const OTHER_PIECES = /\$ {1,2}\d+\.\d\d|[✻\u{F06A9}] {1,2}Opus 5\.6|[↯\u{F0E7}] {1,2}high|[◴✇\u{F0150}] {1,2}1h33m|(?:[☍\u{E0A0}]|Branch →) {1,2}(?:main|worktree-spec-73)/gu
 
+/** Of `windows` plan windows (the 7-day one alone where there is one), those with no meter in `rows`. */
+const unseen = (rows: string, windows: number) => ['7D', '5H'].slice(0, windows).filter(name => !rows.includes(name))
+
 /** What breaks a rule in the two rows of one window: `row` after a label of `label` cells and the row's own `front`. */
-const broken = (bar: string, row: string, label: number, front: string, columns: number, isWarm: boolean | undefined, cost: number, isReset: boolean): string[] => {
+const broken = (bar: string, row: string, label: number, front: string, columns: number, isWarm: boolean | undefined, cost: number, isReset: boolean, windows: number): string[] => {
   const out: string[] = []
   const above = cellTexts(bar).slice(label)
   const end = columns - MARGIN - label
@@ -420,7 +429,8 @@ const broken = (bar: string, row: string, label: number, front: string, columns:
   // Without its blocks it keeps the bar's order, before the plan meters that have none either.
   const plan = own.search(/[57][HD] \d/)
   const isAhead = (_: string, col: number) => plan < 0 || col < engineCells(`${front}${own.slice(0, plan)}`)
-  if (isWarm !== undefined && cache === undefined && has(free.map((text, col) => (isAhead(text, col) ? text : 'x')), cacheCells + 1)) out.push('no cache meter, with a place for it')
+  // Beside a plan window with no meter on either row it is never drawn (Doofess/better-tui#82, swept below).
+  if (isWarm !== undefined && cache === undefined && unseen(`${bar}${row}`, windows).length === 0 && has(free.map((text, col) => (isAhead(text, col) ? text : 'x')), cacheCells + 1)) out.push('no cache meter, with a place for it')
   // The two are a pair: the cost goes only where the row's own front, Claude Code's label before it, reaches its place.
   if (clock >= start && dollar < 0) out.push('a session time with no cost under it')
   if (dollar >= 0 && !row.trimEnd().endsWith(cost.toFixed(2))) out.push('another cost')
@@ -491,7 +501,7 @@ for (const [name, , set, mark] of SETUPS.slice(0, 6)) {
 
             for (const [label, front] of frontsOf(mark)) {
               const row = rowOf(label, front)
-              const faults = broken(bar, row, label, front, columns, cache?.isWarm, cost, isReset)
+              const faults = broken(bar, row, label, front, columns, cache?.isWarm, cost, isReset, windows)
               // The review of Doofess/better-tui#72: the 5-hour meter gives way after the 7-day one, on the two rows together.
               const both = `${bar}${row}`
               if (windows === 2 && both.includes('7D') && !both.includes('5H')) faults.push('the 7-day meter without the 5-hour one')
@@ -542,7 +552,7 @@ for (const [name, , set, mark] of SETUPS.slice(0, 6)) {
           const data = { ...gathered({ ...figures, rateLimits: windows === 0 ? [] : figures.rateLimits.slice(-windows), promptCache: cache }, set === 'words' ? null : 'high', repo), branch }
 
           for (let columns = 175; columns >= 40; columns--) {
-            const [now, before] = [laidOut(data, set, ink, columns), laidOut(data, set, ink, columns, false)]
+            const [now, before] = [laidOut(data, set, ink, columns), laidOut(data, set, ink, columns, 'name')]
             const above = cellTexts(now.bar)
 
             for (const [label, front] of frontsOf(mark)) {
@@ -572,6 +582,126 @@ for (const [name, , set, mark] of SETUPS.slice(0, 6)) {
 
       expect([wrong.length, wrong.slice(0, 4)]).toEqual([0, []])
       expect([...met].sort()).toEqual(['no name, blocks', 'no name, no blocks', 'no name, the tail', 'the name, blocks', 'the name, no blocks', 'the name, the tail'])
+    })
+  }
+}
+
+// Doofess/better-tui#82 (the owner, 2026-12-28: "the 7D should never get hidden before the cache prompt does"): his window
+// of 60 columns in a GitLab repo with a merge request's number.
+test("at 60 columns beside a merge request's number the 7-day meter stands without its icon, and no cache meter in its place", async ($, on) => {
+  const seven = { kind: 'seven_day', percentUsed: 35, resetsAt: new Date(NOW + (75 * 3600 + 30) * 1000).toISOString() }
+  const figures = { ...usage({ startedAt: NOW - 20_000, context: { tokens: 34_000, window: 1_000_000, percent: 3.4 }, rateLimits: [seven], cost: { usd: 0.05 } }), promptCache: promptCache(59.5 * 60_000) }
+  const time = owners(on, {
+    usage: () => figures, breakdown: () => breakdown(400_000, 367_000), mode: () => 'dontAsk', env: { BETTER_TUI_NERD_FONT: '1' },
+    vcs: () => copy('https://gitlab.com/Doofess/better-tui.git', 'mr-test'),
+  })
+  await opened($, time, 'Opus 5.6 with high effort')
+
+  const { bar, row } = await stacked($, time, 60, `${BYPASS} · MR !1`)
+  expect(bar).toBe('\u{F296} │ \u{E0A0} mr-test │ \u{F06A9} Opus 5.6 │ \u{F1C0} █████ → 34k/367k   \u{F0150} 0m')
+  // The number is a link, whose text here has its address before it.
+  expect(row.replace(/https:\S+(?=!1)/, '')).toBe(`${SHIELD} MR !1   7D █████ → 3d3h       $ 0.05`)
+})
+
+// The same window with both plan windows, narrower and narrower: the shorter forms of each meter, and what the cache meter
+// has left. The blocks above are 13 in from 77 columns on, and 10 in from 76, where the repo is `Git`.
+for (const [columns, row] of [
+  // Both stand, the 7-day one under the blocks without its icon, as the 5-hour one keeps its own form the longer.
+  [77, '⛊ MR !1  ◷ 5H 23% → 2h10m │ 7D █████ → 3d3h      $ 0.05'],
+  [76, '⛊ MR !1  ↻ 99% │ ◷ 5H █████ → 2h10m  ▦ 7D 35% │ $ 0.05'],
+] as const) {
+  test(`at ${columns} columns with both plan windows the 7-day meter has a shorter form, and the cache meter only what is left`, async ($, on) => {
+    const at = (kind: string, percentUsed: number, minutes: number) => ({ kind, percentUsed, resetsAt: new Date(NOW + (minutes * 60 + 30) * 1000).toISOString() })
+    const figures = { ...usage({ startedAt: NOW - 20_000, context: { tokens: 34_000, window: 1_000_000, percent: 3.4 }, rateLimits: [at('five_hour', 23, 130), at('seven_day', 35, 75 * 60)], cost: { usd: 0.05 } }), promptCache: promptCache(59.5 * 60_000) }
+    const time = owners(on, { usage: () => figures, breakdown: () => breakdown(400_000, 367_000), mode: () => 'dontAsk', vcs: () => copy('https://gitlab.com/Doofess/better-tui.git', 'mr-test') })
+    await opened($, time, 'Opus 5.6 with high effort')
+
+    expect((await stacked($, time, columns, `${BYPASS} · MR !1`)).row.replace(/https:\S+(?=!1)/, '')).toBe(row)
+  })
+}
+
+// The same at every width: no cache meter while a plan meter that is reported is on neither row; where the whole forms of
+// before draw every plan meter, the rows they make; and no plan meter missing, or short of its time, that has a place, read
+// off the two rows' cells. The engine's grey tail, which has no blocks, is held to the first of these alone.
+const PLAN_ICONS = { '5H': '[◷⧗\u{F017}]', '7D': '[▦☷\u{F073}]' }
+
+for (const [name, , set, mark] of SETUPS.slice(0, 6)) {
+  for (const [place, repo, branch] of [['no repo', null, 'main'], ['a GitLab repo', 'a/b', 'mr-test'], ['a long repo', 'Doofess/better-tui', 'worktree-spec-73']] as const) {
+    test(`with ${name} and ${place}, at no width does the cache meter stand while a plan meter is on neither row`, { timeoutMs: 20_000 }, () => {
+      const wrong: unknown[] = []
+      const met = new Set<string>()
+      const ink = name === 'no colour' ? NO_INK : BAR_INK
+      const icon = set === 'linux' || set === 'vscodeWindows' ? 3 : 2
+
+      for (const [windows, isReset, cache] of [[1, false, WARM], [2, false, WARM], [2, false, EXPIRED], [2, true, WARM]] as const) {
+        const figures = twoWindows()
+        const rateLimits = figures.rateLimits.slice(-windows).map(limit => (isReset ? { ...limit, resetsAt: new Date(NOW - 60_000).toISOString() } : limit))
+        const gatheredData = gathered({ ...figures, rateLimits, promptCache: cache }, set === 'words' ? null : 'high', repo)
+        const data: BarData = { ...gatheredData, ...(repo === 'a/b' ? { repo: { kind: 'gitlab', path: repo } } : {}), branch }
+
+        for (let columns = 175; columns >= 40; columns--) {
+          const [now, before] = [laidOut(data, set, ink, columns), laidOut(data, set, ink, columns, 'noIcon')]
+
+          for (const [label, front] of [...frontsOf(mark), [LABELS.dontAsk, `${mark}MR !1`]] as const) {
+            const [row, whole] = [now.rowOf(label, front), before.rowOf(label, front)]
+            const missing = unseen(`${now.bar}${row}`, windows)
+            const faults: string[] = []
+            if (missing.length > 0 && /[↻\u{F01E}]/u.test(row)) faults.push('a cache meter beside a missing plan meter')
+            if (unseen(`${now.bar}${whole}`, windows).length === 0 && row !== whole) faults.push(`not the row of the whole forms, ${whole}`)
+
+            const above = cellTexts(now.bar).slice(label)
+            const [start, end] = [front === '' ? 0 : engineCells(front) + 2, columns - MARGIN - label]
+            const isUnder = (col: number, length: number) => above.slice(Math.max(0, col), Math.max(0, col + length)).includes('█')
+            /** Whether the row has `length` blank cells from `col` on, and a separator's to the pieces at either side, once `gone` is taken off it. */
+            const isBlank = (col: number, length: number, gone: RegExp) => {
+              const rest = cellTexts(`${front}${row.slice(front.length).replace(gone, text => ' '.repeat(engineCells(text))).replaceAll('│', ' ')}`.padEnd(200))
+              return col >= start && col + length <= end && rest.slice(Math.max(start, col - 3), Math.min(end, col + length + 3)).every(text => text === ' ')
+            }
+            const hasPlace = (length: number, gone: RegExp) => above.concat(Array(end).fill('')).some((_, col) => !isUnder(col, length) && isBlank(col, length, gone))
+            /** Whether a meter without its icon has free blocks above it: its name in the three cells before them, and its time after. */
+            const hasBlocks = (time: string, gone: RegExp) => {
+              const after = `${ink === NO_INK ? (isReset ? ' 0%' : ' 20% ') : ''}${isReset ? '' : ` ${time}`}`.length
+              return above.some((text, col) => text === '█' && above[col - 1] !== '█' && isBlank(col - 3, 3 + 5 + after, gone) && !isUnder(col - 3, 3) && !isUnder(col + 5, after))
+            }
+            const smallest = icon + (isReset ? '5H 0%' : '5H 23%').length
+            const EFFORT = /[↯\u{F0E7}] {1,2}high/u
+
+            // The 7-day meter waits for the 5-hour one, so a place counts for the first that is missing.
+            if (missing.length > 0) {
+              if (hasPlace(smallest, EFFORT) || hasBlocks(missing.includes('5H') ? '→ 2h10m' : '→ 5d3h', EFFORT)) faults.push('a plan meter missing, with a place for it')
+              met.add('a plan meter missing')
+            }
+
+            for (const [plan, time] of [['5H', '→ 2h10m'], ['7D', '→ 5d3h']] as const) {
+              const drawn = new RegExp(`(${PLAN_ICONS[plan]} {1,2})?${plan} (█)?[^│$]*?(?=  |$| │)`, 'u').exec(row)
+
+              if (drawn === null || isReset) {
+                continue
+              }
+
+              if (drawn[1] === undefined) met.add('a plan meter without its icon')
+
+              if (drawn[2] === undefined && !new RegExp(`${plan} \\d+% {1,2}→`).test(row)) {
+                met.add('a plan meter without its time')
+                const own = new RegExp(`${PLAN_ICONS[plan]} {1,2}${plan} \\d+%`, 'u')
+                if (hasPlace(smallest + time.length + 1 + (ink === NO_INK ? 1 : 0), own) || hasBlocks(time, own)) faults.push(`the ${plan} meter without its time, with a place for it`)
+              }
+            }
+
+            if (/[↻\u{F01E}]/u.test(row)) met.add('the cache meter')
+            if (faults.length > 0) wrong.push([columns, label, faults, now.bar, `${' '.repeat(label)}${row}`])
+          }
+
+          const tail = now.tailOf(LABELS.bypassPermissions, UNKNOWN)
+          if (unseen(`${now.bar}${tail}`, windows).length > 0) {
+            met.add('a plan meter missing, the tail')
+            if (/[↻\u{F01E}]/u.test(tail)) wrong.push([columns, 'the tail', now.bar, tail])
+          }
+        }
+      }
+
+      expect([wrong.length, wrong.slice(0, 4)]).toEqual([0, []])
+      expect([...met].sort()).toEqual(['a plan meter missing', 'a plan meter missing, the tail', 'a plan meter without its icon', 'a plan meter without its time', 'the cache meter'])
     })
   }
 }
@@ -848,23 +978,18 @@ for (const [name, set, ink, shield, icon, repo, effort] of [
 
       for (const cache of [WARM, EXPIRED]) {
         const withCache = rows(cache)
-        const gone = new Set<string>()
 
         for (const place of ['the hint line', 'the grey tail'] as const) {
+          // The cache meter has its place in both, which some windows do not leave the effort or the cost too.
+          expect([place, withCache.some(drawn => drawn[place].includes(icon))]).toEqual([place, true])
+
           for (const [i, drawn] of withCache.entries()) {
             const [columns, before, now] = [175 - i, without[i]?.[place] ?? '', drawn[place]]
             const missing = pieces.filter(piece => before.includes(piece) && !now.includes(piece))
             const mayGo = now.includes(icon) ? ['high', ...(place === 'the grey tail' ? ['$ 1.23'] : [])] : []
             expect([place, columns, missing.filter(piece => !mayGo.includes(piece))]).toEqual([place, columns, []])
-
-            for (const piece of missing) {
-              gone.add(piece)
-            }
           }
         }
-
-        // The cache meter does take a place that one of the two had.
-        expect(gone.has(effort ?? '$ 1.23')).toBe(true)
       }
     })
   }
@@ -887,19 +1012,25 @@ for (const columns of [73, 70]) {
 }
 
 // The mode label ends at column 29, so the shield and two blank cells leave a meter column 32 on, where a branch of eight
-// letters puts its icon with no repo; one of seven, a cell short, so the meter has no place there, nor, without its blocks,
-// between the context meter's above and the cost.
+// letters puts its icon with no repo; one of seven, a cell short, so the meter gives up its icon, and starts a cell further
+// in; one of six puts it at column 32. One of five leaves it no place there, nor, with its percentage and its time, between
+// the context meter's blocks above and the cost, so its time goes (Doofess/better-tui#82).
 test('the shield alone is counted as its own cell, with none after it', async ($, on) => {
-  let branch = 'spec-155'
+  let branch = ''
   const time = owners(on, { vcs: () => copy(null, branch) })
-  await opened($, time, 'Opus 5.6 with high effort')
-  expect((await stacked($, time, 62)).row).toBe(withZero('⛊  ▦ 7D █████ → 5d3h', 27, 62))
 
-  branch = 'spec-55'
-  await measure($, { context: { tokens: 0, window: 1_000_000, percent: 0 }, rateLimits: [] })
-  const { bar, row } = await stacked($, time, 62)
-  expect(bar).toStartWith('☍ spec-55 │ ')
-  expect(row).toBe(withZero(`⛊ ${BYPASS}`, 27, 62))
+  for (const [named, row] of [
+    ['spec-155', '⛊  ▦ 7D █████ → 5d3h'],
+    ['spec-55', '⛊   7D █████ → 5d3h'],
+    ['spec-5', '⛊  7D █████ → 5d3h'],
+    ['trunk', '⛊             ▦ 7D 20% │ '],
+  ] as const) {
+    branch = named
+    await (named === 'spec-155' ? opened($, time, 'Opus 5.6 with high effort') : measure($, { context: { tokens: 0, window: 1_000_000, percent: 0 }, rateLimits: [] }))
+    const drawn = await stacked($, time, 62)
+    expect(drawn.bar).toStartWith(`☍ ${named} │ `)
+    expect(drawn.row).toBe(withZero(row, 27, 62))
+  }
 })
 
 // A moved meter outranks the effort, moved too (Doofess/better-tui#79): plan mode's short label lets the shield alone line
@@ -997,21 +1128,29 @@ for (const [isWorking, hint] of [
   })
 }
 
-// The 7-day meter without its blocks takes 15 cells with its time, and in the engine's tail 8 with none. With it alone
-// moved and less room than the 15, a line with a hint is Claude Code's own, as no piece stands beside one, and a line with
-// none has the tail. No session time is drawn, so the model stays on the bar.
+// The 7-day meter at its shortest, its percentage without its time (Doofess/better-tui#82), takes 8 cells: the label, the
+// front and the two blank cells after it before them, and the engine's 2 after. A column less, and the line is Claude
+// Code's own, its hint whole, as no piece stands beside one. With no cost and no session time reported, the meter alone
+// has moved; under the default mode's label at so narrow a window the model has too, and no room.
 for (const [mode, hint, columns, row] of [
-  ['bypassPermissions', BYPASS, 48, `engine ⛊ ${BYPASS}`],
-  ['bypassPermissions', '1 shell · ↓ to manage', 52, 'engine 1 shell · ↓ to manage'],
-  ['bypassPermissions', '1 shell', 52, 'engine 1 shell · ▦ 7D 20%'],
-  ['default', '← for agents', 37, 'engine ← for agents'],
-  ['default', '', 37, 'engine ▦ 7D 20%'],
+  ['bypassPermissions', BYPASS, 42, '⛊  ▦ 7D 20%'],
+  ['bypassPermissions', BYPASS, 41, `engine ⛊ ${BYPASS}`],
+  ['bypassPermissions', '1 shell · ↓ to manage', 48, '1 shell  ▦ 7D 20%'],
+  ['bypassPermissions', '1 shell · ↓ to manage', 47, 'engine 1 shell · ↓ to manage'],
+  ['bypassPermissions', '1 shell', 48, '1 shell  ▦ 7D 20%'],
+  ['bypassPermissions', '1 shell', 47, 'engine 1 shell'],
+  ['default', '← for agents', 31, '▦ 7D 20%'],
+  ['default', '← for agents', 30, 'engine ← for agents'],
+  ['default', '', 31, '▦ 7D 20%'],
+  ['default', '', 30, 'engine '],
 ] as const) {
-  test(`in ${mode}, where the moved meter has no room, the hint "${hint}" is drawn as ${row}`, async ($, on) => {
+  test(`in ${mode} at ${columns} columns, with room for the moved meter at its shortest or a cell too little, the hint "${hint}" is drawn as "${row}"`, async ($, on) => {
     const time = owners(on, { mode: () => mode, vcs: () => null, files: {}, usage: () => ({ ...oneWindow(), cost: undefined, startedAt: Number.NaN }) })
     await start($)
+    await drawnLine($, STATUS(columns - MARGIN))
+    await time.advance(100)
 
-    expect((await stacked($, time, columns, hint)).row).toBe(row)
+    expect(await rowText($, HINT_ROW(hint, columns))).toBe(row)
   })
 }
 
@@ -1389,7 +1528,8 @@ for (const [name, cache, tails] of [
     '◷ 5H 23% │ ▦ 7D 41%',
     '◷ 5H 23% → 2h10m',
     '◷ 5H 23%',
-    '↻ 62%',
+    // No cache meter while a plan meter is on neither row (Doofess/better-tui#82), so the cost has the room.
+    '$ 1.23',
     '',
   ]],
 ] as const) {
@@ -1744,8 +1884,9 @@ test('a plan meter has no place where a more important one has none, on the row 
   const plans = [meter('5H', 1, '→ 12345678h10m'), meter('7D', 2, '→ 5d3h')]
   expect(placeRow(record([plans[1] as (typeof plans)[0]]), 22, 75)).not.toBeNull()
   expect(placeRow(record(plans), 22, 75)).toBeNull()
-  // The cache meter ranks below both, and still says something where no plan meter fits.
-  expect(placedText(placeRow(record([meter('↻', 6), ...plans]), 22, 75))).toEqual([{ col: 39, text: '↻ 41%' }])
+  // The cache meter waits for both (the owner, 2026-12-28, Doofess/better-tui#82), though it has room.
+  expect(placeRow(record([meter('↻', 6)]), 22, 75)).not.toBeNull()
+  expect(placeRow(record([meter('↻', 6), ...plans]), 22, 75)).toBeNull()
 
   const [five, seven] = [{ ...meter('5H', 1), spans: [span('5H 100%')] }, { ...meter('7D', 2), spans: [span('7D 9%')] }]
   expect([fitPieces([five, seven], 0, 6), fitPieces([seven], 0, 6)]).toEqual(['', '7D 9%'])
