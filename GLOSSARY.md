@@ -61,7 +61,7 @@ How long until a plan meter's window starts again.
 The status bar's upper line, with the context meter, and every other piece but the cache meter and the cost as long as the window has room for it. Where the room is short the repo gives way before any meter leaves, in whole steps: `owner/name`, the name, then its host's icon alone, or the word `Git` in the host's colour where no Nerd Font is recognised. That last step stays at every width, but in a window too narrow for it and the context meter together.
 
 **Second row**:
-The status bar's lower line, drawn on the hint line: the cache meter, the cost, and the pieces a narrow window dropped from the top row. A meter's blocks stand right under a meter's blocks of the top row. The cost and the session time are a pair: wherever the session time is on the top row, the cost stands right under it, its place kept before any other piece's.
+The status bar's lower line, drawn on the hint line: the cache meter, the cost, and the pieces a narrow window dropped from the top row. A meter's blocks stand right under a meter's blocks of the top row. The cost and the session time are a pair: wherever the session time is on the top row, the cost stands right under it, its place kept before any other piece's. Where the room is short the effort gives way before any meter, after the cache meter's time.
 _Avoid_: overflow row
 
 **Hint line**:

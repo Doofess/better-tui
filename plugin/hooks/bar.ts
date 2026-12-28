@@ -49,14 +49,16 @@ type Segment = { spans: Span[]; gap?: number; rank: number; group: number; role:
 // the effort, the model and the branch move to the second row (`layout`), then the session time. The repo and the context
 // meter stay, and the context meter alone where the two do not fit.
 //
-// The ranks are the second row's order alone. The branch, the model and the effort have the lowest (0), so they stay
-// longest. The cache's time drops first, then the cache meter, so all that a plan meter says stays longer. The cost under a
-// session time on the bar drops for none of them (`placeRow`): the two are a pair (the owner, 2026-12-28,
-// Doofess/better-tui#73). Its rank and the session time's, the first to drop, hold where the time is off the bar, and in
-// the engine's grey tail (`fitPieces`), where alone a plan meter's time has a rank of its own.
-const TIME_RANK = 9
-const COST_RANK = 8
-const CACHE_TIME_RANK = 7
+// The ranks are the second row's order alone. The branch and the model have the lowest (0), so they stay longest. The
+// cache's time drops first, then the effort, before any meter: a level is the person's own choice, and a meter tells what
+// they cannot know (the ruling of 2026-12-28, Doofess/better-tui#79). Then the cache meter, so all that a plan meter says
+// stays longer. The cost under a session time on the bar drops for none of them (`placeRow`): the two are a pair (the owner,
+// 2026-12-28, Doofess/better-tui#73). Its rank and the session time's, the first to drop, hold where the time is off the
+// bar, and in the engine's grey tail (`fitPieces`), where alone a plan meter's time has a rank of its own.
+const TIME_RANK = 10
+const COST_RANK = 9
+const CACHE_TIME_RANK = 8
+const EFFORT_RANK = 7
 export const CACHE_RANK = 6
 const RESET_RANKS = { '5h': 4, '7d': 5 } as const
 const PLAN_RANKS = { '5h': 1, '7d': 2 } as const
@@ -382,7 +384,7 @@ function segments(data: BarData, ink: BarInk, set: IconSet, shrink: number, cuts
             : [span(data.effort, role === undefined ? ink.text : ink[role])]
       // The bolt takes the level's colour (max's: the rainbow's red).
       const bolt = level === 'max' ? ink.rainbowRed : role === undefined ? ink.text : ink[role]
-      out.push({ spans: [...mark('effort', bolt), ...word], gap: 1, rank: 0, group: G_MODEL, role: 'effort' })
+      out.push({ spans: [...mark('effort', bolt), ...word], gap: 1, rank: EFFORT_RANK, group: G_MODEL, role: 'effort' })
     }
   }
 
