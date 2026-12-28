@@ -3229,8 +3229,8 @@ export const register: Register = on => {
     const { after, front, cells, placed } = withHint === null || withHint.placed === null ? withoutHint : withHint
 
     if (placed === null) {
-      // Nor has a piece room in the engine's tail, which starts further right and ends sooner.
-      return engineLine()
+      // With no hint on it the engine's line may still have a piece in its tail, which may stand under blocks.
+      return kept === hint ? withTail() : engineLine()
     }
 
     // The shield apart from the rest, as a PR badge is told by a part of its own.

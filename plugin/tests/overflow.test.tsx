@@ -607,14 +607,17 @@ test("at 60 columns beside a merge request's number the 7-day meter stands witho
   expect(row.replace(/https:\S+(?=!1)/, '')).toBe(`${SHIELD} MR !1   7D █████ → 3d3h       $ 0.05`)
 })
 
-// The same window with both plan windows, narrower and narrower: the shorter forms of each meter, and what the cache meter
-// has left. The blocks above are 13 in from 77 columns on, and 10 in from 76, where the repo is `Git`.
+// The same repo with both plan windows, narrower and narrower: the shorter forms of each meter, and what the cache meter has
+// left.
 for (const [columns, row] of [
   // Both stand, the 7-day one under the blocks without its icon, as the 5-hour one keeps its own form the longer.
   [77, '⛊ MR !1  ◷ 5H 23% → 2h10m │ 7D █████ → 3d3h      $ 0.05'],
   [76, '⛊ MR !1  ↻ 99% │ ◷ 5H █████ → 2h10m  ▦ 7D 35% │ $ 0.05'],
+  // The 5-hour one gives up its time too, where the 7-day one has no place beside it otherwise.
+  [73, '⛊ MR !1       ◷ 5H 23%     ▦ 7D 35% → 3d3h │ $ 0.05'],
+  [67, '⛊ MR !1      ◷ 5H 23%       ▦ 7D 35% │ $ 0.05'],
 ] as const) {
-  test(`at ${columns} columns with both plan windows the 7-day meter has a shorter form, and the cache meter only what is left`, async ($, on) => {
+  test(`at ${columns} columns with both plan windows both stand, in a shorter form, and the cache meter has only what is left`, async ($, on) => {
     const at = (kind: string, percentUsed: number, minutes: number) => ({ kind, percentUsed, resetsAt: new Date(NOW + (minutes * 60 + 30) * 1000).toISOString() })
     const figures = { ...usage({ startedAt: NOW - 20_000, context: { tokens: 34_000, window: 1_000_000, percent: 3.4 }, rateLimits: [at('five_hour', 23, 130), at('seven_day', 35, 75 * 60)], cost: { usd: 0.05 } }), promptCache: promptCache(59.5 * 60_000) }
     const time = owners(on, { usage: () => figures, breakdown: () => breakdown(400_000, 367_000), mode: () => 'dontAsk', vcs: () => copy('https://gitlab.com/Doofess/better-tui.git', 'mr-test') })
@@ -691,6 +694,9 @@ for (const [name, , set, mark] of SETUPS.slice(0, 6)) {
             // The 7-day meter waits for the 5-hour one, so a place counts for the first that is missing.
             if (missing.length > 0) {
               if (hasPlace(smallest, EFFORT) || hasBlocks(missing.includes('5H') ? '→ 2h10m' : '→ 5d3h', EFFORT)) faults.push('a plan meter missing, with a place for it')
+              // The 5-hour one gives up what it has beyond its shortest form for the 7-day one.
+              const FIVE = /(?:[◷⧗\u{F017}] {1,2})?5H (?:█{5}(?: \d+%)?|\d+%)(?: {1,2}→ 2h10m)?|[↯\u{F0E7}] {1,2}high/gu
+              if (row.includes('5H') && hasPlace(smallest + 3 + smallest, FIVE)) faults.push('the 7-day meter missing, with a place for both at their shortest')
               met.add('a plan meter missing')
             }
 
