@@ -200,6 +200,10 @@ export function iconText(set: IconSet, site: Site): string {
   return `${text}${after}`
 }
 
+/** Every text `iconText` has, in any set. */
+export const iconTexts = (): string[] =>
+  (Object.keys(SETS) as IconSet[]).flatMap(set => (Object.keys(SETS[set].marks) as Site[]).map(site => iconText(set, site)))
+
 /**
  * What `set` draws at `site` in front of a link's text, in its label: its icon and the cells after it as U+00A0, so that
  * no line ends between the icon and the text (2.1.358, observed: agent-wiki shared/notes/claude-code/

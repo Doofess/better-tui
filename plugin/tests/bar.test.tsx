@@ -2515,7 +2515,7 @@ for (const [name, set, ink, repo, mark, meter, joint, icon] of [
             const rows = [
               ...kept.map(row => ({ row, time: 2 + end })),
               ...[...kept, ...meters.map(text => [host, undefined, text]), ...meters.map(text => [undefined, undefined, text])].map(row => ({ row, time: 0 })),
-            ]
+            ].map(({ row, time }) => ({ row, time, needs: cells(row) + time })) // counted once for all the widths
 
             for (let columns = 130; columns > 11; columns--) {
               const room = columns - 4
@@ -2529,7 +2529,7 @@ for (const [name, set, ink, repo, mark, meter, joint, icon] of [
               if (cells([host, `${mark}${cut(2)}`, `${' '.repeat(icon)}Opus 5.6`, meters[0]]) + 2 + end <= room) {
                 if (model !== 2 || !drawn[1]?.startsWith(`${mark}${branch.slice(0, 1)}`) || drawn[3] !== meters[0] || !hasTime) wrong.push([columns, 'beside the model', text])
               } else {
-                const { row, time } = rows.find(({ row, time }) => cells(row) + time <= room) ?? { row: [undefined, undefined, blocks], time: 0 }
+                const { row, time } = rows.find(({ needs }) => needs <= room) ?? { row: [undefined, undefined, blocks], time: 0 }
                 const expected = row.filter(piece => piece !== undefined).join(' │ ')
                 if (drawn.filter(piece => piece !== undefined).join(' │ ') !== expected || hasTime !== time > 0) wrong.push([columns, expected, text])
                 met.add(`${hasTime ? 'the time, ' : ''}${row[1] === undefined ? '' : 'the branch, '}${['limit', 'tokens', 'blocks'][meters.indexOf(row[2] ?? '')]}`)

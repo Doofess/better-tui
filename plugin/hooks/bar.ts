@@ -17,7 +17,7 @@
 
 import type { BarData, PromptCache } from '../types'
 import type { Level, Palette, Role, Tracks } from './colour'
-import { type IconSet, iconAt, iconText, repoAlone, type Site } from './icons'
+import { type IconSet, iconAt, iconText, iconTexts, repoAlone, type Site } from './icons'
 
 export type { BarData }
 
@@ -39,11 +39,14 @@ type Window = '5h' | '7d'
 type PieceRole = 'repo' | 'branch' | 'model' | 'effort' | 'context' | Window
 
 /**
- * One piece of the line but the session time (`sessionTime`): `rank` is its place in the second row's drop order, a higher
- * number dropping sooner; a group's pieces sit together, `gap` blank cells before one that comes after another. `moved` is
- * a plan meter as the second row has it; any other piece's `spans` serve for both.
+ * One piece of the line but the session time (`sessionTime`), `cells` the width of its `spans`: `rank` is its place in the
+ * second row's drop order, a higher number dropping sooner; a group's pieces sit together, `gap` blank cells before one that
+ * comes after another. `moved` is a plan meter as the second row has it; any other piece's `spans` serve for both.
  */
-type Segment = { spans: Span[]; gap?: number; rank: number; group: number; role: PieceRole; moved?: Moved }
+type Segment = { spans: Span[]; cells: number; gap?: number; rank: number; group: number; role: PieceRole; moved?: Moved }
+
+/** A piece with its cells counted, once: `layout` adds them up for each try at the line. */
+const segment = (spans: Span[], rest: Omit<Segment, 'spans' | 'cells'>): Segment => ({ spans, cells: widthOf(spans), ...rest })
 
 // Drop order, least important first (the owner's call, Doofess/better-tui#30, Doofess/better-tui#73,
 // Doofess/better-tui#76, Doofess/better-tui#79 and Doofess/better-tui#81). On the bar the repo shortens first, down to its
@@ -97,7 +100,7 @@ const FAMILIES = { opus: 'claude', sonnet: 'ide', haiku: 'planMode', fable: 'fab
 /**
  * Each effort level's colour, the one map the status bar and the agent rows both draw a level and its bolt in: high
  * is the red of `bypass permissions on`. xhigh and max are drawn as still frames of the /effort picker's animations,
- * each line its own (the bar's in `segments`, the rows' in register.tsx's `effortLetters`); max's colour here is the
+ * each line its own (the bar's in `steady`, the rows' in register.tsx's `effortLetters`); max's colour here is the
  * rows' bolt and the red its rainbow starts from.
  */
 const EFFORTS: Record<string, Role> = { low: 'success', medium: 'warning', high: 'error', xhigh: 'autoAccept', max: 'error' }
@@ -159,16 +162,19 @@ const charactersOf = (text: string): string[] => text.match(CHARACTERS) ?? []
 /** A text of printable ASCII and the bar's own separator, blocks, arrow and ellipsis: a cell for each, none of them a mark. */
 const PLAIN = /^[ -~│█→…]*$/
 
+const countOf = (text: string): number =>
+  charactersOf(text).reduce((sum, character) => sum + (NO_CELL.test(character) ? 0 : TWO_CELLS.test(character) ? 2 : 1), 0)
+
+/** The cells of each icon with those after it, as every piece of the bar opens with one. The icons alone, so it never grows. */
+const ICON_CELLS: ReadonlyMap<string, number> = new Map(iconTexts().map(text => [text, countOf(text)]))
+
 /**
  * Cells a text takes as Claude Code counts them, which is where it puts what follows: two for each of TWO_CELLS, none
  * for a mark, one for any other, a Nerd Font icon past U+FFFF too. In doubt it counts the more: a cell too many leaves a
- * blank, one too few has the engine cut the line's end off. A PLAIN text, as most of the bar's are, is its length: a
- * layout counts its pieces hundreds of times over.
+ * blank, one too few has the engine cut the line's end off. A PLAIN text, as most of the bar's are, is its length, and an
+ * icon's cells are known (`ICON_CELLS`): a layout counts its pieces many times over.
  */
-export const cellsOf = (text: string): number =>
-  PLAIN.test(text)
-    ? text.length
-    : charactersOf(text).reduce((sum, character) => sum + (NO_CELL.test(character) ? 0 : TWO_CELLS.test(character) ? 2 : 1), 0)
+export const cellsOf = (text: string): number => (PLAIN.test(text) ? text.length : (ICON_CELLS.get(text) ?? countOf(text)))
 
 /** Cells a run of texts takes, a piece of the bar's or an agent row's head, each counted by `cellsOf`. */
 export const widthOf = (spans: readonly { text: string }[]): number => spans.reduce((sum, span) => sum + cellsOf(span.text), 0)
@@ -311,9 +317,11 @@ function costOf(cost: number | undefined, ink: BarInk, set: IconSet): Moved[] {
  * The repo's forms, longest first, each shorter than the one before (the owner, 2026-12-28, Doofess/better-tui#76):
  * `owner/name`, the name, and `alone`, with no name (`repoAlone`). `front` stands before a name.
  */
-function repoForms(path: string, front: Span[], alone: Span, colour: string | undefined): Span[][] {
-  const forms = [...[path, path.split('/').at(-1) ?? path].map(name => [...front, span(name, colour)]), [alone]]
-  return forms.filter((form, i) => forms.slice(0, i).every(longer => widthOf(form) < widthOf(longer)))
+function repoForms(path: string, front: Span[], alone: Span, colour: string | undefined): Segment[] {
+  const forms = [...[path, path.split('/').at(-1) ?? path].map(name => [...front, span(name, colour)]), [alone]].map(spans =>
+    segment(spans, { rank: 0, group: G_REPO, role: 'repo' }),
+  )
+  return forms.filter((form, i) => forms.slice(0, i).every(longer => form.cells < longer.cells))
 }
 
 /**
@@ -332,15 +340,16 @@ type Try = { off: readonly PieceRole[]; least: number; figures: (typeof FIGURES)
 const WHOLE: Try = { off: [], least: Number.POSITIVE_INFINITY, figures: 'limit' }
 
 /**
- * The bar's pieces but those `off` it, `shrink` cells taken off them as far as they give way: the word labels', the repo's
- * form, then the branch's end down to `least` cells.
+ * The repo and the branch but those `off` the bar, `shrink` cells taken off them as far as they give way: the word labels',
+ * the repo's form, then the branch's end down to `least` cells. No other piece gives up a cell of its own, so these alone
+ * are made anew for each try at the line (`steady`).
  */
-function segments(data: BarData, ink: BarInk, set: IconSet, shrink: number, { off, least, figures }: Try): Segment[] {
+function names(data: BarData, ink: BarInk, set: IconSet, shrink: number, { off, least }: Pick<Try, 'off' | 'least'>): Segment[] {
   // A piece that is off gives up no cells for the others.
   const [repo, branch] = [off.includes('repo') ? undefined : data.repo, off.includes('branch') ? undefined : data.branch]
   const out: Segment[] = []
   let left = shrink
-  // What stands in front of a piece: the set's icon and the cells after it, in the piece's `colour` or the set's own; or
+  // What stands in front of the two: the set's icon and the cells after it, in the piece's `colour` or the set's own; or
   // a word label, its word in that colour, its arrow in the text colour. A word label gives up the cells `left` asks for
   // (#466, the owner's decision 3) before any name does: its word cut with an ellipsis down to one letter, then, where
   // that is not enough, the whole label gone.
@@ -370,17 +379,36 @@ function segments(data: BarData, ink: BarInk, set: IconSet, shrink: number, { of
   if (repo !== undefined) {
     // The longest form that gives up the cells, or the shortest: no name is cut.
     const forms = repoForms(repo.path, repoMark, span(repoAlone(set, repoSite), repoColour), repoColour)
-    const saved = (form: Span[]) => widthOf(forms[0] ?? []) - widthOf(form)
-    const spans = forms.find(form => saved(form) >= left) ?? forms.at(-1) ?? []
-    left -= saved(spans)
-    out.push({ spans, rank: 0, group: G_REPO, role: 'repo' })
+    const whole = forms[0]?.cells ?? 0
+    const form = forms.find(({ cells }) => whole - cells >= left) ?? forms.at(-1)
+
+    if (form !== undefined) {
+      left -= whole - form.cells
+      out.push(form)
+    }
   }
 
   if (branch !== undefined) {
     // What the repo at its shortest cannot give up comes off the branch's end, so the line fits its row: one too wide
     // would be cut by the engine at the row's edge, through the context meter (live check of #322 at 80 columns).
     const name = left > 0 ? cutEnd(branch, Math.max(cellsOf(branch) - left, least)) : branch
-    out.push({ spans: [...branchMark, span(name, ink.text)], rank: 0, group: G_BRANCH, role: 'branch' })
+    out.push(segment([...branchMark, span(name, ink.text)], { rank: 0, group: G_BRANCH, role: 'branch' }))
+  }
+
+  return out
+}
+
+/**
+ * The bar's pieces but the repo and the branch (`names`), each the same in every try at the line: the model and its effort,
+ * the context meter with each of its figures, and the plan meters.
+ */
+function steady(data: BarData, ink: BarInk, set: IconSet): { model: Segment[]; context: Record<Try['figures'], Segment>; plans: Segment[] } {
+  const model: Segment[] = []
+  const plans: Segment[] = []
+  // A piece's icon and the cells after it. The sets have word labels for the repo and the branch alone.
+  const mark = (site: Site, colour: string | undefined): Span => {
+    const { text, after, ink: own } = iconAt(set, site)
+    return span(`${text}${after}`, own === undefined ? colour : ink[own])
   }
 
   if (data.model !== undefined) {
@@ -390,10 +418,10 @@ function segments(data: BarData, ink: BarInk, set: IconSet, shrink: number, { of
     if (family === 'fable') {
       // Fable's name in the gold gradient (goldLetters); the icon takes the first letter's colour.
       const letters = goldLetters(data.model.label).map(letter => span(letter.text, ink[letter.color], true))
-      out.push({ spans: [...mark('model', letters[0]?.colour ?? ink.text), ...letters], rank: 0, group: G_MODEL, role: 'model' })
+      model.push(segment([mark('model', letters[0]?.colour ?? ink.text), ...letters], { rank: 0, group: G_MODEL, role: 'model' }))
     } else {
       const colour = role === undefined ? ink.text : ink[role]
-      out.push({ spans: [...mark('model', colour), span(data.model.label, colour, true)], rank: 0, group: G_MODEL, role: 'model' })
+      model.push(segment([mark('model', colour), span(data.model.label, colour, true)], { rank: 0, group: G_MODEL, role: 'model' }))
     }
 
     if (data.effort !== undefined) {
@@ -410,7 +438,7 @@ function segments(data: BarData, ink: BarInk, set: IconSet, shrink: number, { of
             : [span(data.effort, role === undefined ? ink.text : ink[role])]
       // The bolt takes the level's colour (max's: the rainbow's red).
       const bolt = level === 'max' ? ink.rainbowRed : role === undefined ? ink.text : ink[role]
-      out.push({ spans: [...mark('effort', bolt), ...word], gap: 1, rank: EFFORT_RANK, group: G_MODEL, role: 'effort' })
+      model.push(segment([mark('effort', bolt), ...word], { gap: 1, rank: EFFORT_RANK, group: G_MODEL, role: 'effort' }))
     }
   }
 
@@ -424,7 +452,7 @@ function segments(data: BarData, ink: BarInk, set: IconSet, shrink: number, { of
     // Rounded, but full only at 100% and empty only at 0%, as no percentage beside them tells 94% from 100% or 6% from 0%.
     const filled = pct <= 0 ? 0 : pct >= 100 ? BLOCKS : Math.max(1, Math.min(BLOCKS - 1, halfUp((pct / 100) * BLOCKS)))
     const named = name !== '' ? [span(name, fill), span(' ', undefined)] : []
-    const front = [...mark(key, fill), ...named]
+    const front = [mark(key, fill), ...named]
     const percent = `${halfUp(pct)}%`
     // What follows the blocks, what joins the figures to it, and the blank cells before a reset time.
     const { said, joint, gap } = fill === track ? { said: ` ${percent}`, joint: '  ', gap: 2 } : { said: '', joint: ' → ', gap: 1 }
@@ -441,8 +469,7 @@ function segments(data: BarData, ink: BarInk, set: IconSet, shrink: number, { of
   const used = Math.max(0, Math.trunc(data.tokens))
   const pct = used > 0 && data.limit > 0 ? (used / data.limit) * 100 : 0
   const tokens = fmtTokens(used)
-  const context = meter('ctx', pct, { limit: `${tokens}/${fmtTokens(Math.max(data.limit, 0))}`, tokens, none: '' }[figures], '')
-  out.push({ spans: context.spans, rank: 0, group: G_CONTEXT, role: 'context' })
+  const context = (figures: string) => segment(meter('ctx', pct, figures, '').spans, { rank: 0, group: G_CONTEXT, role: 'context' })
 
   for (const [key, window] of [['five_hour', '5h'], ['seven_day', '7d']] as const) {
     const plan = data.plans[key]
@@ -457,10 +484,10 @@ function segments(data: BarData, ink: BarInk, set: IconSet, shrink: number, { of
     const time = plan.resetsAt === undefined || past ? undefined : { spans: [span(fmtReset(plan.resetsAt, data.now), ink.text)], gap, rank: RESET_RANKS[window] }
     const rank = PLAN_RANKS[window]
     const moved = { spans: flat, stacked, noIcon, rank, ...(time === undefined ? {} : { time }) }
-    out.push({ spans: withTime(stacked, time), rank, group: PLAN_GROUPS[window], role: window, moved })
+    plans.push(segment(withTime(stacked, time), { rank, group: PLAN_GROUPS[window], role: window, moved }))
   }
 
-  return out.filter(({ role }) => !off.includes(role))
+  return { model, context: { limit: context(`${tokens}/${fmtTokens(Math.max(data.limit, 0))}`), tokens: context(tokens), none: context('') }, plans }
 }
 
 /** The session time, its clock in front, both in the repo's violet; empty where the session's start is not a time. */
@@ -488,6 +515,10 @@ function join(kept: Segment[], separator: Span): Span[] {
     ...pieces.flatMap((s, j) => (j === 0 ? s.spans : [blank(s.gap ?? 0), ...s.spans])),
   ])
 }
+
+/** The cells of the pieces joined, each piece's own already counted. */
+const cellsJoined = (kept: Segment[]): number =>
+  kept.reduce((sum, { cells, group, gap }, i) => sum + cells + (i === 0 ? 0 : group === kept[i - 1]?.group ? (gap ?? 0) : SEPARATOR.length), 0)
 
 /**
  * A meter's time: `gap` blank cells after the meter, never apart from it. Where the row is short of room, one that `mayDrop`
@@ -520,8 +551,11 @@ export type Overflow = { pieces: Moved[]; blocks?: number[]; label?: number; bad
 /** The bar laid out at a width: the line it draws, and what the hint line draws of the rest. */
 export type Layout = { line: Span[]; overflow: Overflow }
 
-/** Cells before a meter's first block. */
-export const toBlock = (spans: Span[]) => cellsOf(spans.map(s => s.text).join('').split(BLOCK)[0] ?? '')
+/** Cells before a meter's first block, counted span by span, so that the icon before it is a text `cellsOf` knows. */
+export const toBlock = (spans: Span[]): number => {
+  const at = spans.findIndex(({ text }) => text.includes(BLOCK))
+  return at < 0 ? widthOf(spans) : widthOf(spans.slice(0, at)) + cellsOf(spans[at]?.text.split(BLOCK)[0] ?? '')
+}
 
 /** Cells a branch's name keeps, its `…` among them, before the context meter gives up its limit. */
 const BRANCH_CELLS = 8
@@ -535,7 +569,7 @@ const LEAVING: readonly PieceRole[] = ['7d', '5h', 'effort', 'model']
 /**
  * The line without the model, narrower each time, for the branch to stay on it: its end cut down to BRANCH_CELLS; the
  * context meter's limit gone, and the end cut down to one letter; the meter's tokens gone too. An end is cut only by what
- * has no room (`segments`).
+ * has no room (`names`).
  */
 const FOR_BRANCH: readonly Try[] = FIGURES.map(figures => ({ off: LEAVING, least: figures === 'limit' ? BRANCH_CELLS : 1, figures }))
 
@@ -582,7 +616,11 @@ const TIME_GAP = 2
  * its piece's.
  */
 export function layout(data: BarData, ink: BarInk, set: IconSet, room: number): Layout {
-  const separator = span(SEPARATOR, ink.text)
+  const { model, context, plans } = steady(data, ink, set)
+  const whole = names(data, ink, set, 0, WHOLE)
+  /** The pieces of a try at the line, the names `shrink` cells narrower. */
+  const piecesOf = (one: Try, shrink = 0) =>
+    [...(shrink > 0 ? names(data, ink, set, shrink, one) : whole), ...model, context[one.figures], ...plans].filter(({ role }) => !one.off.includes(role))
   // The first of `tries` that fits in `cells`, or the last: each with its names whole where it fits so, else shrunk by what it
   // is over.
   const fitted = (cells: number, tries: readonly Try[]) => {
@@ -590,8 +628,8 @@ export function layout(data: BarData, ink: BarInk, set: IconSet, room: number): 
 
     for (const one of tries) {
       const rowOf = (shrink: number) => {
-        const kept = segments(data, ink, set, shrink, one)
-        return { kept, over: widthOf(join(kept, separator)) - cells }
+        const kept = piecesOf(one, shrink)
+        return { kept, over: cellsJoined(kept) - cells }
       }
       row = rowOf(0)
 
@@ -613,9 +651,9 @@ export function layout(data: BarData, ink: BarInk, set: IconSet, room: number): 
   const first = fitted(beside, BESIDE_TIME)
   const isTimeOnBar = first.over <= 0 && endCells > 0
   const { kept } = first.over > 0 ? fitted(room, WITHOUT_TIME) : first
-  const line = join(kept, separator)
+  const line = join(kept, span(SEPARATOR, ink.text))
   // A repo or a branch that is off the bar moves nowhere.
-  const dropped = segments(data, ink, set, 0, { ...WHOLE, off: ['repo', 'branch', ...kept.map(s => s.role)] })
+  const dropped = piecesOf({ ...WHOLE, off: ['repo', 'branch', ...kept.map(s => s.role)] })
   const pieces: Moved[] = [
     ...dropped.filter(s => s.moved === undefined).map(({ spans, rank }) => ({ spans, rank })),
     ...(data.cache === undefined ? [] : [cacheMeter(data.cache, data.now, ink, set)]),
@@ -625,11 +663,11 @@ export function layout(data: BarData, ink: BarInk, set: IconSet, room: number): 
   ]
   // A meter is the only piece of its group, so the line up to it ends with it.
   const blocks = kept.flatMap((s, i) =>
-    s.role === 'context' || s.moved !== undefined ? [STATUS_X + widthOf(join(kept.slice(0, i + 1), separator)) - widthOf(s.spans) + toBlock(s.spans)] : [],
+    s.role === 'context' || s.moved !== undefined ? [STATUS_X + cellsJoined(kept.slice(0, i + 1)) - s.cells + toBlock(s.spans)] : [],
   )
 
   return {
-    line: isTimeOnBar ? [...line, blank(room - widthOf(line) - endCells), ...time] : line,
+    line: isTimeOnBar ? [...line, blank(room - cellsJoined(kept) - endCells), ...time] : line,
     overflow: { pieces, blocks, ...(data.badgeLinks === undefined ? {} : { badgeLinks: data.badgeLinks }) },
   }
 }
