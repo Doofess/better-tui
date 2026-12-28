@@ -370,7 +370,7 @@ const CACHE_PIECE = /[↻\u{F01E}] {1,2}(█{5} )?(?:62|0)%( {2}→ 37m)?/u
 const PLAN_PIECE = /[◷⧗\u{F017}▦☷\u{F073}] {1,2}(?:5H (?:█{5}|(?:█{5} )?23%) {1,2}→ 2h10m|7D (?:█{5}|(?:█{5} )?20%) {1,2}→ 5d3h)/gu
 /** The same of windows past their reset with no new report: empty, and with no time. */
 const RESET_PIECE = /[◷⧗\u{F017}▦☷\u{F073}] {1,2}(?:5H|7D) (?:█{5}(?: 0%)?|0%)/gu
-const OTHER_PIECES = /\$ {1,2}\d+\.\d\d|[✻\u{F06A9}] {1,2}Opus 5\.6|[↯\u{F0E7}] {1,2}high|[◴✇\u{F0150}] {1,2}1h33m/gu
+const OTHER_PIECES = /\$ {1,2}\d+\.\d\d|[✻\u{F06A9}] {1,2}Opus 5\.6|[↯\u{F0E7}] {1,2}high|[◴✇\u{F0150}] {1,2}1h33m|(?:[☍\u{E0A0}]|Branch →) {1,2}(?:main|worktree-spec-73)/gu
 
 /** What breaks a rule in the two rows of one window: `row` after a label of `label` cells and the row's own `front`. */
 const broken = (bar: string, row: string, label: number, front: string, columns: number, isWarm: boolean | undefined, cost: number, isReset: boolean): string[] => {
@@ -481,7 +481,7 @@ for (const [name, , set, mark] of SETUPS.slice(0, 6)) {
 
           from--
 
-          for (let columns = from; columns > 44; columns -= 4) {
+          for (let columns = from; columns >= 40; columns -= 4) {
             const { bar, rowOf } = laidOut(data, set, name === 'no colour' ? NO_INK : BAR_INK, columns)
 
             for (const [label, front] of frontsOf(mark)) {
@@ -510,8 +510,9 @@ for (const [name, , set, mark] of SETUPS.slice(0, 6)) {
   }
 }
 
-// Doofess/better-tui#76 (the owner, 2026-12-28): the repo gives way before any meter, in whole forms. What would fit is
-// added up from the pieces as a wide window draws them, with each form spelled out here, never as `layout` works it out.
+// Doofess/better-tui#76 and Doofess/better-tui#79 (the owner, 2026-12-28): the repo gives way before any other piece, in
+// whole forms, and its last form never leaves the bar while it fits beside the context meter alone. What would fit is added
+// up from the pieces as a wide window draws them, with each form spelled out here, never as `layout` works it out.
 /** What stands before a repo's name in each set, a word label left out, as it goes before any name; and the last form. */
 const REPO_MARKS = {
   nerd: { github: ['\u{F09B} ', '\u{F09B}'], gitlab: ['\u{F296} ', '\u{F296}'], other: ['\u{F1D3} ', '\u{F1D3}'] },
@@ -524,7 +525,7 @@ const REPO_MARKS = {
 const LABEL = /^(?:R(?:epo|ep…|e…|…)|B(?:ranch|ran…|ra…|r…|…)) → +/
 
 for (const [name, , set] of SETUPS.slice(0, 6)) {
-  test(`with ${name}, at every width the repo has the longest whole form that costs no plan meter its place on the bar`, () => {
+  test(`with ${name}, at every width the repo is on the bar, in the longest whole form that costs no other piece its place there`, () => {
     const wrong: unknown[] = []
     const met = new Set<string>()
     const ink = name === 'no colour' ? NO_INK : BAR_INK
@@ -540,27 +541,41 @@ for (const [name, , set] of SETUPS.slice(0, 6)) {
           for (const windows of [0, 1, 2]) {
             const figures = twoWindows()
             const data: BarData = { ...gathered({ ...figures, rateLimits: windows === 0 ? [] : figures.rateLimits.slice(-windows) }), repo: { kind, path }, branch }
-            const piecesOf = (columns: number) => textOf(layout(data, ink, set, columns - MARGIN).line).replace(/ {2,}[◴✇\u{F0150}] {1,2}1h33m$/u, '').split(' │ ')
-            const [, branchPiece = '', model = '', context = '', ...plans] = piecesOf(400)
+            const lineOf = (columns: number) => textOf(layout(data, ink, set, columns - MARGIN).line)
+            const TIME = / {2,}[◴✇\u{F0150}] {1,2}1h33m$/u
+            const [, branchPiece = '', model = '', context = '', ...plans] = lineOf(400).replace(TIME, '').split(' │ ')
             const bare = branchPiece.replace(LABEL, '')
-            /** Whether these fit a window beside the session time, or the cost if that is the longer, and two blank cells. */
-            const fits = (pieces: string[], columns: number) => {
-              const end = Math.max(...['1h33m', '1.23'].map(figure => figure.length + (set === 'linux' || set === 'vscodeWindows' ? 3 : 2)))
-              return engineCells(pieces.join(' │ ')) + 2 + end <= columns - MARGIN
-            }
+            const cut = `${bare.slice(0, bare.search(/[mw]/) + 1)}…`
+            const noEffort = model.slice(0, model.search(/ [↯\u{F0E7}]/u))
+            // The session time, or the cost where that is the longer, and the two blank cells before it.
+            const end = 2 + Math.max(...['1h33m', '1.23'].map(figure => figure.length + (set === 'linux' || set === 'vscodeWindows' ? 3 : 2)))
+            const cellsIn = (pieces: string[]) => engineCells(pieces.join(' │ '))
+            const last = forms.at(-1) ?? ''
+            const alone = cellsIn([last, context])
+            // The cells of the repo's last form and what may stand after it beside the session time, each row the one before it
+            // without the next piece to go, the branch at one letter once no plan meter is left.
+            const rows = [
+              ...plans.map((_, i) => [bare, model, context, ...plans.slice(0, plans.length - i)]),
+              [cut, model, context], [cut, noEffort, context], [cut, context], [context],
+            ].map(row => cellsIn([last, ...row]) + end)
 
-            for (let columns = 175; columns > 44; columns--) {
-              const drawn = piecesOf(columns)
+            for (let columns = 175; columns > 22; columns--) {
+              const text = lineOf(columns)
+              const drawn = text.replace(TIME, '').split(' │ ').map(piece => piece.replace(LABEL, ''))
+              const [hasTime, room] = [TIME.test(text), columns - MARGIN]
               const meters = drawn.filter(piece => /[57][HD] █/.test(piece)).length
-              const form = forms.indexOf((drawn[0] ?? '').replace(LABEL, ''))
-              const isCut = !drawn.some(piece => piece.replace(LABEL, '') === bare)
-              const beside = (repo: string | undefined, count: number, place = bare) => [...(repo === undefined ? [] : [repo]), place, model, context, ...plans.slice(0, count)]
+              const form = forms.indexOf(drawn[0] ?? '')
+              const branchDrawn = drawn.find(piece => piece === bare || (piece.includes('…') && bare.startsWith(piece.split('…')[0] ?? '')))
+              const isCut = branchDrawn !== undefined && branchDrawn !== bare
+              const gone = [text.includes('high'), text.includes('Opus'), branchDrawn !== undefined, hasTime].filter(isThere => !isThere).length
               const faults = [
-                ...(meters < windows && fits(beside(forms.at(-1), meters + 1), columns) ? ['one more meter fits beside a shorter form'] : []),
-                ...(form > 0 && fits(beside(forms[form - 1], meters), columns) ? ['a longer form fits'] : []),
-                ...(isCut && form >= 0 && (meters > 0 || form !== forms.length - 1) ? ['the branch cut before the repo is at its shortest, or beside a plan meter'] : []),
-                ...(drawn.map(piece => piece.replace(LABEL, '')).some(piece => piece.includes('…') && !bare.startsWith(piece.split('…')[0] ?? '')) ? ['a name cut that is not the branch'] : []),
-                ...(form < 0 && fits(beside(forms.at(-1), 0, `${bare.slice(0, bare.search(/[mw]/) + 1)}…`), columns) ? ['no repo, with a place for it'] : []),
+                ...(form < 0 && (drawn.length > 1 || alone <= room) ? ['no repo, with a place for it'] : []),
+                ...(rows.slice(0, windows - meters + gone).some(cells => cells <= room) ? ['a piece gone that fits beside a shorter form'] : []),
+                ...(form > 0 && cellsIn([forms[form - 1] ?? '', ...drawn.slice(1).map(piece => (piece === branchDrawn ? bare : piece))]) + (hasTime ? end : 0) <= room ? ['a longer form fits'] : []),
+                ...(isCut && (meters > 0 || form !== forms.length - 1) ? ['the branch cut before the repo is at its shortest, or beside a plan meter'] : []),
+                ...(isCut && cellsIn(drawn) + end !== room ? ['the branch cut shorter than its room'] : []),
+                ...(drawn.some(piece => piece.includes('…') && piece !== branchDrawn) ? ['a name cut that is not the branch'] : []),
+                ...(form >= 0 && cellsIn([text]) > room ? ['a line wider than its row'] : []),
               ]
 
               if (faults.length > 0) {
@@ -836,13 +851,18 @@ for (const [mode, label] of [['bypassPermissions', 27], ['default', 19]] as cons
       await opened($, time, 'Opus 5.6 with high effort')
       const pill = new RegExp(`^${shown.replace('PR #55 · ', '')}$`)
 
-      // Wide to narrow: one row, and where the meter is on it, under the context meter.
-      for (const columns of [115, 82, 78, 60]) {
+      // Wide to narrow: one row, and where the meter is on it, under the context meter. At 60 columns the effort is on it, as
+      // the repo stays on the bar (Doofess/better-tui#79), where it has room beside the pill.
+      for (const columns of [115, 82, 78, 62, 60]) {
         await drawnLine($, STATUS(columns - MARGIN))
         await time.advance(100)
         const rows = [await rowText($, HINT_ROW(idle, columns)), await rowText($, WORKING(working, columns))]
-        // Where no meter is on it, the hint stays beside the `$ 0.00` alone, two blank cells between them, or goes.
-        const alone = [idle, working].map(hint => withZero(engineCells(hint) <= columns - MARGIN - label - 8 ? hint : shown, label, columns))
+        const room = columns - MARGIN - label
+        const [effort, isBeside] = ['↯ high │ ', columns === 60 && engineCells(shown) + 2 + 9 + 6 <= room]
+        // Where no other piece is on it, the hint stays beside the `$ 0.00` alone, two blank cells between them, or goes.
+        const alone = [idle, working].map(hint =>
+          isBeside ? `${shown.padEnd(room - 9 - 6)}${effort}$ 0.00` : withZero(engineCells(hint) <= room - 8 ? hint : shown, label, columns),
+        )
         expect([columns, rows]).toEqual([columns, rows[0]?.includes('7D') ? [rows[0], rows[0]] : alone])
         expect([columns, columns === 82 ? rows[0] : '']).toEqual([columns, columns === 82 ? withZero(`${shown.padEnd(49 - label)}${SEVEN}`, label, 82) : ''])
       }
@@ -1221,7 +1241,7 @@ for (const [name, options, tails] of [
   ['on Linux', { env: { BETTER_TUI_NERD_FONT: '0' }, platform: () => 'linux' }, [
     [107, '▦ 7D 41% → 3d4h │ $ 1.23'],
     [86,'◷ 5H 23% → 2h10m │ ▦ 7D 41% → 3d4h │ $ 1.23'],
-    [54, '↯ high'],
+    [55, '↯ high'],
     [48, '✻ Opus'],
   ]],
   ["in VS Code's terminal on Windows", { env: IN_VSCODE }, [
@@ -1547,7 +1567,7 @@ test('a pull request\'s number keeps its link in every form of the repo', async 
   const time = owners(on, { mode: () => 'default' })
   await opened($, time, 'Opus 5.6 with high effort')
 
-  for (const [columns, form] of [[200, '⚷ Doofess/better-tui │ '], [92, '⚷ better-tui │ '], [84, 'Git │ '], [54, '☍ m']] as const) {
+  for (const [columns, form] of [[200, '⚷ Doofess/better-tui │ '], [92, '⚷ better-tui │ '], [84, 'Git │ ']] as const) {
     expect([columns, (await stacked($, time, columns, 'PR #12')).bar.startsWith(form)]).toEqual([columns, true])
     const ui = await $.ui.mount(HINT_ROW('PR #12', columns))
     expect([columns, (await ui.find({ type: 'Link' }))?.props.href]).toEqual([columns, 'https://github.com/Doofess/better-tui/pull/12'])

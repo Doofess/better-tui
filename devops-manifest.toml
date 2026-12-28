@@ -283,8 +283,8 @@ decided = "Doofess/claude-setup#317, Doofess/claude-setup#322, Doofess/claude-se
 name = "Session cards status bar repo"
 status = "shipped"
 area = "mod-dev"
-does = "Opens the status bar with the repo as owner/name, after its host's icon where a Nerd Font is recognised and after one plain symbol, or a word label on Linux, elsewhere; in a narrow window the name alone, then only the icon, or the word `Git` where there is no Nerd Font."
-decided = "Doofess/claude-setup#317, Doofess/claude-setup#322, Doofess/claude-setup#414, Doofess/claude-setup#437, Doofess/claude-setup#466, Doofess/better-tui#76 (its shorter forms, the owner, 2026-12-28)"
+does = "Opens the status bar with the repo as owner/name, after its host's icon where a Nerd Font is recognised and after one plain symbol, or a word label on Linux, elsewhere; in a narrow window the name alone, then only the icon, or the word `Git` in the host's colour where there is no Nerd Font, which stays at every width that holds it and the context meter."
+decided = "Doofess/claude-setup#317, Doofess/claude-setup#322, Doofess/claude-setup#414, Doofess/claude-setup#437, Doofess/claude-setup#466, Doofess/better-tui#76 (its shorter forms, the owner, 2026-12-28), Doofess/better-tui#79 (always on the bar, and `Git` in the host's colour, the owner, 2026-12-28)"
 
 [feature.session-cards-bar-session-time]
 name = "Session cards status bar session time"
@@ -304,8 +304,8 @@ decided = "Doofess/claude-setup#317, Doofess/claude-setup#322"
 name = "Session cards status bar width fitting"
 status = "shipped"
 area = "mod-dev"
-does = "Fits the status bar to a narrow window by shortening the repo first, then taking its least important pieces off, so a plan meter stays as long as it has room beside the repo's shortest form, and the context meter always."
-decided = "Doofess/claude-setup#317, Doofess/claude-setup#322, Doofess/claude-setup#414, Doofess/claude-setup#466, Doofess/better-tui#43 (the owner's Q105 to Q108, 2026-12-24), Doofess/better-tui#30 (the drop order with the cache meter, 2026-12-26), Doofess/better-tui#73 (a plan meter goes with its time, 2026-12-27, and the cost with the session time, before any other piece, 2026-12-28, the owner), Doofess/better-tui#76 (the repo shortens before a plan meter goes, the owner, 2026-12-28)"
+does = "Fits the status bar to a narrow window by shortening the repo first, then taking its least important pieces off, so a plan meter stays as long as it has room beside the repo's shortest form, that form as long as it has room beside the context meter, and the context meter always."
+decided = "Doofess/claude-setup#317, Doofess/claude-setup#322, Doofess/claude-setup#414, Doofess/claude-setup#466, Doofess/better-tui#43 (the owner's Q105 to Q108, 2026-12-24), Doofess/better-tui#30 (the drop order with the cache meter, 2026-12-26), Doofess/better-tui#73 (a plan meter goes with its time, 2026-12-27, and the cost with the session time, before any other piece, 2026-12-28, the owner), Doofess/better-tui#76 (the repo shortens before a plan meter goes, the owner, 2026-12-28), Doofess/better-tui#79 (the repo's shortest form goes after every other piece but the context meter, the owner, 2026-12-28)"
 
 [feature.session-cards-command-card]
 name = "Session cards command output card"

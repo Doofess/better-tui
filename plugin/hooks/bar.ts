@@ -33,27 +33,27 @@ export const barInk = (palette: Palette, levels: Tracks): BarInk => ({ ...palett
 /** A plan window, by its meter's key. */
 type Window = '5h' | '7d'
 
-/** What a piece of the line is: `layout` moves the effort, the model and the branch to the second row by it. */
+/** What a piece of the line is: `layout` takes the pieces off the bar by it (`LEAVING`). */
 type PieceRole = 'repo' | 'branch' | 'model' | 'effort' | 'context' | Window
 
 /**
- * One piece of the line but the session time (`sessionTime`): rank 0 never drops for room (though `layout` takes some of
- * those off the bar where they cannot fit), a higher number drops sooner; a group's pieces sit together, `gap` blank cells
- * before one that comes after another. `moved` is a plan meter as the second row has it; any other piece's `spans` serve
- * for both.
+ * One piece of the line but the session time (`sessionTime`): `rank` is its place in the second row's drop order, a higher
+ * number dropping sooner; a group's pieces sit together, `gap` blank cells before one that comes after another. `moved` is
+ * a plan meter as the second row has it; any other piece's `spans` serve for both.
  */
 type Segment = { spans: Span[]; gap?: number; rank: number; group: number; role: PieceRole; moved?: Moved }
 
-// Drop order, least important first (the owner's call, Doofess/better-tui#30, Doofess/better-tui#73 and
-// Doofess/better-tui#76). On the bar the repo shortens first, down to its last form, then the 7-day meter goes, then the
-// 5-hour one, each with its time as one piece. The repo, the branch, the model with its effort and the context meter drop
-// for no rank (0); where they cannot fit even so, the branch's end cut, the repo goes, then the effort, the model and the
-// branch move to the second row (`layout`), then the session time, and only the context meter always stays.
+// Drop order, least important first (the owner's call, Doofess/better-tui#30, Doofess/better-tui#73,
+// Doofess/better-tui#76 and Doofess/better-tui#79). On the bar the repo shortens first, down to its last form, which
+// stays; then the 7-day meter goes, then the 5-hour one, each with its time as one piece; then the branch's end is cut, and
+// the effort, the model and the branch move to the second row (`layout`), then the session time. The repo and the context
+// meter stay, and the context meter alone where the two do not fit.
 //
-// The rest is the second row's order alone, where the cache's time drops first, then the cache meter, so all that a plan
-// meter says stays longer. The cost under a session time on the bar drops for none of them (`placeRow`): the two are a pair
-// (the owner, 2026-12-28, Doofess/better-tui#73). Its rank and the session time's, the first to drop, hold where the time
-// is off the bar, and in the engine's grey tail (`fitPieces`), where alone a plan meter's time has a rank of its own.
+// The ranks are the second row's order alone. The branch, the model and the effort have the lowest (0), so they stay
+// longest. The cache's time drops first, then the cache meter, so all that a plan meter says stays longer. The cost under a
+// session time on the bar drops for none of them (`placeRow`): the two are a pair (the owner, 2026-12-28,
+// Doofess/better-tui#73). Its rank and the session time's, the first to drop, hold where the time is off the bar, and in
+// the engine's grey tail (`fitPieces`), where alone a plan meter's time has a rank of its own.
 const TIME_RANK = 9
 const COST_RANK = 8
 const CACHE_TIME_RANK = 7
@@ -341,9 +341,7 @@ function segments(data: BarData, ink: BarInk, set: IconSet, shrink: number, cuts
 
   if (data.repo !== undefined) {
     // The longest form that gives up the cells, or the shortest: no name is cut.
-    const { ink: own } = iconAt(set, repoSite)
-    const alone = span(repoAlone(set, repoSite), own === undefined ? repoColour : ink[own])
-    const forms = repoForms(data.repo.path, repoMark, alone, repoColour)
+    const forms = repoForms(data.repo.path, repoMark, span(repoAlone(set, repoSite), repoColour), repoColour)
     const saved = (form: Span[]) => widthOf(forms[0] ?? []) - widthOf(form)
     const spans = forms.find(form => saved(form) >= left) ?? forms.at(-1) ?? []
     left -= saved(spans)
@@ -492,9 +490,11 @@ export type Layout = { line: Span[]; overflow: Overflow }
 /** Cells before a meter's first block. */
 export const toBlock = (spans: Span[]) => cellsOf(spans.map(s => s.text).join('').split(BLOCK)[0] ?? '')
 
-const ALL_MOVED: readonly PieceRole[] = ['effort', 'model', 'branch']
-/** The pieces `layout` moves to the hint line where the line is too wide even without the repo, one more each step. */
-const MOVES: readonly (readonly PieceRole[])[] = [[], ['effort'], ['effort', 'model'], ALL_MOVED]
+/**
+ * The pieces that leave the bar for the second row where it is too narrow, in the order they go, one more each step. The
+ * 7-day meter never stays without the 5-hour one, the more important (the review of Doofess/better-tui#72).
+ */
+const LEAVING: readonly PieceRole[] = ['7d', '5h', 'effort', 'model', 'branch']
 
 /** Blank cells at least between the bar's other pieces and the session time at its right end. */
 const TIME_GAP = 2
@@ -503,63 +503,53 @@ const TIME_GAP = 2
  * The bar at `room` cells: the fitted line and the overflow. The session time stands at the room's end, the cells before
  * it blank (the owner's Q105 to Q108, Doofess/better-tui#43), and the cost right under it, the longer of the two ending at
  * the last cell (Doofess/better-tui#73): the cells of the longer and TIME_GAP are taken off the room first, and the other
- * pieces fit in the rest. Where not even the context meter alone fits beside it, the session time goes to the hint line and
- * the context meter has the bar to itself: no piece that gave way before comes back.
+ * pieces fit in the rest. Where not even the repo's last form and the context meter fit beside it, the session time goes to
+ * the hint line: no piece that gave way before comes back.
  *
  * Where the pieces are too wide, the word labels give up the difference first, the repo's then the branch's, each word cut
  * with an ellipsis, then the label gone (#466); then the repo, in whole forms: its owner first, then its name, the host's
- * icon or the word `Git` left (the owner, 2026-12-28, Doofess/better-tui#76). Only where the line is too wide with that
- * does a plan meter go, the 7-day one, then the 5-hour one (`TIME_RANK`), and the longest form that fits comes back into
- * the room it leaves. With no plan meter left, what the repo cannot give up comes off the branch's end. Where the line is
- * too wide even then, the repo goes and the branch takes back what room it leaves (the owner's Q89, #317: the repo does
- * not change in a session, and the branch tells worktrees and pull requests apart), so the model, its effort and the
- * context stay whole where they can. Past that, so the engine never cuts a figure at the row's edge (the owner's Q40), the
- * effort, then the model, then the branch move whole to the hint line, the branch taking back the room each leaves; the
- * context alone stays, cut by the engine only where even it is too wide. `set`: the icon set drawn (icons.ts), whose cells
- * after an icon count as its piece's.
+ * icon or the word `Git` left (the owner, 2026-12-28, Doofess/better-tui#76). That last form never leaves the bar (the
+ * owner, 2026-12-28, Doofess/better-tui#79, in place of the end of his Q89, Doofess/claude-setup#317), and a longer one
+ * comes back only into room that no other piece on the bar needs. Only where the line is too wide with it does a plan meter
+ * go (`LEAVING`). With no plan meter left, what the repo cannot give up comes off the branch's end. Past that, so the engine
+ * never cuts a figure at the row's edge (the owner's Q40), the effort, then the model, then the branch move whole to the
+ * hint line, the branch taking back the room each leaves. The one exception is a room that does not hold the repo's last
+ * form and the context meter together: there the context meter has the bar to itself, cut by the engine only where even it
+ * is too wide. `set`: the icon set drawn (icons.ts), whose cells after an icon count as its piece's.
  */
 export function layout(data: BarData, ink: BarInk, set: IconSet, room: number): Layout {
   const separator = span(SEPARATOR, ink.text)
-  // The pieces of `shown`'s row that `stays` keeps, in `cells`: whole where they fit, else shrunk by what they are over.
-  const fitted = (shown: BarData, cells: number, stays: (s: Segment) => boolean, cutsBranch: boolean) => {
+  // The row without the pieces that are `off`, in `cells`: whole where it fits, else shrunk by what it is over. The branch
+  // is cut only once no plan meter is left, and one that is off itself gives up no cells for the others.
+  const fitted = (cells: number, off: readonly PieceRole[]) => {
+    const shown = off.includes('branch') ? { ...data, branch: undefined } : data
     const rowOf = (shrink: number) => {
-      const row = segments(shown, ink, set, shrink, cutsBranch)
-      const kept = row.filter(stays)
-      return { row, kept, over: widthOf(join(kept, separator)) - cells }
+      const kept = segments(shown, ink, set, shrink, off.includes('5h')).filter(s => !off.includes(s.role))
+      return { kept, over: widthOf(join(kept, separator)) - cells }
     }
     const whole = rowOf(0)
     return whole.over > 0 ? rowOf(whole.over) : whole
   }
-  const noRepo = (cells: number, moved: readonly PieceRole[]) => fitted({ ...data, repo: undefined }, cells, s => s.rank === 0 && !moved.includes(s.role), true)
   const time = sessionTime(data, ink, set)
   const cost = costOf(data.cost, ink, set)
   const endCells = time.length === 0 ? 0 : Math.max(widthOf(time), ...cost.map(({ spans }) => widthOf(spans)))
   const beside = endCells === 0 ? room : room - endCells - TIME_GAP
-  // With both plan meters, then without the 7-day one, then without either: only then is the branch cut. The 7-day one
-  // never stays without the 5-hour one, the more important (the review of Doofess/better-tui#72).
-  let laid = fitted(data, beside, () => true, false)
+  let laid = fitted(beside, [])
 
-  for (const window of ['7d', '5h'] as const) {
-    if (laid.over > 0) {
-      laid = fitted(data, beside, s => s.rank < PLAN_RANKS[window], window === '5h')
-    }
-  }
-
-  for (const moved of MOVES) {
-    if (laid.over > 0) {
-      laid = noRepo(beside, moved)
-    }
+  for (let count = 1; laid.over > 0 && count <= LEAVING.length; count++) {
+    laid = fitted(beside, LEAVING.slice(0, count))
   }
 
   const isTimeOnBar = laid.over <= 0 && endCells > 0
 
   if (laid.over > 0) {
-    laid = noRepo(room, ALL_MOVED)
+    laid = fitted(room, LEAVING)
   }
 
-  const { row, kept } = laid
+  // A repo with no room beside the context meter alone goes, and moves nowhere.
+  const kept = laid.over > 0 ? laid.kept.filter(s => s.role === 'context') : laid.kept
   const line = join(kept, separator)
-  const dropped = row.filter(s => !kept.includes(s))
+  const dropped = segments(data, ink, set, 0, false).filter(s => s.role !== 'repo' && !kept.some(({ role }) => role === s.role))
   const pieces: Moved[] = [
     ...dropped.filter(s => s.moved === undefined).map(({ spans, rank }) => ({ spans, rank })),
     ...(data.cache === undefined ? [] : [cacheMeter(data.cache, data.now, ink, set)]),
