@@ -71,11 +71,12 @@ test('the pieces a narrow window drops go on the hint line: the meter with its t
 /** Screen column after a drawn line's last cell, `label` cells of the engine's before it: ☷ is two cells to Claude Code. */
 const endColumn = (text: string, label = 0) => HINT_X + label + cellsOf(text) + (text.match(/☷/g)?.length ?? 0)
 
-// Doofess/better-tui#43: the session time leaves the bar last, where the context meter does not fit beside it. The Linux
-// set's 20-cell meter, two blank cells and the time's 8 are 30, a 34-column window's footer. Outside a repo, with no
-// plan window or cost reported, the model alone is on the hint line before it. The hint line lays out at the status
-// line's own width; it is drawn 19 cells wider here, the default mode's label's, so there is room to see the time on it.
-test('one column too narrow for the context meter and the session time, the time goes to the hint line, behind the pieces that went before', async ($, on) => {
+// Doofess/better-tui#43: outside a repo the session time leaves the bar last, where the context meter does not fit beside it,
+// its limit and then its tokens given up first (Doofess/better-tui#81). The Linux set's 20-cell meter, two blank cells and the
+// time's 8 are 30, and the 8 cells of its blocks alone make 18. With no plan window or cost reported, the model alone is on
+// the hint line before it. The hint line lays out at the status line's own width; it is drawn in a wider window here, so
+// there is room to see the time on it.
+test('one column too narrow for the context meter\'s blocks and the session time, the time goes to the hint line, behind the pieces that went before', async ($, on) => {
   const time = engine(on, {
     usage: () => usage({ rateLimits: [], cost: undefined }),
     vcs: () => null,
@@ -86,14 +87,16 @@ test('one column too narrow for the context meter and the session time, the time
   await start($)
 
   expect(await drawnLine($, STATUS(30))).toBe('≡  █████ → 112k/267k  ◴  1h33m')
+  expect(await drawnLine($, STATUS(29))).toBe('≡  █████ → 112k      ◴  1h33m')
+  expect(await drawnLine($, STATUS(18))).toBe('≡  █████  ◴  1h33m')
   await time.advance(100)
-  expect(await drawnLine($, TAILED(34 + 19))).toBe(`engine ${UNKNOWN} · ✻ Opus`)
+  expect(await drawnLine($, TAILED(52))).toBe(`engine ${UNKNOWN} · ✻ Opus`)
 
-  expect(await drawnLine($, STATUS(29))).toBe('≡  █████ → 112k/267k')
+  expect(await drawnLine($, STATUS(17))).toBe('≡  █████ → 112k')
   await time.advance(100)
   // In the engine's own tail one cell after each symbol; on the row the mod draws, in its colour.
-  expect(await drawnLine($, TAILED(33 + 19))).toBe(`engine ${UNKNOWN} · ✻ Opus │ ◴ 1h33m`)
-  const ui = await $.ui.mount(HINT_ROW('1 shell', 33 + 19))
+  expect(await drawnLine($, TAILED(52))).toBe(`engine ${UNKNOWN} · ✻ Opus │ ◴ 1h33m`)
+  const ui = await $.ui.mount(HINT_ROW('1 shell', 52))
   const texts = (await ui.findAll({ type: 'Text' })).map(t => [t.text, t.props.color])
   expect(texts.slice(-2)).toEqual([['◴  ', INK.permission], ['1h33m', INK.permission]])
   await ui.unmount()
@@ -367,12 +370,12 @@ const drawnBehind = (mode: keyof typeof LABELS, hint: string, mark: string) => (
 /** A text's cells, a two-cell character's second one empty. */
 const cellTexts = (text: string) => [...text].flatMap(character => (character === '☷' ? [character, ''] : [character]))
 
-/** The whole pieces the second row may hold, a meter with its blocks or its percentage (with no colour, both), a plan's always with its time, the cache's with its name or without. */
+/** The whole pieces the second row may hold, a meter with its blocks or its percentage (with no colour, both), a plan's always with its time, the cache's with its name or without; never the branch (Doofess/better-tui#81). */
 const CACHE_PIECE = /[↻\u{F01E}] {1,2}(?:Cache )?(█{5} )?(?:62|0)%( {2}→ 37m)?/u
 const PLAN_PIECE = /[◷⧗\u{F017}▦☷\u{F073}] {1,2}(?:5H (?:█{5}|(?:█{5} )?23%) {1,2}→ 2h10m|7D (?:█{5}|(?:█{5} )?20%) {1,2}→ 5d3h)/gu
 /** The same of windows past their reset with no new report: empty, and with no time. */
 const RESET_PIECE = /[◷⧗\u{F017}▦☷\u{F073}] {1,2}(?:5H|7D) (?:█{5}(?: 0%)?|0%)/gu
-const OTHER_PIECES = /\$ {1,2}\d+\.\d\d|[✻\u{F06A9}] {1,2}Opus 5\.6|[↯\u{F0E7}] {1,2}high|[◴✇\u{F0150}] {1,2}1h33m|(?:[☍\u{E0A0}]|Branch →) {1,2}(?:main|worktree-spec-73)/gu
+const OTHER_PIECES = /\$ {1,2}\d+\.\d\d|[✻\u{F06A9}] {1,2}Opus 5\.6|[↯\u{F0E7}] {1,2}high|[◴✇\u{F0150}] {1,2}1h33m/gu
 
 /** What breaks a rule in the two rows of one window: `row` after a label of `label` cells and the row's own `front`. */
 const broken = (bar: string, row: string, label: number, front: string, columns: number, isWarm: boolean | undefined, cost: number, isReset: boolean): string[] => {
@@ -577,8 +580,8 @@ for (const [name, , set, mark] of SETUPS.slice(0, 6)) {
 }
 
 // Doofess/better-tui#76 and Doofess/better-tui#79 (the owner, 2026-12-28): the repo gives way before any other piece, in
-// whole forms, and its last form never leaves the bar while it fits beside the context meter alone. What would fit is added
-// up from the pieces as a wide window draws them, with each form spelled out here, never as `layout` works it out.
+// whole forms, and its last form never leaves the bar while it fits beside the context meter's blocks alone. What would fit
+// is added up from the pieces as a wide window draws them, with each form spelled out here, never as `layout` works it out.
 /** What stands before a repo's name in each set, a word label left out, as it goes before any name; and the last form. */
 const REPO_MARKS = {
   nerd: { github: ['\u{F09B} ', '\u{F09B}'], gitlab: ['\u{F296} ', '\u{F296}'], other: ['\u{F1D3} ', '\u{F1D3}'] },
@@ -617,15 +620,23 @@ for (const [name, , set] of SETUPS.slice(0, 6)) {
             const end = 2 + Math.max(...['1h33m', '1.23'].map(figure => figure.length + (set === 'linux' || set === 'vscodeWindows' ? 3 : 2)))
             const cellsIn = (pieces: string[]) => engineCells(pieces.join(' │ '))
             const last = forms.at(-1) ?? ''
-            const alone = cellsIn([last, context])
+            // The context meter with no limit, and with no figures at all (Doofess/better-tui#81).
+            const meterForms = [context, context.split('/')[0] ?? '', context.replace(/(?: → | {2})\d+k\/\d+k$/, '')]
+            const alone = cellsIn([last, meterForms[2] ?? ''])
+            const narrow = [branch.length > 8 ? `${bare.slice(0, bare.search(/[mw]/) + 7)}…` : bare, cut, cut].map((name, i) => cellsIn([last, name, meterForms[i] ?? '']))
             // The cells of the repo's last form and what may stand after it beside the session time, each row the one before it
-            // without the next piece to go, the branch at one letter once no plan meter is left.
+            // without the next piece to go, the branch at one letter once no plan meter is left. With no model the branch has
+            // eight cells, then the context meter gives up its limit and its tokens; the same once more with no session time,
+            // and then with no branch.
             const rows = [
-              ...plans.map((_, i) => [bare, model, context, ...plans.slice(0, plans.length - i)]),
-              [cut, model, context], [cut, noEffort, context], [cut, context], [context],
-            ].map(row => cellsIn([last, ...row]) + end)
+              ...[
+                ...plans.map((_, i) => [bare, model, context, ...plans.slice(0, plans.length - i)]),
+                [cut, model, context], [cut, noEffort, context],
+              ].map(row => cellsIn([last, ...row]) + end),
+              ...narrow.map(cells => cells + end), ...narrow, ...meterForms.map(meter => cellsIn([last, meter])),
+            ]
 
-            for (let columns = 175; columns > 22; columns--) {
+            for (let columns = 175; columns > 11; columns--) {
               const text = lineOf(columns)
               const drawn = text.replace(TIME, '').split(' │ ').map(piece => piece.replace(LABEL, ''))
               const [hasTime, room] = [TIME.test(text), columns - MARGIN]
@@ -633,13 +644,16 @@ for (const [name, , set] of SETUPS.slice(0, 6)) {
               const form = forms.indexOf(drawn[0] ?? '')
               const branchDrawn = drawn.find(piece => piece === bare || (piece.includes('…') && bare.startsWith(piece.split('…')[0] ?? '')))
               const isCut = branchDrawn !== undefined && branchDrawn !== bare
-              const gone = [text.includes('high'), text.includes('Opus'), branchDrawn !== undefined, hasTime].filter(isThere => !isThere).length
+              // How many of `rows` come before this one: none of them fits.
+              const step = text.includes('Opus')
+                ? windows - meters + (text.includes('high') ? 0 : 1)
+                : windows + 2 + meterForms.findIndex(meter => drawn.includes(meter)) + (hasTime ? 0 : 3) + (branchDrawn === undefined ? 3 : 0)
               const faults = [
                 ...(form < 0 && (drawn.length > 1 || alone <= room) ? ['no repo, with a place for it'] : []),
-                ...(rows.slice(0, windows - meters + gone).some(cells => cells <= room) ? ['a piece gone that fits beside a shorter form'] : []),
+                ...(rows.slice(0, form < 0 ? rows.length : step).some(cells => cells <= room) ? ['a piece gone that fits beside a shorter form'] : []),
                 ...(form > 0 && cellsIn([forms[form - 1] ?? '', ...drawn.slice(1).map(piece => (piece === branchDrawn ? bare : piece))]) + (hasTime ? end : 0) <= room ? ['a longer form fits'] : []),
                 ...(isCut && (meters > 0 || form !== forms.length - 1) ? ['the branch cut before the repo is at its shortest, or beside a plan meter'] : []),
-                ...(isCut && cellsIn(drawn) + end !== room ? ['the branch cut shorter than its room'] : []),
+                ...(isCut && cellsIn(drawn) + (hasTime ? end : 0) !== room ? ['the branch cut shorter than its room'] : []),
                 ...(drawn.some(piece => piece.includes('…') && piece !== branchDrawn) ? ['a name cut that is not the branch'] : []),
                 ...(form >= 0 && cellsIn([text]) > room ? ['a line wider than its row'] : []),
               ]
@@ -1071,9 +1085,10 @@ test('the hint line lays out at the width the status line was drawn at', async (
 // pieces. The plan meters, which outrank the cost on the bar, can never fit the 12 cells after the hint, yet the cost
 // and the session time dropped first, by rank, and then the meters too. Since the owner's Q40 (#414) the effort moves
 // off the bar where it cannot fit, then the model, which outranks every other dropped piece but the cost under the
-// session time (the owner, 2026-12-28, Doofess/better-tui#73): at 46 columns the row's 24 cells hold it and the model, and
-// not the effort too.
-test('at a 46-column window the model has its room beside the cost, and the effort gives way', async ($, on) => {
+// session time (the owner, 2026-12-28, Doofess/better-tui#73): at 47 columns the row's 25 cells hold it and the model, and
+// not the effort too. A column less the branch takes the room of the context meter's limit (Doofess/better-tui#81), whose
+// blocks then stand over the model's place.
+test('at a 47-column window the model has its room beside the cost, and the effort gives way', async ($, on) => {
   const time = engine(on, {
     usage: () => usage({ startedAt: NOW - 20_000, context: { tokens: 37_000, window: 1_000_000 }, cost: { usd: 0.05 } }),
     label: () => 'Opus 5.5',
@@ -1083,12 +1098,12 @@ test('at a 46-column window the model has its room beside the cost, and the effo
   })
   await opened($, time)
 
-  await drawnLine($, { ...STATUS(42), viewport: { columns: 46, rows: 30 } } as never)
+  await drawnLine($, { ...STATUS(43), viewport: { columns: 47, rows: 30 } } as never)
   await time.advance(100)
-  const row = await drawnLine($, HINT_ROW(BYPASS, 46))
+  const row = await drawnLine($, HINT_ROW(BYPASS, 47))
   // `⏵⏵ don't ask on · ` (18 cells, the engine's) and the shield, then the model and the cost at the margin.
-  expect(row).toBe(`${SHIELD}${' '.repeat(4)}\u{F06A9} Opus 5.5 │ $ 0.05`)
-  expect(18 + cellsOf(row)).toBe(46 - MARGIN)
+  expect(row).toBe(`${SHIELD}${' '.repeat(5)}\u{F06A9} Opus 5.5 │ $ 0.05`)
+  expect(18 + cellsOf(row)).toBe(47 - MARGIN)
 })
 
 test('with no session time to stand under, the cost ends at the margin', async ($, on) => {
