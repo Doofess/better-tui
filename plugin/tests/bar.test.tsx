@@ -944,15 +944,16 @@ test('with NO_COLOR set, the bar draws no colour, and each meter says in percent
 const MINUTE = 60_000
 
 // Doofess/better-tui#30 (the owner, 2026-12-23 to 2026-12-26): the time left before the prompt cache expires, a meter that
-// drains, with its percentage where there is colour too. In the second row, blocks under blocks (Doofess/better-tui#73).
+// drains, with its percentage where there is colour too. In the second row, blocks under blocks (Doofess/better-tui#73),
+// its name after its icon (the owner, 2026-12-28, Doofess/better-tui#80).
 for (const [name, options, meter] of [
-  ['the Nerd Font icons', {}, '\u{F01E} █████ 62%  → 37m'],
-  ['the Symbol icons', { env: { BETTER_TUI_NERD_FONT: '0' } }, '↻ █████ 62%  → 37m'],
-  ["Linux's Symbol icons", { env: { BETTER_TUI_NERD_FONT: '0' }, platform: () => 'linux' }, '↻  █████ 62%  → 37m'],
-  ["the Symbol icons of VS Code's terminal on Windows", { env: IN_VSCODE }, '↻  █████ 62%  → 37m'],
-  ['no colour', { env: { BETTER_TUI_NERD_FONT: '0', NO_COLOR: '1' } }, '↻ █████ 62%  → 37m'],
+  ['the Nerd Font icons', {}, '\u{F01E} Cache █████ 62%  → 37m'],
+  ['the Symbol icons', { env: { BETTER_TUI_NERD_FONT: '0' } }, '↻ Cache █████ 62%  → 37m'],
+  ["Linux's Symbol icons", { env: { BETTER_TUI_NERD_FONT: '0' }, platform: () => 'linux' }, '↻  Cache █████ 62%  → 37m'],
+  ["the Symbol icons of VS Code's terminal on Windows", { env: IN_VSCODE }, '↻  Cache █████ 62%  → 37m'],
+  ['no colour', { env: { BETTER_TUI_NERD_FONT: '0', NO_COLOR: '1' } }, '↻ Cache █████ 62%  → 37m'],
 ] as const) {
-  test(`with ${name} the cache meter stands under the context meter, first block under first block: its percentage, two blank cells, the time until it expires`, async ($, on) => {
+  test(`with ${name} the cache meter stands under the context meter, first block under first block: its name, its percentage, two blank cells, the time until it expires`, async ($, on) => {
     engine(on, { ...options, usage: () => usage({ promptCache: promptCache(37 * MINUTE) }) })
     await start($)
 
@@ -1005,7 +1006,7 @@ test('the cache meter drains from green through yellow and orange to red, its bl
     await measure($)
     expect([percent, await cacheMeter($)]).toEqual([
       percent,
-      [['↻ ', fill], ['█'.repeat(filled), fill], ...(filled < 5 ? [['█'.repeat(5 - filled), track]] : []), [` ${percent}%`, fill]],
+      [['↻ ', fill], ['Cache ', fill], ['█'.repeat(filled), fill], ...(filled < 5 ? [['█'.repeat(5 - filled), track]] : []), [` ${percent}%`, fill]],
     ])
   }
 })
@@ -1014,7 +1015,7 @@ test('a cache that lives five minutes drains over five', async ($, on) => {
   engine(on, { env: { BETTER_TUI_NERD_FONT: '0' }, usage: () => usage({ promptCache: promptCache(4 * MINUTE, '5m') }) })
   await start($)
 
-  expect((await below($)).line).toContain('  ↻ █████ 80%  → 4m  ')
+  expect((await below($)).line).toContain('  ↻ Cache █████ 80%  → 4m  ')
 })
 
 // Expired means empty: the blocks a dim grey's track, as a level's are its colour's, since blocks in the dim grey itself
@@ -1027,9 +1028,9 @@ test('an expired cache is an empty, dim meter at 0% with no time: past its time,
   for (const expired of [promptCache(-MINUTE), promptCache(0), { ...promptCache(-1), isWarm: true }, { ...promptCache(37 * MINUTE), isWarm: false }]) {
     cache = expired
     await measure($)
-    expect([expired, await cacheMeter($)]).toEqual([expired, [['↻ ', INK.dim], ['█████', '#383838'], [' 0%', INK.dim]]])
+    expect([expired, await cacheMeter($)]).toEqual([expired, [['↻ ', INK.dim], ['Cache ', INK.dim], ['█████', '#383838'], [' 0%', INK.dim]]])
     // Only the cost comes after it.
-    expect((await below($)).line).toMatch(/^ {2,}↻ █{5} 0% {2,}\$ 1\.23$/)
+    expect((await below($)).line).toMatch(/^ {2,}↻ Cache █{5} 0% {2,}\$ 1\.23$/)
   }
 })
 
@@ -1048,7 +1049,7 @@ test('with a prompt cache or none the bar is the same, and with none read, or no
 
   cache = promptCache(37 * MINUTE)
   await measure($)
-  expect((await below($)).line).toContain('\u{F01E} █')
+  expect((await below($)).line).toContain('\u{F01E} Cache █')
   // The reset times, a moment on, are the only difference.
   const times = /→ \w+ */g
   expect((await drawn($, 200)).line.replace(times, '')).toBe(line.replace(times, ''))

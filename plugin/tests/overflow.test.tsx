@@ -315,10 +315,12 @@ const textOf = (spans: readonly { text: string }[]) => spans.map(span => span.te
 /**
  * The two rows of a window of `columns` as the mod works them out, with no session and no drawing: the bar, the hint line
  * behind a mode label of `label` cells with `front` before the pieces (`whole`, Claude Code's own line, where there is
- * none, and with no piece that reads as `leftOut`), and the engine's grey tail after `hint`.
+ * none, and with no piece that reads as `leftOut`), and the engine's grey tail after `hint`. `isNamed` false: with no name
+ * for the cache meter to say, as before Doofess/better-tui#80.
  */
-const laidOut = (data: BarData, set: IconSet, ink: typeof BAR_INK, columns: number) => {
-  const { line, overflow } = layout(data, ink, set, columns - MARGIN)
+const laidOut = (data: BarData, set: IconSet, ink: typeof BAR_INK, columns: number, isNamed = true) => {
+  const { line, overflow: whole } = layout(data, ink, set, columns - MARGIN)
+  const overflow = isNamed ? whole : { ...whole, pieces: whole.pieces.map(({ name: _, ...piece }) => piece) }
   return {
     bar: textOf(line),
     overflow,
@@ -365,8 +367,8 @@ const drawnBehind = (mode: keyof typeof LABELS, hint: string, mark: string) => (
 /** A text's cells, a two-cell character's second one empty. */
 const cellTexts = (text: string) => [...text].flatMap(character => (character === '☷' ? [character, ''] : [character]))
 
-/** The whole pieces the second row may hold, a meter with its blocks or its percentage (with no colour, both), a plan's always with its time. */
-const CACHE_PIECE = /[↻\u{F01E}] {1,2}(█{5} )?(?:62|0)%( {2}→ 37m)?/u
+/** The whole pieces the second row may hold, a meter with its blocks or its percentage (with no colour, both), a plan's always with its time, the cache's with its name or without. */
+const CACHE_PIECE = /[↻\u{F01E}] {1,2}(?:Cache )?(█{5} )?(?:62|0)%( {2}→ 37m)?/u
 const PLAN_PIECE = /[◷⧗\u{F017}▦☷\u{F073}] {1,2}(?:5H (?:█{5}|(?:█{5} )?23%) {1,2}→ 2h10m|7D (?:█{5}|(?:█{5} )?20%) {1,2}→ 5d3h)/gu
 /** The same of windows past their reset with no new report: empty, and with no time. */
 const RESET_PIECE = /[◷⧗\u{F017}▦☷\u{F073}] {1,2}(?:5H|7D) (?:█{5}(?: 0%)?|0%)/gu
@@ -438,7 +440,7 @@ const broken = (bar: string, row: string, label: number, front: string, columns:
     if (drawn !== undefined && !drawn.includes('█')) {
       const without = blanked(piece)
       const past = after + (piece !== CACHE_PIECE && /█ \d/.test(bar) ? (isReset ? ' 0%' : ' 23% ').length : 0) // with no colour, the percentage too
-      const wider = engineCells(drawn.split(/\d+%/)[0] ?? '') - icon // the cells after an icon of two, or ☷'s second
+      const wider = engineCells(drawn.replace('Cache ', '').split(/\d+%/)[0] ?? '') - icon // the cells after an icon of two, or ☷'s second; blocks never wait for the name's
       const isFree = blocksOn(above).some(
         col => cells[col] !== '█' && col - icon - wider >= start && col + 5 + past <= end &&
           isBlank(col - icon - wider - 2, col + 5 + past + 3, without) && !Array.from({ length: icon + wider }, (_, i) => isBlock(col - 1 - i)).includes(true) && !Array.from({ length: past }, (_, i) => isBlock(col + 5 + i)).includes(true),
@@ -450,8 +452,8 @@ const broken = (bar: string, row: string, label: number, front: string, columns:
   return out
 }
 
-/** The meters of a row, wherever each stands, and whether it has its blocks. */
-const metersOf = (row: string) => (row.match(/[↻\u{F01E}] {1,2}(?:█|\d)|[57][HD] (?:█|\d)/gu) ?? []).sort().join(', ')
+/** The meters of a row, wherever each stands, and whether it has its blocks; the cache meter's name, which gives way to any piece, left out. */
+const metersOf = (row: string) => (row.replace('Cache ', '').match(/[↻\u{F01E}] {1,2}(?:█|\d)|[57][HD] (?:█|\d)/gu) ?? []).sort().join(', ')
 
 /** Each hint line the rows are swept behind:the label's cells, and what the row opens with, `mark` the shield and its cells. */
 const frontsOf = (mark: string) =>
@@ -517,6 +519,59 @@ for (const [name, , set, mark] of SETUPS.slice(0, 6)) {
         'a plan meter under blocks', 'a plan meter without blocks', 'no cache meter', 'no plan meter', 'the cache meter under blocks, with its time', 'the cache meter under blocks, with no time', 'the cache meter without blocks',
         ...(set === 'words' ? [] : ['the effort']),
       ])
+    })
+  }
+}
+
+// Doofess/better-tui#80 (the owner, 2026-12-28): the cache meter says its name, `↻ Cache`, in blank cells alone. With the
+// word taken out each row is the one the same pieces make with no name to say, and the word is missing only where its cells
+// are taken, read off the two rows' texts: another piece's or the row's own front, the two blank cells after either, or a
+// place under blocks. In the engine's tail, which packs left, it is missing only where the line would be too long with it.
+const CACHE_NAME = /([↻\u{F01E}] {1,2})Cache /u
+
+for (const [name, , set, mark] of SETUPS.slice(0, 6)) {
+  for (const [place, repo, branch] of [['no repo', null, 'main'], ['a long repo', 'Doofess/better-tui', 'worktree-spec-73']] as const) {
+    test(`with ${name} and ${place}, at every width the cache meter says its name where the cells for it are blank, and nothing moves for it`, { timeoutMs: 20_000 }, () => {
+      const wrong: unknown[] = []
+      const met = new Set<string>()
+      const ink = name === 'no colour' ? NO_INK : BAR_INK
+
+      for (const windows of [0, 1, 2]) {
+        for (const cache of [WARM, EXPIRED]) {
+          const figures = twoWindows()
+          const data = { ...gathered({ ...figures, rateLimits: windows === 0 ? [] : figures.rateLimits.slice(-windows), promptCache: cache }, set === 'words' ? null : 'high', repo), branch }
+
+          for (let columns = 175; columns >= 40; columns--) {
+            const [now, before] = [laidOut(data, set, ink, columns), laidOut(data, set, ink, columns, false)]
+            const above = cellTexts(now.bar)
+
+            for (const [label, front] of frontsOf(mark)) {
+              const [row, bare] = [now.rowOf(label, front), before.rowOf(label, front)]
+              const cells = cellTexts(bare)
+              const icon = cells.findIndex(text => /[↻\u{F01E}]/u.test(text))
+              const first = icon - 'Cache '.length
+              const isTaken = first < (front === '' ? 0 : engineCells(front) + 2) || cells.slice(Math.max(0, first - 2), icon).some(text => text !== ' ')
+              const isUnderBlocks = above.slice(label + first, label + icon).includes('█')
+              const [hasName, hasRoom] = [CACHE_NAME.test(row), icon >= 0 && !isTaken && !isUnderBlocks]
+
+              if (now.bar !== before.bar || row.replace(CACHE_NAME, `${' '.repeat('Cache '.length)}$1`) !== bare) wrong.push([columns, label, 'a piece moved', row, bare])
+              if (hasName !== hasRoom) wrong.push([columns, label, hasName ? 'the name in cells that are taken' : 'no name, with a place for it', row, bare])
+              if (icon >= 0) met.add(`${hasName ? 'the name' : 'no name'}, ${cells.includes('█') && /[↻\u{F01E}] {1,2}█/u.test(bare) ? 'blocks' : 'no blocks'}`)
+            }
+
+            for (const hint of [UNKNOWN, `${UNKNOWN} · 1 shell`]) {
+              const [tail, bare] = [now.tailOf(LABELS.bypassPermissions, hint), before.tailOf(LABELS.bypassPermissions, hint)]
+              // Two cells before the line, the label's, the hint's, a ` · `, and three after the tail (the engine's limit).
+              const hasRoom = /[↻\u{F01E}]/u.test(bare) && 2 + LABELS.bypassPermissions + engineCells(hint) + 3 + engineCells(bare) + 'Cache '.length <= columns - 3
+              if (tail.replace(CACHE_NAME, '$1') !== bare || CACHE_NAME.test(tail) !== hasRoom) wrong.push([columns, 'the tail', tail, bare])
+              if (/[↻\u{F01E}]/u.test(bare)) met.add(`${hasRoom ? 'the name' : 'no name'}, the tail`)
+            }
+          }
+        }
+      }
+
+      expect([wrong.length, wrong.slice(0, 4)]).toEqual([0, []])
+      expect([...met].sort()).toEqual(['no name, blocks', 'no name, no blocks', 'no name, the tail', 'the name, blocks', 'the name, no blocks', 'the name, the tail'])
     })
   }
 }
@@ -657,14 +712,15 @@ for (const [name, columns, alone, windows, cache, bar, row] of [
   [
     'at 98 columns with no repo the long mode label covers the place under the context meter, so the cache meter takes the next', 98, 'main', 1, WARM,
     '☍ main │ ✻ Opus 5.6 ↯ high │ ≡ █████ → 125k/267k │ ▦ 7D █████ → 5d3h                   ◴ 1h33m',
-    '⛊                          ↻ █████ 62%  → 37m               $ 1.23',
+    '⛊                    ↻ Cache █████ 62%  → 37m               $ 1.23',
   ],
   // Doofess/better-tui#76: the repo's name shrinks before a plan meter leaves the top row.
   [
     'at 98 columns with a repo and one window the owner goes, and the 7-day meter stays on the bar', 98, null, 1, WARM,
     '⚷ better-tui │ ☍ main │ ✻ Opus 5.6 ↯ high │ ≡ █████ → 125k/267k │ ▦ 7D █████ → 5d3h    ◴ 1h33m',
-    '⛊                ↻ █████ 62%  → 37m                         $ 1.23',
+    '⛊          ↻ Cache █████ 62%  → 37m                         $ 1.23',
   ],
+  // Doofess/better-tui#80: the cache meter's name gives way to every piece, here to the shield, below to the plan meter.
   [
     'at 87 columns the repo is the word `Git` alone, and the 7-day meter stays on the bar', 87, null, 1, WARM,
     'Git │ ☍ main │ ✻ Opus 5.6 ↯ high │ ≡ █████ → 125k/267k │ ▦ 7D █████ → 5d3h  ◴ 1h33m',
@@ -678,7 +734,7 @@ for (const [name, columns, alone, windows, cache, bar, row] of [
   [
     'at 98 columns with a repo and two windows the 5-hour meter stays on the bar, the 7-day one right under it', 98, null, 2, WARM,
     '⚷ better-tui │ ☍ main │ ✻ Opus 5.6 ↯ high │ ≡ █████ → 125k/267k │ ◷ 5H █████ → 2h10m   ◴ 1h33m',
-    '⛊                ↻ █████ 62%  → 37m    ▦ 7D █████ → 5d3h    $ 1.23',
+    '⛊          ↻ Cache █████ 62%  → 37m    ▦ 7D █████ → 5d3h    $ 1.23',
   ],
   [
     'at 98 columns with a long branch the 7-day meter has no blocks free above it, and stands without blocks where the cost keeps its place', 98, LONG_BRANCH, 1, WARM,
@@ -693,7 +749,7 @@ for (const [name, columns, alone, windows, cache, bar, row] of [
   [
     'a moved 7-day meter stands under the 5-hour one beside the cache meter', 112, LONG_BRANCH, 2, WARM,
     '☍ feat-cache-meter-second-row │ ✻ Opus 5.6 ↯ high │ ≡ █████ → 125k/267k │ ◷ 5H █████ → 2h10m         ◴ 1h33m',
-    '⛊                        ↻ █████ 62%  → 37m    ▦ 7D █████ → 5d3h          $ 1.23',
+    '⛊                  ↻ Cache █████ 62%  → 37m    ▦ 7D █████ → 5d3h          $ 1.23',
   ],
   [
     'with no cache the 5-hour meter takes the place under the context meter and the 7-day one has none', 98, LONG_BRANCH, 2, undefined,
@@ -703,7 +759,7 @@ for (const [name, columns, alone, windows, cache, bar, row] of [
   [
     'at 160 columns the cache meter and the cost are on the second row all the same', 160, null, 2, EXPIRED,
     `⚷ Doofess/better-tui │ ☍ main │ ✻ Opus 5.6 ↯ high │ ≡ █████ → 125k/267k │ ◷ 5H █████ → 2h10m │ ▦ 7D █████ → 5d3h${' '.repeat(37)}◴ 1h33m`,
-    `⛊                        ↻ █████ 0%${' '.repeat(87)}$ 1.23`,
+    `⛊                  ↻ Cache █████ 0%${' '.repeat(87)}$ 1.23`,
   ],
 ] as const) {
   test(name, async ($, on) => {
@@ -728,7 +784,7 @@ for (const [name, columns, options, bar, row] of [
   [
     "with no plan window the effort takes the cells of the cache's time, beside the meter", 60, { rateLimits: [] },
     'Git │ ☍ main │ ✻ Opus 5.6 │ ≡ █████ → 39k/367k    ◴ 10m',
-    '⛊         ↻ █████ 62%  ↯ high │ $ 0.42',
+    '⛊   ↻ Cache █████ 62%  ↯ high │ $ 0.42',
   ],
 ] as const) {
   test(name, async ($, on) => {
@@ -1321,7 +1377,10 @@ for (const [name, cache, tails] of [
     '',
   ]],
   ['with a cache', promptCache(37.25 * 60_000), [
+    // The name costs none of them its room (Doofess/better-tui#80), so it is back where the cost has gone.
+    '↻ Cache 62% → 37m │ ◷ 5H 23% → 2h10m │ ▦ 7D 41% → 3d4h │ $ 1.23',
     '↻ 62% → 37m │ ◷ 5H 23% → 2h10m │ ▦ 7D 41% → 3d4h │ $ 1.23',
+    '↻ Cache 62% → 37m │ ◷ 5H 23% → 2h10m │ ▦ 7D 41% → 3d4h',
     '↻ 62% → 37m │ ◷ 5H 23% → 2h10m │ ▦ 7D 41% → 3d4h',
     '↻ 62% │ ◷ 5H 23% → 2h10m │ ▦ 7D 41% → 3d4h',
     '◷ 5H 23% → 2h10m │ ▦ 7D 41% → 3d4h',

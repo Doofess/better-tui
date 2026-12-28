@@ -50,7 +50,8 @@ type Segment = { spans: Span[]; gap?: number; rank: number; group: number; role:
 // meter stay, and the context meter alone where the two do not fit.
 //
 // The ranks are the second row's order alone. The branch and the model have the lowest (0), so they stay longest. The
-// cache's time drops first, then the effort, before any meter: a level is the person's own choice, and a meter tells what
+// cache meter's name has none, as it takes only cells that every piece leaves blank (`Moved`). The cache's time drops
+// first, then the effort, before any meter: a level is the person's own choice, and a meter tells what
 // they cannot know (the ruling of 2026-12-28, Doofess/better-tui#79). Then the cache meter, so all that a plan meter says
 // stays longer. The cost under a session time on the bar drops for none of them (`placeRow`): the two are a pair (the owner,
 // 2026-12-28, Doofess/better-tui#73). Its rank and the session time's, the first to drop, hold where the time is off the
@@ -78,6 +79,9 @@ export const BLOCKS = 5
 
 /** The plan meters' names, after their icons. */
 const WINDOWS = { '5h': '5H', '7d': '7D' } as const
+
+/** The cache meter's, which it says only in cells that are blank without it (the owner, 2026-12-28, Doofess/better-tui#80). */
+const CACHE_NAME = 'Cache'
 
 /**
  * Each model family's colour, the one map the status bar and the agent rows both draw a model in: every colour is a
@@ -263,7 +267,7 @@ const blocksOf = (filled: number, level: Level, ink: BarInk): Span[] => [
   ...(filled < BLOCKS ? [span(BLOCK.repeat(BLOCKS - filled), ink.tracks[level])] : []),
 ]
 
-/** The cache meter, for the second row alone, with the time until the cache expires; none once it has expired. */
+/** The cache meter, for the second row alone, with its name and the time until the cache expires; no time once it has expired. */
 function cacheMeter(cache: PromptCache, now: number, ink: BarInk, set: IconSet): Moved {
   // It drains, and says its percentage, the one meter that does where there is colour (the owner's Q143,
   // Doofess/better-tui#30). The blocks and the colour come from that same whole percent, so the three agree; the blocks
@@ -278,6 +282,7 @@ function cacheMeter(cache: PromptCache, now: number, ink: BarInk, set: IconSet):
   return {
     spans: [icon, span(`${share}%`, fill)],
     stacked: [icon, ...blocksOf(filled, level, ink), span(` ${share}%`, fill)],
+    name: span(`${CACHE_NAME} `, fill),
     rank: CACHE_RANK,
     ...(share > 0 ? { time } : {}),
   }
@@ -475,9 +480,14 @@ export type Time = { spans: Span[]; gap: number; rank: number; mayDrop?: true }
  * and has its cells before any other piece has a place: the cost, under the session time. `isZero` is a cost of 0.00, which
  * tells nothing yet. A meter has two forms: `stacked`, with its blocks, for a place right under a meter's of the top row,
  * and `spans`, its percentage in their stead, for anywhere else and for the engine's grey tail, where full and empty blocks
- * look the same.
+ * look the same. The two open with one span, its icon, and `name` is what may stand after that (`withName`), in
+ * blank cells alone: no piece is placed or dropped by it.
  */
-export type Moved = { spans: Span[]; rank: number; col?: number; isZero?: boolean; stacked?: Span[]; time?: Time }
+export type Moved = { spans: Span[]; rank: number; col?: number; isZero?: boolean; stacked?: Span[]; name?: Span; time?: Time }
+
+/** A meter's `spans`, its name after its icon. */
+export const withName = ([icon, ...rest]: Span[], name: Span | undefined): Span[] =>
+  icon === undefined ? [] : name === undefined ? [icon, ...rest] : [icon, name, ...rest]
 
 /**
  * What the second row, the hint line, is laid out from (`placeRow`): its pieces in the bar's order, the cache meter before
