@@ -23,6 +23,7 @@ import {
   type Time,
   toBlock,
   widthOf,
+  withName,
   withTime,
 } from './bar'
 import { envBackground, fragmentFolders, isSettingsText, readBackground, resolveBackground, terminalBackground, terminalSettings, themeBackground, themeFile, themeKind } from './background'
@@ -928,6 +929,9 @@ const separatorSpan: Span = { text: SEPARATOR, colour: null, bold: false }
 /** Spans at a column of the hook's tree. */
 type Placed = { col: number; spans: Span[] }
 
+/** The column after a piece's last cell. */
+const endOf = (piece: Placed) => piece.col + widthOf(piece.spans)
+
 /** Blank cells at least after a piece, and after the row's own front. */
 const ROW_GAP = 2
 
@@ -939,7 +943,6 @@ const ROW_GAP = 2
  * them. Two pieces just that far apart have the separator.
  */
 function inRow(standing: (Placed & { under?: number })[], loose: Span[][], blocks: number[], start: number, end: number): Placed[] | null {
-  const endOf = (piece: Placed) => piece.col + widthOf(piece.spans)
   const row: Placed[] = [...standing].sort((a, b) => a.col - b.col)
   const isUnder = (piece: Placed, first: number) => piece.col < first + BLOCKS && endOf(piece) > first
   const isFree = row.every((piece, i) => {
@@ -979,6 +982,25 @@ function inRow(standing: (Placed & { under?: number })[], loose: Span[][], block
   return row.map((piece, i) => (row[i + 1]?.col === endOf(piece) + SEPARATOR.length ? { ...piece, spans: [...piece.spans, separatorSpan] } : piece))
 }
 
+/**
+ * A laid-out `row` with the name of each of `pieces` that has one (the cache meter's) in the blank cells before it, its icon
+ * moved to their start. Done last, so that the name costs no piece its place, its time or its blocks (the owner, 2026-12-28,
+ * Doofess/better-tui#80): where the cells are not blank, ROW_GAP before them too, or stand under `blocks`, there is no name.
+ */
+const withNames = (row: Placed[], pieces: Moved[], blocks: number[], start: number): Placed[] =>
+  row.map((placed, i) => {
+    const name = pieces.find(piece => piece.spans[0] === placed.spans[0])?.name
+
+    if (name === undefined) {
+      return placed
+    }
+
+    const before = row[i - 1]
+    const col = placed.col - cellsOf(name.text)
+    const isFree = col >= (before === undefined ? start : endOf(before) + ROW_GAP) && !blocks.some(first => col < first + BLOCKS && placed.col > first)
+    return isFree ? { col, spans: withName(placed.spans, name) } : placed
+  })
+
 /** Every way to put `meters` under the top row's `blocks`, one under each: the first meter chooses first, the leftmost blocks first, and none (undefined) last. */
 function stackings(meters: Moved[], blocks: number[]): (number | undefined)[][] {
   return meters.length === 0
@@ -1014,7 +1036,8 @@ const isHeldBack = (piece: Moved | Time, pieces: Moved[], drawn: ReadonlySet<Mov
  * those already in; at one rank the record's order holds, the branch before the model. A meter coming in may move those
  * before it, or cost one its blocks, as a meter without them still says how full it is. No other piece costs a meter its
  * place or its blocks: the effort (Doofess/better-tui#79), then the cache's time, take only the room the meters leave, though
- * a meter without blocks may stand further left for the effort. Some pieces wait for another (`isHeldBack`).
+ * a meter without blocks may stand further left for the effort. Some pieces wait for another (`isHeldBack`). The cache
+ * meter's name comes after all of them, in cells they leave blank (`withNames`).
  */
 export function placeRow(record: Overflow, front: number, columns: number): Placed[] | null {
   const start = front === 0 ? 0 : front + ROW_GAP
@@ -1069,20 +1092,22 @@ export function placeRow(record: Overflow, front: number, columns: number): Plac
     }
   }
 
-  return row
+  return row === null ? null : withNames(row, pieces, blocks, start)
 }
 
 /**
  * The pieces that fit between the screen columns `start` and `end`, joined by the separator in the bar's order; '' where
  * none does. By rank, the lowest first, as on the row the mod draws (`placeRow`), each is kept that has room beside those
  * already kept, and a meter's time, here a piece of its own for a plan meter too, only right after its meter
- * (`isHeldBack`). The engine squeezes the tail's spaces, so they are squeezed before they are counted.
+ * (`isHeldBack`). The cache meter's name comes last, where the whole still fits with it. The engine squeezes the tail's
+ * spaces, so they are squeezed before they are counted.
  */
 export function fitPieces(pieces: Moved[], start: number, end: number): string {
-  const text = (kept: ReadonlySet<Moved | Time>) =>
+  const text = (kept: ReadonlySet<Moved | Time>, isNamed = false) =>
     pieces
       .filter(piece => kept.has(piece))
-      .map(({ spans, time }) => withTime(spans, time !== undefined && kept.has(time) ? time : undefined).map(span => span.text).join('').replace(/ {2,}/g, ' '))
+      .map(({ spans, name, time }) => withTime(withName(spans, isNamed ? name : undefined), time !== undefined && kept.has(time) ? time : undefined))
+      .map(spans => spans.map(span => span.text).join('').replace(/ {2,}/g, ' '))
       .join(SEPARATOR)
   let kept: ReadonlySet<Moved | Time> = new Set()
 
@@ -1094,7 +1119,8 @@ export function fitPieces(pieces: Moved[], start: number, end: number): string {
     }
   }
 
-  return text(kept)
+  const named = text(kept, true)
+  return start + cellsOf(named) <= end ? named : text(kept)
 }
 
 /**
