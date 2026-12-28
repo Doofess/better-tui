@@ -2,7 +2,7 @@ import { expect, mock, test, type TestBody } from 'claude-code/testing'
 
 import { chipFill, conversions, correct, kindOf, palette, REFERENCE, REFERENCE_COLOURS, tracks } from '../hooks/register'
 import { ANTHROPIC_ORANGE, chromaOf, contrast, distance, hasAnthropicChroma, hueGap, hueOf, isGrey, isPlaced, luminance, oklab, rgb, standsOnDark } from './colours'
-import { engine, faked, ICONS, start, themeHint, themeSetting } from './engine'
+import { engine, faked, ICONS, LONG, start, themeHint, themeSetting } from './engine'
 
 /**
  * The reference colours: Claude Code's dark theme on 2.1.352, every key drawn as `<Text color=key>` and as its
@@ -338,7 +338,8 @@ test("no model but Fable is drawn near an effort colour or another model, and Fa
   }
 })
 
-test("on every dark background with room for them, Claude orange and error's red stay apart", () => {
+// `LONG`: two colours are worked out for each of 670 backgrounds.
+test("on every dark background with room for them, Claude orange and error's red stay apart", LONG, () => {
   // Pull request 63's review: the two stand side by side on the bar, the meters' 70% and 90%. Room is white at 8:1 or
   // more, #505050 the lightest grey with it: past that the two reach 4.5:1 only as pale colours, in 1.2.7 too.
   const greys = Array.from({ length: 0x51 - 0x0c }, (_, i) => `#${(i + 0x0c).toString(16).padStart(2, '0').repeat(3)}`)
@@ -393,21 +394,25 @@ test("each agent colour has one chip fill on every background, the conversation'
   // #395, the owner's decisions of 2026-12-18, revising #348's Q158: the agent rows match the conversation's chips,
   // black names on the fill Claude Code draws, lightened by lightness alone only where black would read below 4.5:1.
   // Black reads on each of the eight from 5.7:1 (red, pink, cyan) to 7.2:1 (blue, yellow), so none is lightened.
+  // Each background's palette is made once: the module keeps only the last one made, and the colours take turns here.
+  const reference = palette(REFERENCE)
+  const others = [...OTHERS, '#636363'].map(background => [background, palette(background)] as const)
+
   for (const name of AGENT_COLOURS) {
     const chip = `chip${name[0]?.toUpperCase()}${name.slice(1)}` as `chip${Capitalize<typeof name>}`
-    const conversation = rgb(palette(REFERENCE)[chip])
+    const conversation = rgb(reference[chip])
     expect([name, conversation]).toEqual([name, [...(MEASURED[`${name}_FOR_SUBAGENTS_ONLY`] ?? [])]])
-    expect([name, contrast('#000000', palette(REFERENCE)[chip]) >= 4.5]).toEqual([name, true])
+    expect([name, contrast('#000000', reference[chip]) >= 4.5]).toEqual([name, true])
 
-    for (const background of [...OTHERS, '#636363']) {
-      expect([name, background, palette(background)[chip]]).toEqual([name, background, palette(REFERENCE)[chip]])
+    for (const [background, on] of others) {
+      expect([name, background, on[chip]]).toEqual([name, background, reference[chip]])
     }
   }
 
-  for (const background of [REFERENCE, ...OTHERS]) {
-    expect([background, palette(background).chipText]).toEqual([background, '#000000'])
+  for (const [background, on] of [[REFERENCE, reference] as const, ...others]) {
+    expect([background, on.chipText]).toEqual([background, '#000000'])
     // The chip is an agent colour's only colour (Q160): no shade of it on the background, word or mark.
-    expect([background, Object.keys(palette(background)).filter(role => role.startsWith('agent'))]).toEqual([background, []])
+    expect([background, Object.keys(on).filter(role => role.startsWith('agent'))]).toEqual([background, []])
   }
 })
 

@@ -8,6 +8,14 @@ import { mock, type TestBody } from 'claude-code/testing'
 export type On = Parameters<TestBody>[1]
 export type Raise = Parameters<TestBody>[0]
 
+/**
+ * The limit of a test that takes over half the usual 5 seconds on a slow runner of GitHub's, with nothing in it done twice:
+ * one that needs a drawing, a row or a colour for each of hundreds of cases. Such a runner was measured at 2.5 to 6 times
+ * the owner's PC, and one runner at twice another's time for the same test (2026-12-28, Doofess/better-tui#82). The limit
+ * is there to end a test that hangs, not to time one that works. A test under half of the usual limit keeps that one.
+ */
+export const LONG = { timeoutMs: 20_000 } as const
+
 /** The tests' time: the demo figures' reset countdowns read 2h10m and 3d4h from here. */
 export const NOW = 1_700_000_000_000
 export const HOME = 'C:/Users/me'
@@ -443,6 +451,22 @@ export const STATUS = (columns: number, text: string | null = null) =>
     requestId: 'status',
     props: { text, isManaged: false, isWorking: false, maxRows: 5, columns },
   }) as const
+
+/**
+ * One status line for a sweep over the widths, and its line at each: a mounted one is drawn again with its new `columns`,
+ * as the engine does when its props change (d.ts 2.1.358 `redraw` at 25424, StatusLine's `columns` at 15909), and none is
+ * mounted anew.
+ */
+export const resized = async ($: Raise) => {
+  const ui = await $.ui.mount(STATUS(200))
+  return {
+    lineAt: async (columns: number) => {
+      await ui.redraw(STATUS(columns).props)
+      return (await ui.find({ type: 'Text' }))?.text ?? ''
+    },
+    unmount: () => ui.unmount(),
+  }
+}
 
 /** The hint line as the engine asks for it (d.ts PromptHint), in a window `columns` wide. */
 export const HINT_ROW = (hint: string, columns: number, extra: object = {}) =>
