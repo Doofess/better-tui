@@ -320,7 +320,7 @@ test("a Terminal scheme change redraws the mod in the new colours with no restar
   const border = async () => (await card.findAll({ type: 'Box' })).find(b => b.props.borderColor !== undefined)?.props.borderColor
   expect(await border()).toBe(palette('#0c0c0c').permissionMark)
   // And the hint line, narrow enough to hold both plan meters, a separator between them: they share the bar's layout.
-  const hint = await $.ui.mount(HINT_ROW('? for shortcuts', 90))
+  const hint = await $.ui.mount(HINT_ROW('? for shortcuts', 74))
   const hintSeparator = async () => (await hint.findAll({ type: 'Text' })).find(t => t.text === ' │ ')?.props.color
   expect(await hintSeparator()).toBe(palette('#0c0c0c').text)
 
@@ -368,7 +368,7 @@ for (const [scheme, background] of [
       const ink = palette(background)
       expect(await separator($)).toBe(ink.text)
       // Narrow enough for the hint line to hold both plan meters, a separator between them.
-      const hint = await $.ui.mount(HINT_ROW('? for shortcuts', 90))
+      const hint = await $.ui.mount(HINT_ROW('? for shortcuts', 74))
       expect((await hint.findAll({ type: 'Text' })).find(t => t.text === ' │ ')?.props.color).toBe(ink.text)
       await hint.unmount()
       // A command's output card (d.ts CommandOutput's props, 15488).
