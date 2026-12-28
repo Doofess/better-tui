@@ -126,7 +126,7 @@ A web page's address, or the label Claude gave it, that opens the page when clic
 _Avoid_: URL, external link
 
 **Short address**:
-How a web link with no label of its own reads on screen while it opens the whole address: `better-tui#55` for a GitHub issue or pull request, `code.claude.com/…/hooks.md` for a long address.
+How a web link with no label of its own reads on screen while it opens the whole address: `better-tui#55` for a GitHub issue or pull request, `tool#12` for a GitLab issue and `tool!12` for a merge request, `code.claude.com/…/hooks.md` for a long address. GitLab's hold on gitlab.com and on the server of the session's own GitLab remote; on any other server the address keeps its host in sight.
 _Avoid_: short URL, short link (services that redirect)
 
 **Test link**:

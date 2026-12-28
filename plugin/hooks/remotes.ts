@@ -1,6 +1,6 @@
 /**
- * What the git remotes say: the repo the status bar shows, and where the PR badge's number leads. Pure: the hooks module
- * reads the remote and the git config.
+ * What the git remotes say: the repo the status bar shows, where the PR badge's number leads, and the GitLab server whose
+ * addresses are shortened. Pure: the hooks module reads the remote and the git config.
  */
 
 import type { BarData } from '../types'
@@ -40,6 +40,14 @@ export function remoteRepo(url: string): BarData['repo'] {
 
   const { host, path } = remote
   return { kind: host === 'github.com' ? 'github' : host === 'gitlab.com' || host.includes('gitlab') ? 'gitlab' : 'other', path }
+}
+
+/**
+ * The host of a GitLab remote as its pages' addresses name it, an https one's port with it; undefined for another remote
+ * and where the web does not know the host (`remoteOf`).
+ */
+export function gitlabHost(url: string): string | undefined {
+  return remoteRepo(url)?.kind === 'gitlab' ? remoteOf(url)?.web : undefined
 }
 
 /** The remotes of a git config's text: each one's first address, and what `gh` resolved it to. */
