@@ -1050,11 +1050,11 @@ const isHeldBack = (piece: Moved | Time, pieces: Moved[], drawn: ReadonlySet<Mov
  *
  * The cost under the session time goes in before any other piece, as the two are a pair (the owner, 2026-12-28): only
  * `front` keeps it off. Then by rank, the lowest first (`TIME_RANK` in bar.ts), each piece is drawn that has a place beside
- * those already in; at one rank the record's order holds, the branch before the model. A meter coming in may move those
- * before it, or cost one its blocks, as a meter without them still says how full it is. No other piece costs a meter its
- * place or its blocks: the effort (Doofess/better-tui#79), then the cache's time, take only the room the meters leave, though
- * a meter without blocks may stand further left for the effort. Some pieces wait for another (`isHeldBack`). The cache
- * meter's name comes after all of them, in cells they leave blank (`withNames`).
+ * those already in. A meter coming in may move those before it, or cost one its blocks, as a meter without them still says
+ * how full it is. No other piece costs a meter its place or its blocks: the effort (Doofess/better-tui#79), then the
+ * cache's time, take only the room the meters leave, though a meter without blocks may stand further left for the effort.
+ * Some pieces wait for another (`isHeldBack`). The cache meter's name comes after all of them, in cells they leave blank
+ * (`withNames`).
  *
  * A plan meter gives up its icon or its time where it has no place whole (`FORMS`), and the 5-hour one its own where only
  * that leaves the 7-day one a place, as two percentages say more than one with its time. The cache meter never costs a plan
@@ -1065,7 +1065,7 @@ export function placeRow(record: Overflow, front: number, columns: number): Plac
   const origin = HINT_X + (record.label ?? 0)
   const end = rowEnd(columns) - origin
   const blocks = (record.blocks ?? []).map(first => first - origin)
-  // The meters first: one without blocks then has the cells before a branch, model or effort that is loose too.
+  // The meters first: one without blocks then has the cells before a model or effort that is loose too.
   const pieces = [...record.pieces.filter(isMeter), ...record.pieces.filter(piece => !isMeter(piece))]
 
   /** The row of `drawn`, each meter in its one of the `forms`, under the blocks `under` gives it. */
