@@ -13,7 +13,7 @@ import {
   tracks,
 } from '../hooks/register'
 import { contrast } from './colours'
-import { breakdown, CWD, conversations, copy, engine, HINT_ROW, IN_VSCODE, laidOut, measure, NOW, type On, opened, plain, promptCache, type Raise, REPLY, STATUS, start, themeHint, themeSetting, USER_SETTINGS, usage, welcome } from './engine'
+import { breakdown, CWD, conversations, copy, engine, HINT_ROW, IN_VSCODE, laidOut, measure, NOW, type On, opened, plain, promptCache, type Raise, LONG, REPLY, resized, STATUS, start, themeHint, themeSetting, USER_SETTINGS, usage, welcome } from './engine'
 
 /** The palette on the dark reference background, which a session that finds no other draws on. */
 const INK = palette(REFERENCE)
@@ -118,9 +118,10 @@ test('the model and its effort stay together', async ($, on) => {
 
 // With the Nerd Font icons and the Symbol icons alike (BETTER_TUI_NERD_FONT at 1, then 0), each icon one cell. The repo's
 // last form is GitHub's icon alone, or the word `Git` (Doofess/better-tui#76): it stays, with a separator and the context
-// meter's 7 cells with no figures (Doofess/better-tui#81), down to 11 cells and 13 (Doofess/better-tui#79).
+// meter's 7 cells with no figures (Doofess/better-tui#81), down to 11 cells and 13 (Doofess/better-tui#79). `LONG`: the bar
+// is drawn at each of 190 widths, in this test and the next.
 for (const [font, repoIcon, alone, lastRepo] of [['1', '\u{F09B}', '\u{F09B}', 10], ['0', '⚷', 'Git', 12]] as const) {
-  test(`the pieces drop by importance, the repo giving up its cells first, and the repo and the context always stay (BETTER_TUI_NERD_FONT=${font})`, async ($, on) => {
+  test(`the pieces drop by importance, the repo giving up its cells first, and the repo and the context always stay (BETTER_TUI_NERD_FONT=${font})`, LONG, async ($, on) => {
     const time = engine(on, { env: { BETTER_TUI_NERD_FONT: font } })
     await opened($, time)
     // In the order they first go: the plan meters, each with its reset time (Doofess/better-tui#73), the effort and the model
@@ -141,9 +142,10 @@ for (const [font, repoIcon, alone, lastRepo] of [['1', '\u{F09B}', '\u{F09B}', 1
     let repoGone: number | undefined
     // The context meter's blocks alone, its icon and the space after it, a cell each.
     const context = [...'  █████'].length
+    const statusLine = await resized($)
 
     for (let columns = 200; columns >= context; columns--) {
-      const drawnLine = (await drawn($, columns)).line
+      const drawnLine = await statusLine.lineAt(columns)
       const line = plain(drawnLine)
 
       for (const [name, marker] of Object.entries(markers)) {
@@ -166,6 +168,7 @@ for (const [font, repoIcon, alone, lastRepo] of [['1', '\u{F09B}', '\u{F09B}', 1
       expect([columns, !drawnLine.includes(markers.branch) || new RegExp(`${markers.branch}m(?:ain|a?i?…) │`, 'u').test(drawnLine)]).toEqual([columns, true])
     }
 
+    await statusLine.unmount()
     expect(Object.keys(goneAt)).toEqual(Object.keys(markers))
     // They go one at a time, and the repo after them all.
     expect([...Object.values(goneAt), repoGone].every((at, i, all) => i === 0 || (all[i - 1] ?? 0) > (at ?? 0))).toBe(true)
@@ -176,7 +179,7 @@ for (const [font, repoIcon, alone, lastRepo] of [['1', '\u{F09B}', '\u{F09B}', 1
   })
 }
 
-test('on Linux with no Nerd Font the bar narrows in its order, the word labels before any name and the names before any meter, and fits its width with the two-cell gaps', async ($, on) => {
+test('on Linux with no Nerd Font the bar narrows in its order, the word labels before any name and the names before any meter, and fits its width with the two-cell gaps', LONG, async ($, on) => {
   const time = engine(on, { env: { BETTER_TUI_NERD_FONT: '0' }, platform: () => 'linux' })
   await opened($, time)
   // In the order they first go, each as it is drawn while whole. The labels and the names come back into the room a meter
@@ -198,9 +201,10 @@ test('on Linux with no Nerd Font the bar narrows in its order, the word labels b
   const goneAt: Record<string, number> = {}
   // The context meter's blocks alone, its symbol and the two cells after it.
   const context = '≡  █████'
+  const statusLine = await resized($)
 
   for (let columns = 200; columns >= [...context].length; columns--) {
-    const { line } = await drawn($, columns)
+    const line = await statusLine.lineAt(columns)
 
     for (const [name, marker] of Object.entries(markers)) {
       if (!line.includes(marker) && goneAt[name] === undefined) {
@@ -211,6 +215,7 @@ test('on Linux with no Nerd Font the bar narrows in its order, the word labels b
     expect([columns, [...line].length <= columns, line.includes(context)]).toEqual([columns, true, true])
   }
 
+  await statusLine.unmount()
   expect(Object.keys(goneAt)).toEqual(Object.keys(markers))
   // The whole line is 139 cells, 8 of them the second cell after its two labels' arrows and six symbols; with no label and
   // `Git` for the repo it is 104, and 83 without the 7-day meter's 18 and a separator. `Git`, the branch at one letter and the

@@ -1,7 +1,7 @@
 import { expect, test } from 'claude-code/testing'
 import type { IconSet } from '../hooks/icons'
 import { type BarData, barInk, fitPieces, hintPieces, layout, PILL_COLOUR, palette, placeRow, REFERENCE, tracks } from '../hooks/register'
-import { breakdown, conversations, copy, CWD, engine, HINT_ROW, IN_VSCODE, measure, NOW, type On, opened, promptCache, type Raise, STATUS, start, USER_SETTINGS, usage } from './engine'
+import { breakdown, conversations, copy, CWD, engine, HINT_ROW, IN_VSCODE, LONG, measure, NOW, type On, opened, promptCache, type Raise, resized, STATUS, start, USER_SETTINGS, usage } from './engine'
 
 /** The palette on the dark reference background, which a session that finds no other draws on. */
 const INK = palette(REFERENCE)
@@ -102,19 +102,16 @@ test('one column too narrow for the context meter\'s blocks and the session time
   await ui.unmount()
 })
 
-/** The bar and the hint line at a window of `columns`, the hint the default mode's. */
-const both = async ($: Raise, columns: number) => ({
-  bar: await drawnLine($, STATUS(columns - MARGIN)),
-  row: await drawnLine($, HINT_ROW(HINT, columns)),
-})
+/** The widest window, from 204 columns down, whose bar passes `test`: that bar, and the hint line there, the default mode's. */
+const widest = async ($: Raise, test: (bar: string) => boolean) => {
+  const statusLine = await resized($)
 
-/** The widest window, from 204 columns down, whose bar and hint line pass `test`. */
-const widest = async ($: Raise, test: (bar: string, row: string) => boolean) => {
   for (let columns = 204; columns > 60; columns--) {
-    const { bar, row } = await both($, columns)
+    const bar = await statusLine.lineAt(columns - MARGIN)
 
-    if (test(bar, row)) {
-      return { columns, bar, row }
+    if (test(bar)) {
+      await statusLine.unmount()
+      return { columns, bar, row: await drawnLine($, HINT_ROW(HINT, columns)) }
     }
   }
 
@@ -320,7 +317,7 @@ const textOf = (spans: readonly { text: string }[]) => spans.map(span => span.te
  * behind a mode label of `label` cells with `front` before the pieces (`whole`, Claude Code's own line, where there is
  * none, and with no piece that reads as `leftOut`), and the engine's grey tail after `hint`. `without` the `name`, the
  * cache meter has none to say, as before Doofess/better-tui#80; without `noIcon`, a plan meter has only its whole forms, as
- * before Doofess/better-tui#82: the same layout, its pieces less that.
+ * before Doofess/better-tui#82: the same layout, its pieces less that, or these very rows where no piece has it.
  */
 const laidOut = (data: BarData, set: IconSet, ink: typeof BAR_INK, columns: number) => {
   const { line, overflow: whole } = layout(data, ink, set, columns - MARGIN)
@@ -328,18 +325,21 @@ const laidOut = (data: BarData, set: IconSet, ink: typeof BAR_INK, columns: numb
   const rows = (overflow: typeof whole) => ({
     bar,
     overflow,
-    rowOf: (label: number, front: string, whole = front, leftOut = /$^/) => {
-      const pieces = placeRow({ ...overflow, pieces: overflow.pieces.filter(piece => !leftOut.test(textOf(piece.spans))), label }, engineCells(front), columns)
+    rowOf: (label: number, front: string, whole = front, leftOut?: RegExp) => {
+      const kept = leftOut === undefined ? overflow.pieces : overflow.pieces.filter(piece => !leftOut.test(textOf(piece.spans)))
+      const pieces = placeRow({ ...overflow, pieces: kept, label }, engineCells(front), columns)
       return pieces === null ? whole : pieces.reduce((row, piece) => `${row}${' '.repeat(piece.col - engineCells(row))}${textOf(piece.spans)}`, front)
     },
     // The line starts at HINT_X, a ` · ` stands before the tail, and Claude Code draws one whole up to the window's
     // columns less 3 (the test of the tail that fills its room, below).
     tailOf: (label: number, hint: string) => fitPieces(overflow.pieces, HINT_X + label + engineCells(hint) + 3, columns - 3),
   })
-  return {
+  const all = {
     ...rows(whole),
-    without: (left: 'name' | 'noIcon') => rows({ ...whole, pieces: whole.pieces.map(({ [left]: _, ...piece }) => piece as typeof whole.pieces[number]) }),
+    without: (left: 'name' | 'noIcon'): ReturnType<typeof rows> =>
+      whole.pieces.some(piece => left in piece) ? rows({ ...whole, pieces: whole.pieces.map(({ [left]: _, ...piece }) => piece as typeof whole.pieces[number]) }) : all,
   }
+  return all
 }
 
 const LINUX_MARKS = { env: { BETTER_TUI_NERD_FONT: '0' }, platform: () => 'linux' }
@@ -549,7 +549,8 @@ const CACHE_NAME = /([↻\u{F01E}] {1,2})Cache /u
 
 for (const [name, , set, mark] of SETUPS.slice(0, 6)) {
   for (const [place, repo, branch] of [['no repo', null, 'main'], ['a long repo', 'Doofess/better-tui', 'worktree-spec-73']] as const) {
-    test(`with ${name} and ${place}, at every width the cache meter says its name where the cells for it are blank, and nothing moves for it`, () => {
+    // `LONG`: some 9,800 rows are laid out, each with the name and without.
+    test(`with ${name} and ${place}, at every width the cache meter says its name where the cells for it are blank, and nothing moves for it`, LONG, () => {
       const wrong: unknown[] = []
       const met = new Set<string>()
       const ink = name === 'no colour' ? NO_INK : BAR_INK
@@ -656,7 +657,8 @@ const PLAN_ICONS = { '5H': '[◷⧗\u{F017}]', '7D': '[▦☷\u{F073}]' }
 
 for (const [name, , set, mark] of SETUPS.slice(0, 6)) {
   for (const [place, repo, branch] of [['no repo', null, 'main'], ['a GitLab repo', 'a/b', 'mr-test'], ['a long repo', 'Doofess/better-tui', 'worktree-spec-73']] as const) {
-    test(`with ${name} and ${place}, at no width does the cache meter stand while a plan meter is on neither row`, () => {
+    // `LONG`: a row is laid out behind each of seven hint lines at some 600 windows, and again in the whole forms alone.
+    test(`with ${name} and ${place}, at no width does the cache meter stand while a plan meter is on neither row`, LONG, () => {
       const wrong: unknown[] = []
       const met = new Set<string>()
       const ink = name === 'no colour' ? NO_INK : BAR_INK
@@ -674,7 +676,8 @@ for (const [name, , set, mark] of SETUPS.slice(0, 6)) {
           const before = now.without('noIcon')
 
           for (const [label, front] of [...frontsOf(mark), [LABELS.dontAsk, `${mark}MR !1`]] as const) {
-            const [row, whole] = [now.rowOf(label, front), before.rowOf(label, front)]
+            const row = now.rowOf(label, front)
+            const whole = before === now ? row : before.rowOf(label, front)
             const missing = unseen(`${now.bar}${row}`, windows)
             const faults: string[] = []
             if (missing.length > 0 && /[↻\u{F01E}]/u.test(row)) faults.push('a cache meter beside a missing plan meter')
@@ -1231,11 +1234,14 @@ test("in VS Code's terminal on Windows a moved 7-day meter lines up, and the cos
 test('at no width does the bar keep a reset time without its meter', async ($, on) => {
   engine(on)
   await start($)
+  const statusLine = await resized($)
 
   for (let columns = 204; columns > 60; columns--) {
-    const bar = await drawnLine($, STATUS(columns - MARGIN))
+    const bar = await statusLine.lineAt(columns - MARGIN)
     expect([columns, bar.includes('2h10m') && !bar.includes('5H █'), bar.includes('3d4h') && !bar.includes('7D █')]).toEqual([columns, false, false])
   }
+
+  await statusLine.unmount()
 })
 
 // The footer's columns are the status line's props (d.ts StatusLine `columns`: "The columns of the footer's row, the
