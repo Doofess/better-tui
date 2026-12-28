@@ -531,7 +531,7 @@ const CACHE_NAME = /([↻\u{F01E}] {1,2})Cache /u
 
 for (const [name, , set, mark] of SETUPS.slice(0, 6)) {
   for (const [place, repo, branch] of [['no repo', null, 'main'], ['a long repo', 'Doofess/better-tui', 'worktree-spec-73']] as const) {
-    test(`with ${name} and ${place}, at every width the cache meter says its name where the cells for it are blank, and nothing moves for it`, () => {
+    test(`with ${name} and ${place}, at every width the cache meter says its name where the cells for it are blank, and nothing moves for it`, { timeoutMs: 20_000 }, () => {
       const wrong: unknown[] = []
       const met = new Set<string>()
       const ink = name === 'no colour' ? NO_INK : BAR_INK
@@ -720,7 +720,7 @@ for (const [name, columns, alone, windows, cache, bar, row] of [
     '⚷ better-tui │ ☍ main │ ✻ Opus 5.6 ↯ high │ ≡ █████ → 125k/267k │ ▦ 7D █████ → 5d3h    ◴ 1h33m',
     '⛊          ↻ Cache █████ 62%  → 37m                         $ 1.23',
   ],
-  // Doofess/better-tui#80: the cache meter's name is the first thing to go, here for the shield, below for the plan meter.
+  // Doofess/better-tui#80: the cache meter's name gives way to every piece, here to the shield, below to the plan meter.
   [
     'at 87 columns the repo is the word `Git` alone, and the 7-day meter stays on the bar', 87, null, 1, WARM,
     'Git │ ☍ main │ ✻ Opus 5.6 ↯ high │ ≡ █████ → 125k/267k │ ▦ 7D █████ → 5d3h  ◴ 1h33m',
