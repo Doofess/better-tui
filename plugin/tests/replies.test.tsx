@@ -2,7 +2,7 @@
 // where a link or a file that opens has an icon and the blue of a link, and everything else is as Claude wrote it.
 import { expect, test } from 'claude-code/testing'
 
-import { CWD, engine, HOME, IN_VSCODE, laidOut, type Raise, REPLY, start } from './engine'
+import { conversations, copy, CWD, engine, faked, HOME, IN_VSCODE, laidOut, measure, type Raise, REPLY, start } from './engine'
 
 /** The web's icon as a link's label holds it: with its one blank, U+00A0, so that no line ends between it and the text. */
 const WEB = '\u{F08E}\u00A0'
@@ -74,6 +74,95 @@ test('a bare address is a link under its short address after the web icon, and o
   ] as const) {
     expect(await drawn($, wrote)).toBe(shown)
   }
+})
+
+test("a GitLab issue or merge request has GitLab's own short form in a sentence, a list, a table and as its own label", async ($, on) => {
+  engine(on)
+  await start($)
+  await laidOut($, 1)
+  const [issue, item, merge] = ['https://gitlab.com/group/tool/-/issues/12', 'https://gitlab.com/group/tool/-/work_items/12', 'https://gitlab.com/group/sub/tool/-/merge_requests/12']
+
+  for (const [address, short] of [
+    [issue, 'tool#12'],
+    [item, 'tool#12'],
+    [merge, 'tool!12'],
+    [`${merge}#note_345`, 'tool!12'],
+  ] as const) {
+    const link = `[${WEB}${short}](${address})`
+
+    for (const [wrote, shown] of [
+      [`Fixed in ${address}, see <${address}>!`, `Fixed in ${link}, see ${link}!`],
+      [`- ${address}\n- **${address}**`, `- ${link}\n- **${link}**`],
+      [`| a | b |\n|---|---|\n| ${address} | c |`, `| a | b |\n|---|---|\n| ${link} | c |`],
+      [`[${address}](${address})`, link],
+      // As for any other: whole in backticks, and a label of its own stays.
+      [`\`${address}\``, `[${WEB}${address.replace(/_/g, '\\_')}](${address})`],
+      [`[the fix](${address})`, `[${WEB}the fix](${address})`],
+    ] as const) {
+      expect(await drawn($, wrote)).toBe(shown)
+    }
+  }
+})
+
+/** An issue on a GitLab server of one's own, and how a reply shows it where the session's remote is on another host. */
+const OWN_ISSUE = 'https://gitlab.example.org/a/b/-/issues/1'
+const OWN_WHOLE = `[${WEB}gitlab.example.org/a/b/-/issues/1](${OWN_ISSUE})`
+const OWN_SHORT = `[${WEB}b#1](${OWN_ISSUE})`
+
+for (const [remote, shown] of [
+  ['https://gitlab.example.org/x/y.git', OWN_SHORT],
+  ['git@gitlab.example.org:x/y.git', OWN_SHORT],
+  // An ssh address's port is not the web's.
+  ['ssh://git@gitlab.example.org:2222/x/y.git', OWN_SHORT],
+  // Its web pages are on that port, so this address is another server's.
+  ['https://gitlab.example.org:8443/x/y.git', OWN_WHOLE],
+  // A name of the user's own, from their ssh settings; other servers; none.
+  ['git@gitlab-work:x/y.git', OWN_WHOLE],
+  ['https://gitlab.com/x/y.git', OWN_WHOLE],
+  ['https://gitlab.example.com/x/y.git', OWN_WHOLE],
+  ['https://github.com/x/y.git', OWN_WHOLE],
+  [null, OWN_WHOLE],
+] as const) {
+  test(`with the remote ${remote} an address on gitlab.example.org is drawn ${shown === OWN_SHORT ? 'short' : 'with its host'}`, async ($, on) => {
+    engine(on, { vcs: () => copy(remote) })
+    await start($)
+    await laidOut($, 1)
+    expect(await drawn($, `See ${OWN_ISSUE}.`)).toBe(`See ${shown}.`)
+    expect(await drawn($, `[${OWN_ISSUE}](${OWN_ISSUE})`)).toBe(shown)
+  })
+}
+
+test("a reply on screen gets its short addresses once the session's own GitLab is known, and keeps them when a shell moves into another repo and as a new conversation begins", async ($, on) => {
+  let cwd = CWD
+  let asked = ''
+  let remote = 'https://github.com/x/y.git'
+  // A shell's `cd` moves `$.session.cwd()` and leaves `$.session.root()` (d.ts 2.1.358, 3892-3906).
+  on('*', (_, e, next) => {
+    if (next.is('vcs.detect', e)) {
+      asked = faked(e.path)
+    }
+
+    return next.is('session.cwd', e) ? ({ value: cwd } as never) : next(e as never)
+  })
+  const { next } = conversations(on)
+  // A repo in the session's folder, on another host.
+  engine(on, { vcs: () => copy(asked === CWD ? remote : 'https://github.com/x/lib.git') })
+  await start($)
+  await laidOut($, 1)
+  const reply = await $.ui.mount(REPLY(OWN_ISSUE))
+  const said = async () => (await reply.find({ type: 'Text' }))?.text
+  expect(await said()).toBe(OWN_WHOLE)
+  remote = 'git@gitlab.example.org:x/y.git'
+  await measure($)
+  expect(await said()).toBe(OWN_SHORT)
+
+  cwd = `${CWD}/vendor/lib`
+  await measure($)
+  expect(await said()).toBe(OWN_SHORT)
+  await reply.unmount()
+
+  await next($, 'clear')
+  expect(await drawn($, OWN_ISSUE)).toBe(OWN_SHORT)
 })
 
 test('a link whose label is another address, and an address a short address could hide something of, stay as written', async ($, on) => {

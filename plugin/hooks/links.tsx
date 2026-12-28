@@ -73,16 +73,23 @@ export function looksLikePath(text: string): boolean {
 const SHORT_MAX = 40
 /** A GitHub issue or pull request itself, with or without a place on its page. */
 const GITHUB_ISSUE = /^https:\/\/github\.com\/[\w-]+\/([\w.-]*[\w-][\w.-]*)\/(?:issues|pull)\/(\d+)(?:#.*)?$/i
+/**
+ * The path of a GitLab issue, which GitLab may call a work item, or merge request itself: a project under its groups,
+ * then `/-/`. No name in it is dots or a `-` alone, or a page of files with such a folder in it would read as one, and
+ * what is under `/groups/` is a group's, no project's.
+ */
+const GITLAB_ISSUE = /^\/(?!groups\/)(?:(?!(?:\.+|-)\/)[\w.-]+\/)+(?!(?:\.+|-)\/)([\w.-]+)\/-\/(?:issues|work_items|(merge_requests))\/(\d+)$/
 /** A web address: `http://` where it is one, the host, the path, the query and fragment. */
 const WEB = /^(?:https:\/\/|(http:\/\/))([^/?#]+)([^?#]*)(.*)$/i
 
 /**
  * A web address as it reads on screen; its link holds the whole one. A GitHub issue or pull request is
- * `better-tui#55`. Any other goes without `https://` and `www.`, and past 40 cells as the host and the last part alone,
- * `code.claude.com/…/hooks.md`. The host is never cut, so where it leads can be read; an address with a user name in it
- * (`https://github.com@evil.example/`), which can pass for a host, stays whole.
+ * `better-tui#55`; a GitLab issue is `tool#12` and a merge request `tool!12`, as GitLab writes them, on gitlab.com and on
+ * `ownGitlab`, the host of the session's own GitLab remote. Any other goes without `https://` and `www.`, and past 40
+ * cells as the host and the last part alone, `code.claude.com/…/hooks.md`. The host is never cut, so where it leads can
+ * be read; an address with a user name in it (`https://github.com@evil.example/`), which can pass for a host, stays whole.
  */
-export function shortAddress(address: string): string {
+export function shortAddress(address: string, ownGitlab: string | null = null): string {
   const [, repo, number] = GITHUB_ISSUE.exec(address) ?? []
 
   if (repo !== undefined) {
@@ -94,6 +101,15 @@ export function shortAddress(address: string): string {
   // A `\` ends the host for a browser and not for every reader, so what follows it may be the host.
   if (host === '' || /[@\\]/.test(host)) {
     return address
+  }
+
+  // A guard: `tool#12` hides the host, and anyone can run a GitLab, so another server's address keeps its host in sight.
+  // The whole host is compared, its port too: one written another way is not taken for a known one.
+  const isKnown = scheme === '' && ['gitlab.com', ownGitlab].includes(host.toLowerCase())
+  const [, project, merge, id] = (isKnown && /^(?:#|$)/.test(rest) && GITLAB_ISSUE.exec(path)) || []
+
+  if (project !== undefined) {
+    return `${project}${merge === undefined ? '#' : '!'}${id}`
   }
 
   const site = `${scheme}${host.replace(/^www\.(?=.*\.)/i, '')}`
@@ -191,15 +207,16 @@ export function outdate(files: Files): void {
 export type Linked = { text: string; href: string }
 
 /**
- * A web address as a link under its short address. Undefined for any other text, and for one longer than a link takes,
- * each character past ASCII counted as the nine it may take percent-encoded: its short address would hide it.
+ * A web address as a link under its short address (`shortAddress`, which `ownGitlab` is for). Undefined for any other
+ * text, and for one longer than a link takes, each character past ASCII counted as the nine it may take percent-encoded:
+ * its short address would hide it.
  */
-export function webLink(address: string): Linked | undefined {
+export function webLink(address: string, ownGitlab: string | null): Linked | undefined {
   if (!/^https?:\/\/\S+$/i.test(address) || address.replace(/[^!-~]/g, '%EF%BF%BD').length > HREF_MAX) {
     return undefined
   }
 
-  return { text: shortAddress(address), href: address }
+  return { text: shortAddress(address, ownGitlab), href: address }
 }
 
 /**
