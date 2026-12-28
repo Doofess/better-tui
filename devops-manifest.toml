@@ -227,8 +227,8 @@ decided = "Doofess/claude-setup#17, Doofess/claude-setup#21, Doofess/claude-setu
 name = "Session cards status bar branch"
 status = "shipped"
 area = "mod-dev"
-does = "Shows the git branch on the status bar, or the first 7 characters of a detached commit, in a linked worktree too."
-decided = "Doofess/claude-setup#317, Doofess/claude-setup#322, Doofess/claude-setup#414, Doofess/claude-setup#437, Doofess/claude-setup#466"
+does = "Shows the git branch on the status bar, or the first 7 characters of a detached commit, in a linked worktree too; in a narrow window its end is cut, and it stays there, never on the hint line, until its first letter has no room."
+decided = "Doofess/claude-setup#317, Doofess/claude-setup#322, Doofess/claude-setup#414, Doofess/claude-setup#437, Doofess/claude-setup#466, Doofess/better-tui#81 (never on the hint line, the owner, 2026-12-28)"
 
 [feature.session-cards-bar-cache-meter]
 name = "Session cards status bar cache meter"
@@ -248,8 +248,8 @@ decided = "Doofess/claude-setup#317, Doofess/claude-setup#322, Doofess/better-tu
 name = "Session cards status bar context meter"
 status = "shipped"
 area = "mod-dev"
-does = "Shows how full the context is as a meter that goes from green to red and is full at the auto-compact point, or at the end of the model's window where auto-compact is off, with an arrow to the tokens used and that limit, and its percentage only where no colour is drawn."
-decided = "Doofess/claude-setup#317, Doofess/claude-setup#322, Doofess/claude-setup#414, Doofess/better-tui#51, Doofess/better-tui#61 (the owner, 2026-12-26)"
+does = "Shows how full the context is as a meter that goes from green to red and is full at the auto-compact point, or at the end of the model's window where auto-compact is off, with an arrow to the tokens used and that limit, both given up for the branch in a narrow window, the limit first, and its percentage only where no colour is drawn."
+decided = "Doofess/claude-setup#317, Doofess/claude-setup#322, Doofess/claude-setup#414, Doofess/better-tui#51, Doofess/better-tui#61 (the owner, 2026-12-26), Doofess/better-tui#81 (its figures give way for the branch, 2026-12-28)"
 
 [feature.session-cards-bar-cost]
 name = "Session cards status bar cost"
@@ -304,8 +304,8 @@ decided = "Doofess/claude-setup#317, Doofess/claude-setup#322"
 name = "Session cards status bar width fitting"
 status = "shipped"
 area = "mod-dev"
-does = "Fits the status bar to a narrow window by shortening the repo first, then taking its least important pieces off, so a plan meter stays as long as it has room beside the repo's shortest form, that form as long as it has room beside the context meter, and the context meter always."
-decided = "Doofess/claude-setup#317, Doofess/claude-setup#322, Doofess/claude-setup#414, Doofess/claude-setup#466, Doofess/better-tui#43 (the owner's Q105 to Q108, 2026-12-24), Doofess/better-tui#30 (the drop order with the cache meter, 2026-12-26), Doofess/better-tui#73 (a plan meter goes with its time, 2026-12-27, and the cost with the session time, before any other piece, 2026-12-28, the owner), Doofess/better-tui#76 (the repo shortens before a plan meter goes, the owner, 2026-12-28), Doofess/better-tui#79 (the repo's shortest form goes after every other piece but the context meter, the owner, 2026-12-28)"
+does = "Fits the status bar to a narrow window by shortening the repo first, then taking its least important pieces off, so a plan meter stays as long as it has room beside the repo's shortest form, the branch as long as its first letter has room, the context meter's limit, then its tokens, then the session time giving way for it, the repo's shortest form as long as it has room beside the context meter's blocks, and those blocks always."
+decided = "Doofess/claude-setup#317, Doofess/claude-setup#322, Doofess/claude-setup#414, Doofess/claude-setup#466, Doofess/better-tui#43 (the owner's Q105 to Q108, 2026-12-24), Doofess/better-tui#30 (the drop order with the cache meter, 2026-12-26), Doofess/better-tui#73 (a plan meter goes with its time, 2026-12-27, and the cost with the session time, before any other piece, 2026-12-28, the owner), Doofess/better-tui#76 (the repo shortens before a plan meter goes, the owner, 2026-12-28), Doofess/better-tui#79 (the repo's shortest form goes after every other piece but the context meter, the owner, 2026-12-28), Doofess/better-tui#81 (the branch stays on the top row, the owner, 2026-12-28, and what gives way for it)"
 
 [feature.session-cards-command-card]
 name = "Session cards command output card"
@@ -333,8 +333,8 @@ replaced_by = "feature:session-cards-agent-model-effort"
 name = "Session cards status bar overflow on the hint line"
 status = "shipped"
 area = "mod-dev"
-does = "Shows the cache meter, the cost and the pieces a narrow status bar had no room for on Claude Code's hint line, in the bar's colours, as far as they fit, each meter's blocks right under a meter's of the top row and the cost under the session time, with none of Claude Code's key hints beside them (`(shift+tab to cycle)`, `esc to interrupt` and the like), in every permission mode, idle and while a turn runs; a `$ 0.00` alone leaves the hints at the left while both fit, a line with a part the plugin does not know keeps its hints, and one with no piece is Claude Code's own."
-decided = "Doofess/claude-setup#17, Doofess/claude-setup#24, Doofess/claude-setup#25, Doofess/claude-setup#40, Doofess/claude-setup#42, Doofess/claude-setup#317, Doofess/claude-setup#322, Doofess/better-tui#42 (the owner's Q103 and Q104, 2026-12-24), Doofess/better-tui#52, Doofess/better-tui#55 (the owner's Q124, 2026-12-26), Doofess/better-tui#60 (the owner, 2026-12-26; its shortened hint replaced by Doofess/better-tui#67), Doofess/better-tui#30 (the cache meter's place, 2026-12-26), Doofess/better-tui#67 (the owner, 2026-12-27), Doofess/better-tui#56, Doofess/better-tui#71 (the cache meter's icon not again under itself, the owner, 2026-12-27), Doofess/better-tui#73 (the owner, 2026-12-27: where each piece stands, in place of Doofess/better-tui#42's, Doofess/better-tui#55's, Doofess/better-tui#30's and Doofess/better-tui#71's places; 2026-12-28: the cost before every other piece, and the hints beside a `$ 0.00` alone), Doofess/better-tui#79 (the effort gives way before any meter, 2026-12-28), Doofess/better-tui#80 (the cache meter's name gives way to every piece, the owner, 2026-12-28)"
+does = "Shows the cache meter, the cost and the pieces a narrow status bar had no room for, but never the repo or the branch, on Claude Code's hint line, in the bar's colours, as far as they fit, each meter's blocks right under a meter's of the top row and the cost under the session time, with none of Claude Code's key hints beside them (`(shift+tab to cycle)`, `esc to interrupt` and the like), in every permission mode, idle and while a turn runs; a `$ 0.00` alone leaves the hints at the left while both fit, a line with a part the plugin does not know keeps its hints, and one with no piece is Claude Code's own."
+decided = "Doofess/claude-setup#17, Doofess/claude-setup#24, Doofess/claude-setup#25, Doofess/claude-setup#40, Doofess/claude-setup#42, Doofess/claude-setup#317, Doofess/claude-setup#322, Doofess/better-tui#42 (the owner's Q103 and Q104, 2026-12-24), Doofess/better-tui#52, Doofess/better-tui#55 (the owner's Q124, 2026-12-26), Doofess/better-tui#60 (the owner, 2026-12-26; its shortened hint replaced by Doofess/better-tui#67), Doofess/better-tui#30 (the cache meter's place, 2026-12-26), Doofess/better-tui#67 (the owner, 2026-12-27), Doofess/better-tui#56, Doofess/better-tui#71 (the cache meter's icon not again under itself, the owner, 2026-12-27), Doofess/better-tui#73 (the owner, 2026-12-27: where each piece stands, in place of Doofess/better-tui#42's, Doofess/better-tui#55's, Doofess/better-tui#30's and Doofess/better-tui#71's places; 2026-12-28: the cost before every other piece, and the hints beside a `$ 0.00` alone), Doofess/better-tui#79 (the effort gives way before any meter, 2026-12-28), Doofess/better-tui#80 (the cache meter's name gives way to every piece, the owner, 2026-12-28), Doofess/better-tui#81 (the branch never moves here, the owner, 2026-12-28)"
 
 [feature.session-cards-hint-pill]
 name = "Session cards background-tasks pill"
