@@ -187,7 +187,8 @@ export function iconAt(set: IconSet, site: Site): { text: string; after: string;
 
 /**
  * What `set` draws of a repo in its shortest form, with no name: its host's Nerd Font icon alone, or, in the sets with one
- * mark for every host, the word `Git` (the owner, 2026-12-28, Doofess/better-tui#76).
+ * mark for every host, the word `Git` (the owner, 2026-12-28, Doofess/better-tui#76). The two take the host's colour alike,
+ * as the word says no host by itself (the owner, 2026-12-28, Doofess/better-tui#79).
  */
 export function repoAlone(set: IconSet, site: 'github' | 'gitlab' | 'git'): string {
   return set === 'nerd' ? iconAt(set, site).text : 'Git'
