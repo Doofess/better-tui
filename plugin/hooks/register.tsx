@@ -34,7 +34,7 @@ import { diffTree, patchOf } from './diff'
 import { callRow, fetchTree, field, groupTree, noticeTree, readTree, SHELL_TOOLS, searchTree, shellTree } from './results'
 import { folders, noColourIn } from './home'
 import { type FileAt, fileAt, type Files, isFileAt, LINK_BLUE, type Linked, linkTree, outdate, relative, webLink } from './links'
-import { badgeLinks, remoteRepo } from './remotes'
+import { badgeLinks, gitlabHost, remoteRepo } from './remotes'
 import { linkedReply } from './replies'
 import { type Found, themeFor, type Themed } from './theme'
 
@@ -1449,6 +1449,12 @@ async function putLinksAndTheme($: EngineInterface, { links, theme }: Sources): 
   }
 }
 
+/**
+ * The host of the session's own GitLab remote, null for none, by which replies and tool rows shorten its addresses
+ * (`shortAddress`). Apart from the bar, which is written each minute and would draw them all again.
+ */
+const gitlabHostAtom = atom({ plugin: 'better-tui', key: 'gitlabHost' } as const, null as string | null)
+
 /** Bumped when a lookup after the draw says other than tool rows were drawn by, a file there or gone: those rows redraw. */
 const filesChanged = atom({ plugin: 'better-tui', key: 'filesChanged' } as const, 0)
 
@@ -1478,7 +1484,7 @@ async function linkOf($: EngineInterface, files: Files, d: Described, root: stri
   const file = await fileNamed($, d, root)
 
   if (file === undefined) {
-    return d.site === 'webFetch' ? webLink(d.detail) : undefined
+    return d.site === 'webFetch' ? webLink(d.detail, await read($, gitlabHostAtom)) : undefined
   }
 
   const known = files.known.get(file.path)
@@ -1709,6 +1715,16 @@ async function gatherNow($: EngineInterface, sources: Sources, effort?: string |
   // Against what the state holds, not `before`: an emptied state is written even where the figures are the last ones.
   if (JSON.stringify(data) !== JSON.stringify(shown)) {
     await update($, barAtom, () => data)
+  }
+
+  // The remote of the folder the session started in, as for a reply's paths: a shell's `cd` moves the bar's repo, and would
+  // change the addresses already on screen.
+  const root = await $.session.root().catch(() => cwd)
+  const own = root === cwd ? origin : (await $.vcs.detect({ path: root }).catch(() => null))?.remote
+  const gitlab = (own ? gitlabHost(own) : undefined) ?? null
+
+  if (gitlab !== (await read($, gitlabHostAtom))) {
+    await update($, gitlabHostAtom, () => gitlab)
   }
 }
 
@@ -2986,6 +3002,7 @@ export const register: Register = on => {
         text = await linkedReply(text, {
           web: labelIcon(icons, 'web'),
           file: labelIcon(icons, 'file'),
+          ownGitlab: await read($, gitlabHostAtom),
           // The folder the session started in, as for a tool row's path: a shell's `cd` does not move it.
           root: await $.session.root(),
           home: text.includes('~') ? (await folders($)).home : '',

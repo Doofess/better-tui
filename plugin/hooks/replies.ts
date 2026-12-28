@@ -13,10 +13,17 @@ const FILES_ASKED = 200
 const WORD_MAX = 4096
 
 /**
- * What a reply is linked with: each icon with the blanks after it, the folders its paths start from (the one the session
- * started in, and the home folder), and the lookup.
+ * What a reply is linked with: each icon with the blanks after it, the host of the session's own GitLab, null for none
+ * (`shortAddress`), the folders its paths start from (the one the session started in, and the home folder), and the lookup.
  */
-export type Linking = { web: string; file: string; root: string; home: string; isFile: (path: string) => boolean | Promise<boolean> }
+export type Linking = {
+  web: string
+  file: string
+  ownGitlab: string | null
+  root: string
+  home: string
+  isFile: (path: string) => boolean | Promise<boolean>
+}
 
 /** What stands from `start` to `end` becomes `text`. */
 type Change = { start: number; end: number; text: string }
@@ -278,7 +285,7 @@ function placesIn({ at, text }: Run, linking: Linking, hasDefinitions: boolean):
 
   /** An address from `start` to `end`, as a link under `label`, or under its short address. */
   const addAddress = (start: number, end: number, address: string, label?: string) => {
-    const link = PLAIN_ADDRESS.test(address) && !TWO_ADDRESSES.test(address) ? webLink(address) : undefined
+    const link = PLAIN_ADDRESS.test(address) && !TWO_ADDRESSES.test(address) ? webLink(address, linking.ownGitlab) : undefined
 
     const isSplit = (hasTilde && address.includes('~')) || (hasUnderscore && LOOSE_UNDERSCORE.test(address))
 
@@ -349,7 +356,7 @@ function placesIn({ at, text }: Run, linking: Linking, hasDefinitions: boolean):
 
   /** A web link: the icon in its label, which else stays, but for its backticks. */
   const addWeb = (label: Part, address: string) => {
-    const link = webLink(address)
+    const link = webLink(address, linking.ownGitlab)
     const name = plainLabel(label.text)
     const code = codeIn(label)
 

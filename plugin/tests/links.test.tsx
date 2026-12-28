@@ -3,7 +3,7 @@
 import { expect, test } from 'claude-code/testing'
 
 import { fileAt, looksLikePath, shortAddress } from '../hooks/register'
-import { BAND, CWD, conversations, engine, HOME, laidOut, type On, type Raise, REPLY, start, themeSetting } from './engine'
+import { BAND, CWD, conversations, copy, engine, HOME, laidOut, type On, type Raise, REPLY, start, themeSetting } from './engine'
 
 /** A finished call's row as the engine asks for it (d.ts 2.1.353 ToolUse at 15400). */
 const ROW = (tool: string, input: object, props: object = {}, columns = 120) =>
@@ -45,6 +45,22 @@ test('where the terminal shows links, a fetch links its whole address under a sh
     link: 'code.claude.com/…/hooks.md',
     href: HOOKS_PAGE,
   })
+})
+
+test("a fetch of a GitLab issue or merge request reads GitLab's own short form, on the session's own server too", async ($, on) => {
+  engine(on, { vcs: () => copy('git@gitlab.example.org:x/y.git') })
+  await start($)
+  await laidOut($, 1)
+
+  for (const [url, short] of [
+    ['https://gitlab.com/group/tool/-/issues/12', 'tool#12'],
+    ['https://gitlab.com/group/tool/-/work_items/12', 'tool#12'],
+    ['https://gitlab.com/group/sub/tool/-/merge_requests/12', 'tool!12'],
+    ['https://gitlab.example.org/a/b/-/merge_requests/1#note_345', 'b!1'],
+    ['https://gitlab.example.com/a/b/-/merge_requests/1', 'gitlab.example.com/…/1'],
+  ] as const) {
+    expect(await drawn($, ROW('WebFetch', { url, prompt: 'x' }))).toEqual({ row: `\u{F0AC} Fetched ${short}`, link: short, href: url })
+  }
 })
 
 test('until the terminal is known to show links, and where it does not, a fetch reads its whole address; the newest answer counts', async ($, on) => {
@@ -666,5 +682,41 @@ test('shortAddress reads a GitHub issue as repo#n, drops https:// and www., and 
   // A user name before the host, which could pass for one, or an address of another kind: whole.
   for (const address of ['https://github.com@evil.example/a/b/c/d/e/f/g/h/i/j/k/l', 'https://evil.example\\@github.com/a/b/c/d/e/f/g/h/i', 'file:///C:/a/b/c/d/e/f/g/h/i/j/k/l/m/n/o/p/q/r/s']) {
     expect(shortAddress(address)).toBe(address)
+  }
+})
+
+test('shortAddress reads a GitLab issue as tool#n and a merge request as tool!n, on gitlab.com and the host of the session alone', () => {
+  for (const [address, short, own = null] of [
+    ['https://gitlab.com/group/tool/-/issues/12', 'tool#12'],
+    ['https://gitlab.com/group/tool/-/work_items/12', 'tool#12'],
+    ['https://gitlab.com/group/sub/tool/-/merge_requests/12', 'tool!12'],
+    ['https://GitLab.com/group/my.tool_2/-/merge_requests/12#note_345', 'my.tool_2!12'],
+    // Not one itself, but a page under it or a list of them.
+    ['https://gitlab.com/group/tool/-/merge_requests/12/diffs', 'gitlab.com/…/diffs'],
+    ['https://gitlab.com/group/tool/-/issues/?a=12', 'gitlab.com/group/tool/-/issues/?a=12'],
+    ['https://gitlab.com/a/b/-/issues/1?x=2', 'gitlab.com/a/b/-/issues/1?x=2'],
+    // A folder of that name in a project, and an item of a group, which is no project.
+    ['https://gitlab.com/a/b/-/blob/main/x/-/issues/12', 'gitlab.com/a/b/-/blob/main/x/-/issues/12'],
+    ['https://gitlab.com/groups/team/-/work_items/12', 'gitlab.com/groups/team/-/work_items/12'],
+    ['https://gitlab.com/a/../-/issues/12', 'gitlab.com/a/../-/issues/12'],
+    // Another server, one whose name only starts or ends as a known one's, and gitlab.com's own at another port or
+    // written another way.
+    ['https://gitlab.example.org/a/b/-/issues/1', 'gitlab.example.org/a/b/-/issues/1'],
+    ['https://gitlab.com.evil.example/a/b/-/issues/1', 'gitlab.com.evil.example/a/b/-/issues/1'],
+    ['https://notgitlab.com/a/b/-/issues/1', 'notgitlab.com/a/b/-/issues/1'],
+    ['https://gitlab.com:8443/a/b/-/issues/1', 'gitlab.com:8443/a/b/-/issues/1'],
+    ['https://gitlab.com./a/b/-/issues/1', 'gitlab.com./a/b/-/issues/1'],
+    ['http://gitlab.com/a/b/-/issues/1', 'http://gitlab.com/a/b/-/issues/1'],
+    // A user name before the host, which could pass for one.
+    ['https://gitlab.com@evil.example/a/b/-/issues/1', 'https://gitlab.com@evil.example/a/b/-/issues/1'],
+    ['https://evil.example\\@gitlab.com/a/b/-/issues/1', 'https://evil.example\\@gitlab.com/a/b/-/issues/1'],
+    // The session's own server, by its whole host, and gitlab.com beside it.
+    ['https://GitLab.example.org/a/b/-/issues/1', 'b#1', 'gitlab.example.org'],
+    ['https://gitlab.example.org:8443/a/b/-/merge_requests/1', 'b!1', 'gitlab.example.org:8443'],
+    ['https://gitlab.example.org:8443/a/b/-/issues/1', 'gitlab.example.org:8443/a/b/-/issues/1', 'gitlab.example.org'],
+    ['https://gitlab.example.org@evil.example/a/b/-/issues/1', 'https://gitlab.example.org@evil.example/a/b/-/issues/1', 'gitlab.example.org'],
+    ['https://gitlab.com/group/tool/-/issues/12', 'tool#12', 'gitlab.example.org'],
+  ] as [address: string, short: string, own?: string][]) {
+    expect([address, shortAddress(address, own)]).toEqual([address, short])
   }
 })
