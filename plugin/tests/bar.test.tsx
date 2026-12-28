@@ -53,7 +53,7 @@ const rowOf = async ($: Raise, target: Parameters<Raise['ui']['mount']>[0]) => {
 /** The bar at `columns`. */
 const drawn = ($: Raise, columns: number, text: string | null = null) => rowOf($, STATUS(columns, text))
 
-/** The second row, the hint line, below a bar of 200 columns: the cache meter and the cost are there at every width. */
+/** The second row, the hint line, below a bar of 200 columns: the cache meter and the cost are there however wide the window. */
 const BELOW = HINT_ROW('? for shortcuts', 204)
 const below = ($: Raise) => rowOf($, BELOW)
 

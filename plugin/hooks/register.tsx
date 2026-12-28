@@ -5,7 +5,6 @@ import type { BarData, PromptTimes, TurnRecord } from '../types'
 import {
   barInk,
   BLOCKS,
-  CACHE_RANK,
   cellsOf,
   effortRole,
   familyOf,
@@ -1001,24 +1000,42 @@ const withNames = (row: Placed[], pieces: Moved[], blocks: number[], start: numb
     return isFree ? { col, spans: withName(placed.spans, name) } : placed
   })
 
-/** Every way to put `meters` under the top row's `blocks`, one under each: the first meter chooses first, the leftmost blocks first, and none (undefined) last. */
-function stackings(meters: Moved[], blocks: number[]): (number | undefined)[][] {
-  return meters.length === 0
-    ? [[]]
-    : [...blocks, undefined].flatMap(first => stackings(meters.slice(1), blocks.filter(other => other !== first)).map(rest => [first, ...rest]))
+/**
+ * The forms of a plan meter in the second row, in the order they are tried (Doofess/better-tui#82): whole, with its blocks
+ * or its percentage, as every other meter always is; then its blocks without its icon; then its percentage without its time.
+ */
+const FORMS = ['whole', 'noIcon', 'noTime'] as const
+type Forms = ReadonlyMap<Moved, (typeof FORMS)[number]>
+
+/** Every way to give the plan meters `plans` a form each: the first keeps the earliest of its forms the longest. */
+const formings = ([first, ...rest]: Moved[]): Forms[] =>
+  first === undefined ? [new Map()] : FORMS.flatMap(form => formings(rest).map(others => new Map([[first, form], ...others])))
+
+/**
+ * Every way to put `meters`, in their `forms`, under the top row's `blocks`, one under each: the first meter chooses first,
+ * the leftmost blocks first, and none (undefined) last. One without its icon has a place under blocks alone, and one
+ * without its time has no blocks.
+ */
+function stackings([meter, ...rest]: Moved[], blocks: number[], forms: Forms): (number | undefined)[][] {
+  if (meter === undefined) {
+    return [[]]
+  }
+
+  const places = { whole: [...blocks, undefined], noIcon: blocks, noTime: [undefined] }[forms.get(meter) ?? 'whole']
+  return places.flatMap(first => stackings(rest, blocks.filter(other => other !== first), forms).map(others => [first, ...others]))
 }
 
 const isMeter = (piece: Moved | Time) => 'stacked' in piece
+/** Of the meters, only the plan meters have shorter forms (`FORMS`). */
+const isPlanMeter = (piece: Moved | Time) => 'noIcon' in piece
 
 /**
- * Whether `piece` waits for a meter that is not among the `drawn`: a time never stands without its meter, nor the 7-day
- * meter without the 5-hour one, the more important (the review of Doofess/better-tui#72). The cache meter, below both,
- * waits for neither.
+ * Whether `piece` waits for a meter that is not among the `drawn`: a time never stands without its meter, nor a meter
+ * without the more important ones: the 7-day meter waits for the 5-hour one (the review of Doofess/better-tui#72), and the
+ * cache meter for both (the owner, 2026-12-28, Doofess/better-tui#82). One on the top row is not among the `pieces`.
  */
-const isHeldBack = (piece: Moved | Time, pieces: Moved[], drawn: ReadonlySet<Moved | Time>) => {
-  const isPlanMeter = isMeter(piece) && piece.rank < CACHE_RANK
-  return pieces.some(meter => !drawn.has(meter) && (meter.time === piece || (isPlanMeter && isMeter(meter) && meter.rank < piece.rank)))
-}
+const isHeldBack = (piece: Moved | Time, pieces: Moved[], drawn: ReadonlySet<Moved | Time>) =>
+  pieces.some(meter => !drawn.has(meter) && (meter.time === piece || (isMeter(piece) && isMeter(meter) && meter.rank < piece.rank)))
 
 /**
  * The second row (null where no piece has a place), as offsets inside the hook's tree, which starts after the mode label at
@@ -1038,6 +1055,10 @@ const isHeldBack = (piece: Moved | Time, pieces: Moved[], drawn: ReadonlySet<Mov
  * cache's time, take only the room the meters leave, though a meter without blocks may stand further left for the effort.
  * Some pieces wait for another (`isHeldBack`). The cache meter's name comes after all of them, in cells they leave blank
  * (`withNames`).
+ *
+ * A plan meter gives up its icon or its time where it has no place whole (`FORMS`), and the 5-hour one its own where only
+ * that leaves the 7-day one a place, as two percentages say more than one with its time. The cache meter never costs a plan
+ * meter either, and is not drawn while one is on neither row (the owner, 2026-12-28, Doofess/better-tui#82).
  */
 export function placeRow(record: Overflow, front: number, columns: number): Placed[] | null {
   const start = front === 0 ? 0 : front + ROW_GAP
@@ -1047,18 +1068,20 @@ export function placeRow(record: Overflow, front: number, columns: number): Plac
   // The meters first: one without blocks then has the cells before a model or effort that is loose too.
   const pieces = [...record.pieces.filter(isMeter), ...record.pieces.filter(piece => !isMeter(piece))]
 
-  /** The row of `drawn`, each meter under the blocks `under` gives it. */
-  const rowWith = (drawn: ReadonlySet<Moved | Time>, under: (number | undefined)[]) => {
+  /** The row of `drawn`, each meter in its one of the `forms`, under the blocks `under` gives it. */
+  const rowWith = (drawn: ReadonlySet<Moved | Time>, forms: Forms, under: (number | undefined)[]) => {
     const standing: (Placed & { under?: number })[] = []
     const loose: Span[][] = []
     const meters = pieces.filter(piece => isMeter(piece) && drawn.has(piece))
 
     for (const piece of pieces.filter(piece => drawn.has(piece))) {
-      const time = piece.time === undefined || (piece.time.mayDrop === true && !drawn.has(piece.time)) ? undefined : piece.time
+      const form = forms.get(piece)
+      const time = form === 'noTime' || (piece.time?.mayDrop === true && !drawn.has(piece.time)) ? undefined : piece.time
+      const stacked = form === 'noIcon' ? piece.noIcon : piece.stacked
       const first = under[meters.indexOf(piece)]
 
-      if (first !== undefined && piece.stacked !== undefined) {
-        standing.push({ col: first - toBlock(piece.stacked), spans: withTime(piece.stacked, time), under: first })
+      if (first !== undefined && stacked !== undefined) {
+        standing.push({ col: first - toBlock(stacked), spans: withTime(stacked, time), under: first })
       } else if (piece.col !== undefined) {
         standing.push({ col: piece.col - origin, spans: piece.spans })
       } else {
@@ -1070,6 +1093,7 @@ export function placeRow(record: Overflow, front: number, columns: number): Plac
   }
 
   let drawn: ReadonlySet<Moved | Time> = new Set()
+  let forms: Forms = new Map()
   let under: (number | undefined)[] = []
   let row: Placed[] | null = null
   const byRank = pieces.flatMap(piece => (piece.time?.mayDrop === true ? [piece, piece.time] : [piece])).sort((a, b) => a.rank - b.rank)
@@ -1082,11 +1106,17 @@ export function placeRow(record: Overflow, front: number, columns: number): Plac
       continue
     }
 
-    for (const next of isMeter(piece) ? stackings(pieces.filter(other => isMeter(other) && more.has(other)), blocks) : [under]) {
-      const wider = rowWith(more, next)
+    const meters = pieces.filter(other => isMeter(other) && more.has(other))
+    // The forms are settled before the cache meter comes in, so it takes only the room they leave.
+    const ways = (isPlanMeter(piece) ? formings(meters.filter(isPlanMeter)) : [forms]).flatMap(formed =>
+      (isMeter(piece) ? stackings(meters, blocks, formed) : [under]).map(places => ({ formed, places })),
+    )
+
+    for (const { formed, places } of ways) {
+      const wider = rowWith(more, formed, places)
 
       if (wider !== null) {
-        ;[drawn, under, row] = [more, next, wider]
+        ;[drawn, forms, under, row] = [more, formed, places, wider]
         break
       }
     }
@@ -1098,9 +1128,9 @@ export function placeRow(record: Overflow, front: number, columns: number): Plac
 /**
  * The pieces that fit between the screen columns `start` and `end`, joined by the separator in the bar's order; '' where
  * none does. By rank, the lowest first, as on the row the mod draws (`placeRow`), each is kept that has room beside those
- * already kept, and a meter's time, here a piece of its own for a plan meter too, only right after its meter
- * (`isHeldBack`). The cache meter's name comes last, where the whole still fits with it. The engine squeezes the tail's
- * spaces, so they are squeezed before they are counted.
+ * already kept, and a meter's time, here a piece of its own for a plan meter too, only right after its meter, the cache
+ * meter only beside every plan meter (`isHeldBack`). The cache meter's name comes last, where the whole still fits with it.
+ * The engine squeezes the tail's spaces, so they are squeezed before they are counted.
  */
 export function fitPieces(pieces: Moved[], start: number, end: number): string {
   const text = (kept: ReadonlySet<Moved | Time>, isNamed = false) =>
@@ -3199,7 +3229,7 @@ export const register: Register = on => {
     const { after, front, cells, placed } = withHint === null || withHint.placed === null ? withoutHint : withHint
 
     if (placed === null) {
-      // With no hint on it the engine's line may still have a piece in its tail, whose meters are shorter.
+      // With no hint on it the engine's line may still have a piece in its tail, which may stand under blocks.
       return kept === hint ? withTail() : engineLine()
     }
 
