@@ -185,6 +185,14 @@ export function iconAt(set: IconSet, site: Site): { text: string; after: string;
   return 'word' in mark ? { text: mark.word, after: ` →${cells}`, isWord: true, ink: mark.ink } : { text: mark.icon, after: cells, isWord: false, ink: mark.ink }
 }
 
+/**
+ * What `set` draws of a repo in its shortest form, with no name: its host's Nerd Font icon alone, or, in the sets with one
+ * mark for every host, the word `Git` (the owner, 2026-12-28, Doofess/better-tui#76).
+ */
+export function repoAlone(set: IconSet, site: 'github' | 'gitlab' | 'git'): string {
+  return set === 'nerd' ? iconAt(set, site).text : 'Git'
+}
+
 /** What `set` draws at `site` in front of a text of one colour: its mark and the cells after it. */
 export function iconText(set: IconSet, site: Site): string {
   const { text, after } = iconAt(set, site)

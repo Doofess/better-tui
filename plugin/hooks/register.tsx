@@ -40,7 +40,7 @@ import { type Found, themeFor, type Themed } from './theme'
 
 export type { BarData, Overflow, Palette, Role, TurnRecord }
 export { chipFill, conversions, correct, kindOf, PILL_COLOUR, palette, REFERENCE, REFERENCE_COLOURS, tracks }
-export { barInk, fmtReset, fmtSession, layout, shortRepo } from './bar'
+export { barInk, fmtReset, fmtSession, layout } from './bar'
 export { remoteRepo } from './remotes'
 export { envBackground, resolveBackground, terminalBackground, terminalSettings, themeBackground, themeFile }
 export { LIGHT_REFERENCE } from './background'
