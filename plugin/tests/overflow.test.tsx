@@ -320,13 +320,13 @@ const textOf = (spans: readonly { text: string }[]) => spans.map(span => span.te
  * behind a mode label of `label` cells with `front` before the pieces (`whole`, Claude Code's own line, where there is
  * none, and with no piece that reads as `leftOut`), and the engine's grey tail after `hint`. `without` the `name`, the
  * cache meter has none to say, as before Doofess/better-tui#80; without `noIcon`, a plan meter has only its whole forms, as
- * before Doofess/better-tui#82.
+ * before Doofess/better-tui#82: the same layout, its pieces less that.
  */
-const laidOut = (data: BarData, set: IconSet, ink: typeof BAR_INK, columns: number, without?: 'name' | 'noIcon') => {
+const laidOut = (data: BarData, set: IconSet, ink: typeof BAR_INK, columns: number) => {
   const { line, overflow: whole } = layout(data, ink, set, columns - MARGIN)
-  const overflow = without === undefined ? whole : { ...whole, pieces: whole.pieces.map(({ [without]: _, ...piece }) => piece as typeof whole.pieces[number]) }
-  return {
-    bar: textOf(line),
+  const bar = textOf(line)
+  const rows = (overflow: typeof whole) => ({
+    bar,
     overflow,
     rowOf: (label: number, front: string, whole = front, leftOut = /$^/) => {
       const pieces = placeRow({ ...overflow, pieces: overflow.pieces.filter(piece => !leftOut.test(textOf(piece.spans))), label }, engineCells(front), columns)
@@ -335,6 +335,10 @@ const laidOut = (data: BarData, set: IconSet, ink: typeof BAR_INK, columns: numb
     // The line starts at HINT_X, a ` · ` stands before the tail, and Claude Code draws one whole up to the window's
     // columns less 3 (the test of the tail that fills its room, below).
     tailOf: (label: number, hint: string) => fitPieces(overflow.pieces, HINT_X + label + engineCells(hint) + 3, columns - 3),
+  })
+  return {
+    ...rows(whole),
+    without: (left: 'name' | 'noIcon') => rows({ ...whole, pieces: whole.pieces.map(({ [left]: _, ...piece }) => piece as typeof whole.pieces[number]) }),
   }
 }
 
@@ -545,7 +549,7 @@ const CACHE_NAME = /([↻\u{F01E}] {1,2})Cache /u
 
 for (const [name, , set, mark] of SETUPS.slice(0, 6)) {
   for (const [place, repo, branch] of [['no repo', null, 'main'], ['a long repo', 'Doofess/better-tui', 'worktree-spec-73']] as const) {
-    test(`with ${name} and ${place}, at every width the cache meter says its name where the cells for it are blank, and nothing moves for it`, { timeoutMs: 20_000 }, () => {
+    test(`with ${name} and ${place}, at every width the cache meter says its name where the cells for it are blank, and nothing moves for it`, () => {
       const wrong: unknown[] = []
       const met = new Set<string>()
       const ink = name === 'no colour' ? NO_INK : BAR_INK
@@ -556,7 +560,8 @@ for (const [name, , set, mark] of SETUPS.slice(0, 6)) {
           const data = { ...gathered({ ...figures, rateLimits: windows === 0 ? [] : figures.rateLimits.slice(-windows), promptCache: cache }, set === 'words' ? null : 'high', repo), branch }
 
           for (let columns = 175; columns >= 40; columns--) {
-            const [now, before] = [laidOut(data, set, ink, columns), laidOut(data, set, ink, columns, 'name')]
+            const now = laidOut(data, set, ink, columns)
+            const before = now.without('name')
             const above = cellTexts(now.bar)
 
             for (const [label, front] of frontsOf(mark)) {
@@ -651,7 +656,7 @@ const PLAN_ICONS = { '5H': '[◷⧗\u{F017}]', '7D': '[▦☷\u{F073}]' }
 
 for (const [name, , set, mark] of SETUPS.slice(0, 6)) {
   for (const [place, repo, branch] of [['no repo', null, 'main'], ['a GitLab repo', 'a/b', 'mr-test'], ['a long repo', 'Doofess/better-tui', 'worktree-spec-73']] as const) {
-    test(`with ${name} and ${place}, at no width does the cache meter stand while a plan meter is on neither row`, { timeoutMs: 20_000 }, () => {
+    test(`with ${name} and ${place}, at no width does the cache meter stand while a plan meter is on neither row`, () => {
       const wrong: unknown[] = []
       const met = new Set<string>()
       const ink = name === 'no colour' ? NO_INK : BAR_INK
@@ -665,7 +670,8 @@ for (const [name, , set, mark] of SETUPS.slice(0, 6)) {
 
         // Down to a window narrower than a label and the row's front, past where the context meter gives up its figures.
         for (let columns = 175; columns >= 24; columns--) {
-          const [now, before] = [laidOut(data, set, ink, columns), laidOut(data, set, ink, columns, 'noIcon')]
+          const now = laidOut(data, set, ink, columns)
+          const before = now.without('noIcon')
 
           for (const [label, front] of [...frontsOf(mark), [LABELS.dontAsk, `${mark}MR !1`]] as const) {
             const [row, whole] = [now.rowOf(label, front), before.rowOf(label, front)]
@@ -677,16 +683,20 @@ for (const [name, , set, mark] of SETUPS.slice(0, 6)) {
             const above = cellTexts(now.bar).slice(label)
             const [start, end] = [front === '' ? 0 : engineCells(front) + 2, columns - MARGIN - label]
             const isUnder = (col: number, length: number) => above.slice(Math.max(0, col), Math.max(0, col + length)).includes('█')
-            /** Whether the row has `length` blank cells from `col` on, and a separator's to the pieces at either side, once `gone` is taken off it. */
-            const isBlank = (col: number, length: number, gone: RegExp) => {
-              const rest = cellTexts(`${front}${row.slice(front.length).replace(gone, text => ' '.repeat(engineCells(text))).replaceAll('│', ' ')}`.padEnd(200))
-              return col >= start && col + length <= end && rest.slice(Math.max(start, col - 3), Math.min(end, col + length + 3)).every(text => text === ' ')
+            /** The row's cells once `gone` is taken off it, worked out once for all the columns looked at. */
+            const without = (gone: RegExp) => cellTexts(`${front}${row.slice(front.length).replace(gone, text => ' '.repeat(engineCells(text))).replaceAll('│', ' ')}`.padEnd(200))
+            /** Whether `rest` has `length` blank cells from `col` on, and a separator's to the pieces at either side. */
+            const isBlank = (col: number, length: number, rest: string[]) =>
+              col >= start && col + length <= end && rest.slice(Math.max(start, col - 3), Math.min(end, col + length + 3)).every(text => text === ' ')
+            const hasPlace = (length: number, gone: RegExp) => {
+              const rest = without(gone)
+              return above.concat(Array(Math.max(0, end)).fill('')).some((_, col) => !isUnder(col, length) && isBlank(col, length, rest))
             }
-            const hasPlace = (length: number, gone: RegExp) => above.concat(Array(Math.max(0, end)).fill('')).some((_, col) => !isUnder(col, length) && isBlank(col, length, gone))
             /** Whether a meter without its icon has free blocks above it: its name in the three cells before them, and its time after. */
             const hasBlocks = (time: string, gone: RegExp) => {
+              const rest = without(gone)
               const after = `${ink === NO_INK ? (isReset ? ' 0%' : ' 20% ') : ''}${isReset ? '' : ` ${time}`}`.length
-              return above.some((text, col) => text === '█' && above[col - 1] !== '█' && isBlank(col - 3, 3 + 5 + after, gone) && !isUnder(col - 3, 3) && !isUnder(col + 5, after))
+              return above.some((text, col) => text === '█' && above[col - 1] !== '█' && isBlank(col - 3, 3 + 5 + after, rest) && !isUnder(col - 3, 3) && !isUnder(col + 5, after))
             }
             const smallest = icon + (isReset ? '5H 0%' : '5H 23%').length
             const EFFORT = /[↯\u{F0E7}] {1,2}high/u

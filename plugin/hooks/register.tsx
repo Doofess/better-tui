@@ -928,6 +928,9 @@ const separatorSpan: Span = { text: SEPARATOR, colour: null, bold: false }
 /** Spans at a column of the hook's tree. */
 type Placed = { col: number; spans: Span[] }
 
+/** Spans and the cells they take. */
+type Counted = { spans: Span[]; cells: number }
+
 /** The column after a piece's last cell. */
 const endOf = (piece: Placed) => piece.col + widthOf(piece.spans)
 
@@ -941,12 +944,12 @@ const ROW_GAP = 2
  * pieces, in order from the right, each stand as far right as they have a place, a separator's cells before the piece after
  * them. Two pieces just that far apart have the separator.
  */
-function inRow(standing: (Placed & { under?: number })[], loose: Span[][], blocks: number[], start: number, end: number): Placed[] | null {
-  const row: Placed[] = [...standing].sort((a, b) => a.col - b.col)
-  const isUnder = (piece: Placed, first: number) => piece.col < first + BLOCKS && endOf(piece) > first
+function inRow(standing: (Counted & { col: number; under?: number })[], loose: Counted[], blocks: number[], start: number, end: number): Placed[] | null {
+  const row: (Counted & { col: number })[] = [...standing].sort((a, b) => a.col - b.col)
+  const isUnder = (piece: Counted & { col: number }, first: number) => piece.col < first + BLOCKS && piece.col + piece.cells > first
   const isFree = row.every((piece, i) => {
     const before = row[i - 1]
-    return piece.col >= (before === undefined ? start : endOf(before) + ROW_GAP) && endOf(piece) <= end
+    return piece.col >= (before === undefined ? start : before.col + before.cells + ROW_GAP) && piece.col + piece.cells <= end
   })
 
   if (!isFree || standing.some(piece => blocks.some(first => first !== piece.under && isUnder(piece, first)))) {
@@ -956,12 +959,11 @@ function inRow(standing: (Placed & { under?: number })[], loose: Span[][], block
   // The cells a loose piece may not reach into: under the blocks above, and the standing pieces with the cells around them.
   const taken = [
     ...blocks.map(first => ({ from: first, to: first + BLOCKS })),
-    ...row.map(piece => ({ from: piece.col - SEPARATOR.length, to: endOf(piece) + ROW_GAP })),
+    ...row.map(piece => ({ from: piece.col - SEPARATOR.length, to: piece.col + piece.cells + ROW_GAP })),
   ]
   let limit = end
 
-  for (const spans of [...loose].reverse()) {
-    const cells = widthOf(spans)
+  for (const { spans, cells } of [...loose].reverse()) {
     let col = limit - cells
     const inWay = () => taken.find(({ from, to }) => col < to && col + cells > from)
 
@@ -973,12 +975,12 @@ function inRow(standing: (Placed & { under?: number })[], loose: Span[][], block
       return null
     }
 
-    row.push({ col, spans })
+    row.push({ col, spans, cells })
     limit = col - SEPARATOR.length
   }
 
   row.sort((a, b) => a.col - b.col)
-  return row.map((piece, i) => (row[i + 1]?.col === endOf(piece) + SEPARATOR.length ? { ...piece, spans: [...piece.spans, separatorSpan] } : piece))
+  return row.map(({ col, spans, cells }, i) => ({ col, spans: row[i + 1]?.col === col + cells + SEPARATOR.length ? [...spans, separatorSpan] : spans }))
 }
 
 /**
@@ -1068,10 +1070,27 @@ export function placeRow(record: Overflow, front: number, columns: number): Plac
   // The meters first: one without blocks then has the cells before a model or effort that is loose too.
   const pieces = [...record.pieces.filter(isMeter), ...record.pieces.filter(piece => !isMeter(piece))]
 
+  // A piece's `spans` with their cells, its time after them or not. Counted once for all the rows tried here, as a crowded
+  // row is tried in many forms, under many blocks.
+  const [bare, timed] = [new Map<Span[], Counted>(), new Map<Span[], Counted>()]
+  const counted = (spans: Span[], time: Time | undefined): Counted => {
+    const counts = time === undefined ? bare : timed
+    const known = counts.get(spans)
+
+    if (known !== undefined) {
+      return known
+    }
+
+    const whole = withTime(spans, time)
+    const count = { spans: whole, cells: widthOf(whole) }
+    counts.set(spans, count)
+    return count
+  }
+
   /** The row of `drawn`, each meter in its one of the `forms`, under the blocks `under` gives it. */
   const rowWith = (drawn: ReadonlySet<Moved | Time>, forms: Forms, under: (number | undefined)[]) => {
-    const standing: (Placed & { under?: number })[] = []
-    const loose: Span[][] = []
+    const standing: (Counted & { col: number; under?: number })[] = []
+    const loose: Counted[] = []
     const meters = pieces.filter(piece => isMeter(piece) && drawn.has(piece))
 
     for (const piece of pieces.filter(piece => drawn.has(piece))) {
@@ -1081,11 +1100,11 @@ export function placeRow(record: Overflow, front: number, columns: number): Plac
       const first = under[meters.indexOf(piece)]
 
       if (first !== undefined && stacked !== undefined) {
-        standing.push({ col: first - toBlock(stacked), spans: withTime(stacked, time), under: first })
+        standing.push({ ...counted(stacked, time), col: first - toBlock(stacked), under: first })
       } else if (piece.col !== undefined) {
-        standing.push({ col: piece.col - origin, spans: piece.spans })
+        standing.push({ ...counted(piece.spans, undefined), col: piece.col - origin })
       } else {
-        loose.push(withTime(piece.spans, time))
+        loose.push(counted(piece.spans, time))
       }
     }
 
