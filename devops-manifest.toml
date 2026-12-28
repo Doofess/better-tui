@@ -276,7 +276,7 @@ decided = "Doofess/claude-setup#317, Doofess/claude-setup#322, Doofess/claude-se
 name = "Session cards status bar plan meters"
 status = "shipped"
 area = "mod-dev"
-does = "Shows how much of the plan's 5-hour and 7-day limits is used, each as a meter with the time until it resets right after it, and its percentage only where no colour is drawn or it has no blocks: on the hint line with no meter above it, and in the grey of Claude Code's own hint line. On a hint line too short for that, one stands without its icon, or else with its icon and percentage alone, before it goes."
+does = "Shows how much of the plan's 5-hour and 7-day limits is used, each as a meter with the time until it resets right after it, and its percentage only where no colour is drawn or it has no blocks: on the hint line with no meter above it, and in the grey of Claude Code's own hint line; on a hint line too short for that, one stands without its icon, or else with its icon and percentage alone, before it goes."
 decided = "Doofess/claude-setup#317, Doofess/claude-setup#322, Doofess/claude-setup#414, Doofess/better-tui#42 (the owner's Q103 and Q104, 2026-12-24, replaced by Doofess/better-tui#73), Doofess/better-tui#61 (the owner, 2026-12-26), Doofess/better-tui#73 (five blocks, and no time apart from its meter, the owner, 2026-12-27), Doofess/better-tui#82 (its shorter forms, and never hidden while the cache meter shows, the owner, 2026-12-28)"
 
 [feature.session-cards-bar-repo]
