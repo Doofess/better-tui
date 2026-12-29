@@ -40,14 +40,17 @@ const countedOf = (spans: Span[]): Counted => ({ spans, cells: widthOf(spans), i
 const withName = ([icon, ...rest]: Span[], name: Span | undefined): Span[] =>
   icon === undefined ? [] : name === undefined ? [icon, ...rest] : [icon, name, ...rest]
 
+/** A plan window's meter, which alone has shorter forms (`FORMS`). */
+const isPlanMeter = ({ role }: Moved | Time) => role === '5h' || role === '7d'
+
 /** A meter, among a row's pieces and their times. */
-const isMeter = (piece: Moved | Time): piece is Moved => 'stacked' in piece
+const isMeter = (piece: Moved | Time): piece is Moved => piece.role === 'cache' || isPlanMeter(piece)
 
 /**
  * Whether a piece lines up with the top row: the meters, the model and the effort. The cost, and a session time that has left
  * the top row, keep the row's right end (Doofess/better-tui#73).
  */
-const mayLineUp = (piece: Moved) => piece.role !== undefined || isMeter(piece)
+const mayLineUp = ({ role }: Moved) => role !== 'cost' && role !== 'time'
 
 /** A `piece` as it is drawn, with its `time` or without, its cells counted. */
 type Loose = Counted & { piece: Moved; time: Time | undefined }
@@ -404,9 +407,6 @@ function stackings([meter, ...rest]: Moved[], placesOf: (meter: Moved) => (TopBl
   return placesOf(meter).flatMap(under => others.filter(places => under === undefined || !places.includes(under)).map(places => [under, ...places]))
 }
 
-/** Of the meters, only the plan meters have shorter forms (`FORMS`). */
-const isPlanMeter = (piece: Moved | Time) => 'noIcon' in piece
-
 /**
  * Whether `piece` waits for another that is not among the `drawn`. A time never stands without its meter, nor a meter
  * without the more important ones: the 7-day meter waits for the 5-hour one (the review of Doofess/better-tui#72), and the
@@ -415,7 +415,7 @@ const isPlanMeter = (piece: Moved | Time) => 'noIcon' in piece
  * is not among the `pieces`.
  */
 const isHeldBack = (piece: Moved | Time, pieces: Moved[], drawn: ReadonlySet<Moved | Time>) => {
-  const isOfModel = isMeter(piece) || ('role' in piece && piece.role === 'effort')
+  const isOfModel = piece.role === 'effort' || isMeter(piece)
   return pieces.some(
     other =>
       !drawn.has(other) &&
@@ -479,7 +479,7 @@ function inNames<Row>(pieces: Moved[], lay: (pieces: Moved[]) => Row, drawnIn: (
     return row
   }
 
-  const isKept = (piece: Moved | Time) => isPlanMeter(piece) || ('role' in piece && piece.role === 'model')
+  const isKept = (piece: Moved | Time) => isPlanMeter(piece) || piece.role === 'model'
   let most = drawnIn(row).filter(isKept).length
 
   for (const spans of shorter) {

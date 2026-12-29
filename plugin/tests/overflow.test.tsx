@@ -353,7 +353,11 @@ const laidOut = (data: BarData, set: IconSet, ink: typeof BAR_INK, columns: numb
         return rows({ ...overflow, blocks: overflow.blocks?.map(({ first }) => ({ first })) ?? [], texts: [] })
       }
 
-      return overflow.pieces.some(piece => left in piece) ? rows({ ...overflow, pieces: overflow.pieces.map(({ [left]: _, ...piece }) => piece as typeof whole.pieces[number]) }) : this
+      // A meter of whole forms alone is laid out as the cache meter is.
+      const role = left === 'noIcon' ? { role: 'cache' } : {}
+      return overflow.pieces.some(piece => left in piece)
+        ? rows({ ...overflow, pieces: overflow.pieces.map(({ [left]: gone, ...piece }) => ({ ...piece, ...(gone === undefined ? {} : role) }) as typeof whole.pieces[number]) })
+        : this
     },
     inName: form => rows({ ...overflow, pieces: overflow.pieces.map(({ shorter = [], ...piece }) => ({ ...piece, spans: [piece.spans, ...shorter][form] ?? piece.spans })) }),
   })
@@ -2613,13 +2617,14 @@ test('the PR badge comes from Claude Code\'s own hint, so a branch with an open 
 const span = (text: string, colour: string | null = null, bold = false) => ({ text, colour, bold })
 const record = (pieces: object[], ...offsets: number[]) => ({ pieces, label: 27, blocks: offsets.map(offset => ({ first: offset + HINT_X + 27 })) }) as Parameters<typeof placeRow>[0]
 const meter = (name: string, rank: number, time?: string) => ({
+  role: 'cache' as const, // the meter with whole forms alone, whatever its name here
   rank,
   spans: [span(`${name} 41%`)],
   stacked: [span(`${name} █████`)],
-  ...(time === undefined ? {} : { time: { spans: [span(time)], gap: 1, rank } }),
+  ...(time === undefined ? {} : { time: { role: 'until' as const, spans: [span(time)], gap: 1, rank } }),
 })
-const COST = { rank: 8, spans: [span('$1.23')] }
-const SESSION = { rank: 9, spans: [span('1h 33m')] }
+const COST = { role: 'cost', rank: 8, spans: [span('$1.23')] }
+const SESSION = { role: 'time', rank: 9, spans: [span('1h 33m')] }
 const placedText = (pieces: ReturnType<typeof placeRow>) => pieces?.map(p => ({ col: p.col, text: p.spans.map(s => s.text).join('') }))
 
 test("a meter stands with its first block under a meter's of the top row, its time after it", () => {
@@ -2643,7 +2648,7 @@ test('pieces drop by rank where not all have a place', () => {
 // The live check of f3c5690, above, for a hint that does not give way: 15 cells after the 22-cell hint, just what the
 // effort and the cost need, and a meter that outranks the cost but has no room beside the effort.
 test('a piece too wide for the room left drops, and one after it that fits is drawn', () => {
-  const pieces = [meter('7D', 2, '→ 3d4h'), { rank: 0, spans: [span('↯ high')] }, { rank: 8, spans: [span('$ 1.23')] }]
+  const pieces = [meter('7D', 2, '→ 3d4h'), { role: 'effort', rank: 0, spans: [span('↯ high')] }, { role: 'cost', rank: 8, spans: [span('$ 1.23')] }]
   expect(placedText(placeRow(record(pieces), 22, 70))).toEqual([{ col: 24, text: '↯ high │ ' }, { col: 33, text: '$ 1.23' }])
 })
 
