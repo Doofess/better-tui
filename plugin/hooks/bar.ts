@@ -590,7 +590,7 @@ export type Time = { spans: Span[]; gap: number; rank: number; mayDrop?: true }
  * and `spans`, its percentage in their stead, for anywhere else and for the engine's grey tail, where full and empty blocks
  * look the same. The two open with one span, its icon, and `name` is what may stand after that (`withName`), in
  * blank cells alone: no piece is placed or dropped by it. Only a plan meter has `noIcon`, `stacked` without the icon, for
- * a row that holds neither of the two with its time (`FORMS` in register.tsx). Every piece opens with its icon, and a meter, the
+ * a row that holds neither of the two with its time (`FORMS` in row.ts). Every piece opens with its icon, and a meter, the
  * model or the effort lines up under the top row's `texts` (Overflow) where it can; the cache meter's percentage, the last of its
  * `stacked`, under what is `said` there (TopBlocks). The model and the effort say their `role`: the effort and every meter wait
  * for the model (Doofess/better-tui#84), which has `shorter` forms where its name is long, the longest first. The session time,
@@ -608,10 +608,6 @@ export type Moved = {
   name?: Span
   time?: Time
 }
-
-/** A meter's `spans`, its name after its icon. */
-export const withName = ([icon, ...rest]: Span[], name: Span | undefined): Span[] =>
-  icon === undefined ? [] : name === undefined ? [icon, ...rest] : [icon, name, ...rest]
 
 /**
  * A meter's blocks on the top row, by screen column: the `first` of them, and what is `said` after the arrow behind them, the

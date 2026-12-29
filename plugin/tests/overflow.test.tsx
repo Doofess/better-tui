@@ -1,6 +1,7 @@
 import { expect, test } from 'claude-code/testing'
 import type { IconSet } from '../hooks/icons'
-import { type BarData, barInk, fitPieces, hintPieces, layout, PILL_COLOUR, palette, placeRow, REFERENCE, tracks } from '../hooks/register'
+import { type BarData, barInk, hintPieces, layout, PILL_COLOUR, palette, REFERENCE, tracks } from '../hooks/register'
+import { fitPieces, placeRow } from '../hooks/row'
 import { breakdown, conversations, copy, CWD, engine, HINT_ROW, IN_VSCODE, LONG, measure, NOW, type On, opened, promptCache, type Raise, resized, STATUS, start, USER_SETTINGS, usage } from './engine'
 
 /** The palette on the dark reference background, which a session that finds no other draws on. */
