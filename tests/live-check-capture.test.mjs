@@ -235,6 +235,9 @@ describe("capture.ps1, a demo window's screenshot", { skip: SKIP }, () => {
       [["-NoColor", "-Theme", "dark"], "-NoColor or -Theme"],
       [["-Links", "yes"], "-Links takes on or off, not 'yes'"],
       [["-Links", ""], "-Links takes on or off, not ''"],
+      [["-Window", "front"], "-Window takes shown or hidden, not 'front'"],
+      [["-Window", ""], "-Window takes shown or hidden, not ''"],
+      [["-Window", "hidden", "-Keep"], "nobody sees a hidden desktop"],
       [["-Theme", "custom:better-tui:nope"], "loads no nope.json"],
       [["-Theme", "custom:other:x"], "is named 'other'"],
       [["-Frames", "31"], "1 to 30 frames"],
@@ -318,6 +321,11 @@ describe("capture.ps1, a demo window's screenshot", { skip: SKIP }, () => {
       env: { FAKE_SCRATCH: "1" },
     }));
     assert.equal(cfg.env.CLAUDE_CODE_FORK_SUBAGENT, "0");
+  });
+
+  test("a pair's demo draws no motion, and any other what the user's settings say", (t) => {
+    assert.equal(kept(t, ["-ReducedMotion"]).cfg.prefersReducedMotion, true);
+    assert.equal(kept(t, []).cfg.prefersReducedMotion, undefined);
   });
 
   test("a demo draws links, or none, as -Links says, whatever the caller's terminal is set to", (t) => {

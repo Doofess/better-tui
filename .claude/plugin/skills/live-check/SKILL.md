@@ -5,13 +5,13 @@ description: Use for a "live check" of better-tui, to "screenshot the status bar
 
 # live-check
 
-Every path here is from the repository root. Two scripts run with `pwsh -NoProfile -File`, `capture.ps1` and `stop-demo.ps1`; three with `node`, `contrast.mjs` to measure a capture, `empty-scratch.mjs` for a demo's project folder and `engine.mjs` for the engine. `capture.ps1` runs its helpers itself: `turn-end.mjs`, `hold.mjs`, `shell-gate.mjs`, `profile-id.mjs` and `lock-hold.mjs` (as the demo's hooks or under the lock) and `type-prompt.ps1` (keys into the demo's console).
+Every path here is from the repository root. Two scripts run with `pwsh -NoProfile -File`, `capture.ps1` and `stop-demo.ps1`; four with `node`, `contrast.mjs` to measure a capture, `compare.mjs` to compare two, `empty-scratch.mjs` for a demo's project folder and `engine.mjs` for the engine. The rest they run or load themselves: `turn-end.mjs`, `hold.mjs`, `shell-gate.mjs`, `profile-id.mjs` and `lock-hold.mjs` (as the demo's hooks or under the lock), `type-prompt.ps1` (keys into the demo's console), `wt-settings.ps1` (Terminal's settings file), `hidden-desktop.ps1`, `portable-terminal.ps1` and `hidden-clean.ps1` (a hidden window) and `png.mjs` (reading a picture).
 
 Its machine-wide lock is the installed lead plugin's, `~/.claude/claude-setup-plugins/lead/scripts/machine_lock.py`, which Doofess/claude-setup's installer puts on a PC and which, Python as it stays, needs `python` on PATH (nothing else here does): a capture that edits Terminal's settings (`-Font`, `-FontSize`, a `-Background` tab) is refused without them.
 
 ## capture.ps1: screenshot a demo session
 
-`.claude/plugin/skills/live-check/capture.ps1 -Out <png, its folder made when missing> [-Columns 120] [-Rows 30] [-Checkout <path>] [-Prompt <words>] [-Agent <name>] [-Then <prompt>] [-Keys <names>] [-TurnWait 180] [-Flags <claude flags>] [-Lead <lead name> -Project <name>] [-Tools [-Shell] [-ForegroundAgents]] [-NoStatusLine] [-Background <hex>] [-Theme <name> | -NoColor] [-Links on|off] [-Profile <name> | [-Font <face>] [-FontSize <pt>]] [-Mode <permission mode>] [-PluginDir <probe mod>] [-Frames <n> [-Interval <ms>] [-BurstAfter <s>]] [-Wait 20] [-Keep]`
+`.claude/plugin/skills/live-check/capture.ps1 -Out <png, its folder made when missing> [-Columns 120] [-Rows 30] [-Checkout <path>] [-Prompt <words>] [-Agent <name>] [-Then <prompt>] [-Keys <names>] [-TurnWait 180] [-Flags <claude flags>] [-Lead <lead name> -Project <name>] [-Tools [-Shell] [-ForegroundAgents]] [-NoStatusLine] [-Background <hex>] [-Theme <name> | -NoColor] [-Links on|off] [-Profile <name> | [-Font <face>] [-FontSize <pt>]] [-Mode <permission mode>] [-PluginDir <probe mod>] [-Frames <n> [-Interval <ms>] [-BurstAfter <s>]] [-Wait 20] [-Keep] [-Window shown|hidden] [-ReducedMotion]`
 
 - **What the demo loads.** `-Checkout <path>` is a checkout or worktree of this repository; the demo's settings `env.CLAUDE_CODE_PLUGIN_DIRS` loads its `plugin/`, which replaces an installed `better-tui` in that demo alone (a copy loaded by folder wins over an installed plugin of its name, 2.1.347); every other session keeps the installed one. Without it, the checkout holding the script. One whose `plugin\.claude-plugin\plugin.json` is missing is refused (exit 1) before a window starts. The demo starts in that checkout, or in the project folder below.
 - Every demo runs with `--no-chrome`: in any mode but bypass, startup otherwise stops on the Claude in Chrome dialog, whose answer is written to the global `~/.claude.json` and so reaches the user's own sessions.
@@ -41,9 +41,29 @@ Its machine-wide lock is the installed lead plugin's, `~/.claude/claude-setup-pl
 - The demo `claude.exe` runs with `NO_COLOR`, `FORCE_HYPERLINK`, `CLAUDECODE`, `CLAUDE_PID` and every `CLAUDE_CODE_*` variable stripped from its environment (but `NO_COLOR` under `-NoColor`).
 - `-Lead <lead name> -Project <name>` starts the demo in `C:\dev\livecheck-scratch\<lead name>\<name>` ("A project folder"). One without the other, a lead name with anything but lowercase letters, digits and `-`, a project name with anything but letters, digits, `-` and `_`, or a missing subfolder is refused (exit 1) before a window starts.
 - `-PluginDir` adds `--plugin-dir`: a probe mod beside the checkout's (say, a `session.start` hook that tries an API after a delay).
-- It opens the demo in a new Windows Terminal window (`wt -w new`), finds it with EnumWindows and captures it with `PrintWindow`, never a screen grab and never `SetForegroundWindow`, then stops the demo through `stop-demo.ps1`. Whether Windows lets that new window take the foreground is unchecked. Exit 0 when every PNG was saved and what the options wait for happened (the second turn's end, a frame while it ran, the keys pressed, the rows asked); it cleans up whatever failed.
+- It opens the demo in a new Windows Terminal window (`wt -w new`), finds it with EnumWindows and captures it with `PrintWindow`, never a screen grab and never `SetForegroundWindow`, then stops the demo through `stop-demo.ps1`. That window takes the user's foreground, so ask before a capture that opens one; the kinds that open hidden are under "Which window opens hidden". Exit 0 when every PNG was saved and what the options wait for happened (the second turn's end, a frame while it ran, the keys pressed, the rows asked); it cleans up whatever failed.
 - `-Keep` leaves the demo running for further probing and prints its stop command by the script's absolute path. Run that command as printed, whatever the exit code: a `-Keep` capture that exits 1 leaves its demo running too.
-- **Its timeout.** A capture whose process is killed takes nothing out of Terminal's settings and puts no theme back, so give its tool call a timeout past its longest run: 2 × (W + S) + 40 s, where W is `-Wait`, at least 15, and S is `-Wait` held to 15 to 60 s, plus 2 × `-TurnWait` with `-Then` (1 × with `-Keys` and no `-Then`), plus a burst's time, plus 120 s for the removal's lock wait. At the defaults, at least 270000 ms; with `-Then`, run it in the background.
+- **Its timeout.** A capture whose process is killed puts no theme back and, unless its window was hidden, takes nothing out of Terminal's settings, so give its tool call a timeout past its longest run: 2 × (W + S) + 40 s, where W is `-Wait`, at least 15, and S is `-Wait` held to 15 to 60 s, plus 2 × `-TurnWait` with `-Then` (1 × with `-Keys` and no `-Then`), plus a burst's time, plus 120 s for the removal's lock wait, plus 120 s for a hidden window's download, the first after a Terminal update. At the defaults, at least 270000 ms; with `-Then`, run it in the background.
+
+## Which window opens hidden: -Window
+
+A shown window takes the user's foreground, and they work and play on this PC. A hidden one cannot: it opens on a Windows desktop of its own, in a portable copy of the installed Windows Terminal, and is captured there. The owner's condition: a kind of capture moves to it only once its pictures are proven the same.
+
+Kinds that open hidden: none.
+
+- **Ask first for every other kind**: their windows open on the user's desktop.
+- **A capture's kinds** are the options it is given, each by its name, and `still` where it runs no turn. Of no kind: `-Out`, `-Columns`, `-Rows`, `-Wait`, `-TurnWait`, `-Checkout`, `-NoStatusLine`, `-Interval`, `-Lead`, `-ReducedMotion`. It opens hidden only when all its kinds are listed; `-Keep` never does, as a kept demo is there to be looked at.
+- **By name**: `-Window shown` opens on the user's desktop, whatever the list says; `-Window hidden` opens hidden, or stops with the reason (exit 1) and opens nothing. It takes no `-Keep`.
+- **Where the hidden way cannot be taken** before the demo has started (no portable build of the installed version, no download, a file that differs, no desktop), a listed kind opens on the user's desktop and prints why. A user who must see no window gets `-Window hidden`.
+- **The portable Terminal** is the official build of exactly the installed version, stable alone, from microsoft/terminal's releases, kept in `%LOCALAPPDATA%\better-tui-live-check\terminal`. Each capture compares its files with the installed package's. Three cannot be compared: `resources.pri` (its own index), and WinUI's `Microsoft.UI.Xaml.dll` and an image of it, which the package takes from a package of its own; that library must carry Microsoft's signature, and its version may differ (1.25.3551.0: 2.8.2305 against 2.8.2511). It draws the tab row, not the terminal.
+- **What it cannot show**: a window in the user's focus. Its caption buttons are always dim.
+- **Afterwards** its demo, Terminal, copy and settings entries are gone, also after a window that never came. `hidden-clean.ps1` waits beside each hidden capture and clears the same for one that is killed, within a minute or, while another command holds the machine-wide lock, up to two more.
+
+### Putting a kind on the list
+
+1. Capture the same demo twice, minutes apart, with the same options and `-ReducedMotion` (it stops the engine's snow, which falls at random, and other motion), once with `-Window shown`, which the user must allow first, and once with `-Window hidden`.
+2. `node .claude/plugin/skills/live-check/compare.mjs <shown.png> <hidden.png>`, as below. Exit 0 is the proof.
+3. Add the kind to `$hiddenKinds` in `capture.ps1` and to the line "Kinds that open hidden" here and in `.claude/agents/live-checker.md`; a test holds the three together. The pull request names the pair.
 
 ## Keys and flags: -Keys, -Flags
 
@@ -127,12 +147,22 @@ The one measure of "every text row at 4.5:1 or more": run it on the capture's PN
 - Exit 0 when every row reaches 4.5:1, 1 when one is under, 2 when the capture cannot be measured, an error of the script's own among them (its message on stderr): only exit 1 is a contrast failure.
 - A glyph under a quarter of the row's median size counts as an edge colour, named after the colours (`1 small glyph read as an edge (#a8a8a8)`). When that is a dim colour beside darker text, look at the glyph in the picture before you report it.
 
+## compare.mjs: one demo's two pictures
+
+`node .claude/plugin/skills/live-check/compare.mjs <shown.png> <hidden.png> [--leave "<name>=<x>,<y>,<width>,<height>"]...`
+
+- It leaves out the tab's title (each capture's own token) and the three caption buttons, and prints how many pixels differ there. Every other pixel must be equal: exit 0 and `equal: ...`, or exit 1 with one `different: <x>,<y>,<width>,<height>: <n> px` line per place, or 2 when the pictures cannot be compared.
+- Look at each place in both pictures. One that shows only the time passing (a clock, a turn's seconds, the random word on the turn-end line, the model's own words, a count of running agents, a usage meter) is left out by name: `--leave "the turn's time=47,333,308,15"`. Report every `--leave` with its reason; anything else is a difference, and the kind stays off the list. More than a tenth of the picture is refused.
+- A shown window that lost the focus before its picture has a lighter title bar (`#333333`, not `#2e2e2e`), listed as a difference across the whole row: take that side again.
+- The places of the title and buttons are those of a window at 96 dpi.
+
 ## stop-demo.ps1: stop a kept demo
 
 `.claude/plugin/skills/live-check/stop-demo.ps1 -Token livecheck-<32 hex>`
 
 - The token is the one `capture.ps1 -Keep` printed, written out: shell state does not carry between tool calls, and `livecheck-` alone would match every demo on the PC. Anything but `livecheck-` and 32 lowercase hex is refused (exit 1).
 - It stops only the `claude.exe` whose command line carries `livecheck-<token>.json`, then sends `WM_CLOSE` to its window and removes the demo's settings file and markers, also when the demo had already exited. Exit 0 when the demo is stopped or was gone; exit 1 for a denied stop, or more than one such process, where it stops nothing.
+- A hidden demo it closes too, by the same token: the window on its hidden desktop, then the Terminal that ran from that demo's own copy (by its pid, where closing the window did not end it) and the copy. Exit 1 when the copy could not be removed.
 - Stop only processes you started yourself, by their PID, and a kept demo only through `stop-demo.ps1` with its literal token. Never stop `claude.exe`, `WindowsTerminal.exe`, OpenConsole or conhost, and never use a port killer (`kill-port`, `fkill`): Windows Terminal hosts every window and the user's own session is a `claude.exe`. This rule is an instruction; no guard enforces it.
 
 ## A project folder: C:\dev\livecheck-scratch\<lead name>

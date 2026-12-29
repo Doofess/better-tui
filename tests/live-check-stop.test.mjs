@@ -178,7 +178,8 @@ describe("stop-demo.ps1, a kept demo's one stop", { skip: SKIP }, () => {
 describe("the skill's PowerShell", { skip: SKIP }, () => {
   test("every script parses under Windows PowerShell 5.1", () => {
     const scripts = readdirSync(LIVE_CHECK).filter((name) => name.endsWith(".ps1"));
-    assert.deepEqual(scripts.sort(), ["capture.ps1", "stop-demo.ps1", "type-prompt.ps1"]);
+    assert.deepEqual(scripts.sort(), ["capture.ps1", "hidden-clean.ps1", "hidden-desktop.ps1", "portable-terminal.ps1",
+      "stop-demo.ps1", "type-prompt.ps1", "wt-settings.ps1"]);
     for (const name of scripts) {
       const parse =
         "$errors = $null; [void][System.Management.Automation.Language.Parser]::ParseFile($env:PARSE_FILE, [ref]$null, " +
