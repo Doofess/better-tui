@@ -1,8 +1,8 @@
 // What the live-check tests (tests/live-check-*.test.mjs) share: where the skill's scripts are, when the tests run,
 // and how they run a script. The skill is the project plugin's `dev:live-check` (.claude/plugin/skills/live-check),
 // extracted from Doofess/claude-setup's live check (Doofess/claude-setup#485).
-import { spawn, spawnSync } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { execFile, spawn, spawnSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { crc32, deflateSync } from "node:zlib";
@@ -26,6 +26,66 @@ export function tempFolder(t, prefix) {
   const folder = mkdtempSync(join(tmpdir(), prefix));
   t.after(() => rmSync(folder, { recursive: true, force: true, maxRetries: 5 }));
   return folder;
+}
+
+/** Run a PowerShell at once; its exit code (null when it was killed or never ran), stdout and stderr. For a quick look
+ * at something that is running now; a capture goes through runShell. */
+export function runShellNow(command, args, options) {
+  return new Promise((resolve) => {
+    const child = execFile(command, args, { encoding: "utf8", windowsHide: true, ...options }, (error, stdout, stderr) =>
+      resolve({ status: error ? (typeof error.code === "number" ? error.code : null) : 0, stdout, stderr }),
+    );
+    child.stdin?.end();
+  });
+}
+
+// How many captures one test file runs at once. Why side by side: a capture mostly waits, and one after the other the
+// captures of one file took a minute and a half. Why no more: each is a PowerShell of its own that compiles C# at its
+// start, and the owner works on this PC while the tests run.
+let shellsFree = 4;
+const shellsWaiting = [];
+
+/** runShellNow, once one of the file's places is free. */
+export async function runShell(command, args, options) {
+  if (shellsFree > 0) shellsFree--;
+  else await new Promise((go) => shellsWaiting.push(go));
+  try {
+    return await runShellNow(command, args, options);
+  } finally {
+    const next = shellsWaiting.shift();
+    if (next) next();
+    else shellsFree++;
+  }
+}
+
+/** Run `check` on every one of `items` side by side, each to its end, then throw the first failure. Why to the end: a
+ * capture still running would lose its folders to the failed test's clean-up. */
+export async function each(items, check) {
+  const failed = (await Promise.allSettled(items.map((item) => check(item)))).find((e) => e.status === "rejected");
+  if (failed) throw failed.reason;
+}
+
+export const SYSTEM32 = join(process.env.SystemRoot ?? "", "System32");
+
+/** The Windows Terminal a test's PC has installed, and the folder name of its portable build. */
+export const VERSION = "9.8.7.6";
+export const BUILD = `Microsoft.WindowsTerminal_${VERSION}_x64`;
+
+/** The files that build and the installed package share, by path. */
+export const SHARED = {
+  "WindowsTerminal.exe": "the Terminal",
+  "wt.exe": "its launcher",
+  "TerminalApp.dll": "its app",
+  "defaults.json": "{}",
+  "ProfileIcons\\one.png": "an icon",
+};
+
+/** Write `files`, by path in `folder`. */
+export function writeAll(folder, files) {
+  for (const [name, text] of Object.entries(files)) {
+    mkdirSync(join(folder, name, ".."), { recursive: true });
+    writeFileSync(join(folder, name), text);
+  }
 }
 
 /** Run a script of the skill with node, `input` on its stdin; its exit code, stdout and stderr. */
@@ -104,7 +164,7 @@ export function pngFile(path, pixels, colour = 2, filters = [0]) {
 export async function until(check, ms = 10000) {
   const deadline = Date.now() + ms;
   while (Date.now() < deadline) {
-    if (check()) return true;
+    if (await check()) return true;
     await new Promise((r) => setTimeout(r, 50));
   }
   return check();
