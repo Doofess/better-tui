@@ -26,7 +26,7 @@ import { addPlugin, colourOf, type Definitions, definitions, keptColour, lookedU
 import { diffTree, patchOf } from './diff'
 import { callRow, fetchTree, field, fileOfRow, fileRow, groupTree, noticeTree, readTree, SHELL_TOOLS, searchTree, shellTree } from './results'
 import { folders, noColourIn } from './home'
-import { type FileAt, fileAt, type Files, isFileAt, LINK_BLUE, type Linked, linkTree, outdate, placeAt, relative, webLink } from './links'
+import { type FileAt, fileAt, type Files, LINK_BLUE, type Linked, linkTree, outdate, placeAt, relative, webLink, whatIsAt } from './links'
 import { badgeLinks, gitlabHost, remoteRepo } from './remotes'
 import { linkedReply } from './replies'
 import { fitPieces, HINT_X, placeRow, separatorSpan, tailEnd } from './row'
@@ -1346,7 +1346,7 @@ async function linkOf($: EngineInterface, files: Files, d: Described, root: stri
   }
 
   const known = files.known.get(file.path)
-  const isFile = known?.isFile === true
+  const isFile = known?.what === 'file'
 
   // Only a row that waits for an answer is drawn again with it: one changed file does not have every row ask anew.
   if (known?.round !== files.round) {
@@ -1379,7 +1379,7 @@ function lookUpAfter($: EngineInterface, files: Files, path: string, isFile: boo
   const run = async () => {
     const drawn = [...wanted]
     wanted.clear()
-    const changed = await Promise.all(drawn.map(async ([each, was]) => (await isFileAt($, files, each)) !== was))
+    const changed = await Promise.all(drawn.map(async ([each, was]) => ((await whatIsAt($, files, each)) === 'file') !== was))
 
     if (changed.includes(true)) {
       await written($, async () => void (await update($, filesChanged, n => n + 1)))
@@ -2122,7 +2122,7 @@ export const register: Register = on => {
         const file = await fileNamed($, describeTool(e.tool, e, root), root)
 
         if (file !== undefined) {
-          await isFileAt($, files, file.path)
+          await whatIsAt($, files, file.path)
         }
       }
     } catch {
@@ -2884,13 +2884,14 @@ export const register: Register = on => {
         const opening = await openingOf($, sources, waiting, namesScript(text))
         text = await linkedReply(text, {
           runs: path => clickRuns(path, opening),
+          isMac: opening.isMac,
           web: labelIcon(icons, 'web'),
           file: labelIcon(icons, 'file'),
           ownGitlab: await read($, gitlabHostAtom),
           // The folder the session started in, as for a tool row's path: a shell's `cd` does not move it.
           root: await $.session.root(),
           home: text.includes('~') ? (await folders($)).home : '',
-          isFile: path => isFileAt($, files, path),
+          whatIsAt: path => whatIsAt($, files, path),
         })
       } catch {
         // As written.

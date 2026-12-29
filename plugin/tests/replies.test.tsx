@@ -417,6 +417,41 @@ test("Claude's own link to a file that runs loses its link where no other text a
   }
 })
 
+// On a Mac a program may have no ending, as a folder has none: `$.fs.stat` tells them apart (d.ts 2.1.358 FsStat `kind` at 7813).
+for (const platform of ['macos', 'windows', 'linux']) {
+  const isMac = platform === 'macos'
+
+  test(`on ${platform} Claude's own link to a folder stays as written, and one to what may be a program ${isMac ? 'loses its link, a bundle and a file with no ending among them' : 'loses it as before'}`, async ($, on) => {
+    engine(on, { files: { [`${CWD}/src/a.ts`]: 'x', [`${CWD}/three.js/a.ts`]: 'x', [`${CWD}/Tool.app/Contents/Info.plist`]: 'x', [`${CWD}/tool`]: 'x' }, platform: () => platform })
+    await start($)
+    await laidOut($, 1)
+    // Which icons are drawn differs by system: the file's is read off what runs on each.
+    const icon = ((await drawn($, '[x](Tool.app)')) ?? '').replace('`x`', '')
+    const src = 'file:///C:/dev/claude-setup/src'
+
+    for (const wrote of ['[src](src)', `[the code](${src}) <${src}>, ${src}`, '[src][1] [src]\n\n[1]: src\n[src]: ./src', '[docs](src/) and [src](src), then bar.ts']) {
+      expect([wrote, await drawn($, wrote)]).toEqual([wrote, wrote])
+    }
+
+    for (const [wrote, onMac, elsewhere] of [
+      // A file that may be a program, a folder that opens as one.
+      ['[the tool](tool)', `${icon}\`the tool\``, `[${icon}the tool](file:///C:/dev/claude-setup/tool)`],
+      ['[the app](Tool.app)', `${icon}\`the app\``, `${icon}\`the app\``],
+      // A folder with a script's name; what is not there, or has more after it, may be anything.
+      ['[three](three.js)', '[three](three.js)', '`three`'],
+      ['[it](gone)', '`it`', '[it](gone)'],
+      ['[it](src?x=1)', '`it`', '[it](src?x=1)'],
+      ['[it](src/run.exe?x=1)', '`it`', '`it`'],
+    ] as const) {
+      expect([wrote, await drawn($, wrote)]).toEqual([wrote, isMac ? onMac : elsewhere])
+    }
+
+    // Past the 200 files one reply asks for, nothing is known.
+    const names = Array.from({ length: 200 }, (_, i) => `x/f${i}.ts`).join(' ')
+    expect(await drawn($, `${names} [src](src)`)).toBe(`${names} ${isMac ? '`src`' : '[src](src)'}`)
+  })
+}
+
 test('the bare address of a file that runs, or of one on another PC, which a terminal makes a link of, reads as its path', async ($, on) => {
   engine(on, { files: { ...FILES, ...RUNNING, [`${CWD}/__x__/a.exe`]: 'x' } })
   await start($)

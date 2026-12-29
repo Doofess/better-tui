@@ -126,32 +126,35 @@ const HREF_MAX = 2048
 /** The most paths whose answers are kept: the oldest go past it. */
 const FILES_KEPT = 5000
 
+/** What a path leads to: a folder that opens as a program (`isBundle`) is a `file`, and what cannot be told is `none`. */
+export type What = 'file' | 'folder' | 'none'
+
 /**
- * What the lookups said of each path (`known`): a file is there, or none is, and in which `round` it was asked. Each tool
+ * What the lookups said is at each path (`known`), and in which `round` it was asked. Each tool
  * call that finishes begins a new round (`outdate`), as it may have written, renamed or deleted any file: an answer of an
  * earlier one is asked again by the next draw that wants it, and nothing before. `asked` holds the lookups of this round
  * under way, and `wanted` the paths tool rows wait to have looked up, each with whether the row was drawn as if a file
  * is there.
  */
 export type Files = {
-  known: Map<string, { isFile: boolean; round: number }>
+  known: Map<string, { what: What; round: number }>
   round: number
-  asked: Map<string, Promise<boolean>>
+  asked: Map<string, Promise<What>>
   wanted: Map<string, boolean>
 }
 
-/** Asks whether a file is at `path`: a link that leads to one counts, a folder does not, but one that opens as a program. */
-async function lookUp($: EngineInterface, files: Files, path: string): Promise<boolean> {
+/** Asks what is at `path`, or where a link there leads. */
+async function lookUp($: EngineInterface, files: Files, path: string): Promise<What> {
   const { round } = files
-  const isFile = await $.fs.stat(path).then(
-    ({ kind }) => kind === 'file' || (kind === 'dir' && isBundle(path)),
-    () => false,
+  const what = await $.fs.stat(path).then(
+    ({ kind }): What => (kind === 'file' || (kind === 'dir' && isBundle(path)) ? 'file' : kind === 'dir' ? 'folder' : 'none'),
+    (): What => 'none',
   )
 
   // Kept as of the round it was asked in, as a call that finished since may have changed it, and never over a newer one.
   if ((files.known.get(path)?.round ?? -1) <= round) {
     files.known.delete(path)
-    files.known.set(path, { isFile, round })
+    files.known.set(path, { what, round })
   }
 
   for (const oldest of files.known.keys()) {
@@ -162,18 +165,18 @@ async function lookUp($: EngineInterface, files: Files, path: string): Promise<b
     files.known.delete(oldest)
   }
 
-  return isFile
+  return what
 }
 
 /**
- * Whether a file is at `path`, as looked up since the last tool call finished, else looked up now: once, however many ask
- * while it is under way.
+ * What is at `path`, as looked up since the last tool call finished, else looked up now: once, however many ask while it
+ * is under way.
  */
-export function isFileAt($: EngineInterface, files: Files, path: string): boolean | Promise<boolean> {
+export function whatIsAt($: EngineInterface, files: Files, path: string): What | Promise<What> {
   const known = files.known.get(path)
 
   if (known?.round === files.round) {
-    return known.isFile
+    return known.what
   }
 
   const underWay = files.asked.get(path)

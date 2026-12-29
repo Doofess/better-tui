@@ -4,7 +4,7 @@
  * (markdown.ts finds it) and leaves the rest byte for byte; what it cannot write back exactly stays as written.
  */
 
-import { type FileAt, fileAt, looksLikePath, placeAt, relative, webLink } from './links'
+import { type FileAt, fileAt, looksLikePath, placeAt, relative, webLink, type What } from './links'
 import { DEFINITIONS, definitionName, definitionsIn, type Part, partsOf, type Run, runsOf, targetAt } from './markdown'
 
 /** The most files one reply asks for, always the same ones, so that a second draw asks for no more. */
@@ -15,26 +15,27 @@ const WORD_MAX = 4096
 /**
  * What a reply is linked with: each icon with the blanks after it, the host of the session's own GitLab, null for none
  * (`shortAddress`), the folders its paths start from (the one the session started in, and the home folder), whether a click
- * on the file at a path would run it, and the lookup.
+ * on the file at a path would run it, whether this is a Mac, and the lookup.
  */
 export type Linking = {
   runs: (path: string) => boolean
+  isMac: boolean
   web: string
   file: string
   ownGitlab: string | null
   root: string
   home: string
-  isFile: (path: string) => boolean | Promise<boolean>
+  whatIsAt: (path: string) => What | Promise<What>
 }
 
 /** What stands from `start` to `end` becomes `text`. */
 type Change = { start: number; end: number; text: string }
 
 /**
- * The changes that make one link, or none, where each of `files` is there. `isWord`: code that is a file only if one
- * happens to have its name.
+ * The changes that make one link, or none, where each of `files` is there, or, for `areFolders`, is a folder. `isWord`:
+ * code that is a file only if one happens to have its name.
  */
-type Reading = { files: string[]; changes: Change[]; isWord?: boolean }
+type Reading = { files: string[]; changes: Change[]; isWord?: boolean; areFolders?: boolean }
 
 /** A place that may be a link: its readings, the first whose files are there counts. */
 type Place = Reading[]
@@ -356,7 +357,15 @@ function placesIn({ at, text }: Run, linking: Linking, definitions: ReadonlyMap<
     const shown = named === undefined ? said : `${named.path}${named.line}`
     const there = targets.flatMap(({ file }) => (file !== undefined && file !== 'never' && linking.runs(file.path) ? [file.path] : []))
 
-    return [...there.map(path => ({ files: [path], changes: [highlight(start, end, shown, linking.file)] })), { files: [], changes: [highlight(start, end, shown, '')] }]
+    // On a Mac a name with no ending is a program's or a folder's, which runs nothing: known to be one, the link stays as
+    // written. Not where the address may lead to more than what is looked up.
+    const isSure = linking.isMac && there.length > 0 && !targets.some(({ path, file }) => file === 'never' || path.includes('?'))
+
+    return [
+      ...(isSure ? [{ files: there, changes: [], areFolders: true }] : []),
+      ...there.map(path => ({ files: [path], changes: [highlight(start, end, shown, linking.file)] })),
+      { files: [], changes: [highlight(start, end, shown, '')] },
+    ]
   }
 
   /** The address of a file from `start` to `end`, which a terminal makes a link of: as its path where no link may lead there. */
@@ -696,13 +705,13 @@ export async function linkedReply(reply: string, linking: Linking): Promise<stri
   const readings = places.flat()
   const inTurn = [...readings.filter(({ isWord }) => !isWord), ...readings.filter(({ isWord }) => isWord)]
   const asked = [...new Set(inTurn.flatMap(({ files }) => files))].slice(0, FILES_ASKED)
-  const answers = await Promise.all(asked.map(linking.isFile))
-  const there = new Set(asked.filter((_, i) => answers[i]))
+  const answers = await Promise.all(asked.map(linking.whatIsAt))
+  const there = new Map(asked.map((file, i) => [file, answers[i]]))
   let drawn = ''
   let at = 0
 
   for (const place of places) {
-    for (const { start, end, text } of place.find(({ files }) => files.every(file => there.has(file)))?.changes ?? []) {
+    for (const { start, end, text } of place.find(({ files, areFolders }) => files.every(file => there.get(file) === (areFolders ? 'folder' : 'file')))?.changes ?? []) {
       drawn += `${reply.slice(at, start)}${text}`
       at = end
     }
