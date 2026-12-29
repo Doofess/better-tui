@@ -1,9 +1,10 @@
 // `npm test`: the plugin's own suite, the repository's checks, the guards' Python tests and Biome's lint, run in turn,
 // each to its end, so one run reports every failure. Exits 1 when any step fails.
+// `npm test -- <name>`: one test file of the plugin's suite by itself, `links` for plugin/tests/links.test.tsx.
 import { spawnSync } from "node:child_process";
-import { existsSync } from "node:fs";
-import { homedir } from "node:os";
-import { join } from "node:path";
+import { cpSync, existsSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
+import { homedir, tmpdir } from "node:os";
+import { basename, join } from "node:path";
 
 const ROOT = join(import.meta.dirname, "..");
 // Why: the PC-wide lock of claude-setup's lead plugin, so this suite never runs beside another whole run or a merge on
@@ -16,6 +17,35 @@ function run(command, args) {
   if (result.error) console.error(`npm test: ${command} could not start: ${result.error.message}`);
   return result.status ?? 1;
 }
+
+const TEST_FILE = /\.test\.tsx?$/;
+
+/** Run one test file of the plugin's suite, `names` holding its name alone (`links`); its exit code. */
+function runOneFile(names) {
+  const files = readdirSync(join(ROOT, "plugin", "tests")).filter((f) => TEST_FILE.test(f));
+  const file = files.find((f) => names.length === 1 && f.replace(TEST_FILE, "") === names[0]);
+  if (!file) {
+    const known = files.map((f) => f.replace(TEST_FILE, "")).join(", ");
+    console.error(`npm test: "${names.join(" ")}" is no test file of plugin/tests; name one of: ${known}`);
+    return 1;
+  }
+  // `claude plugin test` runs every test file under a folder, so the plugin is copied without the others.
+  const copy = mkdtempSync(join(tmpdir(), "better-tui-test-"));
+  let status;
+  try {
+    const wanted = (path) => !TEST_FILE.test(path) || basename(path) === file;
+    cpSync(join(ROOT, "plugin"), copy, { recursive: true, filter: wanted });
+    status = run("claude", ["plugin", "test", copy]);
+  } finally {
+    rmSync(copy, { recursive: true, force: true, maxRetries: 5 });
+  }
+  // Never `npm test: OK` or `npm test: FAILED:`, which stand for a whole run.
+  console.error(`npm test: one file only, ${file}: ${status === 0 ? "passed" : "failed"}`);
+  return status;
+}
+
+// Before the lock: one file is no whole run, so it waits for none.
+if (process.argv.length > 2) process.exit(runOneFile(process.argv.slice(2)));
 
 /** The python that runs the guards' tests: `python` on Windows (where `python3` can be the Store's stub), else
  * `python3`, then `python`; null when none runs. */
