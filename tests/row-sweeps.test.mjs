@@ -17,25 +17,28 @@ const SHIELDS = { nerd: "\u{F0BC5} ", symbols: "⛊ ", linux: "♜  ", vscodeWin
 
 /**
  * Faults in the rows as they are, found when these cases were first swept (Doofess/better-tui#90) and left for a ticket of
- * their own: no change of what is drawn was #90's. Each in no more than the windows it says, and in some of every way of
- * drawing in `ways`, so that one mended leaves the list.
+ * their own: no change of what is drawn was #90's. Each in no more than the windows it says, those of `columns` (from, to)
+ * where `isIn` holds, and in some of every way of drawing in `ways`, so that one mended leaves the list.
  */
 const KNOWN = [
   {
     what: "a plan meter missing where the row's front keeps the cost off the row, as the cost's cells are not counted free",
     rules: ["a plan meter missing, with a place for it", "a plan meter missing, with a place for it once the row is in line", "a plan meter missing that the whole forms have"],
+    columns: [49, 58],
     isIn: ({ bar, r }) => bar.clock !== undefined && r.of("cost") === undefined,
     ways: Object.keys(DRAWN),
   },
   {
     what: "a branch with no repo before it takes its word label back while the model is off the top row, and costs the model its place",
     rules: ["a window one column wider loses the model"],
+    columns: [47, 47],
     isIn: ({ one, bar }) => one.says.repo === undefined && /^B\S* →/.test(bar.text),
     ways: ["linux"],
   },
   {
     what: "a cut branch of wide characters takes one more back, two cells for one column, and costs the model its place",
     rules: ["a window one column wider loses the model"],
+    columns: [44, 62],
     isIn: ({ one, bar }) => one.names.branch === "wide" && bar.text.includes("…"),
     ways: ["nerd", "linux", "vscodeWindows", "words", "nocolour"],
   },
@@ -66,11 +69,12 @@ function sweep(name) {
     /** The window one column wider, by the hint line. */
     const wider = new Map();
 
-    for (let columns = 160; columns >= 12; columns--) {
+    // A long branch and a repo in its longest form still give way to each other past 160 columns.
+    for (let columns = 200; columns >= 12; columns--) {
       const { bar: text, overflow } = barOf(data, way, columns);
       const bar = reader.bar(text);
       const faultAt = (r, row) => (rule, ...details) => {
-        const fault = KNOWN.find(({ rules, isIn }) => rules.includes(rule) && isIn({ one, bar, r }));
+        const fault = KNOWN.find(({ rules, columns: [from, to], isIn }) => rules.includes(rule) && columns >= from && columns <= to && isIn({ one, bar, r }));
         if (fault !== undefined) known.add(fault);
         else faults.set(rule, [...(faults.get(rule) ?? []), [`${one.name}, at ${columns} columns`, text, row, ...details].join("\n")]);
       };
@@ -86,7 +90,9 @@ function sweep(name) {
       // Narrower than any mode's label and a row's front there is no second row to speak of.
       if (columns < 24) continue;
 
-      const [plainPieces, uncachedPieces] = [unlined(overflow), says.cache && barOf({ ...data, cache: undefined }, way, columns).overflow];
+      const uncachedBar = says.cache && barOf({ ...data, cache: undefined }, way, columns);
+      const [plainPieces, uncachedPieces] = [unlined(overflow), uncachedBar?.overflow];
+      if (uncachedBar !== undefined && uncachedBar.bar !== text) faultAt(undefined, "")("the top row: not the one without a cache", uncachedBar.bar);
 
       for (const [at, line] of lines) {
         // Rows of one text are read once, as most of a window's are alike.
@@ -143,20 +149,22 @@ const MET = [
   "the time, the branch, limit", "the time, the branch, tokens", "the time, the branch, blocks", "the branch, tokens", "the branch, blocks", "tokens", "the whole repo", "the repo's name", "the last form of the repo", "no repo",
   "no cache meter", "the cache meter without blocks", "the cache meter under blocks, with its time", "the cache meter under blocks, with no time", "the cache meter missing", "the time of the cache meter missing", "the cache meter beside the others",
   "no plan meter", "a plan meter under blocks", "a plan meter without blocks", "a plan meter without its icon", "a plan meter without its time", "a plan meter missing", "the time of a plan meter missing", "two plan meters", "one plan meter beside the cache meter", "the place under the context meter empty",
-  "no model", "the model missing", "the model under the amount", "the model where it has room", "form 0", "form 1", "form 2", "the effort", "two cells before the cost", "more in line than before",
+  "two plan meters beside the model", "no model", "the model missing", "the model under the amount", "the model where it has room", "form 0", "form 1", "form 2", "the effort", "two cells before the cost", "more in line than before",
   "5H lined up", "7D lined up", "cache lined up", "model lined up", "effort lined up",
   "the name, blocks", "no name, blocks", "the name, no blocks", "no name, no blocks",
   "the name, the tail", "no name, the tail", "the tail without the model", "a plan meter missing, the tail",
 ];
 /** With no colour the context meter says its percentage, not its amount, right after its blocks, so the cache meter's lines up with none. */
 const MET_IN_COLOUR = ["the cache meter's 2 cells lined up", "the cache meter's 3 cells lined up", "the cache meter's 4 cells lined up", "the cache meter's percentage with no room to line up"];
+/** Met in the cases of every way of drawing but the Nerd Font's; a row of those is spelled out in row-examples.test.mjs, at 99 columns. */
+const MET_BUT_IN_NERD = ["a plan meter with its icon under other blocks"];
 
 for (const name of Object.keys(DRAWN)) {
   test(`${name}: at every width the two rows and the grey tail keep the owner's rules`, () => {
     const { faults, known, met } = sweep(name);
 
     assert.deepEqual([...faults].map(([rule, windows]) => `${rule}: ${windows.length} rows, first\n${windows.slice(0, 2).join("\n")}`), []);
-    assert.deepEqual([...MET, ...(DRAWN[name].isColoured ? MET_IN_COLOUR : [])].filter((kind) => !met.has(kind)), [], "the kinds of row not met");
+    assert.deepEqual([...MET, ...(DRAWN[name].isColoured ? MET_IN_COLOUR : []), ...(name === "nerd" ? [] : MET_BUT_IN_NERD)].filter((kind) => !met.has(kind)), [], "the kinds of row not met");
     assert.deepEqual([...known].map(({ what }) => what).sort(), KNOWN.filter(({ ways }) => ways.includes(name)).map(({ what }) => what).sort(), "the known faults");
   });
 }

@@ -503,6 +503,20 @@ export function linedUp({ reader, bar, r, plain, rowWithout, fault, met }) {
     if (isIn(from, to + 2) && (isLinedBefore || from - 3 - cells >= start || to + 2 + cells + 2 <= last)) fault("no plan meter under the context meter beside the model, with a place for one");
   }
 
+  // Nor do both lack it beside the model, where one has a place there with the other at its shortest and the model beside it,
+  // in the bar's order: the 5-hour meter left of the 7-day one, and one without blocks before the model.
+  if (first !== undefined && first >= 0 && model !== undefined && isEmpty && five !== undefined && seven !== undefined) {
+    met("two plan meters beside the model");
+    /** Whether `title` has its place with pieces of these widths left and right of it, a separator's cells between and before the cost. */
+    const fitsBetween = (left, title, right) => {
+      const past = first + reader.pastBlocks(title);
+      const to = Math.max(past, right.reduce((col, cells) => col + cells + 3, past + 2) - 3);
+      return left.reduce((col, cells) => col + cells + 3, start) <= first - 3 && to <= (cost === undefined ? end : cost.col - 3) && !isUnder(start, first) && !isUnder(first + 5, to);
+    };
+    const [name, fives, sevens] = [model.to - model.col, reader.shortest("5H"), reader.shortest("7D")];
+    if (fitsBetween([], "5H", [sevens, name]) || fitsBetween([fives], "7D", [name]) || fitsBetween([fives, name], "7D", [])) fault("neither plan meter under the context meter beside the model, with a place for one");
+  }
+
   // Every piece lined up, or nowhere to: one blank cell is enough between any two pieces, and after the row's front.
   for (const [i, piece] of pieces.entries()) {
     const [before, next] = [pieces[i - 1]?.to ?? frontCells, pieces[i + 1]];
@@ -702,6 +716,7 @@ export function topRow({ reader, set, branch, repo, columns, bar, wide, moved, u
   // The context meter whole beside the session time and the model wherever they have room with the branch at one letter.
   if (hasModel !== cells([last, letter, noEffort, context]) + end <= room || (hasModel && (!hasTime || !drawn.includes(context)))) fault("the top row: no model, session time or whole context meter, with a place for all");
   if (cellsIn(text) > room && drawn.length > 1) fault("the top row: wider than its room");
+  if (PLANS.some((title) => bar.cells.filter((cell) => cell !== "" && ICONS[title].includes(cell)).length > 1)) fault("the top row: a plan meter twice");
 
   // What stands beside the session time or without it, each row the one before it without the next piece to go, the branch at one
   // letter once no plan meter is left. With no model the branch has eight cells, then the context meter gives up its limit
