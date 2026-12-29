@@ -154,6 +154,12 @@ function canLink(text: string, start: number, end: number): boolean {
   return isPair && (marks === '' || /^\s?$/.test(text[before - 1] ?? '') || !text.slice(0, before).includes(marks.charAt(0)))
 }
 
+/**
+ * The address of a file with nothing around it, up to a quote. A terminal makes a link of one it sees, in code too
+ * (Windows Terminal 1.25.3551.0, read in its source: any `file://` address).
+ */
+const BARE_FILE = /(?<![\p{L}\p{N}_])file:\/\/[^\s<"'\u2018-\u201F]*/iu
+
 /** The end of the address at the start of `text`: what ends a sentence or wraps the address is no part of it. */
 function addressEnd(text: string): number {
   let end = text.search(/[\s<]|$/)
@@ -225,6 +231,9 @@ const WRAPS = [
 
 /** An underscore Markdown could read as emphasis: beside no letter or digit. */
 const LOOSE_UNDERSCORE = /(?:^|[^\p{L}\p{N}_])_|_(?![\p{L}\p{N}_])/u
+
+/** What ends in a web address that goes on: `[x](a.exe)` right after one is a part of it. A link's own target is none. */
+const IN_ADDRESS = /(?<!\]\()(?:https?:\/\/|www\.)[^\s<]*$/i
 
 /** Where the path and its line may stand in a word of text, the likelier first. */
 function pathsIn(word: string): { from: number; to: number }[] {
@@ -350,6 +359,13 @@ function placesIn({ at, text }: Run, linking: Linking, definitions: ReadonlyMap<
     return [...there.map(path => ({ files: [path], changes: [highlight(start, end, shown, linking.file)] })), { files: [], changes: [highlight(start, end, shown, '')] }]
   }
 
+  /** The address of a file from `start` to `end`, which a terminal makes a link of: as its path where no link may lead there. */
+  const addFileAddress = (start: number, end: number, address: string) => {
+    if (isBarred(address)) {
+      places.push(withoutLink(start, end, '', address))
+    }
+  }
+
   // Whether the text read so far holds a ~, or an underscore that may start emphasis.
   let hasTilde = false
   let hasUnderscore = false
@@ -404,6 +420,7 @@ function placesIn({ at, text }: Run, linking: Linking, definitions: ReadonlyMap<
       const start = from + index
       const end = start + word.length
       const address = word.search(/https?:\/\//i)
+      const bare = BARE_FILE.exec(word)
 
       if (word.length > WORD_MAX || (wasGlued && start === from)) {
         continue
@@ -421,6 +438,9 @@ function placesIn({ at, text }: Run, linking: Linking, definitions: ReadonlyMap<
         }
 
         noteMarks(word)
+      } else if (bare !== null) {
+        const length = addressEnd(bare[0])
+        addFileAddress(start + bare.index, start + bare.index + length, bare[0].slice(0, length))
       } else if (!word.includes('://') && /^\s?$/.test((start === from ? text[from - 1] : '') ?? '') && (end < to || /^\s?$/.test(text[to] ?? ''))) {
         const names = pathsIn(word).map(path => ({ start: start + path.from, end: start + path.to, ...splitLine(word.slice(path.from, path.to)) }))
         addPath(names.filter(name => looksLikePath(name.path) && BEFORE.test(text[name.start - 1] ?? '')))
@@ -470,11 +490,6 @@ function placesIn({ at, text }: Run, linking: Linking, definitions: ReadonlyMap<
 
   /** A link to a file: under its path where the label names it, else under the label, which describes it. */
   const addFile = (label: Part, { address, title, end }: { address: string; title: string; end: number }) => {
-    if (isBarred(address)) {
-      places.push(withoutLink(label.start, end, label.text, address))
-      return
-    }
-
     const shown = plainLabel(label.text).replace(/\s*[\r\n]\s*/g, ' ')
 
     if (shown === '' || /[\r\n]/.test(title) || !canLink(text, label.start, end)) {
@@ -541,17 +556,59 @@ function placesIn({ at, text }: Run, linking: Linking, definitions: ReadonlyMap<
     }
   }
 
-  /** A link by the definition `name`, up to `end`: it stays as written, but where a click on it could run something. */
-  const addDefined = (label: Part, name: string, end: number) => {
-    const address = text[label.start - 1] === '!' ? undefined : definitions?.get(definitionName(name))
+  // Where each pair of brackets ends, by its start: a reference link is two.
+  const brackets = new Map(parts.filter(part => part.kind === 'brackets').map(part => [part.start, part.end]))
 
-    if (address !== undefined && !/^https?:/i.test(address) && isBarred(address)) {
-      places.push(withoutLink(label.start, end, label.text, address))
+  /** Where the link that `label` starts leads, and its end: by the target or the name after it, or by its own as a name. */
+  const linkOf = (label: Part): { address: string | undefined; end: number } | undefined => {
+    if (text[label.end] === '(') {
+      return targetAt(text, label.end)
+    }
+
+    const end = text[label.end] === '[' ? (brackets.get(label.end) ?? label.end) : label.end
+
+    // In `a[0][x](setup.exe)` the second brackets are the link's.
+    return end > label.end && text[end] === '(' ? undefined : { address: definitions?.get(definitionName(text.slice(label.end + 1, end - 1) || label.text)), end }
+  }
+
+  /**
+   * Claude's own links that may not stay links (`isBarred`), each without its link. A guard, so it looks at every pair of
+   * brackets, also where the rest of the run stays as written as what is before them is not sure.
+   */
+  const unlinked: { start: number; end: number; place: Place }[] = []
+  let read = 0
+
+  for (const part of parts) {
+    if (part.start < read) {
+      continue
+    }
+
+    if (part.kind !== 'brackets') {
+      read = part.end
+      continue
+    }
+
+    const link = linkOf(part)
+    const before = text.slice(Math.max(read, part.start - WORD_MAX), part.start)
+
+    if (link?.address !== undefined && !before.endsWith('!') && !IN_ADDRESS.test(before) && isBarred(link.address)) {
+      unlinked.push({ start: part.start, end: link.end, place: withoutLink(part.start, link.end, part.text, link.address) })
+      read = link.end
     }
   }
 
-  // Where each pair of brackets ends, by its start: a reference link is two.
-  const brackets = new Map(parts.filter(part => part.kind === 'brackets').map(part => [part.start, part.end]))
+  /** The places found, those of `unlinked` in their turn, and none that overlaps one of these. */
+  const withUnlinked = (): Place[] => {
+    if (unlinked.length === 0) {
+      return places
+    }
+
+    const isFree = (place: Place) => !place.some(({ changes }) => changes.some(({ start, end }) => unlinked.some(link => start < at + link.end && end > at + link.start)))
+    const startOf = (place: Place) => Math.min(...place.flatMap(({ changes }) => changes.map(({ start }) => start)))
+
+    return [...places.filter(isFree), ...unlinked.map(({ place }) => place)].sort((a, b) => startOf(a) - startOf(b))
+  }
+
   let past = 0
 
   for (const part of parts) {
@@ -566,17 +623,22 @@ function placesIn({ at, text }: Run, linking: Linking, definitions: ReadonlyMap<
       if (part.kind !== 'code') {
         if (part.kind === 'address' && !isGlued) {
           addAddress(part.start, part.end, part.text)
-        } else if (/^file:/i.test(part.text) && isBarred(part.text)) {
-          places.push(withoutLink(part.start, part.end, part.text, part.text))
+        } else if (/^file:/i.test(part.text)) {
+          addFileAddress(part.start, part.end, part.text)
         }
 
         // An address ends at a `<`.
         isGlued = false
       } else if (isGlued) {
-        return places
+        return withUnlinked()
       } else {
         const code = part.text.trim()
         addAddress(part.start, part.end, code, code)
+
+        if (BARE_FILE.exec(code)?.[0] === code) {
+          addFileAddress(part.start, part.end, code)
+        }
+
         // Beside more of a path or a word it is no name of its own: another folder's file, or none.
         const before = text.slice(Math.max(0, part.start - 8), part.start).replace(/[*_~]+$/, '').slice(-1)
         const isPart = !BEFORE.test(before) || GOES_ON.test(text.slice(part.end))
@@ -595,39 +657,31 @@ function placesIn({ at, text }: Run, linking: Linking, definitions: ReadonlyMap<
 
       // A link of a shape this does not know, or one an address may take in: the rest of the run stays.
       if (target === undefined || isGlued) {
-        return places
+        return withUnlinked()
       }
 
       past = target.end
 
-      // A link in the label, or an image: more than text, but no reason for a link that may run something to stay.
-      const isMore = /\][([]/.test(part.text)
-
-      if (!isImage && (!isMore || isBarred(target.address))) {
+      // A link in the label, or an image: more than text. One no link may lead to is `unlinked`'s.
+      if (!isImage && !/\][([]/.test(part.text) && !isBarred(target.address)) {
         if (/^https?:/i.test(target.address)) {
           addWeb(part, target.address)
         } else {
           addFile(part, target)
         }
       }
-    } else if (after === '[' && text[brackets.get(part.end) ?? -1] === '(') {
-      // `a[0][x](setup.exe)`: brackets, then a link.
-      addWords(past, part.start)
-      past = part.end
     } else if (after === '[') {
       addWords(past, part.start)
       past = brackets.get(part.end) ?? part.end + 1
-      addDefined(part, text.slice(part.end + 1, past - 1) || part.text, past)
     } else if (isImage || definitions !== null) {
       addWords(past, part.start)
       past = part.end
-      addDefined(part, part.text, past)
     }
   }
 
   addWords(past, text.length)
 
-  return places
+  return withUnlinked()
 }
 
 /**

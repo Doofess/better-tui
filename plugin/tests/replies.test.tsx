@@ -394,6 +394,49 @@ test("Claude's own link to a file that runs loses its link: its text stays, afte
   }
 })
 
+test("Claude's own link to a file that runs loses its link where no other text around it is changed", async ($, on) => {
+  engine(on, { files: { ...FILES, ...RUNNING } })
+  await start($)
+  await laidOut($, 1)
+  const it = `${FILE}\`it\``
+
+  for (const [wrote, shown] of [
+    // After what looks like a link and is none, a blank in its address, or after an address that code goes on.
+    ['[plan](my notes/plan.md) and [it](setup.exe), bar.ts', `[plan](my notes/plan.md) and ${it}, bar.ts`],
+    ['[a](foo(bar) [it][1]\n\n[1]: setup.exe', `[a](foo(bar) ${it}\n\n[1]: setup.exe`],
+    ['https://x.com/`y` then [it](setup.exe)', `https://x.com/\`y\` then ${it}`],
+    // In brackets, or in the label of another link.
+    ['[see [it](setup.exe)] [b][1]\n\n[1]: bar.ts', `[see ${it}] [b][1]\n\n[1]: bar.ts`],
+    ['[see [it](setup.exe)][1] [see [it][2]]\n\n[1]: bar.ts\n[2]: setup.exe', `[see ${it}][1] [see ${it}]\n\n[1]: bar.ts\n[2]: setup.exe`],
+    ['[a [it](setup.exe) b](bar.ts) [a](https://x.com)[it](setup.exe)', `[a ${it} b](bar.ts) [${WEB}a](https://x.com)${it}`],
+    ['a[0][it](setup.exe) [a][it](file:///C:/dev/claude-setup/setup.exe)', `a[0]${it} [a]${it}`],
+    // An address takes it in, and an image is no link.
+    ['https://x.com/[it](setup.exe) ![it](setup.exe)', 'https://x.com/[it](setup.exe) ![it](setup.exe)'],
+  ] as const) {
+    expect([wrote, await drawn($, wrote)]).toEqual([wrote, shown])
+  }
+})
+
+test('the bare address of a file that runs, or of one on another PC, which a terminal makes a link of, reads as its path', async ($, on) => {
+  engine(on, { files: { ...FILES, ...RUNNING, [`${CWD}/__x__/a.exe`]: 'x' } })
+  await start($)
+  await laidOut($, 1)
+  const at = 'file:///C:/dev/claude-setup'
+  const setup = `${FILE}\`C:/dev/claude-setup/setup.exe\``
+
+  for (const [wrote, shown] of [
+    // Windows Terminal links any `https?|ftp|file` address it sees (Terminal.cpp:1432 at v1.25.3551.0), one in backticks too.
+    [`Open ${at}/setup.exe, then \`${at}/setup.exe\`.`, `Open ${setup}, then ${setup}.`],
+    [`(${at}/setup.exe) **${at}/setup.exe** ${at}/setup.exe's "${at}/setup.exe"!`, `(${setup}) **${setup}** ${setup}'s "${setup}"!`],
+    [`${at}/my%20notes/new%20setup.msi#L3 <${at}/__x__/a.exe>`, `${FILE}\`C:/dev/claude-setup/my notes/new setup.msi:3\` ${FILE}\`C:/dev/claude-setup/__x__/a.exe\``],
+    [`FILE://localhost/C:/dev/claude-setup/setup.exe ${at}/gone.exe file://server/share/a.ts \`file://a/b\``, `${setup} \`C:/dev/claude-setup/gone.exe\` \`//server/share/a.ts\` \`//a/b\``],
+    // One of a file to view stays as written, and so does a word that only ends so.
+    [`${at}/bar.ts \`${at}/bar.ts\` profile:///C:/setup.exe`, `${at}/bar.ts \`${at}/bar.ts\` profile:///C:/setup.exe`],
+  ] as const) {
+    expect([wrote, await drawn($, wrote)]).toEqual([wrote, shown])
+  }
+})
+
 test("in a reply that names more files than are looked up, Claude's own link to one that runs loses its link all the same", async ($, on) => {
   engine(on, { files: { ...FILES, ...RUNNING } })
   await start($)
@@ -443,7 +486,7 @@ test('a reply with many code spans and no file passes on as written, and what ca
   await start($)
   await laidOut($, 1)
   calls.length = 0
-  const never = ['a\nb', '*.ts', 'a > b', 'Map<string>', 'a | b', '"bar.ts"', "'bar.ts'", "git commit -m 'x'", '-p', '--fix bar.ts', 'file://a/b', 'https://', '//server/share/a.ts', '\\\\server\\share\\a.ts', 'src/', '..', 'nul', 'a.exe::$DATA', 'bar.ts:hidden']
+  const never = ['a\nb', '*.ts', 'a > b', 'Map<string>', 'a | b', '"bar.ts"', "'bar.ts'", "git commit -m 'x'", '-p', '--fix bar.ts', 'https://', '//server/share/a.ts', '\\\\server\\share\\a.ts', 'src/', '..', 'nul', 'a.exe::$DATA', 'bar.ts:hidden']
   const none = never.map((text, i) => `${i}. \`${text}\`, then\n`).join('')
   expect(await drawn($, none)).toBe(none)
   expect(calls).toEqual([])

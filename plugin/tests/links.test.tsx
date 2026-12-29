@@ -710,6 +710,16 @@ test('a row too narrow for the name of a file that runs cuts it and stays one li
   const row = (await drawn($, ROW('Edit', long, {}, 40))).row ?? ''
   expect(row).toMatch(/^\u{F040} Edited \u{F15C} d+…$/u)
   expect([...row].length).toBe(40)
+
+  // A call that failed, or that an abort cut, says so after the name (d.ts 2.1.358 ToolUse at 15422, 15429 and 15447).
+  for (const [ended, mark] of [
+    [{ isErrored: true, output: 'File has not been read yet' }, ' ✗'],
+    [{ isErrored: true, isInterrupted: true, output: 'aborted' }, ' (stopped)'],
+  ] as const) {
+    const { row = '', ...link } = await drawn($, ROW('Edit', long, ended, 40))
+    expect([row.endsWith(`d…${mark}`), row.startsWith('\u{F040} Edited \u{F15C} dd'), [...row].length, link]).toEqual([true, true, 40, {}])
+  }
+
   expect(await drawn($, ROW('Edit', { file_path: `${CWD}/gone.exe` }))).toEqual({ row: '\u{F040} Edited gone.exe' })
   expect(await drawn($, ROW('Edit', { file_path: `${CWD}/${'d'.repeat(60)}.exe` }, { isRunning: true }))).toEqual({ row: `\u{F040} Editing ${'d'.repeat(60)}.exe` })
 })
@@ -848,12 +858,20 @@ for (const env of [{ NO_COLOR: '' }, { NO_COLOR: '1' }]) {
       expect(await fullRow(FULL('Write', { file_path: path, content: 'x' }))).toBe(`● Write(${path})`)
     }
 
-    // A file to view; a call still running, whose bullet no picture shows; an input its row may say more of; the main
-    // screen's full view; a row that may hold its result.
+    // A file to view; a call still running, or one an abort cut (`output` its text, d.ts 2.1.358 ToolUse at 15429 and
+    // 15447), whose bullet no picture shows; an input its row may say more of, a Read's of some lines (d.ts 26683) or an
+    // Edit's that fills an empty file; the main screen's full view; a row that may hold its result.
     expect(await fullRow(FULL('Write', { file_path: 'C:/dev/a.md', content: 'x' }))).toBe('engine')
     expect(await fullRow(FULL('Edit', edit, { isRunning: true }))).toBe('engine')
-    expect(await fullRow(FULL('Read', { file_path: setup, offset: 3 }))).toBe('engine')
-    expect(await fullRow(FULL('Edit', edit, {}, false))).toBe('engine')
+    expect(await fullRow(FULL('Edit', edit, { isErrored: true, isInterrupted: true, output: 'aborted' }))).toBe('engine')
+    expect(await fullRow(FULL('Edit', { ...edit, old_string: '' }))).toBe('engine')
+    for (const part of [{ offset: 3 }, { limit: 5 }, { offset: 3, limit: 5 }, { pages: '1-2' }]) {
+      expect(await fullRow(FULL('Read', { file_path: setup, ...part }))).toBe('engine')
+    }
+
+    for (const [tool, input] of [['Read', { file_path: setup }], ['Write', { file_path: setup, content: 'x' }], ['Edit', edit]] as const) {
+      expect(await fullRow(FULL(tool, input, {}, false))).toBe('engine')
+    }
     await grouped($, 'Read', { file_path: setup }, true)
     expect(await fullRow(FULL('Read', { file_path: setup }))).toBe('engine')
   })
