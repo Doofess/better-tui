@@ -72,7 +72,7 @@ A part of the hint line that only names a key or a command, such as `(shift+tab 
 _Avoid_: calling the permission mode, the shield, a pill, the PR badge or the waiting count a hint
 
 **Waiting count**:
-The part of the hint line that says how many background sessions, in any folder, wait for you to answer: `← 1 agent`, `← 2 agents`. On a hint line that holds the second row it stands behind the pill and the PR badge, only where the cells there are blank and no piece is missing from the status bar; else it goes, whole, before any piece gives up its place or its form.
+The part of the hint line that says how many background sessions, in any folder, wait for you to answer: `← 1 agent`, `← 2 agents`. On a hint line that holds the second row it stands behind the pill and the PR badge, only where the cells there are blank and no piece is missing from the status bar, so it costs no piece its place or its form; else it goes, whole.
 _Avoid_: agent count (it counts no subagent, and no session that works or is done)
 
 **Pill**:

@@ -115,11 +115,11 @@ function sweep(name) {
         if (says.cache !== undefined) cacheLast({ ...rows, uncached: rowIn(uncachedPieces), mayGo: ["effort"] });
         if (says.model.length > 1) shortNames({ ...rows, inForms: says.model.map((_, form) => rowIn(inForm(overflow, form))) });
 
-        // A window one column wider never loses the model (the live check of dd01a2b), but up to 40 columns where the session
-        // time comes back to the bar: the cost under it has its place before any other piece (Doofess/better-tui#73). At 40
-        // itself only a cost of four figures does so, with no colour.
+        // A window one column wider never loses the model (the live check of dd01a2b), but below 40 columns, or at 40 with no
+        // colour, where the session time comes back to the bar: the cost under it has its place before any other piece
+        // (Doofess/better-tui#73).
         const before = wider.get(at);
-        const isTimeBack = columns + 1 <= 40 && !bar.has.has("time") && before?.bar.has.has("time");
+        const isTimeBack = columns + 1 < (way.isColoured ? 40 : 41) && !bar.has.has("time") && before?.bar.has.has("time");
         if (before !== undefined && r.has("model") && !before.r.has("model") && !isTimeBack) before.fault("a window one column wider loses the model", `${text}\n${r.row}`);
         wider.set(at, { bar, r, fault });
       }
