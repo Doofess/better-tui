@@ -427,8 +427,9 @@ const broken = (bar: string, row: string, label: number, front: string, columns:
 
   // Nothing but whole pieces, a time only after its own meter (rule 3), and nothing past the row's end.
   if (!row.startsWith(front) || !/^[ │]*$/.test(own.replace(CACHE_PIECE, '').replace(isReset ? RESET_PIECE : PLAN_PIECE, '').replace(OTHER_PIECES, ''))) out.push('something other than whole pieces')
-  // With no piece the row is Claude Code's own, whatever its cells.
-  if (own !== '' && (cells.length > end || !own.startsWith(front === '' ? '' : '  '))) out.push('past the row\'s ends')
+  // With no piece the row is Claude Code's own, whatever its cells. Two blank cells after its front, or one before the model,
+  // which has that place under the amount alone (Doofess/better-tui#84, swept below).
+  if (own !== '' && (cells.length > end || !own.startsWith(front === '' ? '' : own.search(MODEL) === 1 ? ' ' : '  '))) out.push('past the row\'s ends')
 
   // Rule 5: the cost under the session time, icon under icon and digit under digit, the longer of the two at the right edge.
   const clock = above.findIndex(text => /[◴✇\u{F0150}]/u.test(text))
@@ -761,8 +762,9 @@ for (const [name, , set, mark] of SETUPS.slice(0, 6)) {
 // Doofess/better-tui#84 (the owner, 2026-12-29) at every width: with a known model on neither row, neither the effort nor a
 // meter is in the second row, or in the engine's grey tail; and a model in the second row has its name under the first cell
 // of the context meter's amount wherever the cells for it are blank, every other piece where it is without that. Read off the
-// two rows' texts: the model needs two blank cells to the piece at either side, and no blocks above it, and with those it is
-// never missing. With the model on the bar neither rule has a say, so the second row is laid out only where it is not.
+// two rows' texts: the model needs one blank cell after what stands before it, a label, a pill or a badge too, two before the
+// piece after it, and no blocks above it, and with those it is never missing. With the model on the bar neither rule has a
+// say, so the second row is laid out only where it is not.
 const MODEL = /[✻\u{F06A9}] {1,2}Opus 5\.6/u
 const STAND_IN = /high|5H|7D|[↻\u{F01E}]/u
 
@@ -799,18 +801,19 @@ for (const [name, , set, mark] of SETUPS.slice(0, 6)) {
             if (!hasModel(tail) && STAND_IN.test(tail)) wrong.push([columns, 'the tail', tail])
             if (!hasModel(tail)) met.add('the tail without the model')
 
-            for (const [label, front] of [...frontsOf(mark), [LABELS.dontAsk, `${mark}MR !1`]] as const) {
+            // A badge with no shield before it, as with nothing to cycle on the line.
+            for (const [label, front] of [...frontsOf(mark), [LABELS.dontAsk, 'MR !1']] as const) {
               const [row, plain] = [now.rowOf(label, front), before.rowOf(label, front)]
               const [drawn] = MODEL.exec(row) ?? []
               const faults: string[] = []
               /** A row's cells with neither the model nor a separator. */
               const rest = (text: string) => cellTexts(text.replace(MODEL, piece => ' '.repeat(engineCells(piece))).replaceAll('│', ' ').padEnd(columns))
               const others = rest(plain)
-              const [start, end] = [front === '' ? 0 : engineCells(front) + 2, columns - MARGIN - label]
+              const [start, end] = [front === '' ? 0 : engineCells(front) + 1, columns - MARGIN - label]
               const to = amount === undefined ? undefined : amount - label - icon
               const cells = icon + 'Opus 5.6'.length
               const isFree =
-                to !== undefined && to >= start && to + cells <= end && others.slice(Math.max(start, to - 2), Math.min(end, to + cells + 2)).every(text => text === ' ') &&
+                to !== undefined && to >= start && to + cells <= end && others.slice(Math.max(start, to - 1), Math.min(end, to + cells + 2)).every(text => text === ' ') &&
                 !above.slice(label + to, label + to + cells).includes('█')
               // Where it has a place under the amount alone, a meter may stand to its left, and never the effort.
               if (hasModel(plain) ? rest(row).join('') !== others.join('') : row.includes('high')) faults.push(hasModel(plain) ? 'another piece moved' : 'the effort before the model')
@@ -1110,6 +1113,23 @@ for (const [name, isKnown, columns, row, tail] of [
     const { rowOf, tailOf } = laidOut(isKnown && model !== undefined && effort !== undefined ? { ...rest, model, effort } : rest, 'symbols', BAR_INK, columns)
 
     expect([rowOf(LABELS.dontAsk, '⛊'), tailOf(LABELS.dontAsk, UNKNOWN)]).toEqual([row, tail])
+  })
+}
+
+// One blank cell before a model under the amount is enough, where one cell off reads as a mistake (Doofess/better-tui#84's
+// live check, 2026-12-29): the owner's GitLab repo behind a badge, and a plan meter under the context meter's blocks that
+// Claude Code gives no reset time, so its blocks are the piece's last cells.
+for (const [name, set, columns, path, front, plans, bar, row] of [
+  ['one cell after a badge', 'nerd', 48, 'Doofess/better-tui', 'MR !1', {}, '\u{F296} │ \u{E0A0} mr-test │ \u{F1C0} █████ → 34k/367k    \u{F0150} 0m', 'MR !1 \u{F06A9} Opus 5.6    $ 0.05'],
+  ['behind a badge', 'symbols', 48, 'Doofess/better-tui', 'MR !1', {}, 'Git │ ☍ mr-test │ ≡ █████ → 34k/367k  ◴ 0m', 'MR !1   ✻ Opus 5.6  $ 0.05'],
+  ['one cell after a meter', 'nerd', 53, 'a/b', '', { five_hour: { percent: 20 } }, '\u{F296} a/b │ \u{E0A0} mr-test │ \u{F1C0} █████ → 34k/367k     \u{F0150} 0m', ' 5H █████ \u{F06A9} Opus 5.6     $ 0.05'],
+] as const) {
+  test(`with the ${set} icons at ${columns} columns the model stands under the amount ${name}`, () => {
+    const figures = { ...twoWindows(), rateLimits: [], context: { tokens: 34_000, window: 1_000_000, percent: 3.4 }, cost: { usd: 0.05 } }
+    const data: BarData = { ...gathered(figures, null), repo: { kind: 'gitlab', path }, branch: 'mr-test', limit: 367_000, startedAt: NOW, plans }
+    const { bar: drawn, rowOf } = laidOut(data, set, BAR_INK, columns)
+
+    expect([drawn, rowOf(LABELS.dontAsk, front)]).toEqual([bar, row])
   })
 }
 
