@@ -650,8 +650,9 @@ test("at 60 columns beside a merge request's number the 7-day meter stands witho
 // The same repo with both plan windows, narrower and narrower: the shorter forms of each meter, and what the cache meter has
 // left.
 for (const [columns, row] of [
-  // Both stand, the 7-day one under the blocks without its icon, as the 5-hour one keeps its own form the longer.
-  [77, '⛊ MR !1  ◷ 5H 23% → 2h10m │ 7D █████ → 3d3h      $ 0.05'],
+  // Both stand whole, the 7-day one under the blocks, a blank cell after the 5-hour one: no icon goes for a separator (the
+  // review of pull request 78).
+  [77, '⛊ MR !1  ◷ 5H 23% → 2h10m ▦ 7D █████ → 3d3h      $ 0.05'],
   // The cache meter lines up with the effort, a blank cell before the 5-hour one (Doofess/better-tui#85).
   [76, '⛊ MR !1    ↻ 99% ◷ 5H █████ → 2h10m  ▦ 7D 35% │ $ 0.05'],
   // The 5-hour one gives up its time too, where the 7-day one has no place beside it otherwise.
@@ -911,14 +912,14 @@ const worthOf = (pieces: { text: string }[]) =>
  * Whether one more piece, `cells` wide, has a place among `others`: at one of the columns `inLine` with one blank cell on
  * either side, or at any with a separator's, but for one before a piece in line, two after blocks or the row's front and
  * `beforeCost`. It keeps the bar's order among the pieces without blocks, by `kind`: 2 the cache meter, 1 a plan meter, both
- * left of the model and the effort; and the 5-hour meter comes first, so a plan meter that is missing stands right of it.
+ * left of the model and the effort; and the 5-hour meter stands left of the 7-day one, wherever each has its blocks.
  */
 const hasPlaceBeside = (
   others: (ReturnType<typeof piecesIn>[number] & { isLined: boolean })[], inLine: number[],
   { kind, cells, beforeCost, after, end, isUnder }: { kind: number; cells: number; beforeCost: number; after: number; end: number; isUnder: (col: number, to: number) => boolean },
 ) => {
   const kindOf = ({ name, text }: { name: string | undefined; text: string }) =>
-    kind === 1 && text.includes('5H') ? 2 : name === 'the model' || name === 'the effort' ? 0 : name === 'the cache meter' ? 2 : name?.endsWith('-day meter') || name?.endsWith('-hour meter') ? 1 : undefined
+    kind === 1 && text.includes('5H') ? 2 : kind === 1 && text.includes('7D') ? 0 : name === 'the model' || name === 'the effort' ? 0 : name === 'the cache meter' ? 2 : name?.endsWith('-day meter') || name?.endsWith('-hour meter') ? 1 : undefined
 
   // Between the last piece that stands before it and the first that stands after it.
   for (let at = 0; at <= others.length; at++) {
@@ -1116,6 +1117,16 @@ for (const [name, , set, mark] of SETUPS.slice(0, 6)) {
               if (hasPlaceBeside(others, texts.map(text => text - icon), { kind, cells, beforeCost, after: start, end, isUnder })) faults.push(`${what} missing, with a place for it once the row is in line`)
             }
 
+            // Nor is a plan meter's own time, which counts for more than the cache meter and the effort.
+            const gap = ink === NO_INK ? '  ' : ' '
+            for (const [meter, time] of [[five, `${gap}→ 2h10m`], [seven, `${gap}→ 5d3h`]] as const) {
+              if (meter === undefined || meter.text.includes('→')) continue
+              met.add('the time of a plan meter missing')
+              const others = pieces.filter(piece => piece !== meter && piece !== cached && piece.name !== 'the effort')
+              const place = { kind: 1, cells: meter.to - meter.col + time.length, beforeCost: 2, after: start, end, isUnder }
+              if (hasPlaceBeside(others, texts.map(text => text - meter.icon), place)) faults.push('the time of a plan meter missing, with a place for it once the row is in line')
+            }
+
             if (faults.length > 0) wrong.push([columns, label, faults, now.bar, `${' '.repeat(label)}${row}`])
           }
         }
@@ -1123,7 +1134,7 @@ for (const [name, , set, mark] of SETUPS.slice(0, 6)) {
 
       expect([wrong.length, wrong.slice(0, 4)]).toEqual([0, []])
       const kinds = [
-        'one plan meter beside the cache meter', 'the 5-hour meter lined up', 'the 7-day meter lined up', 'the effort lined up', 'the place under the context meter empty', 'two cells before the cost', 'two plan meters',
+        'the time of a plan meter missing', 'one plan meter beside the cache meter', 'the 5-hour meter lined up', 'the 7-day meter lined up', 'the effort lined up', 'the place under the context meter empty', 'two cells before the cost', 'two plan meters',
         ...(place === 'no repo' ? ['a plan meter with its icon under other blocks'] : []),
         ...(ink === NO_INK ? [] : ['62% → 37m lined up', '100% → 59m lined up', '100% → 4m lined up']),
       ]
@@ -1529,6 +1540,10 @@ for (const [name, set, columns, mode, front, windows, branch, bar, row] of [
   [
     'and has its time there, where it had it without blocks', 'linux', 73, 'default', 'MR !1', 2, 'main',
     'Git │ main │ ✻  Opus 5.6 ↯  high │ ≡  █████ → 35k/367k        ◴  10m', 'MR !1 ◷  5H 62% 7D █████ → 2d6h            $  0.42',
+  ],
+  [
+    'the 7-day meter has its time, a blank cell before the cost', 'nerd', 60, 'default', '1 shell', 1, 'main',
+    '\u{F09B} │ \u{E0A0} main │ \u{F06A9} Opus 5.6 │ \u{F1C0} █████ → 35k/367k      \u{F0150} 10m', '1 shell        \u{F073} 7D 36% → 2d7h $ 0.42',
   ],
 ] as const) {
   test(`with the ${set} icons at ${columns} columns in ${mode} mode ${name}`, () => {

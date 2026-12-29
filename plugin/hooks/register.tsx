@@ -1343,8 +1343,9 @@ const isHeldBack = (piece: Moved | Time, pieces: Moved[], drawn: ReadonlySet<Mov
  *
  * A piece has a place where the row has one for it with a separator's cells between the pieces or, failing that, with the
  * pieces in line and LINED_GAP around them (`firstOf`): none is missing that the lined-up row has the cells for, and none
- * gives way to a less important one there (the review of pull request 78). A plan meter that needs them stands ROW_GAP before
- * the cost too: that both are drawn counts for more than the gap (the lead, 2026-12-29).
+ * gives way to a less important one there (the review of pull request 78). Nor does a plan meter lack its icon or its
+ * time there, but for the other one's (`saysMore`). A plan meter that needs them stands ROW_GAP before the cost too: that both
+ * are drawn counts for more than the gap (the lead, 2026-12-29).
  *
  * The cost under the session time goes in before any other piece, as the two are a pair (the owner, 2026-12-28): only
  * `front` keeps it off. Then by rank, the lowest first (`TIME_RANK` in bar.ts), each piece is drawn that has a place beside
@@ -1525,6 +1526,35 @@ function rowOf(record: Overflow, front: number, columns: number): Standing[] | n
     }
   }
 
+  /** Whether a meter says more one `way` than the `other`, with its icon, its time or blocks to stand under, and none says less. */
+  const saysMore = (way: Way, other: Way) => {
+    let isMore = false
+
+    for (const [meter, form] of other.formed) {
+      const own = way.formed.get(meter) ?? 'whole'
+
+      if (own !== form) {
+        if (own !== 'whole') {
+          return false
+        }
+
+        isMore = true
+      }
+    }
+
+    for (const [i, place] of other.places.entries()) {
+      if ((place === undefined) !== (way.places[i] === undefined)) {
+        if (place !== undefined) {
+          return false
+        }
+
+        isMore = true
+      }
+    }
+
+    return isMore
+  }
+
   /** The ways for the cache meter, `piece`: the forms are settled before it comes in, so it takes only the room they leave. */
   const waysForCache = (piece: Moved, meters: Moved[], now: Way): Way[] => {
     const ways = waysOf(meters, now.formed, now)
@@ -1544,10 +1574,22 @@ function rowOf(record: Overflow, front: number, columns: number): Standing[] | n
 
   /**
    * The first of `ways` that has a place for all of `shown`, and its row: with a separator's cells between the pieces, or where
-   * none has, with the pieces in line (`inRow`).
+   * none has, with the pieces in line (`inRow`). One before it in which a meter `saysMore` comes first with the pieces in line,
+   * so that no meter gives up its icon or its time for the gaps alone.
    */
   const firstOf = (ways: Iterable<Way>, shown: Moved[], drawn: ReadonlySet<Moved | Time>, beforeCost: number) => {
     const tried: { way: Way; standing: Standing[]; loose: Loose[] }[] = []
+    const firstInLine = (than?: Way) => {
+      for (const { way, standing, loose } of tried) {
+        const row = than === undefined || saysMore(way, than) ? inRow(standing, loose, room, { beforeCost }) : null
+
+        if (row !== null) {
+          return { way: { ...way, beforeCost }, row }
+        }
+      }
+
+      return undefined
+    }
 
     for (const way of ways) {
       const { standing: own, loose } = partsOf(shown, drawn, way)
@@ -1560,21 +1602,13 @@ function rowOf(record: Overflow, front: number, columns: number): Standing[] | n
       const row = inRow(standing, loose, room)
 
       if (row !== null) {
-        return { way, row }
+        return firstInLine(way) ?? { way, row }
       }
 
       tried.push({ way, standing, loose })
     }
 
-    for (const { way, standing, loose } of tried) {
-      const row = inRow(standing, loose, room, { beforeCost })
-
-      if (row !== null) {
-        return { way: { ...way, beforeCost }, row }
-      }
-    }
-
-    return undefined
+    return firstInLine()
   }
 
   let drawn: ReadonlySet<Moved | Time> = new Set()
