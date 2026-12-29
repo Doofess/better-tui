@@ -949,8 +949,9 @@ const endOf = (piece: Standing) => piece.col + piece.cells
 const ROW_GAP = 2
 
 /**
- * Blank cells enough before a piece that lines up with the top row, and between the cache meter's percentage there and its
- * time: the rows line up to the column, and one cell off reads as a mistake (Doofess/better-tui#84's live check, 2026-12-29).
+ * Blank cells enough on either side of a piece that lines up with the top row, and between the cache meter's percentage there
+ * and its time: the rows line up to the column, and one cell off reads as a mistake (the live checks of Doofess/better-tui#84
+ * and Doofess/better-tui#85, 2026-12-29).
  */
 const LINED_GAP = 1
 
@@ -969,12 +970,12 @@ const isUnderAny = (blocks: TopBlocks[], col: number, cells: number, own?: TopBl
   blocks.some(above => above !== own && col < above.first + BLOCKS && col + cells > above.first)
 
 /**
- * The cells the piece at `at` in `row` may take, up to the column `to`: `gap` blank ones after what stands before it, and those
- * the next piece needs before its own.
+ * The cells the piece at `at` in `row` may take, up to the column `to`: `gap` blank ones after what stands before it, and as many
+ * before the next piece, or the fewer that one needs.
  */
 const freeAt = (row: Standing[], at: number, gap: number, { front, end }: Room) => {
   const [before, after] = [row[at - 1], row[at + 1]]
-  return { from: clearOf(before === undefined ? front : endOf(before), gap), to: after === undefined ? end : after.col - after.gap }
+  return { from: clearOf(before === undefined ? front : endOf(before), gap), to: after === undefined ? end : after.col - Math.min(gap, after.gap) }
 }
 
 /** Whether `placed` may stand at `at` in `row`. */
@@ -988,9 +989,10 @@ const isFreeAt = (row: Standing[], at: number, placed: Standing, room: Room) => 
  * blocks stands under the top row's blocks. Each of `standing` is at its own column. The `loose` pieces, in order from the
  * right, each stand as far right as they have a place, a separator's cells before the piece after them. The 5-hour meter stands
  * left of the 7-day one, wherever that stands, and the meter of a plan window reported alone left of the cache meter's blocks
- * where it has a place there (the owner, 2026-12-29, Doofess/better-tui#85).
+ * where it has a place there (the owner, 2026-12-29, Doofess/better-tui#85). `beforeCost`, the cells before a cost at its own
+ * column: a separator's, but for a plan meter with no other place (`placeRow`).
  */
-function inRow(standing: Standing[], loose: Loose[], room: Room): Standing[] | null {
+function inRow(standing: Standing[], loose: Loose[], room: Room, beforeCost: number): Standing[] | null {
   const { front, end, blocks, isOneWindow } = room
   const row = [...standing].sort((a, b) => a.col - b.col)
   let before = front
@@ -1014,7 +1016,7 @@ function inRow(standing: Standing[], loose: Loose[], room: Room): Standing[] | n
   // The cells a loose piece may not reach into: under the blocks above, and the standing pieces with the cells around them.
   const taken = [
     ...blocks.map(({ first }) => ({ from: first, to: first + BLOCKS })),
-    ...row.map(piece => ({ from: piece.col - SEPARATOR.length, to: endOf(piece) + ROW_GAP })),
+    ...row.map(piece => ({ from: piece.col - (piece.piece.col === undefined ? SEPARATOR.length : beforeCost), to: endOf(piece) + ROW_GAP })),
   ]
   /** The column furthest right where `cells` have a place that ends at `limit` or before it, undefined where none is left. */
   const lastBefore = (limit: number, cells: number) => {
@@ -1065,7 +1067,7 @@ function named(row: Standing[], at: number, room: Room): Standing | undefined {
   const more = cellsOf(placed.piece.name.text)
   const wider = { ...placed, col: placed.col - more, cells: placed.cells + more, gap: ROW_GAP }
 
-  if (!isFreeAt(row, at, wider, room) || isUnderAny(room.blocks, wider.col, more)) {
+  if (wider.col < freeAt(row, at, ROW_GAP, room).from || isUnderAny(room.blocks, wider.col, more)) {
     return undefined
   }
 
@@ -1100,7 +1102,7 @@ function linedUp(row: Standing[], at: number, room: Room): Standing | undefined 
     const text = `${' '.repeat(said - past)}${percent.text.trimStart()}`
     const cells = placed.cells + text.length - percent.text.length + (time === undefined ? 0 : LINED_GAP - time.gap)
 
-    if (placed.col + cells > freeAt(row, at, placed.gap, room).to || isUnderAny(blocks, past, placed.col + cells - past)) {
+    if (placed.col + cells > freeAt(row, at, LINED_GAP, room).to || isUnderAny(blocks, past, placed.col + cells - past)) {
       return undefined
     }
 
@@ -1183,8 +1185,11 @@ const withSeparators = (row: Standing[]): Placed[] =>
 const FORMS = ['whole', 'noIcon', 'noTime'] as const
 type Forms = ReadonlyMap<Moved, (typeof FORMS)[number]>
 
-/** One way to try a row: the plan meters `formed`, each meter in its one of `places`, and the column the model is `at`, if any. */
-type Way = { formed: Forms; places: (TopBlocks | undefined)[]; at?: number }
+/**
+ * One way to try a row: the plan meters `formed`, each meter in its one of `places`, the column the model is `at`, if any, and
+ * the cells `beforeCost` (`inRow`).
+ */
+type Way = { formed: Forms; places: (TopBlocks | undefined)[]; at?: number; beforeCost: number }
 
 /** Every way to give the plan meters `plans` a form each: the first keeps the earliest of its forms the longest. */
 const formings = ([first, ...rest]: Moved[]): Forms[] =>
@@ -1232,11 +1237,13 @@ const isHeldBack = (piece: Moved | Time, pieces: Moved[], drawn: ReadonlySet<Mov
  * nothing else stands under blocks. A meter with no place under blocks has its percentage for its own and stands with the other
  * pieces, as far right as they have a place (`inRow`).
  *
- * The place under the context meter's blocks stays empty only where no plan meter fits there (the owner, 2026-12-29,
- * Doofess/better-tui#85): of the ways that fit, a plan meter's comes in with one under those, then with one under other blocks,
- * before any with none under blocks (`plansUnder`). The cache meter then takes the leftmost blocks that leave a plan meter some:
- * the context meter's where the 7-day one has a place under the 5-hour one's. It does not come in where it would cost the plan
- * meters their last, but for a plan window reported alone, whose meter leaves the context meter's to it and stands to its left.
+ * A plan meter stands under blocks wherever one fits there (the owner, 2026-12-29, Doofess/better-tui#85): of the ways that
+ * fit, those with one under blocks come first (`isPlanUnder`), whichever blocks, so that the 7-day one keeps its icon under the
+ * 5-hour one's where it has no place for it under the context meter's. The cache meter then takes the leftmost blocks that
+ * leave a plan meter some: the context meter's where the 7-day one has a place under the 5-hour one's. It does not come in
+ * where it would cost the plan meters their last, but for a plan window reported alone, whose meter leaves the context meter's
+ * to it and stands to its left. A plan meter with no other place has one with ROW_GAP before the cost, where a loose piece
+ * leaves a separator's cells: that both are drawn counts for more than the gap (the lead, 2026-12-29).
  *
  * The cost under the session time goes in before any other piece, as the two are a pair (the owner, 2026-12-28): only
  * `front` keeps it off. Then by rank, the lowest first (`TIME_RANK` in bar.ts), each piece is drawn that has a place beside
@@ -1292,7 +1299,7 @@ export function placeRow(record: Overflow, front: number, columns: number): Plac
    * The row of the pieces `shown`, the meters first, with the times among the `drawn`: each meter in its one of the forms
    * `formed` and under its one of `places`, the model at the column `at`, or with none a loose piece.
    */
-  const rowWith = (shown: Moved[], drawn: ReadonlySet<Moved | Time>, { formed, places, at: modelAt }: Way) => {
+  const rowWith = (shown: Moved[], drawn: ReadonlySet<Moved | Time>, { formed, places, at: modelAt, beforeCost }: Way) => {
     const standing: Standing[] = []
     const loose: Loose[] = []
 
@@ -1314,7 +1321,7 @@ export function placeRow(record: Overflow, front: number, columns: number): Plac
       }
     }
 
-    return inRow(standing, loose, room)
+    return inRow(standing, loose, room, beforeCost)
   }
 
   /**
@@ -1345,46 +1352,83 @@ export function placeRow(record: Overflow, front: number, columns: number): Plac
     return places
   }
 
-  /** Where the plan meters among `meters` stand: 2 with one under the context meter's blocks, 1 under others alone, 0 under none. */
-  const plansUnder = (meters: Moved[], places: (TopBlocks | undefined)[]) => {
-    const above = places.filter((place, i) => place !== undefined && isPlanMeter(meters[i] as Moved))
-    return above.length === 0 ? 0 : above.includes(blocks[0]) ? 2 : 1
+  /** Whether a plan meter among `meters` stands under blocks. */
+  const isPlanUnder = (meters: Moved[], places: (TopBlocks | undefined)[]) =>
+    places.some((place, i) => place !== undefined && isPlanMeter(meters[i] as Moved))
+
+  // The cells the meters have between `front` and the cost, or the row's end, less the model's, and the fewest that `meters` take
+  // `formed` so, blank ones and all. A row too short for one more meter mostly is so by far: no row is tried for those.
+  const cost = pieces.find(({ col }) => col !== undefined)
+  const cellsForMeters =
+    (cost?.col === undefined ? room.end + ROW_GAP : cost.col - origin) - clearOf(front) - (model === undefined ? 0 : counted(model.spans, undefined).cells + LINED_GAP)
+  const cellsAtLeast = (meters: Moved[], formed: Forms) => {
+    let cells = 0
+
+    for (const meter of meters) {
+      const form = formed.get(meter)
+      const spans = form === 'noIcon' ? (meter.noIcon ?? meter.spans) : meter.spans
+      cells += counted(spans, form === 'noTime' || meter.time?.mayDrop === true ? undefined : meter.time).cells + ROW_GAP
+    }
+
+    return cells
   }
 
   /** The ways to have all of `meters`, `piece` the one coming in, after the way the others stand `now`: the first that fits is drawn. */
-  const waysFor = (piece: Moved, meters: Moved[], now: Way): Way[] => {
+  const waysFor = function* (piece: Moved, meters: Moved[], now: Way): Iterable<Way> {
     const waysOf = (formed: Forms) => stackings(meters, meter => placesOf(meter, formed.get(meter) ?? 'whole')).map(places => ({ ...now, formed, places }))
 
     if (isPlanMeter(piece)) {
-      const [none, others, best]: [Way[], Way[], Way[]] = [[], [], []]
+      const none: Way[] = []
 
       for (const formed of formings(meters.filter(isPlanMeter))) {
-        for (const way of waysOf(formed)) {
-          ;[none, others, best][plansUnder(meters, way.places)]?.push(way)
+        if (cellsAtLeast(meters, formed) <= cellsForMeters) {
+          for (const way of waysOf(formed)) {
+            if (isPlanUnder(meters, way.places)) {
+              yield way
+            } else {
+              none.push(way)
+            }
+          }
         }
       }
 
-      return [...best, ...others, ...none]
+      yield* none
+      return
     }
 
     // The forms are settled before the cache meter comes in, so it takes only the room they leave.
     const ways = waysOf(now.formed)
 
-    if (plansUnder(meters.filter(other => other !== piece), now.places) === 0) {
-      return ways
+    if (!isPlanUnder(meters.filter(other => other !== piece), now.places)) {
+      yield* ways
+      return
     }
 
     // A plan meter keeps its blocks, but for the meter of a window reported alone, which leaves the context meter's to the cache
     // meter. With the cache meter under blocks, a plan meter may have its icon back.
-    const isKept = ({ places }: Way) => plansUnder(meters, places) > 0
+    const isKept = ({ places }: Way) => isPlanUnder(meters, places)
     const at = meters.indexOf(piece)
     const isWhole = [...now.formed.values()].every(form => form === 'whole')
     const whole = isWhole ? ways : waysOf(new Map())
-    return [...whole.filter(way => way.places[at] !== undefined && (room.isOneWindow || isKept(way))), ...ways.filter(isKept)]
+    yield* whole.filter(way => way.places[at] !== undefined && (room.isOneWindow || isKept(way)))
+    yield* ways.filter(isKept)
+  }
+
+  /** The first of `ways` that has a place for all of `shown`, and its row. */
+  const firstOf = (ways: Iterable<Way>, shown: Moved[], drawn: ReadonlySet<Moved | Time>) => {
+    for (const way of ways) {
+      const row = rowWith(shown, drawn, way)
+
+      if (row !== null) {
+        return { way, row }
+      }
+    }
+
+    return undefined
   }
 
   let drawn: ReadonlySet<Moved | Time> = new Set()
-  let now: Way = { formed: new Map(), places: [] }
+  let now: Way = { formed: new Map(), places: [], beforeCost: SEPARATOR.length }
   let row: Standing[] | null = null
   const byRank = pieces.flatMap(piece => (piece.time?.mayDrop === true ? [piece, piece.time] : [piece])).sort((a, b) => a.rank - b.rank)
   const hasColumn = (piece: Moved | Time) => 'col' in piece
@@ -1398,22 +1442,23 @@ export function placeRow(record: Overflow, front: number, columns: number): Plac
     }
 
     const shown = pieces.filter(other => more.has(other))
-    const ways = isMeter(piece) ? waysFor(piece, shown.filter(isMeter), now) : [now]
+    const meters = shown.filter(isMeter)
+    let first = firstOf(isMeter(piece) ? waysFor(piece, meters, now) : [now], shown, more)
 
     // A place under a text of the top row alone, the amount first, is still one for the model: LINED_GAP before it and
     // ROW_GAP after it are enough, where a loose piece needs a separator's cells (Doofess/better-tui#84).
-    if (piece === model) {
+    if (first === undefined && piece === model) {
       const { icon } = counted(model.spans, undefined)
-      ways.push(...room.texts.map(text => ({ ...now, at: text - origin - icon })).reverse())
+      first = firstOf(room.texts.map(text => ({ ...now, at: text - origin - icon })).reverse(), shown, more)
     }
 
-    for (const way of ways) {
-      const wider = rowWith(shown, more, way)
+    // And ROW_GAP before the cost is one for a plan meter with no other (Doofess/better-tui#85).
+    if (first === undefined && isPlanMeter(piece) && cost !== undefined && now.beforeCost !== ROW_GAP) {
+      first = firstOf(waysFor(piece, meters, { ...now, beforeCost: ROW_GAP }), shown, more)
+    }
 
-      if (wider !== null) {
-        ;[drawn, now, row] = [more, way, wider]
-        break
-      }
+    if (first !== undefined) {
+      ;[drawn, now, row] = [more, first.way, first.row]
     }
   }
 
