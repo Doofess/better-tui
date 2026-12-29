@@ -1373,21 +1373,22 @@ export function placeRow(record: Overflow, front: number, columns: number): Plac
     return cells
   }
 
-  /** The ways to have all of `meters`, `piece` the one coming in, after the way the others stand `now`: the first that fits is drawn. */
-  const waysFor = function* (piece: Moved, meters: Moved[], now: Way): Iterable<Way> {
+  /**
+   * The ways to have all of `meters`, `piece` the one coming in, after the way the others stand `now`: the first that fits is
+   * drawn. A plan meter coming in is tried with them in each of `forms`.
+   */
+  const waysFor = function* (piece: Moved, meters: Moved[], now: Way, forms: Forms[]): Iterable<Way> {
     const waysOf = (formed: Forms) => stackings(meters, meter => placesOf(meter, formed.get(meter) ?? 'whole')).map(places => ({ ...now, formed, places }))
 
     if (isPlanMeter(piece)) {
       const none: Way[] = []
 
-      for (const formed of formings(meters.filter(isPlanMeter))) {
-        if (cellsAtLeast(meters, formed) <= cellsForMeters) {
-          for (const way of waysOf(formed)) {
-            if (isPlanUnder(meters, way.places)) {
-              yield way
-            } else {
-              none.push(way)
-            }
+      for (const formed of forms) {
+        for (const way of waysOf(formed)) {
+          if (isPlanUnder(meters, way.places)) {
+            yield way
+          } else {
+            none.push(way)
           }
         }
       }
@@ -1443,7 +1444,8 @@ export function placeRow(record: Overflow, front: number, columns: number): Plac
 
     const shown = pieces.filter(other => more.has(other))
     const meters = shown.filter(isMeter)
-    let first = firstOf(isMeter(piece) ? waysFor(piece, meters, now) : [now], shown, more)
+    const forms = isPlanMeter(piece) ? formings(meters.filter(isPlanMeter)).filter(formed => cellsAtLeast(meters, formed) <= cellsForMeters) : []
+    let first = firstOf(isMeter(piece) ? waysFor(piece, meters, now, forms) : [now], shown, more)
 
     // A place under a text of the top row alone, the amount first, is still one for the model: LINED_GAP before it and
     // ROW_GAP after it are enough, where a loose piece needs a separator's cells (Doofess/better-tui#84).
@@ -1453,8 +1455,8 @@ export function placeRow(record: Overflow, front: number, columns: number): Plac
     }
 
     // And ROW_GAP before the cost is one for a plan meter with no other (Doofess/better-tui#85).
-    if (first === undefined && isPlanMeter(piece) && cost !== undefined && now.beforeCost !== ROW_GAP) {
-      first = firstOf(waysFor(piece, meters, { ...now, beforeCost: ROW_GAP }), shown, more)
+    if (first === undefined && forms.length > 0 && cost !== undefined && now.beforeCost !== ROW_GAP) {
+      first = firstOf(waysFor(piece, meters, { ...now, beforeCost: ROW_GAP }, forms), shown, more)
     }
 
     if (first !== undefined) {

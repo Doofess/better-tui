@@ -901,7 +901,7 @@ for (const [name, , set, mark] of SETUPS.slice(0, 6)) {
     ['no repo', null, 'main'], ['no repo and a long branch', null, LONG_BRANCH], ['a GitLab repo', 'a/b', 'mr-test'],
     ['a long repo', 'Doofess/better-tui', 'main'], ['a long repo and a long branch', 'Doofess/better-tui', 'worktree-spec-73'],
   ] as const) {
-    // `LONG`: some 7,400 rows are laid out, each as drawn and before its pieces line up.
+    // `LONG`: some 10,600 rows are laid out, each as drawn and before its pieces line up.
     test(`with ${name} and ${place}, at every width the second row lines up with the first, the 5-hour meter left of the 7-day one`, LONG, () => {
       const wrong: unknown[] = []
       const met = new Set<string>()
@@ -1325,7 +1325,8 @@ for (const [name, font, columns, bar, row] of [
 
 // Doofess/better-tui#85 (the owner, 2026-12-29: the 5-hour meter "should always be to the left", and "make sure that info from
 // the first row aligns with the info from the second row"): the ticket's drawings, `new`. Its 60-column one has the 5-hour
-// meter a cell further left than the row it calls `now` drew it, in a column with nothing above to line up with.
+// meter a cell further left than the row it calls `now` drew it, in a column with nothing above to line up with. The rows of
+// two plan windows at 98 and 80 columns are the lead's, after the live check of 2026-12-29.
 for (const [name, font, columns, windows, bar, row] of [
   [
     "the cache meter's percentage stands under the context meter's amount", '0', 98, 1,
