@@ -44,14 +44,14 @@ The meter for how full the conversation's context is, full at the auto-compact p
 _Avoid_: ctx bar
 
 **Cache meter**:
-The meter for how much of the prompt cache's life is left, full right after a response and empty once the cache has expired; it always says the percentage, and the time until it expires follows it. It stands on the second row, under the context meter where there is room, but never while the model, or a plan meter that Claude Code reports, has no room on either row, and says its name, `Cache`, after its icon where the cells before it are blank.
+The meter for how much of the prompt cache's life is left, full right after a response and empty once the cache has expired; it always says the percentage, and the time until it expires follows it. It stands on the second row, under the context meter unless a plan meter has that place, but never while the model, or a plan meter that Claude Code reports, has no room on either row, nor where it would leave the two plan meters no blocks to stand under, and says its name, `Cache`, after its icon where the cells before it are blank.
 _Avoid_: cache bar, warmth, TTL meter
 
 **Auto-compact point**:
 The context size at which Claude Code compacts the conversation by itself, where the context meter is full; there is none where auto-compact is off.
 
 **Plan meters**:
-The 5-hour and 7-day meters: how much of the subscription's two usage windows is used, each followed by its reset time. On a second row too short for that, one stands without its icon, or else without its blocks and its reset time, before it goes.
+The 5-hour and 7-day meters: how much of the subscription's two usage windows is used, each followed by its reset time, the 5-hour one always left of the 7-day one. On a second row too short for that, one stands without its icon, or else without its blocks and its reset time, before it goes.
 _Avoid_: usage bars, rate limits
 
 **Reset time**:
@@ -61,7 +61,7 @@ How long until a plan meter's window starts again.
 The status bar's upper line, with the context meter, and every other piece but the cache meter and the cost as long as the window has room for it. Where the room is short the repo gives way before any meter leaves, in whole steps: `owner/name`, the name, then its host's icon alone, or the word `Git` in the host's colour where no Nerd Font is recognised. That last step stays at every width, but in a window too narrow for it and the context meter's blocks together. The branch never moves to the second row: its end is cut, the context meter gives up its limit and its tokens, the session time moves, and the branch goes only where its first letter has no room.
 
 **Second row**:
-The status bar's lower line, drawn on the hint line: the cache meter, the cost, and the pieces a narrow window dropped from the top row, never the repo or the branch. A meter's blocks stand right under a meter's blocks of the top row. The cost and the session time are a pair: wherever the session time is on the top row, the cost stands right under it, its place kept before any other piece's. The model's name stands right under the tokens the context meter gives, where the cells for it are blank. Where the model has no room on either row, neither the effort nor a meter stands here in its stead. Where the room is short otherwise the effort gives way before any meter, after the cache meter's time, and the cache meter before a plan meter; the cache meter's name takes only cells that every piece leaves blank.
+The status bar's lower line, drawn on the hint line: the cache meter, the cost, and the pieces a narrow window dropped from the top row, never the repo or the branch. A meter's blocks stand right under a meter's blocks of the top row, and the place under the context meter's stays empty only where no plan meter fits there, or where one has to give up its icon there and not under another meter's: with both plan meters on this row one of them takes it; where the 5-hour one is still on the top row, the cache meter does, if the 7-day one has room under the 5-hour one; and where Claude Code reports one plan meter alone, the cache meter does, the plan meter on its left. The cost and the session time are a pair: wherever the session time is on the top row, the cost stands right under it, its place kept before any other piece's. Every other piece lines up with the top row where the cells for it are blank: its icon under an icon or an arrow, its text under what follows that, as the model's name under the tokens the context meter gives; and the cache meter's percentage, after its blocks, stands under what the meter above says after its arrow. Where the model has no room on either row, neither the effort nor a meter stands here in its stead. Where the room is short otherwise the effort gives way before any meter, after the cache meter's time, and the cache meter before a plan meter; the cache meter's name takes only cells that every piece leaves blank.
 _Avoid_: overflow row
 
 **Hint line**:

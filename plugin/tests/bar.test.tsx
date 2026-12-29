@@ -955,15 +955,16 @@ const MINUTE = 60_000
 
 // Doofess/better-tui#30 (the owner, 2026-12-23 to 2026-12-26): the time left before the prompt cache expires, a meter that
 // drains, with its percentage where there is colour too. In the second row, blocks under blocks (Doofess/better-tui#73),
-// its name after its icon (the owner, 2026-12-28, Doofess/better-tui#80).
-for (const [name, options, meter] of [
-  ['the Nerd Font icons', {}, '\u{F01E} Cache █████ 62%  → 37m'],
-  ['the Symbol icons', { env: { BETTER_TUI_NERD_FONT: '0' } }, '↻ Cache █████ 62%  → 37m'],
-  ["Linux's Symbol icons", { env: { BETTER_TUI_NERD_FONT: '0' }, platform: () => 'linux' }, '↻  Cache █████ 62%  → 37m'],
-  ["the Symbol icons of VS Code's terminal on Windows", { env: IN_VSCODE }, '↻  Cache █████ 62%  → 37m'],
-  ['no colour', { env: { BETTER_TUI_NERD_FONT: '0', NO_COLOR: '1' } }, '↻ Cache █████ 62%  → 37m'],
+// its name after its icon (the owner, 2026-12-28, Doofess/better-tui#80), and its percentage under what follows the arrow
+// above, or with no colour under the percentage above (the owner, 2026-12-29, Doofess/better-tui#85).
+for (const [name, options, meter, above] of [
+  ['the Nerd Font icons', {}, '\u{F01E} Cache █████   62% → 37m', /█ → (?=\d)/],
+  ['the Symbol icons', { env: { BETTER_TUI_NERD_FONT: '0' } }, '↻ Cache █████   62% → 37m', /█ → (?=\d)/],
+  ["Linux's Symbol icons", { env: { BETTER_TUI_NERD_FONT: '0' }, platform: () => 'linux' }, '↻  Cache █████   62% → 37m', /█ → (?=\d)/],
+  ["the Symbol icons of VS Code's terminal on Windows", { env: IN_VSCODE }, '↻  Cache █████   62% → 37m', /█ → (?=\d)/],
+  ['no colour', { env: { BETTER_TUI_NERD_FONT: '0', NO_COLOR: '1' } }, '↻ Cache █████ 62%  → 37m', /█ (?=\d)/],
 ] as const) {
-  test(`with ${name} the cache meter stands under the context meter, first block under first block: its name, its percentage, two blank cells, the time until it expires`, async ($, on) => {
+  test(`with ${name} the cache meter stands under the context meter, first block under first block and percentage under what follows those above: its name, its percentage, the time until it expires`, async ($, on) => {
     engine(on, { ...options, usage: () => usage({ promptCache: promptCache(37 * MINUTE) }) })
     await start($)
 
@@ -974,6 +975,8 @@ for (const [name, options, meter] of [
     expect(line.trimStart()).toStartWith(`${meter}  `)
     // The default mode's label, 19 cells of the engine's, stands before the second row.
     expect(19 + blockAt(line)).toBe(blockAt(onBar))
+    const [said, percent] = [above.exec(onBar), /█ +(?=62%)/.exec(line)]
+    expect((percent?.[0].length ?? 0) - 1).toBe((said?.[0].length ?? 0) - 1)
   })
 }
 
@@ -1016,7 +1019,7 @@ test('the cache meter drains from green through yellow and orange to red, its bl
     await measure($)
     expect([percent, await cacheMeter($)]).toEqual([
       percent,
-      [['↻ ', fill], ['Cache ', fill], ['█'.repeat(filled), fill], ...(filled < 5 ? [['█'.repeat(5 - filled), track]] : []), [` ${percent}%`, fill]],
+      [['↻ ', fill], ['Cache ', fill], ['█'.repeat(filled), fill], ...(filled < 5 ? [['█'.repeat(5 - filled), track]] : []), [`   ${percent}%`, fill]],
     ])
   }
 })
@@ -1025,7 +1028,7 @@ test('a cache that lives five minutes drains over five', async ($, on) => {
   engine(on, { env: { BETTER_TUI_NERD_FONT: '0' }, usage: () => usage({ promptCache: promptCache(4 * MINUTE, '5m') }) })
   await start($)
 
-  expect((await below($)).line).toContain('  ↻ Cache █████ 80%  → 4m  ')
+  expect((await below($)).line).toContain('  ↻ Cache █████   80% → 4m  ')
 })
 
 // Expired means empty: the blocks a dim grey's track, as a level's are its colour's, since blocks in the dim grey itself
@@ -1038,9 +1041,9 @@ test('an expired cache is an empty, dim meter at 0% with no time: past its time,
   for (const expired of [promptCache(-MINUTE), promptCache(0), { ...promptCache(-1), isWarm: true }, { ...promptCache(37 * MINUTE), isWarm: false }]) {
     cache = expired
     await measure($)
-    expect([expired, await cacheMeter($)]).toEqual([expired, [['↻ ', INK.dim], ['Cache ', INK.dim], ['█████', '#383838'], [' 0%', INK.dim]]])
+    expect([expired, await cacheMeter($)]).toEqual([expired, [['↻ ', INK.dim], ['Cache ', INK.dim], ['█████', '#383838'], ['   0%', INK.dim]]])
     // Only the cost comes after it.
-    expect((await below($)).line).toMatch(/^ {2,}↻ Cache █{5} 0% {2,}\$ 1\.23$/)
+    expect((await below($)).line).toMatch(/^ {2,}↻ Cache █{5} {3}0% {2,}\$ 1\.23$/)
   }
 })
 
@@ -1909,8 +1912,8 @@ test('the cache meter empties at the moment the cache expires, not at the next m
     return plain(await bar(ui))
   }
 
-  expect(await pass(4 * MINUTE + 29_000)).toContain('█████ 10%  →now  ')
-  expect(await pass(1000)).toContain('█████ 0%  ')
+  expect(await pass(4 * MINUTE + 29_000)).toContain('█████   10% →now  ')
+  expect(await pass(1000)).toContain('█████   0%  ')
   await ui.unmount()
 })
 
@@ -1947,10 +1950,10 @@ test('each response moves the expiry, and the meter empties at the last one said
   asked = 0
   await time.advance(MINUTE - 2000)
   expect(asked).toBe(0)
-  expect(plain(await bar(ui))).toContain('█████ 50%  → 2m  ')
+  expect(plain(await bar(ui))).toContain('█████   50% → 2m  ')
 
   await time.advance(MINUTE + 31_000)
-  expect(plain(await bar(ui))).toContain('█████ 0%  ')
+  expect(plain(await bar(ui))).toContain('█████   0%  ')
   await ui.unmount()
 })
 
@@ -1967,7 +1970,7 @@ for (const source of ['clear', 'resume', 'fork'] as const) {
     })
     await opened($, time)
     await drawn($, 200)
-    expect(plain((await below($)).line)).toContain('█████ 90%  → 4m  ')
+    expect(plain((await below($)).line)).toContain('█████   90% → 4m  ')
 
     // Until its first response the new conversation's usage has no cache.
     await talk.next($, source, () => {
@@ -2496,7 +2499,8 @@ for (const [name, set, ink, repo, mark, meter, joint, icon] of [
   ["the Symbol icons of VS Code's terminal on Windows", 'vscodeWindows', BAR_INK, 'Git', '☍  ', '≡  █████', ' → ', 3],
   ['no colour', 'symbols', NO_INK, 'Git', '☍ ', '≡ █████ PCT', '  ', 2],
 ] as const) {
-  test(`with ${name}, at every width the branch stays on the top row until its first letter has no room, and is never on the second`, () => {
+  // `LONG`: the bar is laid out at every width for each repo, branch and set of plan windows.
+  test(`with ${name}, at every width the branch stays on the top row until its first letter has no room, and is never on the second`, LONG, () => {
     const wrong: unknown[] = []
     const met = new Set<string>()
     const cells = (pieces: (string | undefined)[]) => [...pieces.filter(piece => piece !== undefined).join(' │ ')].length
@@ -2569,12 +2573,14 @@ test('a dropped meter moves with its reset time, as one piece of its rank', () =
   expect(overflow.pieces[0]?.rank).toBe(2)
 })
 
-test('the record holds the column of each meter\'s first block left on the bar', () => {
+test('the record holds the column of each meter\'s first block left on the bar, and of what it says after its arrow', () => {
+  // Five blocks and ` → ` stand before that.
+  const columnsAt = (first: number) => ({ first: STATUS_X + first, said: STATUS_X + first + 8 })
   const one = recordWhere(line => !line.includes('7D'))
-  expect(one.overflow.blocks).toEqual([STATUS_X + blockAt(one.line), STATUS_X + blockAt(one.line, one.line.indexOf('5H'))])
+  expect(one.overflow.blocks).toEqual([columnsAt(blockAt(one.line)), columnsAt(blockAt(one.line, one.line.indexOf('5H')))])
 
   const two = recordWhere(line => !line.includes('5H') && !line.includes('7D'))
-  expect(two.overflow.blocks).toEqual([STATUS_X + blockAt(two.line)])
+  expect(two.overflow.blocks).toEqual([columnsAt(blockAt(two.line))])
 })
 
 test('the pieces of the second row carry their rank: there the session time drops before the cost', () => {
