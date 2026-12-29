@@ -1044,9 +1044,14 @@ for (const [name, , set, mark] of SETUPS.slice(0, 6)) {
               const at = loose.findIndex(({ name }) => name === 'the model')
               if (hasPlaces(widths.toSpliced(at < 0 ? widths.length : at, 0, least), 2)) faults.push('a plan meter missing, with a place two cells before the cost')
             }
+            // The model, the most important piece, has a place wherever a plan meter would (the review of pull request 78).
+            if (!hasModel(`${now.bar}${row}`)) {
+              met.add('the model missing')
+              if (hasPlaces([icon + 'Opus 5.6'.length], 2)) faults.push('the model missing, with a place two cells before the cost')
+            }
             if (loose.length > 0 && (unmoved[paid - 1]?.to ?? 0) === limit - 2) {
               met.add('two cells before the cost')
-              if (five === undefined && seven === undefined) faults.push('two cells before the cost for no plan meter')
+              if (five === undefined && seven === undefined && !hasModel(row)) faults.push('two cells before the cost for neither a plan meter nor the model')
               if (hasPlaces(widths, 3)) faults.push('two cells before the cost, with room for a separator')
             }
 
@@ -1134,7 +1139,7 @@ for (const [name, , set, mark] of SETUPS.slice(0, 6)) {
 
       expect([wrong.length, wrong.slice(0, 4)]).toEqual([0, []])
       const kinds = [
-        'the time of a plan meter missing', 'one plan meter beside the cache meter', 'the 5-hour meter lined up', 'the 7-day meter lined up', 'the effort lined up', 'the place under the context meter empty', 'two cells before the cost', 'two plan meters',
+        'the time of a plan meter missing', 'one plan meter beside the cache meter', 'the 5-hour meter lined up', 'the 7-day meter lined up', 'the effort lined up', 'the place under the context meter empty', 'two cells before the cost', 'two plan meters', 'the model missing',
         ...(place === 'no repo' ? ['a plan meter with its icon under other blocks'] : []),
         ...(ink === NO_INK ? [] : ['62% → 37m lined up', '100% → 59m lined up', '100% → 4m lined up']),
       ]
@@ -1216,7 +1221,11 @@ for (const [name, , set] of SETUPS.slice(0, 6)) {
               const faults = [
                 ...(form < 0 && (drawn.length > 1 || alone <= room) ? ['no repo, with a place for it'] : []),
                 ...(rows.slice(0, form < 0 ? rows.length : step).some(cells => cells <= room) ? ['a piece gone that fits beside a shorter form'] : []),
-                ...(form > 0 && cellsIn([forms[form - 1] ?? '', ...drawn.slice(1).map(piece => (piece === branchDrawn ? bare : piece))]) + (hasTime ? end : 0) <= room ? ['a longer form fits'] : []),
+                // While the model is off the bar, the repo has its last form alone and neither name a word label (the review of
+                // pull request 78): a longer one would move the blocks the model stands beside.
+                ...(!text.includes('Opus') && form >= 0 && form !== forms.length - 1 ? ['a longer form without the model'] : []),
+                ...(!text.includes('Opus') && form >= 0 && text.split(' │ ').some(piece => LABEL.test(piece)) ? ['a word label without the model'] : []),
+                ...(text.includes('Opus') && form > 0 && cellsIn([forms[form - 1] ?? '', ...drawn.slice(1).map(piece => (piece === branchDrawn ? bare : piece))]) + (hasTime ? end : 0) <= room ? ['a longer form fits'] : []),
                 ...(isCut && (meters > 0 || form !== forms.length - 1) ? ['the branch cut before the repo is at its shortest, or beside a plan meter'] : []),
                 ...(isCut && cellsIn(drawn) + (hasTime ? end : 0) !== room ? ['the branch cut shorter than its room'] : []),
                 ...(drawn.some(piece => piece.includes('…') && piece !== branchDrawn) ? ['a name cut that is not the branch'] : []),
@@ -1499,14 +1508,14 @@ for (const [name, isKnown, columns, row, tail] of [
 // One blank cell before a model under the amount is enough, where one cell off reads as a mistake (Doofess/better-tui#84's
 // live check, 2026-12-29): the owner's GitLab repo behind a badge, and a plan meter under the context meter's blocks that
 // Claude Code gives no reset time, so its blocks are the piece's last cells.
-for (const [name, set, columns, path, front, plans, bar, row] of [
-  ['one cell after a badge', 'nerd', 48, 'Doofess/better-tui', 'MR !1', {}, '\u{F296} │ \u{E0A0} mr-test │ \u{F1C0} █████ → 34k/367k    \u{F0150} 0m', 'MR !1 \u{F06A9} Opus 5.6    $ 0.05'],
-  ['behind a badge', 'symbols', 48, 'Doofess/better-tui', 'MR !1', {}, 'Git │ ☍ mr-test │ ≡ █████ → 34k/367k  ◴ 0m', 'MR !1   ✻ Opus 5.6  $ 0.05'],
-  ['one cell after a meter', 'nerd', 53, 'a/b', '', { five_hour: { percent: 20 } }, '\u{F296} a/b │ \u{E0A0} mr-test │ \u{F1C0} █████ → 34k/367k     \u{F0150} 0m', ' 5H █████ \u{F06A9} Opus 5.6     $ 0.05'],
+for (const [name, set, columns, branch, front, plans, bar, row] of [
+  ['one cell after a badge', 'nerd', 48, 'mr-test', 'MR !1', {},'\u{F296} │ \u{E0A0} mr-test │ \u{F1C0} █████ → 34k/367k    \u{F0150} 0m', 'MR !1 \u{F06A9} Opus 5.6    $ 0.05'],
+  ['behind a badge', 'symbols', 48, 'mr-test', 'MR !1', {},'Git │ ☍ mr-test │ ≡ █████ → 34k/367k  ◴ 0m', 'MR !1   ✻ Opus 5.6  $ 0.05'],
+  ['one cell after a meter', 'nerd', 53, 'mr-test-one', '', { five_hour: { percent: 20 } }, '\u{F296} │ \u{E0A0} mr-test-one │ \u{F1C0} █████ → 34k/367k     \u{F0150} 0m', ' 5H █████ \u{F06A9} Opus 5.6     $ 0.05'],
 ] as const) {
   test(`with the ${set} icons at ${columns} columns the model stands under the amount ${name}`, () => {
     const figures = { ...twoWindows(), rateLimits: [], context: { tokens: 34_000, window: 1_000_000, percent: 3.4 }, cost: { usd: 0.05 } }
-    const data: BarData = { ...gathered(figures, null), repo: { kind: 'gitlab', path }, branch: 'mr-test', limit: 367_000, startedAt: NOW, plans }
+    const data: BarData = { ...gathered(figures, null), repo: { kind: 'gitlab', path: 'Doofess/better-tui' }, branch, limit: 367_000, startedAt: NOW, plans }
     const { bar: drawn, rowOf } = laidOut(data, set, BAR_INK, columns)
 
     expect([drawn, rowOf(LABELS.dontAsk, front)]).toEqual([bar, row])
@@ -1540,6 +1549,10 @@ for (const [name, set, columns, mode, front, windows, branch, bar, row] of [
   [
     'and has its time there, where it had it without blocks', 'linux', 73, 'default', 'MR !1', 2, 'main',
     'Git │ main │ ✻  Opus 5.6 ↯  high │ ≡  █████ → 35k/367k        ◴  10m', 'MR !1 ◷  5H 62% 7D █████ → 2d6h            $  0.42',
+  ],
+  [
+    'the model stands two blank cells before the cost, where it has no other place', 'nerd', 47, 'dontAsk', 'MR !1', 1, 'main',
+    '\u{F09B} │ \u{E0A0} main │ \u{F1C0} █████ → 35k/367k      \u{F0150} 10m', 'MR !1  \u{F06A9} Opus 5.6  $ 0.42',
   ],
   [
     'the 7-day meter has its time, a blank cell before the cost', 'nerd', 60, 'default', '1 shell', 1, 'main',
@@ -1626,6 +1639,52 @@ for (const [set, id, forms] of [
 
     expect([wrong.length, wrong.slice(0, 4)]).toEqual([0, []])
     expect(forms.filter(form => !met.has(form))).toEqual([])
+  })
+}
+
+// The live check of dd01a2b: at 53 columns the second row had `Sonnet 5.6`, and at 54 the repo took its name back, the blocks
+// moved right, and the model had no cells left on either row. A window one column wider never loses the model, but below 40
+// columns where the session time comes back to the bar: the cost under it has its place before any other piece (the owner,
+// 2026-12-28, Doofess/better-tui#73).
+for (const [name, , set, mark] of SETUPS.slice(0, 6)) {
+  // `LONG`: some 95,000 rows are laid out, those with the model on the top row, where it has its place, left out.
+  test(`with ${name}, a window one column wider never loses the model`, LONG, () => {
+    const wrong: unknown[] = []
+    const met = new Set<string>()
+    const ink = name === 'no colour' ? NO_INK : BAR_INK
+
+    for (const label of ['Opus 5.6', 'Sonnet 5.6', 'Fable 5.2', 'Haiku 5.5', 'claude-opus-5-6']) {
+      for (const [repo, branch] of [[null, 'main'], ['a/b', 'main'], ['Doofess/better-tui', 'main'], ['Doofess/better-tui', 'worktree-spec-73'], ['Doofess/better-tui', undefined]] as const) {
+        for (const windows of [0, 1, 2]) {
+          const figures = twoWindows()
+          const { branch: _, ...rest } = gathered({ ...figures, rateLimits: windows === 0 ? [] : figures.rateLimits.slice(-windows), promptCache: WARM }, 'high', repo)
+          const data: BarData = { ...rest, ...(branch === undefined ? {} : { branch }), model: { id: 'claude-opus-5-6', label } }
+          const had = new Map<string, string>()
+
+          for (let columns = 24; columns <= 130; columns++) {
+            const now = laidOut(data, set, ink, columns)
+
+            for (const [cells, front] of frontsOf(mark)) {
+              const row = now.bar.includes(label) ? '' : now.rowOf(cells, front)
+              const [at, before] = [`${cells} ${front}`, had.get(`${cells} ${front}`)]
+
+              if (`${now.bar}${row}`.includes(label)) {
+                met.add(row === '' ? 'on the top row' : 'on the second row')
+                had.set(at, `${now.bar}\n${row}`)
+              } else {
+                met.add('on neither')
+                had.delete(at)
+                const isTimeBack = columns < 40 && now.bar.includes('1h33m') && !before?.includes('1h33m')
+                if (before !== undefined && !isTimeBack) wrong.push([columns, at, before, now.bar, row])
+              }
+            }
+          }
+        }
+      }
+    }
+
+    expect([wrong.length, wrong.slice(0, 4)]).toEqual([0, []])
+    expect([...met].sort()).toEqual(['on neither', 'on the second row', 'on the top row'])
   })
 }
 

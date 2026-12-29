@@ -68,9 +68,10 @@ const segment = (spans: Span[], rest: Omit<Segment, 'spans' | 'cells'>): Segment
 // Drop order, least important first (the owner's call, Doofess/better-tui#30, Doofess/better-tui#73,
 // Doofess/better-tui#76, Doofess/better-tui#79 and Doofess/better-tui#81). On the bar the repo shortens first, down to its
 // last form, which stays; then the 7-day meter goes, then the 5-hour one, each with its time as one piece; then the branch's
-// end is cut, and the effort and the model move to the second row (`layout`). The branch moves nowhere: the context meter
-// gives up its limit for it, then its tokens, then the session time moves. Only past that does the branch go. The repo and
-// the context meter's blocks stay, and the context meter alone where the two do not fit.
+// end is cut, and the effort and the model move to the second row (`layout`), the repo in its last form
+// alone for as long as the model is there. The branch moves nowhere: the context meter gives up its limit for it, then its
+// tokens, then the session time moves. Only past that does the branch go. The repo and the context meter's blocks stay, and
+// the context meter alone where the two do not fit.
 //
 // The ranks are the second row's order alone. The model has the lowest (0), so it stays longest, and with no room for it
 // neither the effort nor a meter is drawn, though it would fit (the owner, 2026-12-29, Doofess/better-tui#84); the repo, the
@@ -381,12 +382,15 @@ const WHOLE: Try = { off: [], least: Number.POSITIVE_INFINITY, figures: 'limit' 
 /**
  * The repo and the branch but those `off` the bar, `shrink` cells taken off them as far as they give way: the word labels',
  * the repo's form, then the branch's end down to `least` cells. No other piece gives up a cell of its own, so these alone
- * are made anew for each try at the line (`steady`).
+ * are made anew for each try at the line (`steady`). With a model that is off the bar the repo is its last form, and neither
+ * has a word label, however much room there is: a longer one moves the blocks right, and with them the cells the model has in
+ * the second row (the review of pull request 78). With no repo nothing changes.
  */
 function names(data: BarData, ink: BarInk, set: IconSet, shrink: number, { off, least }: Pick<Try, 'off' | 'least'>): Segment[] {
   // A piece that is off gives up no cells for the others.
   const [repo, branch] = [off.includes('repo') ? undefined : data.repo, off.includes('branch') ? undefined : data.branch]
   const out: Segment[] = []
+  const isLast = repo !== undefined && data.model !== undefined && off.includes('model')
   let left = shrink
   // What stands in front of the two: the set's icon and the cells after it, in the piece's `colour` or the set's own; or
   // a word label, its word in that colour, its arrow in the text colour. A word label gives up the cells `left` asks for
@@ -398,6 +402,11 @@ function names(data: BarData, ink: BarInk, set: IconSet, shrink: number, { off, 
 
     if (!isWord) {
       return [span(`${text}${after}`, painted)]
+    }
+
+    // Gone already, so it gives up none of the cells asked for.
+    if (isLast) {
+      return []
     }
 
     if (left > Math.max(cellsOf(text) - 2, 0)) {
@@ -417,7 +426,7 @@ function names(data: BarData, ink: BarInk, set: IconSet, shrink: number, { off, 
 
   if (repo !== undefined) {
     // The longest form that gives up the cells, or the shortest: no name is cut.
-    const forms = repoForms(repo.path, repoMark, span(repoAlone(set, repoSite), repoColour), repoColour)
+    const forms = repoForms(repo.path, repoMark, span(repoAlone(set, repoSite), repoColour), repoColour).slice(isLast ? -1 : 0)
     const whole = forms[0]?.cells ?? 0
     const form = forms.find(({ cells }) => whole - cells >= left) ?? forms.at(-1)
 
@@ -677,9 +686,11 @@ const TIME_GAP = 2
  * with an ellipsis, then the label gone (#466); then the repo, in whole forms: its owner first, then its name, the host's
  * icon or the word `Git` left (the owner, 2026-12-28, Doofess/better-tui#76). That last form never leaves the bar (the
  * owner, 2026-12-28, Doofess/better-tui#79, in place of the end of his Q89, Doofess/claude-setup#317), and a longer one
- * comes back only into room that no other piece on the bar needs. Only where the line is too wide with it does a plan meter
- * go (`LEAVING`). With no plan meter left, what the repo cannot give up comes off the branch's end. Past that, so the engine
- * never cuts a figure at the row's edge (the owner's Q40), the effort, then the model move whole to the hint line.
+ * comes back only into room that no other piece needs: none while the model is off the bar, nor a word label, as the blocks
+ * would move into the model's cells in the second row (the review of pull request 78). Only where the line is too wide with
+ * the last form does a plan meter go (`LEAVING`). With no plan meter left, what the repo cannot give up comes off the branch's
+ * end. Past that, so the engine never cuts a figure at the row's edge (the owner's Q40), the effort, then the model move whole
+ * to the hint line.
  *
  * The branch never does (the owner, 2026-12-28, Doofess/better-tui#81): the context meter gives up its limit for it, as the
  * blocks still say how full it is, then its tokens, and then the session time moves (`BESIDE_TIME`), the figures back where
@@ -692,9 +703,9 @@ const TIME_GAP = 2
 export function layout(data: BarData, ink: BarInk, set: IconSet, room: number): Layout {
   const { model, context, plans } = steady(data, ink, set)
   const whole = names(data, ink, set, 0, WHOLE)
-  /** The pieces of a try at the line, the names `shrink` cells narrower. */
+  /** The pieces of a try at the line, the names `shrink` cells narrower. Those of one without the model are not the `whole` ones. */
   const piecesOf = (one: Try, shrink = 0) =>
-    [...(shrink > 0 ? names(data, ink, set, shrink, one) : whole), ...model, context[one.figures], ...plans].filter(({ role }) => !one.off.includes(role))
+    [...(shrink > 0 || one.off.includes('model') ? names(data, ink, set, shrink, one) : whole), ...model, context[one.figures], ...plans].filter(({ role }) => !one.off.includes(role))
   // The first of `tries` that fits in `cells`, or the last: each with its names whole where it fits so, else shrunk by what it
   // is over.
   const fitted = (cells: number, tries: readonly Try[]) => {

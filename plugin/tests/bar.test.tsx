@@ -2423,18 +2423,21 @@ test('in Linux\'s set, narrower, the labels shorten and go first, then the repo,
 })
 
 test('in Linux\'s set a branch with no room left goes and moves nowhere, and its label takes no cells off the repo\'s form', () => {
-  const at = (room: number, repo = 'Doofess/claude-setup') => {
-    const { line, overflow } = layout({ ...NARROW, repo: { kind: 'github', path: repo } }, BAR_INK, 'linux', room)
+  const at = (room: number, data: BarData = NARROW) => {
+    const { line, overflow } = layout(data, BAR_INK, 'linux', room)
     return [textOf(line), overflow.pieces.map(piece => textOf(piece.spans))]
   }
   const moved = ['✻  Opus 5.5', '↯  high']
 
   // At 51 cells `Git`, the branch at one letter, the model and the effort are a cell too wide: the effort goes.
   expect(at(51)).toEqual(['Git │ worktree… │ ✻  Opus 5.5 │ ≡  █████ → 37k/367k', ['↯  high']])
-  // `Git`, the branch at one letter and the 8-cell context with no figures are 19; without the branch the name has 7 cells.
+  // `Git`, the branch at one letter and the 8-cell context with no figures are 19; without the branch a name has 7 cells, which
+  // the repo takes only with no model known (the review of pull request 78).
+  const project = { ...NARROW, repo: { kind: 'github', path: 'Doofess/project' } } as const
   expect(at(19)).toEqual(['Git │ w… │ ≡  █████', moved])
   expect(at(18)).toEqual(['Git │ ≡  █████', moved])
-  expect(at(18, 'Doofess/project')).toEqual(['project │ ≡  █████', moved])
+  expect(at(18, project)).toEqual(['Git │ ≡  █████', moved])
+  expect(at(18, { ...project, model: undefined, effort: undefined })).toEqual(['project │ ≡  █████', []])
   // Where the context meter has the bar to itself too.
   expect(at(13)).toEqual(['≡  █████', moved])
 })

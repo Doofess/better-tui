@@ -1344,8 +1344,8 @@ const isHeldBack = (piece: Moved | Time, pieces: Moved[], drawn: ReadonlySet<Mov
  * A piece has a place where the row has one for it with a separator's cells between the pieces or, failing that, with the
  * pieces in line and LINED_GAP around them (`firstOf`): none is missing that the lined-up row has the cells for, and none
  * gives way to a less important one there (the review of pull request 78). Nor does a plan meter lack its icon or its
- * time there, but for the other one's (`saysMore`). A plan meter that needs them stands ROW_GAP before the cost too: that both
- * are drawn counts for more than the gap (the lead, 2026-12-29).
+ * time there, but for the other one's (`saysMore`). The model, or a plan meter, that needs them
+ * stands ROW_GAP before the cost too: that it is drawn counts for more than the gap (the lead, 2026-12-29, of the plan meters).
  *
  * The cost under the session time goes in before any other piece, as the two are a pair (the owner, 2026-12-28): only
  * `front` keeps it off. Then by rank, the lowest first (`TIME_RANK` in bar.ts), each piece is drawn that has a place beside
@@ -1632,7 +1632,7 @@ function rowOf(record: Overflow, front: number, columns: number): Standing[] | n
       const none: Way[] = []
       first = firstOf(waysForPlan(meters, forms, now, none), shown, more, ROW_GAP) ?? firstOf(none, shown, more, ROW_GAP)
     } else {
-      first = firstOf(isMeter(piece) ? waysForCache(piece, meters, now) : [now], shown, more, now.beforeCost)
+      first = firstOf(isMeter(piece) ? waysForCache(piece, meters, now) : [now], shown, more, piece === model ? ROW_GAP : now.beforeCost)
     }
 
     if (first !== undefined) {
