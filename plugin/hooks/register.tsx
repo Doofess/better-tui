@@ -33,11 +33,12 @@ import { type IconSet, iconAt, iconText, labelIcon, type SymbolSet, type ToolSit
 import { type AgentColour, chipFill, chipOf, conversions, correct, type DiffInk, diffInk, type Kind, kindOf, PILL_COLOUR, palette, REFERENCE, REFERENCE_COLOURS, tracks, type Palette, type Role } from './colour'
 import { addPlugin, colourOf, type Definitions, definitions, keptColour, lookedUpBefore } from './definitions'
 import { diffTree, patchOf } from './diff'
-import { callRow, fetchTree, field, groupTree, noticeTree, readTree, SHELL_TOOLS, searchTree, shellTree } from './results'
+import { callRow, fetchTree, field, fileOfRow, fileRow, groupTree, noticeTree, readTree, SHELL_TOOLS, searchTree, shellTree } from './results'
 import { folders, noColourIn } from './home'
-import { type FileAt, fileAt, type Files, isFileAt, LINK_BLUE, type Linked, linkTree, outdate, relative, webLink } from './links'
+import { type FileAt, fileAt, type Files, isFileAt, LINK_BLUE, type Linked, linkTree, outdate, placeAt, relative, webLink } from './links'
 import { badgeLinks, gitlabHost, remoteRepo } from './remotes'
 import { linkedReply } from './replies'
+import { clickRuns, isScript, namesScript, type Opening, scriptEditors } from './runs'
 import { type Found, themeFor, type Themed } from './theme'
 
 export type { BarData, Overflow, Palette, Role, TurnRecord }
@@ -47,6 +48,7 @@ export { remoteRepo } from './remotes'
 export { envBackground, resolveBackground, terminalBackground, terminalSettings, themeBackground, themeFile }
 export { LIGHT_REFERENCE } from './background'
 export { fileAt, looksLikePath, shortAddress } from './links'
+export { clickRuns, editorsIn } from './runs'
 
 /**
  * The terminal background the mod draws on (background.ts finds it): every draw reads it, so a new one draws every
@@ -1808,9 +1810,9 @@ async function inkOf($: EngineInterface, colouring: Colouring): Promise<Ink> {
  * What a gather does not ask the engine for each time: whether anything draws the session, the minute, the last gather
  * asked for (`queue`), which the next waits for, the live welcome logo's model line last heard (`logo`,
  * `heardWelcome`), whether the engine is swapping the conversation (`swapping`, inside `session.load`), and the bar,
- * the terminal background, the status line's width, whether the terminal shows links and the theme's kind as last found
- * (`bar`, `background`, `footer`, `links`, `theme`): the module's own copies, which outlive the session state where a
- * new conversation in the same process empties it (`carried`, `putBack`).
+ * the terminal background, the status line's width, whether the terminal shows links, the theme's kind and the scripts an
+ * editor opens, as last found (`bar`, `background`, `footer`, `links`, `theme`, `editors`): the module's own copies, which
+ * outlive the session state where a new conversation in the same process empties it (`carried`, `putBack`).
  */
 type Sources = {
   interactive?: boolean
@@ -1825,6 +1827,9 @@ type Sources = {
   footer?: { columns: number; aside: boolean }
   links?: boolean
   theme?: Kind | null
+  /** The operating system Claude Code runs on, and on Windows the endings of the scripts that open in an editor there. */
+  platform?: string
+  editors?: string[]
 }
 
 /**
@@ -2019,8 +2024,53 @@ const TEST_LINK = 'links'
 /** The kind of the theme Claude Code draws, null where it is not known (`learnTheme`). */
 const themeKindAtom = atom({ plugin: 'better-tui', key: 'themeKind' } as const, null as Kind | null)
 
-/** Writes whether the terminal shows links and the kind of the theme, as last heard, each when it is news. */
-async function putLinksAndTheme($: EngineInterface, { links, theme }: Sources): Promise<void> {
+/**
+ * The endings of the scripts that open in an editor on this Windows PC (`scriptEditors`), null until it has said: read by
+ * the rows and replies that name a script alone, so the answer draws those again, once, and no other.
+ */
+const editorsAtom = atom({ plugin: 'better-tui', key: 'editors' } as const, null as string[] | null)
+
+/**
+ * How files open here (`clickRuns`), for a draw that names a script (`hasScript`) or none. As a draw starts no process, the
+ * first that names one on Windows has it asked once the draw is over, and until then no script opens in an editor; the
+ * answer, none among them, stands for as long as the module does, so one process is started, not one a conversation.
+ */
+async function openingOf($: EngineInterface, sources: Sources, pending: Set<string>, hasScript: boolean): Promise<Opening> {
+  sources.platform ??= (await $.session.info().catch(() => undefined))?.platform
+  const { platform } = sources
+
+  if (platform !== 'windows' || !hasScript) {
+    return { isMac: platform === 'macos', editors: null }
+  }
+
+  const editors = (await read($, editorsAtom)) ?? sources.editors ?? null
+
+  if (editors === null) {
+    afterDraw($, pending, 'editors', async () => {
+      sources.editors ??= await scriptEditors($)
+      await written($, () => putLinksAndTheme($, sources))
+    })
+  }
+
+  return { isMac: false, editors }
+}
+
+/** Whether no link may lead to `path`, as a tool gave it, there or not: a click would run it, or reach another PC or a device. */
+async function isBarred($: EngineInterface, sources: Sources, pending: Set<string>, path: string): Promise<boolean> {
+  const place = placeAt(path, await $.session.root(), path.startsWith('~') ? (await folders($)).home : '')
+
+  return place === 'never' || (place !== undefined && clickRuns(place.path, await openingOf($, sources, pending, isScript(place.path))))
+}
+
+/**
+ * Writes whether the terminal shows links, the kind of the theme and the scripts an editor opens, as last heard, each when
+ * it is news.
+ */
+async function putLinksAndTheme($: EngineInterface, { links, theme, editors }: Sources): Promise<void> {
+  if (editors !== undefined && (await read($, editorsAtom)) === null) {
+    await update($, editorsAtom, () => editors)
+  }
+
   if (links !== undefined && links !== (await read($, linksAtom))) {
     await update($, linksAtom, () => links)
   }
@@ -2053,11 +2103,12 @@ async function fileNamed($: EngineInterface, d: Described, root: string): Promis
 
 /**
  * The link of a tool row's detail (Doofess/better-tui#66): a fetch's page under its short address, or a file's path where
- * the file is there. Undefined where the terminal shows no links or there is none. As a draw reads no file, a row is
+ * the file is there; `runs` where that file is one a click would run, which `opening` says and which is highlighted alone
+ * (Doofess/better-tui#86). Undefined where the terminal shows no links or there is none. As a draw reads no file, a row is
  * drawn by the last answer, none being no file, and one from before a tool call finished, or none yet, as in a resumed
  * conversation, is asked once the draw is over (`lookUpAfter`).
  */
-async function linkOf($: EngineInterface, files: Files, d: Described, root: string): Promise<Linked | undefined> {
+async function linkOf($: EngineInterface, files: Files, d: Described, root: string, opening: (path: string) => Promise<Opening>): Promise<Linked | 'runs' | undefined> {
   if ((d.site !== 'webFetch' && !FILE_SITES.has(d.site)) || !(await read($, linksAtom))) {
     return undefined
   }
@@ -2077,7 +2128,11 @@ async function linkOf($: EngineInterface, files: Files, d: Described, root: stri
     lookUpAfter($, files, file.path, isFile)
   }
 
-  return isFile ? { text: d.detail, href: file.href } : undefined
+  if (!isFile) {
+    return undefined
+  }
+
+  return clickRuns(file.path, await opening(file.path)) ? 'runs' : { text: d.detail, href: file.href }
 }
 
 /**
@@ -2134,8 +2189,8 @@ async function linkBlue($: EngineInterface, colouring: Colouring): Promise<strin
 
 /**
  * Puts back what is the terminal's where a new conversation emptied the session state, from the module's own copies:
- * what the status line's draw saw, unless one has drawn since, whether links work and the theme's kind, as the test link
- * posts its width once, then the background, last, as its lack is what tells.
+ * what the status line's draw saw, unless one has drawn since, whether links work, the theme's kind and the scripts an
+ * editor opens, as the test link posts its width once, then the background, last, as its lack is what tells.
  * A state that still stands (a `/compact`) is left, and so is one the session's start has yet to fill.
  */
 async function putBack($: EngineInterface, sources: Sources): Promise<void> {
@@ -3258,6 +3313,21 @@ export const register: Register = on => {
     // colours (`callRow`, #419), for a row a folded group listed (`rowResults`). A row an expanded group listed draws
     // its result inline, and one no group the mod saw listed may: both stay the engine's, as do the main screen's
     // expanded rows, NO_COLOR's and the tasks'.
+    //
+    // First a row that names a file a click would run, or one on another PC, whose link Claude Code would draw
+    // (`fileRow`, Doofess/better-tui#86), under NO_COLOR too. A Write's or an Edit's is in no group, so its result is its
+    // own ToolResult (d.ts 2.1.358 ToolUse `output`), unless a group said otherwise.
+    const place = rowResults.get(e.props.tool_use_id)
+
+    if (e.surface === 'terminal' && isExpanded === true && e.viewport?.isFullscreen === true && !stillRunning && !isInterrupted && place !== 'inline') {
+      const path = place === 'standalone' || tool !== 'Read' ? fileOfRow(tool, input) : undefined
+
+      if (path !== undefined && (await read($, linksAtom)) && (await isBarred($, sources, waiting, path))) {
+        const { successMark, errorMark } = await inkOf($, colouring)
+        return fileRow($.ui.resolve(e), tool, path, isErrored, { success: successMark, error: errorMark })
+      }
+    }
+
     if (e.surface === 'terminal' && isExpanded === true && e.viewport?.isFullscreen === true && rowResults.get(e.props.tool_use_id) === 'standalone') {
       const { successMark, errorMark } = await inkOf($, colouring)
       const row =
@@ -3363,9 +3433,12 @@ export const register: Register = on => {
     const mark = MARK[state]
     const lead = iconText(icons, d.site)
     const room = (e.viewport?.columns ?? 120) - cellsOf(`${lead}${verb} `) - mark.length
-    // A finished call's file or page is a link (`linkOf`) where it fits whole; else the row says it as far as it fits.
-    const found = state === 'running' ? undefined : await linkOf($, files, d, root)
-    const link = found !== undefined && cellsOf(found.text) <= room ? found : undefined
+    // A finished call's file or page is a link (`linkOf`) where it fits whole; else the row says it as far as it fits. A
+    // file that runs has the file icon and the verb's colour, which inline code has in a reply too, and never a link.
+    const found = state === 'running' ? undefined : await linkOf($, files, d, root, path => openingOf($, sources, waiting, isScript(path)))
+    const icon = found === 'runs' ? iconText(icons, 'file') : ''
+    const highlight = icon !== '' && cellsOf(icon) < room ? `${icon}${cut(d.detail, room - cellsOf(icon))}` : undefined
+    const link = found !== undefined && found !== 'runs' && cellsOf(found.text) <= room ? found : undefined
 
     // The icon and the verb in the permission colour (lavender on the dark reference), the detail in text.
     return (
@@ -3374,8 +3447,9 @@ export const register: Register = on => {
         <Text color={ink.permission} bold>
           {verb}
         </Text>
-        <Text color={ink.text}>{link === undefined ? ` ${cut(d.detail, room)}` : ' '}</Text>
+        <Text color={ink.text}>{link === undefined && highlight === undefined ? ` ${cut(d.detail, room)}` : ' '}</Text>
         {link !== undefined && linkTree($.ui.resolve(e), link, await linkBlue($, colouring))}
+        {highlight !== undefined && <Text color={ink.permission}>{highlight}</Text>}
         {state === 'failed' && <Text color={ink.errorMark}>{mark}</Text>}
         {state === 'stopped' && <Text color={ink.text}>{mark}</Text>}
       </Box>
@@ -3571,7 +3645,8 @@ export const register: Register = on => {
   })
 
   // A reply's links and files (d.ts 2.1.358 AssistantMessage, 15315), each with its icon, in the Markdown Claude Code
-  // draws the reply from (`linkedReply`); the stored message and `/copy` keep the original. Only where the terminal
+  // draws the reply from (`linkedReply`), a file a click would run highlighted with no link, one Claude wrote to it taken
+  // off (Doofess/better-tui#86); the stored message and `/copy` keep the original. Only where the terminal
   // shows links, as Claude Code writes the address after every label where it does not. A rewrite that fails leaves the
   // reply as written.
   on('ui.render', { component: 'AssistantMessage' }, async ($, e, next) => {
@@ -3580,7 +3655,9 @@ export const register: Register = on => {
     if (e.surface === 'terminal' && (await read($, linksAtom))) {
       try {
         const icons = await drawnIcons($, glyphs, waiting)
+        const opening = await openingOf($, sources, waiting, namesScript(text))
         text = await linkedReply(text, {
+          runs: path => clickRuns(path, opening),
           web: labelIcon(icons, 'web'),
           file: labelIcon(icons, 'file'),
           ownGitlab: await read($, gitlabHostAtom),

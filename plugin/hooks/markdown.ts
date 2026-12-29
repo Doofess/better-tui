@@ -391,9 +391,34 @@ export function runsOf(reply: string): Run[] {
   return runs
 }
 
+/** The same, with its name and where it leads, which may stand on the next line. */
+const DEFINED = /^[ \t>]*(?:(?:[*+-]|\d{1,9}[.)])[ \t]+)*\[((?:\\.|[^[\]\\])+)\]:[ \t]*(?:\r?\n[ \t]*)?(?:<([^<>\r\n]*)>|(\S+))/gm
+
+/** `text` without the backslashes that write its marks. */
+const unescaped = (text: string): string => text.replace(/\\([!-/:-@[-`{-~])/g, '$1')
+
+/** The name a link's definition goes by: in any case, its blanks as one. */
+export const definitionName = (label: string): string => label.trim().replace(/\s+/g, ' ').toLowerCase()
+
+/** Where each link definition of a reply leads, by its name (`definitionName`), the first of a name counting. */
+export function definitionsIn(reply: string): Map<string, string> {
+  const found = new Map<string, string>()
+
+  for (const [, label = '', wrapped, bare] of reply.matchAll(DEFINED)) {
+    const name = definitionName(label)
+
+    if (!found.has(name)) {
+      found.set(name, unescaped(wrapped ?? bare ?? ''))
+    }
+  }
+
+  return found
+}
+
 /**
  * What a run holds that is more than text: `code` in backticks, an `address` in angle brackets, a `tag` with what it
- * holds, and `brackets`, whose `end` is past their `]`. `text` is what stands inside.
+ * holds, and `brackets`, whose `end` is past their `]`. `text` is what stands inside, and for a tag nothing, but for an
+ * address of another scheme than the web's (`<file:///C:/a.ts>`) the address.
  */
 export type Part = { kind: 'code' | 'address' | 'tag' | 'brackets'; start: number; end: number; text: string }
 
@@ -467,7 +492,7 @@ export function partsOf(text: string): Part[] | undefined {
 
       if (address !== null) {
         at = start + address[0].length
-        parts.push({ kind: address[1] === undefined ? 'tag' : 'address', start, end: at, text: address[1] ?? '' })
+        parts.push({ kind: address[1] === undefined ? 'tag' : 'address', start, end: at, text: address[0].slice(1, -1) })
       } else if (/[!?]/.test(text[at] ?? '')) {
         const mark = text.startsWith('<!--', start) ? '-->' : '>'
         const close = text.indexOf(mark, start)
@@ -503,9 +528,12 @@ export function partsOf(text: string): Part[] | undefined {
   return parts.filter(part => part.end >= 0)
 }
 
-/** Where a link leads, from its `(`: an address, in angle brackets or not, and a title. */
+/**
+ * Where a link leads, from its `(`: an address, in angle brackets or not, and a title. A `\` in the address is a Windows
+ * path's, or, before a mark, writes that mark (`targetAt`).
+ */
 const TARGET =
-  /\(\s*(?:<([^<>\\\n]*)>|((?:[^\s\\()<>`]|\\(?![!-/:-@[-`{-~])|\((?:[^\s\\()<>`]|\([^\s\\()<>`]*\))*\))*))(\s+(?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\((?:\\.|[^()\\])*\)))?\s*\)/y
+  /\(\s*(?:<((?:[^<>\\\n]|\\[^\r\n])*)>|((?:[^\s\\()<>`]|\\[^\s`]|\((?:[^\s\\()<>`]|\([^\s\\()<>`]*\))*\))*))(\s+(?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\((?:\\.|[^()\\])*\)))?\s*\)/y
 
 /**
  * The target that starts at `at` of `text`: its address, its title with the blank before it, and its end. Undefined for
@@ -513,5 +541,5 @@ const TARGET =
  */
 export function targetAt(text: string, at: number): { address: string; title: string; end: number } | undefined {
   const found = matchAt(TARGET, text, at)
-  return found === null ? undefined : { address: found[1] ?? found[2] ?? '', title: found[3] ?? '', end: at + found[0].length }
+  return found === null ? undefined : { address: unescaped(found[1] ?? found[2] ?? ''), title: found[3] ?? '', end: at + found[0].length }
 }

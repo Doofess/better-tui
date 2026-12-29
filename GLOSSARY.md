@@ -118,8 +118,12 @@ A slash command's output, drawn as a violet card of its own.
 A tool call shrunk to one short row: an icon and a few words.
 
 **File link**:
-A file's path, or in one of Claude's replies the description Claude gave it, that opens the file when clicked, in the blue of Claude Code's own links, on a tool row or in a reply, where an icon stands before it. A label that reads as another path than the file's, or is another file's name, has the file's path beside it: `old.ts (▤ src/bar.ts)`. Only a file that exists gets one, and none that a click would run: any where a tool row, backticks or a link names it, and in plain text one whose name reads as a path, as `LICENSE` or `notes` may be any word there.
+A file's path, or in one of Claude's replies the description Claude gave it, that opens the file when clicked, in the blue of Claude Code's own links, on a tool row or in a reply, where an icon stands before it. A label that reads as another path than the file's, or is another file's name, has the file's path beside it: `old.ts (▤ src/bar.ts)`. Only a file that exists gets one, and never one that runs: any where a tool row, backticks or a link names it, and in plain text one whose name reads as a path, as `LICENSE` or `notes` may be any word there.
 _Avoid_: path link
+
+**File that runs**:
+A file that a click would run, install or mount and not show, such as `setup.exe`, `install.bat` or a disk image, told by its name's ending; a script such as `app.js` too, unless the PC is known to open it in an editor. It is highlighted alone: the file icon and its name in the colour of inline code, with no link. A link Claude wrote to one loses the link and keeps its text.
+_Avoid_: executable (an installer or a shortcut is none), unsafe file
 
 **Web link**:
 A web page's address, or the label Claude gave it, that opens the page when clicked, in the same blue; in a reply an icon stands before it.

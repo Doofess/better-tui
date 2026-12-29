@@ -165,10 +165,25 @@ export const engine = (
     calls?: string[]
     /** The operating system `$.session.info()` names (d.ts SessionInfo.platform); unset, windows. */
     platform?: () => string
+    /**
+     * What Windows answers when asked how scripts open: the lines its process prints, or undefined for one that ends
+     * badly; `asked` gets each process's argv. Unset, no Windows folder is named, so nothing can be asked.
+     */
+    associations?: () => string | undefined | Promise<string | undefined>
+    asked?: (readonly string[])[]
   } = {},
 ) => {
   const time = mock.clock(on, { now: NOW })
-  mock.env(on, { USERPROFILE: HOME, ...ON_HOST, ...ICONS, ...options.env })
+  mock.env(on, { USERPROFILE: HOME, ...ON_HOST, ...ICONS, ...(options.associations === undefined ? {} : { SystemRoot: 'C:\\WINDOWS' }), ...options.env })
+  // A process run to its end (d.ts 2.1.358 `process.run` at 10774 and 11019, ProcessRunResult at 12901). No test starts one.
+  on('process.run', async (_, e) => {
+    options.asked?.push(e.argv)
+    const stdout = await options.associations?.()
+
+    return stdout === undefined
+      ? { value: { exitCode: 1, stdout: '', stderr: 'refused', isStdoutTruncated: false, isStderrTruncated: false } }
+      : { value: { exitCode: 0, stdout, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
+  })
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   // d.ts SessionMeasureResult: `{ changed }`, echoed by core.
   on('session.measure', (_, e) => ({ changed: e.changed }))
