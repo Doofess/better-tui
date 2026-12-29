@@ -396,7 +396,7 @@ for (const [columns, row] of [
   // Both stand whole, the 7-day one under the blocks, a blank cell after the 5-hour one: no icon goes for a separator (the
   // review of pull request 78).
   [77, '⛊ MR !1  ◷ 5H 23% → 2h10m ▦ 7D █████ → 3d3h      $ 0.05'],
-  // The nine cells before the 5-hour one are too few for `↻ Cache 99%` (Doofess/better-tui#93).
+  // The ten cells before the 5-hour one are too few for `↻ Cache 99%` (Doofess/better-tui#93).
   [76, '⛊ MR !1          ◷ 5H █████ → 2h10m  ▦ 7D 35% │ $ 0.05'],
   // The 5-hour one gives up its time too, where the 7-day one has no place beside it otherwise.
   [73, '⛊ MR !1    ◷ 5H 23%         ▦ 7D 35% → 3d3h  $ 0.05'],

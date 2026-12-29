@@ -111,7 +111,7 @@ for (const [name, set, columns, mode, front, data, bar, row] of [
     "\u{F09B} │ \u{E0A0} main │ \u{F1C0} █████ → 35k/367k           \u{F0150} 10m", `${SHIELD}  \u{F073} 7D 36% \u{F06A9} Opus 5.6  $ 0.42`,
   ],
   [
-    "the cache meter says its name, two cells too few for its time", "symbols", 86, "default", "", { ...EARLY, branch: "worktree-spec-73" },
+    "the cache meter says its name, three cells too few for its time", "symbols", 86, "default", "", { ...EARLY, branch: "worktree-spec-73" },
     "⚷ better-tui │ ☍ worktree-spec-73 │ ✻ Opus 5.6 ↯ high │ ≡ █████ → 35k/367k  ◴ 10m", "↻ Cache 100%     ◷ 5H 62% → 2h10m ▦ 7D █████ → 2d6h      $ 0.42",
   ],
   [

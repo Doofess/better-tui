@@ -44,7 +44,7 @@ The meter for how full the conversation's context is, full at the auto-compact p
 _Avoid_: ctx bar
 
 **Cache meter**:
-The meter for how much of the prompt cache's life is left, full right after a response and empty once the cache has expired; it always says the percentage, and the time until it expires follows it. It stands on the second row, under the context meter unless a plan meter has that place, but never while the model, or a plan meter that Claude Code reports, has no room on either row, nor where it would leave the two plan meters no blocks to stand under. Its name, `Cache`, stands after its icon wherever it is drawn: where the room is short its time goes first, then its blocks, then the whole meter, so the shortest is `↻ Cache 62%`.
+The meter for how much of the prompt cache's life is left, full right after a response and empty once the cache has expired; it always says the percentage, and the time until it expires follows it. It stands on the second row, under the context meter unless a plan meter has that place or what the row opens with leaves no cells there for its name, but never while the model, or a plan meter that Claude Code reports, has no room on either row, nor where it would leave the two plan meters no blocks to stand under. Its name, `Cache`, stands after its icon wherever it is drawn: where the room is short its time goes first, then its blocks, then the whole meter, so the shortest is `↻ Cache 62%`.
 _Avoid_: cache bar, warmth, TTL meter
 
 **Auto-compact point**:
