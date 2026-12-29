@@ -95,18 +95,6 @@ test('the window meters name their window once, in the meter\'s colour', async (
   expect(plain(line).split('5H').length - 1).toBe(1)
 })
 
-// The review of Doofess/better-tui#72: the 5-hour meter is the more important one, so the 7-day one does not take the room
-// it leaves, however short its time (`→ 5d` at five days to the hour).
-test('at no width is the 7-day meter on the bar without the 5-hour one', () => {
-  for (const hours of [5 * 24, 3 * 24 + 4]) {
-    const data: BarData = { ...DEMO, plans: { ...DEMO.plans, seven_day: { percent: 41, resetsAt: NOW + hours * 3_600_000 } } }
-    const lines = Array.from({ length: 171 }, (_, i) => textOf(layout(data, BAR_INK, 'symbols', 200 - i).line))
-    expect(lines.filter(line => line.includes('7D') && !line.includes('5H'))).toEqual([])
-    // Each meter is met on the bar, the 5-hour one alone too.
-    expect([lines.some(line => line.includes('7D')), lines.some(line => line.includes('5H') && !line.includes('7D'))]).toEqual([true, true])
-  }
-})
-
 test('the model and its effort stay together', async ($, on) => {
   const time = engine(on)
   await opened($, time)
@@ -2216,51 +2204,6 @@ test('the session time ends at the bar\'s last cell, the room before it blank, a
 /** The inks of a bar drawn under NO_COLOR: none. */
 const NO_INK = { tracks: {} } as unknown as typeof BAR_INK
 
-// `left` is the first width too narrow for the repo's last form, the branch at one letter, the context meter with no figures
-// (7 cells, or 8; 11 with its percentage), a separator between each, two blank cells and the session time. In the room that
-// leaves stands the first row that fits of those the ticket has (Doofess/better-tui#81), its tokens back among them.
-for (const [name, set, ink, repo, mark, context, joint, time, left] of [
-  ['with the Nerd Font icons', 'nerd', BAR_INK, '\u{F09B}', '\u{E0A0} ', '\u{F1C0} █████', ' → ', '\u{F0150} 1h33m', 26],
-  ['with the Symbol icons', 'symbols', BAR_INK, 'Git', '☍ ', '≡ █████', ' → ', '◴ 1h33m', 28],
-  ["in Linux's set", 'linux', BAR_INK, 'Git', '', '≡  █████', ' → ', '◴  1h33m', 28],
-  ['with the Symbol icons and word labels', 'words', BAR_INK, 'Git', '', '≡ █████', ' → ', '◴ 1h33m', 26],
-  ["in the set of VS Code's terminal on Windows", 'vscodeWindows', BAR_INK, 'Git', '☍  ', '≡  █████', ' → ', '✇  1h33m', 31],
-  ['without colour', 'symbols', NO_INK, 'Git', '☍ ', '≡ █████ 42%', '  ', '◴ 1h33m', 32],
-] as const) {
-  test(`${name}, at every width the session time ends at the last cell and the rest is the bar with no session time in the room before it, until the repo, the branch's first letter and the context meter's blocks are left`, () => {
-    const [limit, tokens] = [`${context}${joint}112k/267k`, `${context}${joint}112k`]
-    const rows = [
-      ...[['main', limit], ['main', tokens], ['ma…', tokens], ['m…', tokens], ['main', context], ['ma…', context], ['m…', context]].map(([branch, meter]) => [repo, `${mark}${branch}`, meter]),
-      [repo, limit], [repo, tokens], [repo, context], [limit], [tokens], [context],
-    ].map(pieces => pieces.join(' │ '))
-
-    const at = (data: BarData, room: number) => {
-      const { line, overflow } = layout(data, ink, set, room)
-      return { text: wholeText(line), overflow }
-    }
-
-    for (let room = 200; room >= [...context].length; room--) {
-      const { text, overflow } = at(DEMO, room)
-
-      if (room <= left) {
-        // The session time on the hint line, last at its right, once; and no form of the repo there, nor the branch.
-        const line = rows.find(row => [...row].length <= room)
-        const pieces = overflow.pieces.map(piece => wholeText(piece.spans))
-        expect([room, text, pieces.at(-1), pieces.filter(t => t === time).length]).toEqual([room, line, time, 1])
-        expect([room, pieces.filter(t => /claude-setup|\u{F09B}|Git|main/u.test(t))]).toEqual([room, []])
-        continue
-      }
-
-      // ☷ (U+2637) is one character and two cells to Claude Code.
-      expect([room, [...text].length + (text.match(/☷/g) ?? []).length, text.endsWith(`  ${time}`)]).toEqual([room, room, true])
-      // The same pieces on the bar and on the hint line as with no session time to show, but that the cost stands under it.
-      const without = at({ ...DEMO, startedAt: undefined }, room - [...time].length - 2)
-      const under = { ...without.overflow, pieces: without.overflow.pieces.map((piece, i, all) => (i === all.length - 1 ? { ...piece, col: STATUS_X + room - [...time].length } : piece)) }
-      expect([room, text.slice(0, -time.length).trimEnd(), overflow]).toEqual([room, without.text, under])
-    }
-  })
-}
-
 // Doofess/better-tui#61: the widest room each piece is missing from the bar at, in the order they go; `was` is 1.2.7's,
 // read off its layout, where the plan meters' are their reset times', as a meter and its time go together now
 // (Doofess/better-tui#73). A meter is shorter by 3 blocks, and in colour by its percentage's cells and the two blank cells
@@ -2489,80 +2432,6 @@ test('at 40 columns the branch is whole on the top row, and the context meter gi
   expect(at('symbols')).toBe('Git │ ☍ main │ ≡ █████ → 39k  ◴ 10m')
   expect(at('nerd')).toBe('\u{F09B} │ \u{E0A0} main │ \u{F1C0} █████ → 39k    \u{F0150} 10m')
 })
-
-// The ticket's steps, each row spelled out from its texts and the first that fits taken: beside the session time, then in
-// the room it leaves, the branch cut to eight cells at least beside the limit, then to one letter beside the tokens and
-// beside the blocks; then no branch, and no repo. Wherever the model has room with the branch at one letter, the row is the
-// one before the ticket: the context meter whole.
-for (const [name, set, ink, repo, mark, meter, joint, icon] of [
-  ['the Nerd Font icons', 'nerd', BAR_INK, '\u{F09B}', '\u{E0A0} ', '\u{F1C0} █████', ' → ', 2],
-  ['the Symbol icons', 'symbols', BAR_INK, 'Git', '☍ ', '≡ █████', ' → ', 2],
-  ["Linux's Symbol icons", 'linux', BAR_INK, 'Git', '', '≡  █████', ' → ', 3],
-  ['the word labels', 'words', BAR_INK, 'Git', '', '≡ █████', ' → ', 2],
-  ["the Symbol icons of VS Code's terminal on Windows", 'vscodeWindows', BAR_INK, 'Git', '☍  ', '≡  █████', ' → ', 3],
-  ['no colour', 'symbols', NO_INK, 'Git', '☍ ', '≡ █████ PCT', '  ', 2],
-] as const) {
-  // `LONG`: the bar is laid out at every width for each repo, branch and set of plan windows.
-  test(`with ${name}, at every width the branch stays on the top row until its first letter has no room, and is never on the second`, LONG, () => {
-    const wrong: unknown[] = []
-    const met = new Set<string>()
-    const cells = (pieces: (string | undefined)[]) => [...pieces.filter(piece => piece !== undefined).join(' │ ')].length
-
-    for (const path of ['Doofess/better-tui', undefined]) {
-      for (const branch of ['main', 'worktree-spec-73', 'worktree-agent-ae6698831d44487a6']) {
-        for (const [tokens, limit, used, percent, startedAt, end] of [
-          [39_000, 367_000, '39k', '11%', NOW - 10 * 60_000, icon + '0.42'.length],
-          [125_000, 267_000, '125k', '47%', NOW - 93 * 60_000, icon + '1h33m'.length],
-        ] as const) {
-          for (const windows of [0, 1, 2]) {
-            const { five_hour, seven_day } = DEMO.plans
-            const plans = { ...(windows > 1 ? { five_hour } : {}), ...(windows > 0 ? { seven_day } : {}) }
-            const data: BarData = { ...OWNERS, repo: path === undefined ? undefined : { kind: 'github', path }, branch, tokens, limit, startedAt, plans }
-            const host = path === undefined ? undefined : repo
-            const blocks = meter.replace('PCT', percent)
-            const meters = [`${blocks}${joint}${used}/${limit / 1000}k`, `${blocks}${joint}${used}`, blocks]
-            const cut = (length: number) => `${branch.slice(0, length - 1)}…`
-            const names = (least: number) => [branch, ...Array.from({ length: Math.max(0, branch.length - least) }, (_, i) => cut(branch.length - 1 - i))]
-            const kept = meters.flatMap((text, i) => names(i === 0 ? 8 : 2).map(shown => [host, `${mark}${shown}`, text]))
-            const rows = [
-              ...kept.map(row => ({ row, time: 2 + end })),
-              ...[...kept, ...meters.map(text => [host, undefined, text]), ...meters.map(text => [undefined, undefined, text])].map(row => ({ row, time: 0 })),
-            ].map(({ row, time }) => ({ row, time, needs: cells(row) + time })) // counted once for all the widths
-
-            for (let columns = 130; columns > 11; columns--) {
-              const room = columns - 4
-              const { line, overflow } = layout(data, ink, set, room)
-              const text = wholeText(line)
-              const hasTime = /(?:10m|1h33m)$/.test(text)
-              const [first = '', ...rest] = text.replace(/ {2,}\S {1,2}(?:10m|1h33m)$/u, '').replace(/B(?:ranch|ran…|ra…|r…|…) → {1,2}/, '').split(' │ ')
-              const drawn = rest.length === 0 || path === undefined ? [undefined, first, ...rest] : [/^(?:\u{F09B}|Git|(?:[⚷\u{F09B}] {1,2})?(?:Doofess\/)?better-tui)$/u.test(first) ? host : first, ...rest]
-              const model = drawn.findIndex(piece => piece?.includes('Opus'))
-
-              if (cells([host, `${mark}${cut(2)}`, `${' '.repeat(icon)}Opus 5.6`, meters[0]]) + 2 + end <= room) {
-                if (model !== 2 || !drawn[1]?.startsWith(`${mark}${branch.slice(0, 1)}`) || drawn[3] !== meters[0] || !hasTime) wrong.push([columns, 'beside the model', text])
-              } else {
-                const { row, time } = rows.find(({ needs }) => needs <= room) ?? { row: [undefined, undefined, blocks], time: 0 }
-                const expected = row.filter(piece => piece !== undefined).join(' │ ')
-                if (drawn.filter(piece => piece !== undefined).join(' │ ') !== expected || hasTime !== time > 0) wrong.push([columns, expected, text])
-                met.add(`${hasTime ? 'the time, ' : ''}${row[1] === undefined ? '' : 'the branch, '}${['limit', 'tokens', 'blocks'][meters.indexOf(row[2] ?? '')]}`)
-              }
-
-              if (overflow.pieces.some(piece => /main|worktree|[☍\u{E0A0}]/u.test(wholeText(piece.spans)))) wrong.push([columns, 'the branch in the second row', text])
-            }
-          }
-        }
-      }
-    }
-
-    expect([wrong.length, wrong.slice(0, 4)]).toEqual([0, []])
-    // Each step is met at some width, so the sweep has not passed by meeting none. A branch with no mark before it leaves
-    // fewer cells than the tokens take.
-    expect([...met].sort()).toEqual([
-      'blocks', 'the branch, blocks', 'the branch, tokens', 'the time, the branch, blocks', 'the time, the branch, limit', 'the time, the branch, tokens',
-      ...(mark === '' ? [] : ['tokens']),
-    ])
-  })
-}
 
 test('a dropped meter moves with its reset time, as one piece of its rank', () => {
   const { overflow } = recordWhere(line => !line.includes('7D'))

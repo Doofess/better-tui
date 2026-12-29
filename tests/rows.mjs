@@ -61,11 +61,17 @@ function isThere(url) {
   }
 }
 
+/** What takes two cells of the texts drawn here: ☰, ☷ and a Chinese character. */
+export const WIDE = /[☰☷\u4E00-\u9FFF]/;
+
 /**
- * The cells of a text as Claude Code counts them, for the texts drawn here: two for ☰ and ☷ and for a Chinese character,
- * one for any other. A count of its own, never the plugin's, as the sweeps hold the plugin's to it.
+ * The cells of a text as Claude Code counts them, two for a wide character (`WIDE`) and one for any other. A count of its
+ * own, never the plugin's, as the sweeps hold the plugin's to it.
  */
-export const cellsIn = (text) => [...text].reduce((cells, character) => cells + (/[☰☷\u4E00-\u9FFF]/.test(character) ? 2 : 1), 0);
+export const cellsIn = (text) => {
+  const cells = [...text];
+  return WIDE.test(text) ? cells.length + cells.filter((character) => WIDE.test(character)).length : cells.length;
+};
 
 export const textOf = (spans) => spans.map(({ text }) => text).join("");
 

@@ -33,7 +33,7 @@ You build every file in this repository: the plugin in `plugin/` (`hooks/registe
 ## Standing seams
 - `npm test`, the one command for the whole repository:
   - the plugin's suite (`claude plugin test plugin`): through the `claude-code/testing` harness, events in and rendered rows out (`plugin/tests/*.test.tsx`, the engine faked by the shared fixture `plugin/tests/engine.tsx`), and the pure helpers `register.tsx` exports;
-  - the Node checks (`tests/*.test.mjs`): the source's spelling (no literal private-use glyph), the release pins, the DevOps manifest against its schema, the roster, `npm test`'s own taking of the machine-wide lock, the live check's scripts on fixtures;
+  - the Node checks (`tests/*.test.mjs`): the source's spelling (no literal private-use glyph), the release pins, the DevOps manifest against its schema, the roster, `npm test`'s own taking of the machine-wide lock, the live check's scripts on fixtures, and the status bar's two rows, through the exports of the plugin's pure modules (`plugin/hooks/bar.ts`, `row.ts`): the owner's rules swept over every width (`tests/row-sweeps.test.mjs`, the rules in `tests/row-rules.mjs`, the awkward cases in `tests/row-cases.mjs`) and rows spelled out whole (`tests/row-examples.test.mjs`). A rule or a sweep of the pure layout goes there, and only what needs the engine into the plugin's suite;
   - the guards' Python tests (`tests/guards/`): each hook script fed the JSON Claude Code gives it on stdin.
 - `claude plugin validate --strict` on `plugin` (it type-checks the TypeScript), `.` (the marketplace) and `.claude/plugin`.
 
