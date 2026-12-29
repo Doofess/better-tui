@@ -1,7 +1,7 @@
 // scripts/test.mjs, `npm test`, takes claude-setup's machine-wide lock where it is installed, running the lock with the
 // python its own lookup found (Doofess/better-tui#5 review finding 6). Each case runs the script with a home of the
-// test's own, whose lock is a stand-in, and a PATH holding only what the case puts there, so no step of the suite runs; the one-file
-// case that passes has the real PATH.
+// test's own, whose lock is a stand-in, and a PATH holding only what the case puts there, so no step of the suite runs;
+// the one-file case that passes has the real PATH.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -18,9 +18,10 @@ function write(path, text) {
   return path;
 }
 
-/** Run `npm test`'s script, with `args` after its `--`, `home` as the home folder and `path` as the whole PATH. */
-function npmTest(home, path, args = [], more = {}) {
-  const env = { ...process.env, HOME: home, USERPROFILE: home, PATH: path, ...more };
+/** Run `npm test`'s script, with `args` after its `--`, `home` as the home folder, `path` as the whole PATH and
+ * `extraEnv` as extra environment variables. */
+function npmTest(home, path, args = [], extraEnv = {}) {
+  const env = { ...process.env, HOME: home, USERPROFILE: home, PATH: path, ...extraEnv };
   for (const name of ["Path", "CI", "LEAD_MACHINE_LOCK_HELD"]) delete env[name];
   const p = spawnSync(process.execPath, [SCRIPT, ...args], { env, encoding: "utf8", timeout: 60000 });
   return { code: p.status, out: p.stdout, err: p.stderr };
@@ -63,25 +64,27 @@ test("a name no test file of the plugin has, or two names, runs nothing and list
   }
 });
 
-test("one file that fails ends saying so, exits 1 and leaves no folder behind", (t) => {
+/** Run `npm test -- links` with `path` as the whole PATH, the stand-in lock installed and a temporary folder of its own,
+ * `temp` in the result. */
+function npmTestLinks(t, path) {
   const tmp = tempFolder(t, "npm test ");
   write(join(tmp, "home", ...LOCK), "");
   const temp = join(tmp, "temp");
   mkdirSync(temp);
+  return { temp, ...npmTest(join(tmp, "home"), path, ["links"], { TEMP: temp, TMP: temp, TMPDIR: temp }) };
+}
+
+test("one file that fails ends saying so, exits 1 and leaves no folder behind", (t) => {
   // With no `claude` on PATH the run fails without a failing test in the plugin.
-  const { code, err } = npmTest(join(tmp, "home"), join(tmp, "empty"), ["links"], { TEMP: temp, TMP: temp, TMPDIR: temp });
+  const { code, err, temp } = npmTestLinks(t, tempFolder(t, "empty "));
   assert.equal(code, 1, err);
   assert.equal(err.trimEnd().split("\n").at(-1), "npm test: one file only, links.test.tsx: failed");
   assert.deepEqual(readdirSync(temp), []);
 });
 
 test("one file runs alone, without the lock, from a folder it removes, and ends saying it is one file", (t) => {
-  const tmp = tempFolder(t, "npm test ");
-  write(join(tmp, "home", ...LOCK), "");
-  const temp = join(tmp, "temp");
-  mkdirSync(temp);
   // The real `claude`: Windows starts no script by that name, so no stand-in can take its place there.
-  const { code, out, err } = npmTest(join(tmp, "home"), process.env.PATH, ["links"], { TEMP: temp, TMP: temp, TMPDIR: temp });
+  const { code, out, err, temp } = npmTestLinks(t, process.env.PATH);
   assert.equal(code, 0, out + err);
   assert.match(out + err, /^tests[\\/]links\.test\.tsx:$/m);
   assert.match(out + err, /^Ran \d+ tests across 1 file\./m);
