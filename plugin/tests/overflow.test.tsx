@@ -317,7 +317,8 @@ const textOf = (spans: readonly { text: string }[]) => spans.map(span => span.te
  * behind a mode label of `label` cells with `front` before the pieces (`whole`, Claude Code's own line, where there is
  * none, and with no piece that reads as `leftOut`), and the engine's grey tail after `hint`. `without` the `name`, the
  * cache meter has none to say, as before Doofess/better-tui#80; without `noIcon`, a plan meter has only its whole forms, as
- * before Doofess/better-tui#82: the same layout, its pieces less that, or these very rows where no piece has it.
+ * before Doofess/better-tui#82: the same layout, its pieces less that, or these very rows where no piece has it. Without the
+ * `amount`, the model in the second row has nothing to stand under, as before Doofess/better-tui#84.
  */
 const laidOut = (data: BarData, set: IconSet, ink: typeof BAR_INK, columns: number) => {
   const { line, overflow: whole } = layout(data, ink, set, columns - MARGIN)
@@ -336,8 +337,14 @@ const laidOut = (data: BarData, set: IconSet, ink: typeof BAR_INK, columns: numb
   })
   const all = {
     ...rows(whole),
-    without: (left: 'name' | 'noIcon'): ReturnType<typeof rows> =>
-      whole.pieces.some(piece => left in piece) ? rows({ ...whole, pieces: whole.pieces.map(({ [left]: _, ...piece }) => piece as typeof whole.pieces[number]) }) : all,
+    without: (left: 'name' | 'noIcon' | 'amount'): ReturnType<typeof rows> => {
+      if (left === 'amount') {
+        const { amount: _, ...rest } = whole
+        return rows(rest)
+      }
+
+      return whole.pieces.some(piece => left in piece) ? rows({ ...whole, pieces: whole.pieces.map(({ [left]: _, ...piece }) => piece as typeof whole.pieces[number]) }) : all
+    },
   }
   return all
 }
@@ -390,6 +397,8 @@ const OTHER_PIECES = /\$ {1,2}\d+\.\d\d|[✻\u{F06A9}] {1,2}Opus 5\.6|[↯\u{F0E
 
 /** Of `windows` plan windows (the 7-day one alone where there is one), those with no meter in `rows`. */
 const unseen = (rows: string, windows: number) => ['7D', '5H'].slice(0, windows).filter(name => !rows.includes(name))
+/** Whether `rows` have the model, without which no meter is in the second row (Doofess/better-tui#84, swept below). */
+const hasModel = (rows: string) => rows.includes('Opus 5.6')
 
 /** What breaks a rule in the two rows of one window: `row` after a label of `label` cells and the row's own `front`. */
 const broken = (bar: string, row: string, label: number, front: string, columns: number, isWarm: boolean | undefined, cost: number, isReset: boolean, windows: number): string[] => {
@@ -418,8 +427,9 @@ const broken = (bar: string, row: string, label: number, front: string, columns:
 
   // Nothing but whole pieces, a time only after its own meter (rule 3), and nothing past the row's end.
   if (!row.startsWith(front) || !/^[ │]*$/.test(own.replace(CACHE_PIECE, '').replace(isReset ? RESET_PIECE : PLAN_PIECE, '').replace(OTHER_PIECES, ''))) out.push('something other than whole pieces')
-  // With no piece the row is Claude Code's own, whatever its cells.
-  if (own !== '' && (cells.length > end || !own.startsWith(front === '' ? '' : '  '))) out.push('past the row\'s ends')
+  // With no piece the row is Claude Code's own, whatever its cells. Two blank cells after its front, or one before the model,
+  // which has that place under the amount alone (Doofess/better-tui#84, swept below).
+  if (own !== '' && (cells.length > end || !own.startsWith(front === '' ? '' : own.search(MODEL) === 1 ? ' ' : '  '))) out.push('past the row\'s ends')
 
   // Rule 5: the cost under the session time, icon under icon and digit under digit, the longer of the two at the right edge.
   const clock = above.findIndex(text => /[◴✇\u{F0150}]/u.test(text))
@@ -437,8 +447,9 @@ const broken = (bar: string, row: string, label: number, front: string, columns:
   // Without its blocks it keeps the bar's order, before the plan meters that have none either.
   const plan = own.search(/[57][HD] \d/)
   const isAhead = (_: string, col: number) => plan < 0 || col < engineCells(`${front}${own.slice(0, plan)}`)
-  // Beside a plan window with no meter on either row it is never drawn (Doofess/better-tui#82, swept below).
-  if (isWarm !== undefined && cache === undefined && unseen(`${bar}${row}`, windows).length === 0 && has(free.map((text, col) => (isAhead(text, col) ? text : 'x')), cacheCells + 1)) out.push('no cache meter, with a place for it')
+  // Beside a plan window with no meter on either row it is never drawn (Doofess/better-tui#82, swept below), nor with the
+  // model on neither.
+  if (isWarm !== undefined && cache === undefined && hasModel(`${bar}${row}`) && unseen(`${bar}${row}`, windows).length === 0 && has(free.map((text, col) => (isAhead(text, col) ? text : 'x')), cacheCells + 1)) out.push('no cache meter, with a place for it')
   // The two are a pair: the cost goes only where the row's own front, Claude Code's label before it, reaches its place.
   if (clock >= start && dollar < 0) out.push('a session time with no cost under it')
   if (dollar >= 0 && !row.trimEnd().endsWith(cost.toFixed(2))) out.push('another cost')
@@ -633,14 +644,15 @@ for (const [columns, row] of [
   })
 }
 
-// And where the branch has the top row's room (Doofess/better-tui#81): the 7-day meter at its shortest, and where that is too
-// wide by a cell, no cache meter, though its percentage alone would fit.
+// And where the branch has the top row's room (Doofess/better-tui#81), the model none on either: no meter is in the second
+// row (Doofess/better-tui#84), though the 7-day one would fit at 43 columns, at its shortest, and the cache meter's
+// percentage alone at 42.
 for (const [columns, bar, row] of [
-  [43, 'Git │ ☍ main │ ≡ █████ → 39k     ◴ 10m', '⛊   ▦ 7D 35% │ $ 0.42'],
+  [43, 'Git │ ☍ main │ ≡ █████ → 39k     ◴ 10m', `${'⛊'.padEnd(43 - MARGIN - 18 - 6)}$ 0.42`],
   [42, 'Git │ ☍ main │ ≡ █████ → 39k    ◴ 10m', `${'⛊'.padEnd(42 - MARGIN - 18 - 6)}$ 0.42`],
   [40, 'Git │ ☍ main │ ≡ █████ → 39k  ◴ 10m', `${'⛊'.padEnd(40 - MARGIN - 18 - 6)}$ 0.42`],
 ] as const) {
-  test(`at ${columns} columns the 7-day meter stands at its shortest or there is no cache meter either`, async ($, on) => {
+  test(`at ${columns} columns neither the 7-day meter nor the cache meter stands in for the model, which has no room`, async ($, on) => {
     const seven = { kind: 'seven_day', percentUsed: 35, resetsAt: new Date(NOW + (86 * 3600 + 30) * 1000).toISOString() }
     const figures = { ...usage({ startedAt: NOW - 605_000, context: { tokens: 39_000, window: 1_000_000, percent: 3.9 }, rateLimits: [seven], cost: { usd: 0.42 } }), promptCache: WARM }
     const time = owners(on, { usage: () => figures, breakdown: () => breakdown(400_000, 367_000), mode: () => 'dontAsk' })
@@ -704,8 +716,8 @@ for (const [name, , set, mark] of SETUPS.slice(0, 6)) {
             const smallest = icon + (isReset ? '5H 0%' : '5H 23%').length
             const EFFORT = /[↯\u{F0E7}] {1,2}high/u
 
-            // The 7-day meter waits for the 5-hour one, so a place counts for the first that is missing.
-            if (missing.length > 0) {
+            // The 7-day meter waits for the 5-hour one, so a place counts for the first that is missing, and both for the model.
+            if (missing.length > 0 && hasModel(`${now.bar}${row}`)) {
               if (hasPlace(smallest, EFFORT) || hasBlocks(missing.includes('5H') ? '→ 2h10m' : '→ 5d3h', EFFORT)) faults.push('a plan meter missing, with a place for it')
               // The 5-hour one gives up what it has beyond its shortest form for the 7-day one.
               const FIVE = /(?:[◷⧗\u{F017}] {1,2})?5H (?:█{5}(?: \d+%)?|\d+%)(?: {1,2}→ 2h10m)?|[↯\u{F0E7}] {1,2}high/gu
@@ -743,6 +755,92 @@ for (const [name, , set, mark] of SETUPS.slice(0, 6)) {
 
       expect([wrong.length, wrong.slice(0, 4)]).toEqual([0, []])
       expect([...met].sort()).toEqual(['a plan meter missing', 'a plan meter missing, the tail', 'a plan meter without its icon', 'a plan meter without its time', 'the cache meter'])
+    })
+  }
+}
+
+// Doofess/better-tui#84 (the owner, 2026-12-29) at every width: with a known model on neither row, neither the effort nor a
+// meter is in the second row, or in the engine's grey tail; and a model in the second row has its name under the first cell
+// of the context meter's amount wherever the cells for it are blank, every other piece where it is without that. Read off the
+// two rows' texts: the model needs one blank cell after what stands before it, a label, a pill or a badge too, two before the
+// piece after it, and no blocks above it, and with those it is never missing. With the model on the bar neither rule has a
+// say, so the second row is laid out only where it is not.
+const MODEL = /[✻\u{F06A9}] {1,2}Opus 5\.6/u
+const STAND_IN = /high|5H|7D|[↻\u{F01E}]/u
+
+for (const [name, , set, mark] of SETUPS.slice(0, 6)) {
+  for (const [place, repo, branch] of [
+    ['no repo', null, 'main'], ['no repo and a long branch', null, LONG_BRANCH], ['a GitLab repo', 'a/b', 'mr-test'],
+    ['a long repo', 'Doofess/better-tui', 'main'], ['a long repo and a long branch', 'Doofess/better-tui', 'worktree-spec-73'],
+  ] as const) {
+    test(`with ${name} and ${place}, at every width nothing stands in for a missing model, and one in the second row stands under the context meter's amount where the cells are blank`, () => {
+      const wrong: unknown[] = []
+      const met = new Set<string>()
+      const ink = name === 'no colour' ? NO_INK : BAR_INK
+      const icon = set === 'linux' || set === 'vscodeWindows' ? 3 : 2
+
+      for (const windows of [0, 1, 2]) {
+        for (const tokens of [35_000, 125_000]) {
+          const figures = twoWindows()
+          const gatheredData = gathered({ ...figures, context: { ...figures.context, tokens }, rateLimits: windows === 0 ? [] : figures.rateLimits.slice(-windows), promptCache: WARM }, 'high', repo)
+          const data: BarData = { ...gatheredData, ...(repo === 'a/b' ? { repo: { kind: 'gitlab', path: repo } } : {}), branch }
+
+          for (let columns = 175; columns >= 24; columns--) {
+            const now = laidOut(data, set, ink, columns)
+
+            if (hasModel(now.bar)) {
+              continue
+            }
+
+            const before = now.without('amount')
+            const above = cellTexts(now.bar)
+            // The amount's first digit comes after the blocks (with no colour their percentage too) and what joins the two.
+            const joined = /█{5}(?: \d+%)?(?: → | {2})(?=\d)/.exec(now.bar)
+            const amount = joined === null ? undefined : engineCells(now.bar.slice(0, joined.index + joined[0].length))
+            const tail = now.tailOf(LABELS.bypassPermissions, UNKNOWN)
+            if (!hasModel(tail) && STAND_IN.test(tail)) wrong.push([columns, 'the tail', tail])
+            if (!hasModel(tail)) met.add('the tail without the model')
+
+            // A badge with no shield before it, as with nothing to cycle on the line.
+            for (const [label, front] of [...frontsOf(mark), [LABELS.dontAsk, 'MR !1']] as const) {
+              const [row, plain] = [now.rowOf(label, front), before.rowOf(label, front)]
+              const [drawn] = MODEL.exec(row) ?? []
+              const faults: string[] = []
+              /** A row's cells with neither the model nor a separator. */
+              const rest = (text: string) => cellTexts(text.replace(MODEL, piece => ' '.repeat(engineCells(piece))).replaceAll('│', ' ').padEnd(columns))
+              const others = rest(plain)
+              const [start, end] = [front === '' ? 0 : engineCells(front) + 1, columns - MARGIN - label]
+              const to = amount === undefined ? undefined : amount - label - icon
+              const cells = icon + 'Opus 5.6'.length
+              const isFree =
+                to !== undefined && to >= start && to + cells <= end && others.slice(Math.max(start, to - 1), Math.min(end, to + cells + 2)).every(text => text === ' ') &&
+                !above.slice(label + to, label + to + cells).includes('█')
+              // Where it has a place under the amount alone, a meter may stand to its left, and never the effort.
+              if (hasModel(plain) ? rest(row).join('') !== others.join('') : row.includes('high')) faults.push(hasModel(plain) ? 'another piece moved' : 'the effort before the model')
+
+              if (drawn === undefined) {
+                if (STAND_IN.test(row)) faults.push('a piece in the place of a missing model')
+                if (hasModel(plain) || isFree) faults.push('no model, with a place for it')
+                met.add('no model')
+              } else {
+                const at = engineCells(row.slice(0, row.indexOf(drawn)))
+                if (isFree ? at !== to : row !== plain) faults.push(isFree ? 'the model not under the amount' : 'the model moved to cells that are not blank')
+                // A separator only where it just fills the cells to the next piece.
+                const gap = rest(row).slice(at + cells).findIndex(text => text !== ' ')
+                if ((cellTexts(row).slice(at + cells, at + cells + Math.max(0, gap)).includes('│')) !== (gap === 3)) faults.push('a separator out of place')
+                met.add(isFree ? 'the model under the amount' : 'the model where it has room')
+              }
+
+              if (faults.length > 0) wrong.push([columns, label, faults, now.bar, `${' '.repeat(label)}${row}`, `${' '.repeat(label)}${plain}`])
+            }
+          }
+        }
+      }
+
+      expect([wrong.length, wrong.slice(0, 4)]).toEqual([0, []])
+      // Each rule has had a say in some window. With no repo and a short branch the amount stands too far left for a model.
+      const kinds = ['no model', 'the tail without the model', ...(repo === null && branch === 'main' ? ['the model where it has room'] : ['the model under the amount'])]
+      expect(kinds.filter(kind => !met.has(kind))).toEqual([])
     })
   }
 }
@@ -979,6 +1077,62 @@ for (const [name, columns, options, bar, row] of [
   })
 }
 
+// Doofess/better-tui#84 (the owner, 2026-12-29: "the effort got higher priority than the model, which I don't want to
+// happen", and "I would like the model to align with the context window amount from the first row"): his two windows, in both
+// icon sets. The figures have a plan window, a warm cache and an effort, so each could stand in for a missing model.
+for (const [name, font, columns, bar, row] of [
+  ['the Symbol icons', '0', 48, 'Git │ ☍ lc82 │ ≡ █████ → 35k/367k     ◴ 10m', '⛊    ✻ Opus 5.6     $ 0.42'],
+  ['the Symbol icons', '0', 40, 'Git │ ☍ lc82 │ ≡ █████ → 35k  ◴ 10m', '⛊           $ 0.42'],
+  ['the Nerd Font icons', '1', 48, '\u{F09B} │ \u{E0A0} lc82 │ \u{F1C0} █████ → 35k/367k       \u{F0150} 10m', `${SHIELD}  \u{F06A9} Opus 5.6       $ 0.42`],
+  // The narrowest window for it there, two blank cells before the cost, a cell too few for a separator.
+  ['the Nerd Font icons', '1', 43, '\u{F09B} │ \u{E0A0} lc82 │ \u{F1C0} █████ → 35k/367k  \u{F0150} 10m', `${SHIELD}  \u{F06A9} Opus 5.6  $ 0.42`],
+  ['the Nerd Font icons', '1', 40, '\u{F09B} │ \u{E0A0} lc82 │ \u{F1C0} █████ → 35k    \u{F0150} 10m', `${SHIELD}           $ 0.42`],
+] as const) {
+  test(`with ${name} at ${columns} columns the model stands under the context meter's amount, or nothing stands in for it`, async ($, on) => {
+    const seven = { kind: 'seven_day', percentUsed: 35, resetsAt: new Date(NOW + (86 * 3600 + 30) * 1000).toISOString() }
+    const figures = { ...usage({ startedAt: NOW - 605_000, context: { tokens: 35_000, window: 1_000_000, percent: 3.5 }, rateLimits: [seven], cost: { usd: 0.42 } }), promptCache: WARM }
+    const time = owners(on, { usage: () => figures, breakdown: () => breakdown(400_000, 367_000), mode: () => 'dontAsk', env: { BETTER_TUI_NERD_FONT: font } }, 'lc82')
+    await opened($, time, 'Opus 5.6 with high effort')
+
+    expect(await stacked($, time, columns)).toEqual({ bar, row })
+  })
+}
+
+// The same rows with a six-figure count, and without a model, worked out with no session: an effort beside a model under the
+// amount keeps its own cells, and a session whose model is not known yet has none to wait for.
+for (const [name, isKnown, columns, row, tail] of [
+  ['an effort beside a model under the amount stands where it did, the order kept', true, 55, '⛊    ✻ Opus 5.6  ↯ high │ $ 1.23', '✻ Opus 5.6 │ ▦ 7D 20%'],
+  ['a model under the amount, two cells from the cost, has no separator', true, 46, '⛊    ✻ Opus 5.6  $ 1.23', '✻ Opus 5.6'],
+  ['with no room for the model there is nothing but the cost, in the grey tail too', true, 42, '⛊            $ 1.23', '$ 1.23'],
+  ['with no model known the meters have the row', false, 60, '⛊  ▦ 7D █████ → 5d3h │ ↻ 62% │ $ 1.23', '↻ 62% │ ▦ 7D 20% → 5d3h'],
+  ['with no model known a meter stands as narrow as it fits', false, 44, '⛊   ▦ 7D 20% │ $ 1.23', '▦ 7D 20%'],
+] as const) {
+  test(`at ${columns} columns ${name}`, () => {
+    const figures = twoWindows()
+    const { model, effort, ...rest } = gathered({ ...figures, rateLimits: figures.rateLimits.slice(-1), promptCache: WARM })
+    const { rowOf, tailOf } = laidOut(isKnown && model !== undefined && effort !== undefined ? { ...rest, model, effort } : rest, 'symbols', BAR_INK, columns)
+
+    expect([rowOf(LABELS.dontAsk, '⛊'), tailOf(LABELS.dontAsk, UNKNOWN)]).toEqual([row, tail])
+  })
+}
+
+// One blank cell before a model under the amount is enough, where one cell off reads as a mistake (Doofess/better-tui#84's
+// live check, 2026-12-29): the owner's GitLab repo behind a badge, and a plan meter under the context meter's blocks that
+// Claude Code gives no reset time, so its blocks are the piece's last cells.
+for (const [name, set, columns, path, front, plans, bar, row] of [
+  ['one cell after a badge', 'nerd', 48, 'Doofess/better-tui', 'MR !1', {}, '\u{F296} │ \u{E0A0} mr-test │ \u{F1C0} █████ → 34k/367k    \u{F0150} 0m', 'MR !1 \u{F06A9} Opus 5.6    $ 0.05'],
+  ['behind a badge', 'symbols', 48, 'Doofess/better-tui', 'MR !1', {}, 'Git │ ☍ mr-test │ ≡ █████ → 34k/367k  ◴ 0m', 'MR !1   ✻ Opus 5.6  $ 0.05'],
+  ['one cell after a meter', 'nerd', 53, 'a/b', '', { five_hour: { percent: 20 } }, '\u{F296} a/b │ \u{E0A0} mr-test │ \u{F1C0} █████ → 34k/367k     \u{F0150} 0m', ' 5H █████ \u{F06A9} Opus 5.6     $ 0.05'],
+] as const) {
+  test(`with the ${set} icons at ${columns} columns the model stands under the amount ${name}`, () => {
+    const figures = { ...twoWindows(), rateLimits: [], context: { tokens: 34_000, window: 1_000_000, percent: 3.4 }, cost: { usd: 0.05 } }
+    const data: BarData = { ...gathered(figures, null), repo: { kind: 'gitlab', path }, branch: 'mr-test', limit: 367_000, startedAt: NOW, plans }
+    const { bar: drawn, rowOf } = laidOut(data, set, BAR_INK, columns)
+
+    expect([drawn, rowOf(LABELS.dontAsk, front)]).toEqual([bar, row])
+  })
+}
+
 // Doofess/better-tui#73: a window's rows come from its width and the figures alone, never from the rows drawn before.
 test('a window drawn again, made narrower or wider in between, has the rows it had', async ($, on) => {
   const time = owners(on, { usage: () => ({ ...twoWindows(), promptCache: WARM }) })
@@ -1183,7 +1337,8 @@ for (const [isWorking, hint] of [
 // The 7-day meter at its shortest, its percentage without its time (Doofess/better-tui#82), takes 8 cells: the label, the
 // front and the two blank cells after it before them, and the engine's 2 after. A column less, and the line is Claude
 // Code's own, its hint whole, as no piece stands beside one. With no cost and no session time reported, the meter alone
-// has moved; under the default mode's label at so narrow a window the model has too, and no room.
+// has moved. A column less than the 33 that hold the model on the bar beside the context meter, it has moved too, and no
+// room behind the default mode's label, so the meter has no place either, though 9 cells are left (Doofess/better-tui#84).
 for (const [mode, hint, columns, row] of [
   ['bypassPermissions', BYPASS, 42, '⛊  ▦ 7D 20%'],
   ['bypassPermissions', BYPASS, 41, `engine ⛊ ${BYPASS}`],
@@ -1191,12 +1346,12 @@ for (const [mode, hint, columns, row] of [
   ['bypassPermissions', '1 shell · ↓ to manage', 47, 'engine 1 shell · ↓ to manage'],
   ['bypassPermissions', '1 shell', 48, '1 shell  ▦ 7D 20%'],
   ['bypassPermissions', '1 shell', 47, 'engine 1 shell'],
-  ['default', '← for agents', 31, '▦ 7D 20%'],
-  ['default', '← for agents', 30, 'engine ← for agents'],
-  ['default', '', 31, '▦ 7D 20%'],
-  ['default', '', 30, 'engine '],
+  ['default', '← for agents', 33, '  ▦ 7D 20%'],
+  ['default', '← for agents', 32, 'engine ← for agents'],
+  ['default', '', 33, '  ▦ 7D 20%'],
+  ['default', '', 32, 'engine '],
 ] as const) {
-  test(`in ${mode} at ${columns} columns, with room for the moved meter at its shortest or a cell too little, the hint "${hint}" is drawn as "${row}"`, async ($, on) => {
+  test(`in ${mode} at ${columns} columns, with a place for the moved meter at its shortest or a cell too little, the hint "${hint}" is drawn as "${row}"`, async ($, on) => {
     const time = owners(on, { mode: () => mode, vcs: () => null, files: {}, usage: () => ({ ...oneWindow(), cost: undefined, startedAt: Number.NaN }) })
     await start($)
     await drawnLine($, STATUS(columns - MARGIN))
@@ -1281,8 +1436,9 @@ test('at a 47-column window the model has its room beside the cost, and the effo
   await drawnLine($, { ...STATUS(43), viewport: { columns: 47, rows: 30 } } as never)
   await time.advance(100)
   const row = await drawnLine($, HINT_ROW(BYPASS, 47))
-  // `⏵⏵ don't ask on · ` (18 cells, the engine's) and the shield, then the model and the cost at the margin.
-  expect(row).toBe(`${SHIELD}${' '.repeat(5)}\u{F06A9} Opus 5.5 │ $ 0.05`)
+  // `⏵⏵ don't ask on · ` (18 cells, the engine's) and the shield, then the model, under the context meter's amount, two
+  // cells from the cost at the margin (Doofess/better-tui#84).
+  expect(row).toBe(`${SHIELD}${' '.repeat(6)}\u{F06A9} Opus 5.5  $ 0.05`)
   expect(18 + cellsOf(row)).toBe(47 - MARGIN)
 })
 
