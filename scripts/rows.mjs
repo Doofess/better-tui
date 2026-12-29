@@ -1,15 +1,15 @@
 // Draws and compares the status bar's two rows outside Claude Code (Doofess/better-tui#90), so that no builder writes a
 // tool of their own for it. `--help` says how; the awkward cases are tests/row-cases.mjs, the drawing tests/rows.mjs.
 import { parseArgs } from "node:util";
-import { caseOf, casesFor, DRAWN, hintLines, LABELS, VALUES } from "../tests/row-cases.mjs";
-import { rowsAt, textOf, UNKNOWN } from "../tests/rows.mjs";
+import { caseOf, casesFor, DRAWN, hintForms, hintLines, LABELS, VALUES } from "../tests/row-cases.mjs";
+import { rowsAt, SELECTED, textOf } from "../tests/rows.mjs";
 
 const HELP = `The status bar's two rows, drawn outside Claude Code.
 
   node scripts/rows.mjs draw [--at <version>] [--columns 60,70-80] [<a value of any kind>...]
       Both rows of one case at each width, the mode label's cells as dots.
   node scripts/rows.mjs compare <version> [<version>] [--columns 36-160]
-      Every awkward case at every width and behind every hint line: the rows that differ from the first version to the
+      Every awkward case at every width, behind every hint line and with Claude Code's hints whole: the rows that differ from the first version to the
       second, by kind and width, an example of each. Exits 1 where any does.
   node scripts/rows.mjs losses [<version>] [--columns 36-160]
       Where a window one column wider loses a piece that stood on either row, by piece and width.
@@ -19,6 +19,8 @@ A version is a commit, or a folder that holds the plugin's hooks/; with none nam
   --icons <a,b>      ${Object.keys(DRAWN).join(", ")} (all, but for draw: the first two)
   --mode <mode>      ${Object.keys(LABELS).join(", ")}
   --behind <what>    hint, shell, badge, both: what stands before the pieces, the hint alone leaving the shield
+  --hint <text>      Claude Code's hint whole, as "1 shell · ← 2 agents · ↓ to manage", for draw and compare (there one of
+                     the sweeps' own, HINTS in row-cases.mjs)
 ${Object.entries(VALUES).map(([kind, values]) => `  ${`--${kind}`.padEnd(18)} ${values.map(({ name }) => name).join(", ")}`).join("\n")}
   --data <json>      figures of your own over the case's (BarData), as '{"branch":"mine"}'
 
@@ -29,7 +31,7 @@ const { values: options, positionals } = parseArgs({
   allowPositionals: true,
   options: {
     help: { type: "boolean", short: "h" },
-    ...Object.fromEntries(["at", "columns", "icons", "mode", "behind", "data", ...Object.keys(VALUES)].map((name) => [name, { type: "string" }])),
+    ...Object.fromEntries(["at", "columns", "icons", "mode", "behind", "hint", "data", ...Object.keys(VALUES)].map((name) => [name, { type: "string" }])),
   },
 });
 const [command, ...versions] = positionals;
@@ -71,6 +73,10 @@ const linesOf = (version, { set }, { says }) => {
   });
 };
 
+/** Claude Code's hints whole for the case at `index` of a sweep, or all of them for the one case the values name. */
+const formsOf = (version, { set }, index) =>
+  options.behind !== undefined ? [] : hintForms(version.iconText(set, "shield"), isOneCase || options.hint !== undefined ? undefined : index).filter(({ mode, hint }) => (options.mode ?? mode) === mode && (options.hint ?? hint) === hint);
+
 /** The pieces of a row by name, `texts` its parts between separators, by what each opens with or says. */
 function piecesOf(version, set, texts) {
   const icons = [["the cache meter", "cache"], ["the model", "model"], ["the effort", "effort"], ["the session time", "time"], ["the context meter", "ctx"]].map(([name, site]) => [name, version.iconAt(set, site).text]);
@@ -99,18 +105,47 @@ function changes(before, after) {
   return words.length === 0 ? "in other cells or colours" : words.join("; ");
 }
 
+/** What sets a hint apart, for a kind of `compare`: a part the plugin has not always known, or none. */
+const GROUPS = [
+  ["a number of waiting sessions", /← \d+\+? agents?/],
+  ["/tasks to see subagents", /\/tasks to see subagents/],
+  ["← … done", /← \d+\+? done/],
+  ["a part the plugin does not know", /◉ cloud/],
+];
+const groupOf = (hint) => GROUPS.filter(([, is]) => is.test(hint)).map(([name]) => name).join(" and ") || "no such part";
+
+/** What changed in a whole hint line from `was` to `is`, in words: whose line it is, the parts of the hint, then the pieces. */
+function lineChanges(version, set, was, is) {
+  const lineOf = ({ placed }) => (placed === null ? "Claude Code's line" : "the plugin's row");
+  const pieces = ({ placed, tail }) => (placed === null ? piecesOf(version, set, tail === "" ? [] : tail.split(" │ ")) : inSecond(version, set, placed));
+  const parts = [was, is].map(({ front }) => front.replace(version.iconText(set, "shield"), "").split(" · "));
+  const isCount = (part) => /^← \d+\+? agents?$/.test(part);
+  const gone = parts[0].filter((part) => part !== "" && !parts[1].includes(part));
+  return [
+    ...(lineOf(was) === lineOf(is) ? [] : [`${lineOf(was)} > ${lineOf(is)}`]),
+    ...(gone.some((part) => !isCount(part) && part !== version.iconAt(set, "shield").text) ? ["the hints gone"] : []),
+    ...(gone.some(isCount) ? ["the count gone"] : parts[1].some(isCount) ? ["the count kept"] : []),
+    ...(lineOf(was) === lineOf(is) ? [changes(pieces(was), pieces(is))] : []),
+  ].join("; ");
+}
+
+/** A hint line whole, as the plugin draws it for the hint, or for what the row opens with alone. */
+const lineAt = (version, drawn, overflow, line, columns) => (line.hint === undefined ? version.rowOf(overflow, line, columns) : version.lineOf(overflow, { ...line, set: drawn.set }, columns));
+
 const shown = (version, drawn, one, line, columns) => {
   const { bar, overflow } = version.barOf(one.data, drawn, columns);
-  const { row, placed } = version.rowOf(overflow, line, columns);
-  return `${String(columns).padStart(4)}  ${bar}\n      ${"·".repeat(line.label)}${row}${placed === null ? "   (no piece)" : ""}`;
+  const { row, placed } = lineAt(version, drawn, overflow, line, columns);
+  return `${String(columns).padStart(4)}  ${bar}\n      ${"·".repeat(line.label)}${row}${placed !== null ? "" : line.hint === undefined ? "   (no piece)" : "   (Claude Code's own line)"}`;
 };
 
 async function draw() {
   const version = await rowsAt(options.at);
   const one = withData(caseOf(named));
   for (const drawn of drawnOf(["nerd", "symbols"])) {
-    const line = hintLines(version.iconText(drawn.set, "shield"), one.says.repo).find(({ mode, behind }) => mode === (options.mode ?? "bypassPermissions") && behind === (options.behind ?? "hint"));
-    if (line === undefined) throw new Error(`no hint line in the mode "${options.mode}" behind "${options.behind}"`);
+    const mode = options.mode ?? "bypassPermissions";
+    const behind = hintLines(version.iconText(drawn.set, "shield"), one.says.repo).find((line) => line.mode === mode && line.behind === (options.behind ?? "hint"));
+    if (behind === undefined) throw new Error(`no hint line in the mode "${options.mode}" behind "${options.behind}"`);
+    const line = options.hint === undefined ? behind : { mode, label: behind.label, hint: options.hint };
     console.log(`\n${drawn.name}`);
     for (const columns of widths(options.columns ?? "60-160")) console.log(shown(version, drawn, one, line, columns));
   }
@@ -140,8 +175,9 @@ async function compare() {
   let [rows, windows, differ] = [0, 0, 0];
 
   for (const drawn of drawnOf(Object.keys(DRAWN))) {
-    for (const one of casesOf(drawn)) {
+    for (const [i, one] of casesOf(drawn).entries()) {
       const lines = linesOf(after, drawn, one);
+      const forms = formsOf(after, drawn, i);
       for (const columns of columnsAsked) {
         const [was, is] = [before, after].map((version) => version.barOf(one.data, drawn, columns));
         const at = `${drawn.name}: ${one.name}`;
@@ -151,7 +187,7 @@ async function compare() {
           kinds.add(`The top row: ${changes(onTop(before, drawn.set, was.bar), onTop(after, drawn.set, is.bar))}`, columns, () => `${at}\n- ${was.bar}\n+ ${is.bar}`);
         }
         for (const label of new Set(lines.map(({ label }) => label))) {
-          const [old, now] = [[before, was], [after, is]].map(([version, { overflow }]) => version.tailOf(overflow, label, UNKNOWN, columns));
+          const [old, now] = [[before, was], [after, is]].map(([version, { overflow }]) => version.tailOf(overflow, label, SELECTED, columns));
           rows++;
           if (old === now) continue;
           differ++;
@@ -164,6 +200,13 @@ async function compare() {
           if (JSON.stringify(old.placed) === JSON.stringify(now.placed)) continue;
           differ++;
           kinds.add(`The second row: ${changes(inSecond(before, drawn.set, old.placed), inSecond(after, drawn.set, now.placed))}`, columns, () => `${at}\n  ${"·".repeat(line.label)}|${line.mode}, ${line.behind}\n  ${is.bar}\n- ${"·".repeat(line.label)}${old.row}\n+ ${"·".repeat(line.label)}${now.row}`);
+        }
+        for (const form of forms) {
+          const [old, now] = [[before, was], [after, is]].map(([version, { overflow }]) => lineAt(version, drawn, overflow, form, columns));
+          rows++;
+          if (old.row === now.row && JSON.stringify(old.placed) === JSON.stringify(now.placed)) continue;
+          differ++;
+          kinds.add(`The hint line, its hint with ${groupOf(form.hint)}: ${lineChanges(after, drawn.set, old, now)}`, columns, () => `${at}\n  ${"·".repeat(form.label)}|${form.mode}, ${form.hint}\n  ${is.bar}\n- ${"·".repeat(form.label)}${old.row}\n+ ${"·".repeat(form.label)}${now.row}`);
         }
       }
     }

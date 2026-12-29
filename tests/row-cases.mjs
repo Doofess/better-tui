@@ -110,6 +110,93 @@ export const hintLines = (shield, repo) =>
     Object.entries(BEHIND).map(([behind, front]) => ({ mode, behind, label, front: front(mode === "default" ? "" : shield, repo?.kind === "gitlab" ? "MR !1" : "PR #55") })),
   );
 
+const CYCLE = "(shift+tab to cycle)";
+const [ONE, TWO, MANY] = ["← 1 agent", "← 2 agents", "← 99+ agents"];
+
+/**
+ * Claude Code's hints whole (Doofess/better-tui#92), as 2.1.358 hands them: each with what a row with a piece of the bar
+ * `keeps` of it, and the number of waiting sessions it says (`count`). Observed (agent-wiki
+ * shared/notes/claude-code/2026-12-29-hint-line-agent-count-2.1.358.md, "Strings", and 2026-12-27-hint-line-hint-strings-and-pills-2.1.358.md,
+ * section 1), but for the last seven: `99+` is the docs', `1 done` that of the note's one finished session, the badge is as on
+ * 2.1.310, and the part the plugin does not know is made up.
+ */
+export const HINTS = [
+  [`${CYCLE} · ← for agents`, ""],
+  [`${CYCLE} · ${ONE}`, "", ONE],
+  [`${CYCLE} · ${TWO}`, "", TWO],
+  [`${CYCLE} · ← 2 done`, ""],
+  [`${CYCLE} · esc to interrupt · ${TWO}`, "", TWO],
+  [`${CYCLE} · /tasks to see subagents · ${ONE}`, "", ONE],
+  [`${CYCLE} · /tasks to see subagents · esc to interrupt · ${ONE}`, "", ONE],
+  [`1 shell · ${TWO} · ↓ to manage`, "1 shell", TWO],
+  [`1 shell · ${ONE} · ↓ to manage`, "1 shell", ONE],
+  [`1 shell · esc to interrupt · ${TWO} · ↓ to manage`, "1 shell", TWO],
+  [`1 shell · /tasks to see subagents · esc to interrupt · ${ONE} · ↓ to manage`, "1 shell", ONE],
+  [`2 background tasks · esc to interrupt · ${ONE} · ↓ to manage`, "2 background tasks", ONE],
+  [`${CYCLE} · esc to interrupt · ← for agents`, ""],
+  [`1 shell · /tasks to see subagents · ${ONE} · ↓ to manage`, "1 shell", ONE],
+  [`2 background tasks · ${ONE} · ↓ to manage`, "2 background tasks", ONE],
+  ["← for agents", ""],
+  [ONE, "", ONE],
+  [TWO, "", TWO],
+  ["esc to interrupt · ← for agents", ""],
+  [`esc to interrupt · ${TWO}`, "", TWO],
+  [`esc to interrupt · ${TWO} · ↓ to manage`, "", TWO],
+  [`${TWO} · ↓ to manage`, "", TWO],
+  [`/tasks to see subagents · ${TWO}`, "", TWO],
+  [`/tasks to see subagents · ${TWO} · ↓ to manage`, "", TWO],
+  [`/tasks to see subagents · esc to interrupt · ${TWO} · ↓ to manage`, "", TWO],
+  [`${CYCLE} · esc to interrupt · ${ONE}`, "", ONE],
+  [`${CYCLE} · /tasks to see subagents`, ""],
+  [`${CYCLE} · /tasks to see subagents · esc to interrupt`, ""],
+  [`1 shell · esc to interrupt · ${ONE} · ↓ to manage`, "1 shell", ONE],
+  ["/tasks to see subagents", ""],
+  // The note of 2026-12-27.
+  [CYCLE, ""],
+  [`${CYCLE} · esc to interrupt`, ""],
+  ["1 shell · ↓ to manage", "1 shell"],
+  ["1 shell · esc to interrupt · ↓ to manage", "1 shell"],
+  [`${CYCLE} · ↓ to manage`, ""],
+  [`${CYCLE} · esc to interrupt · ↓ to manage`, ""],
+  ["2 background tasks · ↓ to manage", "2 background tasks"],
+  [`${CYCLE} · ctrl+t to hide tasks`, ""],
+  [`${CYCLE} · esc to interrupt · ctrl+t to show tasks`, ""],
+  ["", ""],
+  ["? for shortcuts", ""],
+  ["? for shortcuts · ← for agents", ""],
+  ["esc to interrupt", ""],
+  ["↓ to manage", ""],
+  // Not observed.
+  [MANY, "", MANY],
+  [`${CYCLE} · ← 1 done`, ""],
+  [`${CYCLE} · PR #55 · ${TWO}`, "PR #55", TWO],
+  [`PR #55 · 1 shell · ${MANY} · ↓ to manage`, "PR #55 · 1 shell", MANY],
+  [`${CYCLE} · esc to interrupt · ◉ cloud · ${TWO}`, "◉ cloud", TWO],
+  [`1 shell · ◉ cloud · ${ONE} · ↓ to manage`, "1 shell · ◉ cloud", ONE],
+  ["← for agents · ◉ cloud", "◉ cloud"],
+].map(([hint, keeps, count]) => ({ hint, keeps, count }));
+
+/** The modes a hint stands in: the cycle one in all but the default mode, one with a pill in every mode, and any other in the default one. */
+const modesOf = (hint) => Object.keys(LABELS).filter((mode) => (hint.startsWith(CYCLE) ? mode !== "default" : mode === "default" || /^(?:PR #\d+ · )?\d+ (?:shell|background)/.test(hint)));
+
+/**
+ * The hint lines for the case at `index` of a sweep, each hint with the `mode` it stands in, its `label` cells and what the row
+ * opens with before its count (`front`), for a set's `shield`: some of the hints, others for the next case and in another
+ * mode, so that a sweep meets each at every width; with no `index` every hint in every mode.
+ */
+export const hintForms = (shield, index) =>
+  HINTS.flatMap(({ hint, keeps, count }, at) => {
+    const modes = modesOf(hint);
+    if (index !== undefined && at % EVERY !== index % EVERY) return [];
+    return (index === undefined ? modes : [modes[Math.floor(index / EVERY) % modes.length]]).map((mode) => {
+      const front = hint.startsWith(CYCLE) ? (keeps === "" ? shield.trimEnd() : `${shield}${keeps}`) : keeps;
+      return { hint, keeps, count, mode, label: LABELS[mode], front, shield: hint.startsWith(CYCLE) ? shield : "" };
+    });
+  });
+
+/** A case of a sweep takes each hint this many apart. */
+const EVERY = 8;
+
 /** One case: a value of each kind, as `{ model: "Sonnet", cache: "100" }`, the everyday one where it names none; `data` is what `layout` takes. */
 export function caseOf(names = {}) {
   const values = Object.fromEntries(
