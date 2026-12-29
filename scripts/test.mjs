@@ -23,10 +23,10 @@ const TEST_FILE = /\.test\.tsx?$/;
 /** Run one test file of the plugin's suite, `names` holding its name alone (`links`); its exit code. */
 function runOneFile(names) {
   const files = readdirSync(join(ROOT, "plugin", "tests")).filter((f) => TEST_FILE.test(f));
-  const file = files.find((f) => names.length === 1 && f.replace(TEST_FILE, "") === names[0]);
+  const known = files.map((f) => f.replace(TEST_FILE, ""));
+  const file = names.length === 1 ? files[known.indexOf(names[0])] : undefined;
   if (!file) {
-    const known = files.map((f) => f.replace(TEST_FILE, "")).join(", ");
-    console.error(`npm test: "${names.join(" ")}" is no test file of plugin/tests; name one of: ${known}`);
+    console.error(`npm test: "${names.join(" ")}" is no test file of plugin/tests; name one of: ${known.join(", ")}`);
     return 1;
   }
   // `claude plugin test` runs every test file under a folder, so the plugin is copied without the others.
