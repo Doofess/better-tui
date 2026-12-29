@@ -1,6 +1,6 @@
 import { expect, mock, test, type TestBody } from 'claude-code/testing'
 
-import { effortColour, effortLetters, fmtElapsed, fmtTokens, modelColour, palette, REFERENCE } from '../hooks/register'
+import { agentRow, effortColour, effortLetters, fmtElapsed, fmtTokens, modelColour, palette, REFERENCE } from '../hooks/register'
 import { faked, ICONS, IN_VSCODE, LONG, runsOn } from './engine'
 
 type On = Parameters<TestBody>[1]
@@ -16,6 +16,13 @@ test('modelColour names the family colour', () => {
   expect(modelColour('claude-fable-5-1')).toBe('fableGold1')
   expect(modelColour('Mythos')).toBe('text')
   expect(modelColour('other')).toBeUndefined()
+})
+
+// The owner, 2026-12-29 (Doofess/better-tui#84): no model's name is drawn with a `(…)` at its end, one of no known family too.
+test('an agent row names a model of no known family as given, without a "(…)" at its end', () => {
+  const named = (model: string) => agentRow({ type: 'Explore', description: '', model, background: false, startedAt: 0, tokens: 0 }, 0).model
+
+  expect(['claude-fable-5-2', 'Nova 2 (1M context)', 'Nova (beta) 2', '(1M context)'].map(named)).toEqual(['Fable', 'Nova 2', 'Nova (beta) 2', '(1M context)'])
 })
 
 test('effortColour names the level colour', () => {
