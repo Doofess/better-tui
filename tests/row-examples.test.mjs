@@ -1,0 +1,251 @@
+// Rows of the status bar's second row spelled out whole, and `placeRow` and `fitPieces` on pieces made by hand, in Node and
+// with no session (Doofess/better-tui#90). The first six rows are drawn in a session too, in Claude Code's own runtime, by
+// plugin/tests/overflow.test.tsx: what Node draws is what that draws.
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { LABELS, NOW } from "./row-cases.mjs";
+import { HINT_X, rowsAt, textOf, UNKNOWN } from "./rows.mjs";
+
+const { barOf, rowOf, tailOf, placeRow, fitPieces } = await rowsAt();
+
+const MINUTE = 60_000;
+const [HOUR, DAY] = [60 * MINUTE, 24 * 60 * MINUTE];
+const SHIELD = "\u{F0BC5}";
+/** A plan window `ms` from its reset, and half a minute, as a time is cut to whole minutes. */
+const plan = (percent, ms) => ({ percent, resetsAt: NOW + ms + MINUTE / 2 });
+const cache = (left) => ({ expiresAt: NOW + left, ttl: HOUR, isWarm: true });
+
+/** Two sessions: one an hour and a half in, one ten minutes in, both on `main` of this repo with two plan windows. */
+const LATE = {
+  now: NOW, repo: { kind: "github", path: "Doofess/better-tui" }, branch: "main", model: { id: "claude-opus-5-6", label: "Opus 5.6" }, effort: "high",
+  tokens: 125_000, window: 300_000, limit: 267_000, cost: 1.23, startedAt: NOW - 93 * MINUTE, cache: cache(37.25 * MINUTE),
+  plans: { five_hour: plan(23, 2 * HOUR + 10 * MINUTE), seven_day: plan(20, 5 * DAY + 3 * HOUR) },
+};
+const EARLY = {
+  ...LATE, tokens: 35_000, limit: 367_000, cost: 0.42, startedAt: NOW - 10 * MINUTE, cache: cache(59.75 * MINUTE),
+  plans: { five_hour: plan(62, 2 * HOUR + 10 * MINUTE), seven_day: plan(37, 2 * DAY + 6 * HOUR) },
+};
+const alone = (percent, ms) => ({ plans: { seven_day: plan(percent, ms) } });
+const LONG_BRANCH = "feat-cache-meter-second-row";
+const [NO_REPO, GITLAB] = [{ repo: undefined }, { repo: { kind: "gitlab", path: "Doofess/better-tui" } }];
+/** As on a GitLab branch just started, with no effort known and no cache. */
+const FRESH = { ...EARLY, ...GITLAB, tokens: 34_000, cost: 0.05, startedAt: NOW, plans: {}, effort: undefined, cache: undefined };
+
+for (const [name, set, columns, mode, front, data, bar, row] of [
+  // Drawn in a session too.
+  [
+    "the 5-hour meter stays on the bar, the 7-day one right under it", "symbols", 98, "bypassPermissions", "⛊", LATE,
+    "⚷ better-tui │ ☍ main │ ✻ Opus 5.6 ↯ high │ ≡ █████ → 125k/267k │ ◷ 5H █████ → 2h10m   ◴ 1h33m",
+    "⛊          ↻ Cache █████   62% → 37m │ ▦ 7D █████ → 5d3h    $ 1.23",
+  ],
+  [
+    "with a long branch the 5-hour meter has the place under the context meter, and the cache meter none", "symbols", 98, "bypassPermissions", "⛊", { ...LATE, ...NO_REPO, branch: LONG_BRANCH },
+    "☍ feat-cache-meter-second-row │ ✻ Opus 5.6 ↯ high │ ≡ █████ → 125k/267k                ◴ 1h33m",
+    "⛊    ↻ 62%  → 37m     ◷ 5H █████ → 2h10m  ▦ 7D 20% → 5d3h │ $ 1.23",
+  ],
+  [
+    "the cache meter's percentage stands under the amount, a blank cell before the 7-day meter", "symbols", 98, "dontAsk", "⛊", EARLY,
+    "⚷ better-tui │ ☍ main │ ✻ Opus 5.6 ↯ high │ ≡ █████ → 35k/367k │ ◷ 5H █████ → 2h10m     ◴ 10m",
+    "⛊                   ↻ Cache █████   100% → 59m ▦ 7D █████ → 2d6h      $ 0.42",
+  ],
+  [
+    "the 5-hour meter stands icon under the model's icon, a blank cell before the 7-day one's blocks", "symbols", 80, "dontAsk", "⛊", EARLY,
+    "⚷ better-tui │ ☍ main │ ✻ Opus 5.6 ↯ high │ ≡ █████ → 35k/367k        ◴ 10m",
+    "⛊     ◷ 5H 62% → 2h10m ▦ 7D █████ → 2d6h            $ 0.42",
+  ],
+  [
+    "the 5-hour meter stands left of the 7-day one, which gives up its icon for the blocks", "nerd", 70, "dontAsk", SHIELD, EARLY,
+    "\u{F09B} │ \u{E0A0} main │ \u{F06A9} Opus 5.6 \u{F0E7} high │ \u{F1C0} █████ → 35k/367k         \u{F0150} 10m",
+    `${SHIELD}  \u{F017} 5H 62% │ 7D █████ → 2d6h             $ 0.42`,
+  ],
+  [
+    "the 7-day meter stands icon under the context meter's arrow and text under its amount", "symbols", 60, "dontAsk", "⛊", EARLY,
+    "Git │ ☍ main │ ✻ Opus 5.6 │ ≡ █████ → 35k/367k    ◴ 10m",
+    "⛊   ◷ 5H 62%      ▦ 7D 37%      $ 0.42",
+  ],
+
+  // What the lead settled of the three places where Doofess/better-tui#85's rules collide (2026-12-29): a plan meter that has
+  // no other place takes two blank cells before the cost, not a separator's three; and it stands under whichever blocks leave
+  // it its icon, the 5-hour meter's here.
+  [
+    "two blank cells stand before the cost, where the 7-day meter has no other place", "nerd", 66, "default", "1 shell", { ...LATE, ...NO_REPO, tokens: 35_000, limit: 367_000, cost: 0.42, startedAt: EARLY.startedAt },
+    "\u{E0A0} main │ \u{F06A9} Opus 5.6 \u{F0E7} high │ \u{F1C0} █████ → 35k/367k         \u{F0150} 10m",
+    "1 shell  5H █████ → 2h10m  \u{F073} 7D 20%  $ 0.42",
+  ],
+  [
+    "a separator stands there, where the 7-day meter has room for it", "nerd", 70, "default", "1 shell", { ...LATE, ...NO_REPO, tokens: 35_000, limit: 367_000, cost: 0.42, startedAt: EARLY.startedAt },
+    "\u{E0A0} main │ \u{F06A9} Opus 5.6 \u{F0E7} high │ \u{F1C0} █████ → 35k/367k             \u{F0150} 10m",
+    "1 shell  5H █████ → 2h10m     \u{F073} 7D 20% │ $ 0.42",
+  ],
+  [
+    "the 7-day meter keeps its icon under the 5-hour one, where it has no place for it under the context meter", "nerd", 99, "default", "1 shell", { ...LATE, ...NO_REPO, tokens: 35_000, limit: 367_000, cost: 0.42, startedAt: EARLY.startedAt, cache: undefined },
+    "\u{E0A0} main │ \u{F06A9} Opus 5.6 \u{F0E7} high │ \u{F1C0} █████ → 35k/367k │ \u{F017} 5H █████ → 2h10m                     \u{F0150} 10m",
+    "1 shell                        \u{F073} 7D █████ → 5d3h                      $ 0.42",
+  ],
+
+  // One blank cell before a model under the amount is enough, where one cell off reads as a mistake (Doofess/better-tui#84's
+  // live check, 2026-12-29): a GitLab repo behind a badge, and a plan meter under the context meter's blocks that Claude Code
+  // gives no reset time, so its blocks are the piece's last cells.
+  [
+    "the model stands under the amount one cell after a badge", "nerd", 48, "dontAsk", "MR !1", { ...FRESH, branch: "mr-test" },
+    "\u{F296} │ \u{E0A0} mr-test │ \u{F1C0} █████ → 34k/367k    \u{F0150} 0m", "MR !1 \u{F06A9} Opus 5.6    $ 0.05",
+  ],
+  [
+    "the model stands under the amount behind a badge", "symbols", 48, "dontAsk", "MR !1", { ...FRESH, branch: "mr-test" },
+    "Git │ ☍ mr-test │ ≡ █████ → 34k/367k  ◴ 0m", "MR !1   ✻ Opus 5.6  $ 0.05",
+  ],
+  [
+    "the model stands under the amount one cell after a meter", "nerd", 53, "dontAsk", "", { ...FRESH, branch: "mr-test-one", plans: { five_hour: { percent: 20 } } },
+    "\u{F296} │ \u{E0A0} mr-test-one │ \u{F1C0} █████ → 34k/367k     \u{F0150} 0m", " 5H █████ \u{F06A9} Opus 5.6     $ 0.05",
+  ],
+
+  // The review of pull request 78: a piece that fits in the lined-up row with one blank cell on either side is there. A plan
+  // meter comes in before the effort, the cache's time before its name (Doofess/better-tui#80), and the place under the
+  // context meter's blocks is filled where a plan meter fits there without its icon.
+  [
+    "a plan meter stands in the cells the effort had", "nerd", 53, "dontAsk", SHIELD, { ...EARLY, ...alone(36, 2 * DAY + 7 * HOUR) },
+    "\u{F09B} │ \u{E0A0} main │ \u{F1C0} █████ → 35k/367k            \u{F0150} 10m", `${SHIELD}  \u{F073} 7D 36%  \u{F06A9} Opus 5.6  $ 0.42`,
+  ],
+  [
+    "and in as many a cell narrower", "nerd", 52, "dontAsk", SHIELD, { ...EARLY, ...alone(36, 2 * DAY + 7 * HOUR) },
+    "\u{F09B} │ \u{E0A0} main │ \u{F1C0} █████ → 35k/367k           \u{F0150} 10m", `${SHIELD}  \u{F073} 7D 36% \u{F06A9} Opus 5.6  $ 0.42`,
+  ],
+  [
+    "the cache's time stands in the cells of its name", "symbols", 86, "default", "", { ...EARLY, branch: "worktree-spec-73" },
+    "⚷ better-tui │ ☍ worktree-spec-73 │ ✻ Opus 5.6 ↯ high │ ≡ █████ → 35k/367k  ◴ 10m", "   ↻ 100%  → 59m ◷ 5H 62% → 2h10m ▦ 7D █████ → 2d6h      $ 0.42",
+  ],
+  [
+    "the cache's time stands in cells that were blank", "symbols", 93, "dontAsk", "⛊", { ...EARLY, branch: "worktree-spec-73" },
+    "⚷ better-tui │ ☍ worktree-spec-73 │ ✻ Opus 5.6 ↯ high │ ≡ █████ → 35k/367k         ◴ 10m", "⛊   ↻ 100%  → 59m ◷ 5H 62% → 2h10m ▦ 7D █████ → 2d6h             $ 0.42",
+  ],
+  [
+    "the 7-day meter stands under the context meter without its icon", "linux", 67, "default", "MR !1", EARLY,
+    "Git │ main │ ✻  Opus 5.6 ↯  high │ ≡  █████ → 35k/367k  ◴  10m", "MR !1 ◷  5H 62% 7D █████ → 2d6h      $  0.42",
+  ],
+  [
+    "and has its time there, where it had it without blocks", "linux", 73, "default", "MR !1", EARLY,
+    "Git │ main │ ✻  Opus 5.6 ↯  high │ ≡  █████ → 35k/367k        ◴  10m", "MR !1 ◷  5H 62% 7D █████ → 2d6h            $  0.42",
+  ],
+  [
+    "the model stands two blank cells before the cost, where it has no other place", "nerd", 47, "dontAsk", "MR !1", { ...EARLY, ...alone(36, 2 * DAY + 7 * HOUR) },
+    "\u{F09B} │ \u{E0A0} main │ \u{F1C0} █████ → 35k/367k      \u{F0150} 10m", "MR !1  \u{F06A9} Opus 5.6  $ 0.42",
+  ],
+  [
+    "the 7-day meter has its time, a blank cell before the cost", "nerd", 60, "default", "1 shell", { ...EARLY, ...alone(36, 2 * DAY + 7 * HOUR) },
+    "\u{F09B} │ \u{E0A0} main │ \u{F06A9} Opus 5.6 │ \u{F1C0} █████ → 35k/367k      \u{F0150} 10m", "1 shell        \u{F073} 7D 36% → 2d7h $ 0.42",
+  ],
+]) {
+  test(`with the ${set} icons at ${columns} columns in ${mode} mode ${name}`, () => {
+    const { bar: drawn, overflow } = barOf(data, { set }, columns);
+    assert.deepEqual([drawn, rowOf(overflow, { label: LABELS[mode], front }, columns).row], [bar, row]);
+  });
+}
+
+// A six-figure count, and no model: an effort beside a model under the amount, and a session whose model is not known yet has
+// none to wait for.
+for (const [name, isKnown, columns, row, tail] of [
+  ["a plan meter that fits with one blank cell comes in before the effort (the review of pull request 78)", true, 55, "⛊    ▦ 7D 20% ✻ Opus 5.6  $ 1.23", "✻ Opus 5.6 │ ▦ 7D 20%"],
+  ["an effort stands beside a model under the amount, with no cells for a plan meter", true, 54, "⛊    ✻ Opus 5.6 ↯ high │ $ 1.23", "✻ Opus 5.6 │ ▦ 7D 20%"],
+  ["a model under the amount, two cells from the cost, has no separator", true, 46, "⛊    ✻ Opus 5.6  $ 1.23", "✻ Opus 5.6"],
+  ["with no room for the model there is nothing but the cost, in the grey tail too", true, 42, "⛊            $ 1.23", "$ 1.23"],
+  ["with no model known the meters have the row", false, 60, "⛊  ▦ 7D █████ → 5d3h │ ↻ 62% │ $ 1.23", "↻ 62% │ ▦ 7D 20% → 5d3h"],
+  ["with no model known a meter stands as narrow as it fits", false, 44, "⛊    ▦ 7D 20%  $ 1.23", "▦ 7D 20%"],
+]) {
+  test(`at ${columns} columns ${name}`, () => {
+    const data = { ...LATE, ...alone(20, 5 * DAY + 3 * HOUR), ...(isKnown ? {} : { model: undefined, effort: undefined }) };
+    const { overflow } = barOf(data, { set: "symbols" }, columns);
+    assert.deepEqual([rowOf(overflow, { label: LABELS.dontAsk, front: "⛊" }, columns).row, tailOf(overflow, LABELS.dontAsk, UNKNOWN, columns)], [row, tail]);
+  });
+}
+
+// `placeRow` on a layout's overflow made by hand (Doofess/better-tui#73), after the cells the row opens with (22 in most of
+// these, so the pieces start 24 in): a meter under one of `blocks`, the top row's by the screen column of their first, and the
+// other pieces as far right as they have a place. A row of `columns` has 31 cells less.
+const span = (text) => ({ text, colour: null, bold: false });
+const record = (pieces, ...offsets) => ({ pieces, label: 27, blocks: offsets.map((offset) => ({ first: offset + HINT_X + 27 })) });
+/** A meter; the plan meters have the cache meter's whole forms alone, which these are about. */
+const meter = (role, rank, time) => {
+  const name = role === "cache" ? "↻" : role.toUpperCase();
+  return { role, rank, spans: [span(`${name} 41%`)], stacked: [span(`${name} █████`)], ...(time === undefined ? {} : { time: { role: "until", spans: [span(time)], gap: 1, rank } }) };
+};
+const COST = { role: "cost", rank: 8, spans: [span("$1.23")] };
+const SESSION = { role: "time", rank: 9, spans: [span("1h 33m")] };
+const placed = (...given) => placeRow(...given)?.map(({ col, spans }) => [col, textOf(spans)]);
+
+test("a meter stands with its first block under a meter's of the top row, its time after it", () => {
+  const one = record([meter("7d", 2, "→ 3d4h")], 31);
+  assert.deepEqual(placed(one, 22, 120), [[28, "7D █████ → 3d4h"]]);
+  assert.deepEqual(placed({ ...one, label: 0 }, 0, 120), [[28 + 27, "7D █████ → 3d4h"]]);
+});
+
+test("the other pieces end at the margin, a separator between them", () => {
+  assert.deepEqual(placed(record([COST, SESSION]), 22, 120), [[75, "$1.23 │ "], [83, "1h 33m"]]);
+});
+
+test("pieces drop by rank where not all have a place", () => {
+  // The meter ends 36 in. At 81 columns the row's end is 50: `$1.23 │ 1h 33m` (14) fits neither after it nor before it.
+  const three = record([meter("5h", 1), COST, SESSION], 31);
+  assert.deepEqual(placed(three, 22, 81), [[28, "5H █████"], [45, "$1.23"]]);
+  // Narrower still: the cost goes too, and the meter keeps its place.
+  assert.deepEqual(placed(three, 22, 73), [[28, "5H █████"]]);
+});
+
+// The live check of f3c5690, for a hint that does not give way: 15 cells after the 22-cell hint, just what the effort and the
+// cost need, and a meter that outranks the cost but has no room beside the effort.
+test("a piece too wide for the room left drops, and one after it that fits is drawn", () => {
+  const pieces = [meter("cache", 2, "→ 3d4h"), { role: "effort", rank: 0, spans: [span("↯ high")] }, { role: "cost", rank: 8, spans: [span("$ 1.23")] }];
+  assert.deepEqual(placed(record(pieces), 22, 70), [[24, "↯ high │ "], [33, "$ 1.23"]]);
+});
+
+// The review of Doofess/better-tui#72. The row has 20 cells, 24 to 44: the 5-hour meter needs 22, the 7-day one 6.
+test("a plan meter has no place where a more important one has none, on the row or in the grey tail", () => {
+  const plans = [{ ...meter("5h", 1), spans: [span("5H 41% of a long limit")] }, meter("7d", 2, "→ 5d3h")];
+  assert.notEqual(placed(record([plans[1]]), 22, 75), undefined);
+  assert.equal(placed(record(plans), 22, 75), undefined);
+  // The cache meter waits for both (the owner, 2026-12-28, Doofess/better-tui#82), though it has room.
+  assert.notEqual(placed(record([meter("cache", 6)]), 22, 75), undefined);
+  assert.equal(placed(record([meter("cache", 6), ...plans]), 22, 75), undefined);
+
+  const [five, seven] = [{ ...meter("5h", 1), spans: [span("5H 100%")] }, { ...meter("7d", 2), spans: [span("7D 9%")] }];
+  assert.deepEqual([fitPieces([five, seven], 0, 6), fitPieces([seven], 0, 6)], ["", "7D 9%"]);
+});
+
+test("two pieces a separator apart have one, whichever of them stands under a meter", () => {
+  // The meter ends 36 in, and the row's end is 44, then 45: the cost starts 39 in, then 40.
+  const two = record([meter("5h", 1), COST], 31);
+  assert.deepEqual(placed(two, 22, 75), [[28, "5H █████ │ "], [39, "$1.23"]]);
+  assert.deepEqual(placed(two, 22, 76), [[28, "5H █████"], [40, "$1.23"]]);
+  assert.deepEqual(placed(record([meter("cache", 6), meter("7d", 2)], 31, 42), 22, 120), [[29, "↻ █████ │ "], [39, "7D █████"]]);
+});
+
+test("a piece with a place at the right end stands in line further left, where only that leaves the one before it a place", () => {
+  // The row has 14 cells, and a text of the top row stands 8 in. The effort would end at the last cell, 7 in, a separator's
+  // cells after the model's 5; with its text under the one above, 6 in, one blank cell is enough.
+  const pieces = [{ rank: 0, role: "model", spans: [span("✻ "), span("Son")] }, { rank: 7, role: "effort", spans: [span("↯ "), span("xhigh")] }];
+  const two = { ...record(pieces), label: 0, texts: [HINT_X + 8] };
+  assert.deepEqual(placed(two, 0, 18), [[0, "✻ Son"], [6, "↯ xhigh"]]);
+  assert.deepEqual(placed({ ...two, texts: [] }, 0, 18), [[9, "✻ Son"]]);
+});
+
+test("no other piece stands under blocks, and one before a meter has a separator", () => {
+  // The blocks are 80 to 85 in and the row's end 89: neither the session time nor the cost has a place after it.
+  assert.deepEqual(placed(record([COST, SESSION], 80), 22, 120), [[66, "$1.23 │ "], [74, "1h 33m"]]);
+  assert.deepEqual(placed(record([meter("7d", 2), COST], 80), 22, 120), [[69, "$1.23 │ "], [77, "7D █████"]]);
+});
+
+test("a meter with no place under blocks has its percentage for its own and stands with the other pieces", () => {
+  const two = record([meter("7d", 2), SESSION], 20); // its name would start 17 in, inside the 22-cell hint
+  assert.deepEqual(placed(two, 22, 120), [[74, "7D 41% │ "], [83, "1h 33m"]]);
+  // Ranks are kept: on a narrower row the session time drops before the meter.
+  assert.deepEqual(placed(two, 22, 67), [[30, "7D 41%"]]);
+});
+
+test("the first meter of the record has the leftmost place, though the second outranks it", () => {
+  const [cached, seven] = [meter("cache", 6), meter("7d", 2)];
+  assert.deepEqual(placed(record([seven], 31, 60), 22, 120), [[28, "7D █████"]]);
+  assert.deepEqual(placed(record([cached, seven], 31, 60), 22, 120), [[29, "↻ █████"], [57, "7D █████"]]);
+});
+
+test("too narrow places nothing", () => {
+  assert.equal(placeRow(record([meter("7d", 2, "→ 3d4h"), SESSION], 31), 22, 48), null);
+});
