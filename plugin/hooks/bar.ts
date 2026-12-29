@@ -75,13 +75,12 @@ const segment = (spans: Span[], rest: Omit<Segment, 'spans' | 'cells'>): Segment
 //
 // The ranks are the second row's order alone. The model has the lowest (0), so it stays longest, and with no room for it
 // neither the effort nor a meter is drawn, though it would fit (the owner, 2026-12-29, Doofess/better-tui#84); the repo, the
-// branch and the context meter, never there, have it too. The cache meter's name has none, as it takes only cells that every
-// piece leaves blank (`Moved`). The cache's time drops first, then the effort, before any meter: a level is the person's
-// own choice, and a meter tells what they cannot know (the ruling of 2026-12-28, Doofess/better-tui#79). Then the cache
-// meter, which is never drawn while a plan meter is on neither row (the owner, 2026-12-28, Doofess/better-tui#82), or where it
-// would leave the plan meters no blocks to stand under (the owner, 2026-12-29, Doofess/better-tui#85). The cost
-// under a session time on the bar drops for none of them (`placeRow`): the two are a pair (the owner, 2026-12-28,
-// Doofess/better-tui#73). Its rank and the session time's, the first to drop, hold where the time is off the bar, and in the
+// branch and the context meter, never there, have it too. The cache's time drops first, then the effort, before any meter: a
+// level is the person's own choice, and a meter tells what they cannot know (the ruling of 2026-12-28,
+// Doofess/better-tui#79). Then the cache meter, its name and all (Doofess/better-tui#93), which is never drawn while a plan
+// meter is on neither row (the owner, 2026-12-28, Doofess/better-tui#82), or where it would leave the plan meters no blocks
+// to stand under (the owner, 2026-12-29, Doofess/better-tui#85). The cost under a session time on the bar drops for none of
+// them (`placeRow`): the two are a pair (the owner, 2026-12-28, Doofess/better-tui#73). Its rank and the session time's, the first to drop, hold where the time is off the bar, and in the
 // engine's grey tail (`fitPieces`), where alone a plan meter's time has a rank of its own.
 const TIME_RANK = 10
 const COST_RANK = 9
@@ -107,7 +106,10 @@ export const BLOCKS = 5
 /** The plan meters' names, after their icons. */
 const WINDOWS = { '5h': '5H', '7d': '7D' } as const
 
-/** The cache meter's, which it says only in cells that are blank without it (the owner, 2026-12-28, Doofess/better-tui#80). */
+/**
+ * The cache meter's, which it says wherever it is drawn: its icon alone does not tell what it is (the owner, 2026-12-29,
+ * Doofess/better-tui#93, in place of Doofess/better-tui#80's rule that the name gives way first).
+ */
 const CACHE_NAME = 'Cache'
 
 /**
@@ -317,7 +319,10 @@ const blocksOf = (filled: number, level: Level, ink: BarInk): Span[] => [
   ...(filled < BLOCKS ? [span(BLOCK.repeat(BLOCKS - filled), ink.tracks[level])] : []),
 ]
 
-/** The cache meter, for the second row alone, with its name and the time until the cache expires; no time once it has expired. */
+/**
+ * The cache meter, for the second row alone, with the time until the cache expires; no time once it has expired. Both its forms
+ * have its name, so that where its cells run short its time goes, then its blocks, then the whole meter (Doofess/better-tui#93).
+ */
 function cacheMeter(cache: PromptCache, now: number, ink: BarInk, set: IconSet): Moved {
   // It drains, and says its percentage, the one meter that does where there is colour (the owner's Q143,
   // Doofess/better-tui#30). The blocks and the colour come from that same whole percent, so the three agree; the blocks
@@ -325,15 +330,14 @@ function cacheMeter(cache: PromptCache, now: number, ink: BarInk, set: IconSet):
   const share = lifeLeft(cache, now)
   const level = drainedLevel(share)
   const fill = ink[FILLS[level]]
-  const icon = span(iconText(set, 'cache'), fill)
+  const front = [span(iconText(set, 'cache'), fill), span(`${CACHE_NAME} `, fill)]
   const filled = share > 0 ? Math.max(1, halfUp((share / 100) * BLOCKS)) : 0
   const time: Time = { role: 'until', spans: [span(fmtReset(cache.expiresAt, now), ink.text)], gap: 2, rank: CACHE_TIME_RANK, mayDrop: true }
 
   return {
     role: 'cache',
-    spans: [icon, span(`${share}%`, fill)],
-    stacked: [icon, ...blocksOf(filled, level, ink), span(` ${share}%`, fill)],
-    name: span(`${CACHE_NAME} `, fill),
+    spans: [...front, span(`${share}%`, fill)],
+    stacked: [...front, ...blocksOf(filled, level, ink), span(` ${share}%`, fill)],
     rank: CACHE_RANK,
     ...(share > 0 ? { time } : {}),
   }
@@ -592,12 +596,11 @@ export type MovedRole = 'model' | 'effort' | 'cache' | Window | 'cost' | 'time'
  * screen column or not at all, and has its cells before any other piece has a place: the cost, under the session time.
  * `isZero` is a cost of 0.00, which tells nothing yet. A meter has two forms: `stacked`, with its blocks, for a place right
  * under a meter's of the top row, and `spans`, its percentage in their stead, for anywhere else and for the engine's grey
- * tail, where full and empty blocks look the same. The two open with one span, its icon, and `name` is what may stand after
- * that (row.ts's `withName`), in blank cells alone: no piece is placed or dropped by it. A plan meter has `noIcon` too,
- * `stacked` without the icon, for a row that holds neither of the two with its time (`FORMS` in row.ts). Every piece opens
- * with its icon, and a meter, the model or the effort lines up under the top row's `texts` (Overflow) where it can; the cache
- * meter's percentage, the last of its `stacked`, under what is `said` there (TopBlocks). The effort and every meter wait for
- * the model (Doofess/better-tui#84), which has `shorter` forms where its name is long, the longest first. The session time,
+ * tail, where full and empty blocks look the same. The two open with one span, its icon, then its name. A plan meter has
+ * `noIcon` too, `stacked` without the icon, for a row that holds neither of the two with its time (`FORMS` in row.ts). Every
+ * piece opens with its icon, and a meter, the model or the effort lines up under the top row's `texts` (Overflow) where it can;
+ * the cache meter's percentage, the last of its `stacked`, under what is `said` there (TopBlocks). The effort and every meter
+ * wait for the model (Doofess/better-tui#84), which has `shorter` forms where its name is long, the longest first. The session time,
  * off the bar, has no `col`: like the cost, it waits for no piece and lines up under none.
  */
 export type Moved = {
@@ -609,7 +612,6 @@ export type Moved = {
   isZero?: boolean
   stacked?: Span[]
   noIcon?: Span[]
-  name?: Span
   time?: Time
 }
 

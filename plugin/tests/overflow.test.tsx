@@ -390,19 +390,19 @@ test("at 60 columns beside a merge request's number the 7-day meter stands witho
   expect(row.replace(/https:\S+(?=!1)/, '')).toBe(`${SHIELD} MR !1   7D █████ → 3d3h       $ 0.05`)
 })
 
-// The same repo with both plan windows, narrower and narrower: the shorter forms of each meter, and what the cache meter has
-// left.
+// The same repo with both plan windows, narrower and narrower: the shorter forms of each meter, which leave the cache meter no
+// room with its name.
 for (const [columns, row] of [
   // Both stand whole, the 7-day one under the blocks, a blank cell after the 5-hour one: no icon goes for a separator (the
   // review of pull request 78).
   [77, '⛊ MR !1  ◷ 5H 23% → 2h10m ▦ 7D █████ → 3d3h      $ 0.05'],
-  // The cache meter lines up with the effort, a blank cell before the 5-hour one (Doofess/better-tui#85).
-  [76, '⛊ MR !1    ↻ 99% ◷ 5H █████ → 2h10m  ▦ 7D 35% │ $ 0.05'],
+  // The nine cells before the 5-hour one are too few for `↻ Cache 99%` (Doofess/better-tui#93).
+  [76, '⛊ MR !1          ◷ 5H █████ → 2h10m  ▦ 7D 35% │ $ 0.05'],
   // The 5-hour one gives up its time too, where the 7-day one has no place beside it otherwise.
   [73, '⛊ MR !1    ◷ 5H 23%         ▦ 7D 35% → 3d3h  $ 0.05'],
   [67, '⛊ MR !1   ◷ 5H 23%         ▦ 7D 35%    $ 0.05'],
 ] as const) {
-  test(`at ${columns} columns with both plan windows both stand, in a shorter form, and the cache meter has only what is left`, async ($, on) => {
+  test(`at ${columns} columns with both plan windows both stand, in a shorter form where they need it, and the cache meter in none`, async ($, on) => {
     const figures = { ...usage({ startedAt: NOW - 20_000, context: { tokens: 34_000, window: 1_000_000, percent: 3.4 }, rateLimits: [limitAt('five_hour', 23, 130), limitAt('seven_day', 35, 75 * 60)], cost: { usd: 0.05 } }), promptCache: promptCache(59.5 * 60_000) }
     const time = owners(on, { usage: () => figures, breakdown: () => breakdown(400_000, 367_000), mode: () => 'dontAsk', vcs: () => copy('https://gitlab.com/Doofess/better-tui.git', 'mr-test') })
     await opened($, time, 'Opus 5.6 with high effort')
@@ -412,8 +412,7 @@ for (const [columns, row] of [
 }
 
 // And where the branch has the top row's room (Doofess/better-tui#81), the model none on either: no meter is in the second
-// row (Doofess/better-tui#84), though the 7-day one would fit at 43 columns, at its shortest, and the cache meter's
-// percentage alone at 42.
+// row (Doofess/better-tui#84), though the 7-day one would fit at 43 columns, at its shortest.
 for (const [columns, bar, row] of [
   [43, 'Git │ ☍ main │ ≡ █████ → 39k     ◴ 10m', `${'⛊'.padEnd(43 - MARGIN - 18 - 6)}$ 0.42`],
   [42, 'Git │ ☍ main │ ≡ █████ → 39k    ◴ 10m', `${'⛊'.padEnd(42 - MARGIN - 18 - 6)}$ 0.42`],
@@ -486,16 +485,17 @@ for (const [name, columns, alone, windows, cache, bar, row] of [
     '⚷ better-tui │ ☍ main │ ✻ Opus 5.6 ↯ high │ ≡ █████ → 125k/267k │ ▦ 7D █████ → 5d3h    ◴ 1h33m',
     '⛊          ↻ Cache █████   62% → 37m                        $ 1.23',
   ],
-  // Doofess/better-tui#80: the cache meter's name gives way to every piece, here to the shield, below to the plan meter.
+  // Doofess/better-tui#93: the cache meter always says its name, so under the context meter the shield is in its way here, and
+  // below it has room for its percentage alone, the 7-day meter under the blocks.
   [
     'at 87 columns the repo is the word `Git` alone, and the 7-day meter stays on the bar', 87, null, 1, WARM,
     'Git │ ☍ main │ ✻ Opus 5.6 ↯ high │ ≡ █████ → 125k/267k │ ▦ 7D █████ → 5d3h  ◴ 1h33m',
-    '⛊       ↻ █████   62% → 37m                      $ 1.23',
+    '⛊                          ↻ Cache █████   62% │ $ 1.23',
   ],
   [
     'at 86 columns the 7-day meter goes, and the repo is whole again in its room', 86, null, 1, WARM,
     '⚷ Doofess/better-tui │ ☍ main │ ✻ Opus 5.6 ↯ high │ ≡ █████ → 125k/267k    ◴ 1h33m',
-    '⛊    ▦ 7D 20% → 5d3h     ↻ █████   62% → 37m    $ 1.23',
+    '⛊    ↻ Cache 62%      ▦ 7D █████ → 5d3h         $ 1.23',
   ],
   [
     'at 98 columns with a repo and two windows the 5-hour meter stays on the bar, the 7-day one right under it', 98, null, 2, WARM,
@@ -505,13 +505,13 @@ for (const [name, columns, alone, windows, cache, bar, row] of [
   [
     'at 98 columns with a long branch the 7-day meter has no blocks free above it, and stands without blocks where the cost keeps its place', 98, LONG_BRANCH, 1, WARM,
     '☍ feat-cache-meter-second-row │ ✻ Opus 5.6 ↯ high │ ≡ █████ → 125k/267k                ◴ 1h33m',
-    '⛊    ▦ 7D 20% → 5d3h     ↻ █████   62% → 37m                $ 1.23',
+    '⛊                  ↻ Cache █████   62%    ▦ 7D 20% → 5d3h │ $ 1.23',
   ],
   [
     // Doofess/better-tui#85: the place under the context meter is a plan meter's before the cache meter's.
     'at 98 columns with a long branch and two windows the 5-hour meter has the place under the context meter, and the cache meter none', 98, LONG_BRANCH, 2, WARM,
     '☍ feat-cache-meter-second-row │ ✻ Opus 5.6 ↯ high │ ≡ █████ → 125k/267k                ◴ 1h33m',
-    '⛊    ↻ 62%  → 37m     ◷ 5H █████ → 2h10m  ▦ 7D 20% → 5d3h │ $ 1.23',
+    '⛊    ↻ Cache 62%      ◷ 5H █████ → 2h10m  ▦ 7D 20% → 5d3h │ $ 1.23',
   ],
   [
     'a moved 7-day meter stands under the 5-hour one beside the cache meter', 112, LONG_BRANCH, 2, WARM,
@@ -596,9 +596,10 @@ for (const [name, font, columns, windows, bar, row] of [
     '⛊                   ↻ Cache █████   100% → 59m                        $ 0.42',
   ],
   [
-    "the 7-day meter without blocks stands icon under the model's icon and text under its name", '0', 80, 1,
+    // The ticket's own drawing had the two the other way round; the cache meter's name has no room there (Doofess/better-tui#93).
+    "the cache meter without blocks stands icon under the model's icon and name under its name", '0', 80, 1,
     '⚷ better-tui │ ☍ main │ ✻ Opus 5.6 ↯ high │ ≡ █████ → 35k/367k        ◴ 10m',
-    '⛊     ▦ 7D 36% → 2d7h     ↻ █████   100% → 59m      $ 0.42',
+    '⛊     ↻ Cache 100%     ▦ 7D █████ → 2d7h            $ 0.42',
   ],
   [
     "the 5-hour meter stands icon under the model's icon, a blank cell before the 7-day one's blocks, which the cache meter does not cost it", '0', 80, 2,
@@ -1259,12 +1260,11 @@ for (const [name, cache, tails] of [
     '',
   ]],
   ['with a cache', promptCache(37.25 * 60_000), [
-    // The name costs none of them its room (Doofess/better-tui#80), so it is back where the cost has gone.
+    // The cache meter says its name in every tail it is in (Doofess/better-tui#93), and where it has no room the cost has.
     '↻ Cache 62% → 37m │ ◷ 5H 23% → 2h10m │ ▦ 7D 41% → 3d4h │ $ 1.23',
-    '↻ 62% → 37m │ ◷ 5H 23% → 2h10m │ ▦ 7D 41% → 3d4h │ $ 1.23',
     '↻ Cache 62% → 37m │ ◷ 5H 23% → 2h10m │ ▦ 7D 41% → 3d4h',
-    '↻ 62% → 37m │ ◷ 5H 23% → 2h10m │ ▦ 7D 41% → 3d4h',
-    '↻ 62% │ ◷ 5H 23% → 2h10m │ ▦ 7D 41% → 3d4h',
+    '↻ Cache 62% │ ◷ 5H 23% → 2h10m │ ▦ 7D 41% → 3d4h',
+    '◷ 5H 23% → 2h10m │ ▦ 7D 41% → 3d4h │ $ 1.23',
     '◷ 5H 23% → 2h10m │ ▦ 7D 41% → 3d4h',
     '◷ 5H 23% → 2h10m │ ▦ 7D 41%',
     '◷ 5H 23% │ ▦ 7D 41% → 3d4h',

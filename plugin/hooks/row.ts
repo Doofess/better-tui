@@ -36,10 +36,6 @@ export type Placed = { col: number; spans: Span[] }
 type Counted = { spans: Span[]; cells: number; icon: number }
 const countedOf = (spans: Span[]): Counted => ({ spans, cells: widthOf(spans), icon: toBlock(spans) })
 
-/** A meter's `spans`, its name after its icon. */
-const withName = ([icon, ...rest]: Span[], name: Span | undefined): Span[] =>
-  icon === undefined ? [] : name === undefined ? [icon, ...rest] : [icon, name, ...rest]
-
 /** A plan window's meter, which alone has shorter forms (`FORMS`). */
 const isPlanMeter = ({ role }: Moved | Time) => role === '5h' || role === '7d'
 
@@ -56,10 +52,10 @@ const mayLineUp = ({ role }: Moved) => role !== 'cost' && role !== 'time'
 type Loose = Counted & { piece: Moved; time: Time | undefined }
 
 /**
- * One at a column of the hook's tree, a stacked meter's blocks `under` some of the top row's: `isNamed`, its name drawn after
- * its icon; and `isLined`, its text under a text of the top row (`linedUp`).
+ * One at a column of the hook's tree, a stacked meter's blocks `under` some of the top row's; and `isLined`, its text under a
+ * text of the top row (`linedUp`).
  */
-type Standing = Loose & { col: number; under?: TopBlocks; isNamed?: boolean; isLined?: boolean }
+type Standing = Loose & { col: number; under?: TopBlocks; isLined?: boolean }
 
 /** The column after a piece's last cell. */
 const endOf = (piece: Standing) => piece.col + piece.cells
@@ -270,34 +266,10 @@ function inRow(standing: readonly Standing[], loose: Loose[], room: Room, lined?
 }
 
 /**
- * The piece at `at` in a laid-out `row` with its name (the cache meter's) in the blank cells before it, its icon moved to their
- * start; undefined where it has none to say, or its cells are not blank or stand under the top row's blocks: the name costs no
- * piece its place, its time or its blocks (the owner, 2026-12-28, Doofess/better-tui#80).
- */
-function named(row: Standing[], at: number, room: Room): Standing | undefined {
-  const placed = row[at]
-
-  if (placed?.piece.name === undefined || placed.isNamed) {
-    return undefined
-  }
-
-  const { piece, under } = placed
-  const more = cellsOf(placed.piece.name.text)
-  const wider = { ...placed, col: placed.col - more, cells: placed.cells + more }
-
-  if (wider.col < freeAt(row, at, ROW_GAP, room).from || isUnderAny(room.blocks, wider.col, more)) {
-    return undefined
-  }
-
-  // Without blocks its icon and its name line up, not its percentage, so it is lined up anew.
-  return { ...wider, spans: withName(placed.spans, piece.name), isNamed: true, isLined: under !== undefined && placed.isLined }
-}
-
-/**
  * The piece at `at` in a laid-out `row` lined up with the top row (the owner, 2026-12-29, Doofess/better-tui#85), undefined
  * where it is, or has no place for it. The cache meter's percentage, behind blocks, moves right to stand under what the top
- * row says after its arrow. A piece without blocks has its text under the nearest text of the top row, its icon under the icon
- * or the arrow before that.
+ * row says after its arrow. A piece without blocks has the text after its icon, a meter's its name, under the nearest text of
+ * the top row, its icon under the icon or the arrow before that.
  */
 function linedUp(row: Standing[], at: number, room: Room): Standing | undefined {
   const placed = row[at]
@@ -324,8 +296,8 @@ function linedUp(row: Standing[], at: number, room: Room): Standing | undefined 
       return undefined
     }
 
-    const whole = withTime([...(piece.stacked ?? []).slice(0, -1), { ...percent, text }], time === undefined ? undefined : { ...time, gap: LINED_GAP })
-    return { ...placed, spans: placed.isNamed ? withName(whole, piece.name) : whole, cells, isLined: true }
+    const spans = withTime([...(piece.stacked ?? []).slice(0, -1), { ...percent, text }], time === undefined ? undefined : { ...time, gap: LINED_GAP })
+    return { ...placed, spans, cells, isLined: true }
   }
 
   const { from, to } = freeAt(row, at, LINED_GAP, room)
@@ -343,20 +315,19 @@ function linedUp(row: Standing[], at: number, room: Room): Standing | undefined 
 }
 
 /**
- * A laid-out `row` with its pieces lined up with the top row (`linedUp`), and the cache meter's name before that (`named`), as
- * lining up costs no piece anything: each takes only cells that are blank. The more important of two pieces goes first, and
- * each move may give another its place, so they are asked again until none moves. They keep their order.
+ * A laid-out `row` with its pieces lined up with the top row (`linedUp`), which costs no piece anything: each takes only cells
+ * that are blank. The more important of two pieces goes first, and each move may give another its place, so they are asked again
+ * until none moves. They keep their order.
  */
 function settled(row: Standing[], room: Room): Standing[] {
   const now = [...row]
   const byRank = [...now.keys()]
     .filter(at => row[at] !== undefined && mayLineUp(row[at].piece))
     .sort((a, b) => (row[a]?.piece.rank ?? 0) - (row[b]?.piece.rank ?? 0))
-  const withNames = byRank.filter(at => row[at]?.piece.name !== undefined)
-  /** Moves the first of the pieces `at` that `step` has a place for, false where it has none. */
-  const moveFirst = (pieces: number[], step: typeof named) => {
-    for (const at of pieces) {
-      const moved = step(now, at, room)
+  /** Moves the first of the pieces with a place in line, false where none has one. */
+  const moveFirst = () => {
+    for (const at of byRank) {
+      const moved = linedUp(now, at, room)
 
       if (moved !== undefined) {
         now[at] = moved
@@ -367,8 +338,8 @@ function settled(row: Standing[], room: Room): Standing[] {
     return false
   }
 
-  while (moveFirst(withNames, named) || moveFirst(byRank, linedUp)) {
-    // Each move is one of the few a piece has: its name, then its one place in line.
+  while (moveFirst()) {
+    // A piece moves once at most, to its one place in line.
   }
 
   return now
@@ -438,7 +409,7 @@ const isHeldBack = (piece: Moved | Time, pieces: Moved[], drawn: ReadonlySet<Mov
  * 5-hour one's where it has no place for it under the context meter's. The cache meter then takes the leftmost blocks that
  * leave a plan meter some: the context meter's where the 7-day one has a place under the 5-hour one's. It does not come in
  * where it would cost the plan meters their last, but for a plan window reported alone, whose meter leaves the context meter's
- * to it and stands to its left.
+ * to it and stands to its left, or right of it where only that has the cells, both with a separator's cells between.
  *
  * A piece has a place where the row has one for it with a separator's cells between the pieces or, failing that, with the
  * pieces in line and LINED_GAP around them (`firstOf`): none is missing that the lined-up row has the cells for, and none
@@ -453,13 +424,15 @@ const isHeldBack = (piece: Moved | Time, pieces: Moved[], drawn: ReadonlySet<Mov
  * cache's time, take only the room the meters leave, though a meter without blocks may stand further left for the effort.
  * Some pieces wait for another (`isHeldBack`): with no place for the model there is neither an effort nor a meter.
  *
- * Once all are in, the cache meter says its name, and each piece lines up with the top row, in cells they all leave blank
- * (`settled`).
+ * Once all are in, each piece lines up with the top row, in cells they all leave blank (`settled`).
  *
  * A plan meter gives up its icon or its time where it has no place whole (`FORMS`), and the 5-hour one its own where only
  * that leaves the 7-day one a place, as two percentages say more than one with its time, or the blocks above it. The cache
  * meter never costs a plan meter either, and is not drawn while one is on neither row (the owner, 2026-12-28,
- * Doofess/better-tui#82). A model with a long name takes a shorter form before it, or a plan meter, has no place (`inNames`).
+ * Doofess/better-tui#82). It has its name in every form, so where its cells run short its time goes, then its blocks, then the
+ * whole meter (the owner, 2026-12-29, Doofess/better-tui#93); and for it to have a place at all the 7-day meter may stand under
+ * the 5-hour one's blocks, whole, and leave the context meter's empty. A model with a long name takes a shorter form before it,
+ * or a plan meter, has no place (`inNames`).
  */
 export function placeRow(record: Overflow, front: number, columns: number): Placed[] | null {
   const row = inNames(record.pieces, pieces => rowOf({ ...record, pieces }, front, columns), row => row?.map(({ piece }) => piece) ?? [])
@@ -654,29 +627,35 @@ function rowOf(record: Overflow, front: number, columns: number): Standing[] | n
     return isMore
   }
 
-  /** The ways for the cache meter, `piece`: the forms are settled before it comes in, so it takes only the room they leave. */
-  const waysForCache = (piece: Moved, meters: Moved[], now: Way): Way[] => {
+  /**
+   * The ways for the cache meter, `piece`: the forms are settled before it comes in, so it takes only the room they leave. And
+   * which of them `mayBeInLine` (`firstOf`).
+   */
+  const waysForCache = (piece: Moved, meters: Moved[], now: Way): { ways: Way[]; mayBeInLine: (way: Way) => boolean } => {
     const ways = waysOf(meters, now.formed, now)
 
     if (!isPlanUnder(meters.filter(other => other !== piece), now.places)) {
-      return ways
+      return { ways, mayBeInLine: () => true }
     }
 
     // A plan meter keeps its blocks, but for the meter of a window reported alone, which leaves the context meter's to the cache
-    // meter. With the cache meter under blocks, a plan meter may have its icon back.
+    // meter. It does so only where the row has a separator's cells between the pieces: in a shorter one the cache meter's name
+    // would cost it them (the owner, 2026-12-29, Doofess/better-tui#93). With the cache meter under blocks, a plan meter may
+    // have its icon back.
     const isKept = ({ places }: Way) => isPlanUnder(meters, places)
     const at = meters.indexOf(piece)
     const isWhole = [...now.formed.values()].every(form => form === 'whole')
     const whole = isWhole ? ways : waysOf(meters, new Map(), now)
-    return [...whole.filter(way => way.places[at] !== undefined && (room.isOneWindow || isKept(way))), ...ways.filter(isKept)]
+    return { ways: [...whole.filter(way => way.places[at] !== undefined && (room.isOneWindow || isKept(way))), ...ways.filter(isKept)], mayBeInLine: isKept }
   }
 
   /**
    * The first of `ways` that has a place for all of `shown`, and its row: with a separator's cells between the pieces, or where
    * none has, with the pieces in line (`inRow`). One before it in which a meter `saysMore` comes first with the pieces in line,
-   * so that no meter gives up its icon or its time for the gaps alone.
+   * so that no meter gives up its icon or its time for the gaps alone. With the pieces in line only a way that `mayBeInLine`
+   * is tried.
    */
-  const firstOf = (ways: Iterable<Way>, shown: Moved[], drawn: ReadonlySet<Moved | Time>, beforeCost: number) => {
+  const firstOf = (ways: Iterable<Way>, shown: Moved[], drawn: ReadonlySet<Moved | Time>, beforeCost: number, mayBeInLine: (way: Way) => boolean = () => true) => {
     const tried: { way: Way; standing: Standing[]; loose: Loose[] }[] = []
     const firstInLine = (than?: Way) => {
       for (const { way, standing, loose } of tried) {
@@ -704,7 +683,9 @@ function rowOf(record: Overflow, front: number, columns: number): Standing[] | n
         return firstInLine(way) ?? { way, row }
       }
 
-      tried.push({ way, standing, loose })
+      if (mayBeInLine(way)) {
+        tried.push({ way, standing, loose })
+      }
     }
 
     return firstInLine()
@@ -730,8 +711,11 @@ function rowOf(record: Overflow, front: number, columns: number): Standing[] | n
       const forms = formings(meters.filter(isPlanMeter)).filter(formed => cellsAtLeast(meters, formed) <= cellsForMeters)
       const none: Way[] = []
       first = firstOf(waysForPlan(meters, forms, now, none), shown, more, ROW_GAP) ?? firstOf(none, shown, more, ROW_GAP)
+    } else if (piece.role === 'cache') {
+      const { ways, mayBeInLine } = waysForCache(piece, meters, now)
+      first = firstOf(ways, shown, more, now.beforeCost, mayBeInLine)
     } else {
-      first = firstOf(isMeter(piece) ? waysForCache(piece, meters, now) : [now], shown, more, piece === model ? ROW_GAP : now.beforeCost)
+      first = firstOf([now], shown, more, piece === model ? ROW_GAP : now.beforeCost)
     }
 
     if (first !== undefined) {
@@ -747,8 +731,8 @@ function rowOf(record: Overflow, front: number, columns: number): Standing[] | n
  * none does. By rank, the lowest first, as on the row the mod draws (`placeRow`), each is kept that has room beside those
  * already kept, and a meter's time, here a piece of its own for a plan meter too, only right after its meter, the cache
  * meter only beside every plan meter, and the effort and every meter only beside a model that left the bar (`isHeldBack`).
- * The cache meter's name comes last, where the whole still fits with it. The engine squeezes the tail's spaces, so they are
- * squeezed before they are counted. A long name of the model is as short as `inNames` has it.
+ * The engine squeezes the tail's spaces, so they are squeezed before they are counted. A long name of the model is as short as
+ * `inNames` has it.
  */
 export function fitPieces(pieces: Moved[], start: number, end: number): string {
   return inNames(pieces, pieces => tailOf(pieces, start, end), ({ kept }) => [...kept]).text
@@ -756,10 +740,10 @@ export function fitPieces(pieces: Moved[], start: number, end: number): string {
 
 /** The tail as `fitPieces` says, for one form of the model's name, and what is `kept` in it. */
 function tailOf(pieces: Moved[], start: number, end: number): { text: string; kept: ReadonlySet<Moved | Time> } {
-  const text = (kept: ReadonlySet<Moved | Time>, isNamed = false) =>
+  const text = (kept: ReadonlySet<Moved | Time>) =>
     pieces
       .filter(piece => kept.has(piece))
-      .map(({ spans, name, time }) => withTime(withName(spans, isNamed ? name : undefined), time !== undefined && kept.has(time) ? time : undefined))
+      .map(({ spans, time }) => withTime(spans, time !== undefined && kept.has(time) ? time : undefined))
       .map(spans => spans.map(span => span.text).join('').replace(/ {2,}/g, ' '))
       .join(SEPARATOR)
   let kept: ReadonlySet<Moved | Time> = new Set()
@@ -772,6 +756,5 @@ function tailOf(pieces: Moved[], start: number, end: number): { text: string; ke
     }
   }
 
-  const named = text(kept, true)
-  return { text: start + cellsOf(named) <= end ? named : text(kept), kept }
+  return { text: text(kept), kept }
 }

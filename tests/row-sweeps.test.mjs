@@ -7,7 +7,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { casesFor, DRAWN, hintForms, hintLines } from "./row-cases.mjs";
-import { cacheLast, cacheName, greyTail, hintsLast, linedUp, modelFirst, planMeters, readerOf, rowAt, shortNames, TAIL_LINES, topRow, wholeRow } from "./row-rules.mjs";
+import { alwaysCache, cacheLast, greyTail, hintsLast, linedUp, modelFirst, planMeters, readerOf, rowAt, shortNames, TAIL_LINES, topRow, wholeRow, wordLast } from "./row-rules.mjs";
 import { cellsIn, rowsAt, textOf } from "./rows.mjs";
 
 const { barOf, rowOf, lineOf, tailOf } = await rowsAt();
@@ -49,8 +49,9 @@ const eachPiece = (overflow, change) => ({ ...overflow, pieces: overflow.pieces.
 const leftOut = (overflow, role) => ({ ...overflow, pieces: overflow.pieces.filter((piece) => piece.role !== role) });
 /** Nothing to line up under. */
 const unlined = (overflow) => ({ ...overflow, texts: [], blocks: (overflow.blocks ?? []).map(({ first }) => ({ first })) });
-/** No name for the cache meter to say. */
-const unnamed = (overflow) => eachPiece(overflow, ({ name, ...piece }) => piece);
+/** The cache meter without its word, which no row draws (Doofess/better-tui#93). */
+const withoutWord = (overflow) =>
+  eachPiece(overflow, (piece) => (piece.role === "cache" ? { ...piece, ...Object.fromEntries(["spans", "stacked"].map((form) => [form, piece[form].filter(({ text }) => text !== "Cache ")])) } : piece));
 /** The plan meters in their whole forms alone, as the cache meter always is. */
 const inWholeForms = (overflow) => eachPiece(overflow, ({ noIcon, ...piece }) => (noIcon === undefined ? piece : { ...piece, role: "cache" }));
 /** One form of the model's name alone, 0 the whole. */
@@ -92,7 +93,7 @@ function sweep(name) {
       if (columns < 24) continue;
 
       const uncachedBar = says.cache && barOf({ ...data, cache: undefined }, way, columns);
-      const [plainPieces, uncachedPieces] = [unlined(overflow), uncachedBar?.overflow];
+      const [plainPieces, uncachedPieces, wordlessPieces] = [unlined(overflow), uncachedBar?.overflow, withoutWord(overflow)];
       if (uncachedBar !== undefined && uncachedBar.bar !== text) faultAt(undefined, "")("the top row: not the one without a cache", uncachedBar.bar);
 
       for (const [at, line] of lines) {
@@ -108,7 +109,8 @@ function sweep(name) {
         const rows = { ...seen, r, fault, plain: rowIn(plainPieces), rowWithout: (role) => rowIn(leftOut(overflow, role)) };
 
         wholeRow(rows);
-        cacheName({ ...rows, bare: rowIn(unnamed(plainPieces)) });
+        alwaysCache(r.row, fault);
+        if (says.cache !== undefined) wordLast({ ...rows, wordless: rowIn(wordlessPieces), kind: "the row" });
         planMeters({ ...rows, whole: rowIn(inWholeForms(plainPieces)) });
         modelFirst(rows);
         linedUp(rows);
@@ -127,14 +129,18 @@ function sweep(name) {
       for (const form of forms) {
         const r = rowAt(reader, bar, form, columns, rowOf(overflow, form, columns).row);
         const line = lineOf(overflow, { ...form, set: way.set }, columns);
-        hintsLast({ ...seen, r, line, form, fault: faultAt(r, `${" ".repeat(form.label)}${r.row}\n${form.mode}, ${form.hint}`) });
+        const fault = faultAt(r, `${" ".repeat(form.label)}${r.row}\n${form.mode}, ${form.hint}`);
+        alwaysCache(line.row, fault);
+        hintsLast({ ...seen, r, line, form, fault });
       }
 
       for (const { label, hint } of TAIL_LINES) {
-        const [tail, bare, uncached] = [overflow, unnamed(overflow), uncachedPieces].map((pieces) => pieces && tailOf(pieces, label, hint, columns));
+        const [tail, wordless, uncached] = [overflow, wordlessPieces, uncachedPieces].map((pieces) => pieces && tailOf(pieces, label, hint, columns));
         const fault = faultAt(undefined, tail);
         const r = tailRow(reader, bar, tail);
-        greyTail({ ...seen, tail, bare, hintCells: label + cellsIn(hint), columns, fault });
+        greyTail({ ...seen, tail, hintCells: label + cellsIn(hint), columns, fault });
+        alwaysCache(tail, fault);
+        if (says.cache !== undefined) wordLast({ ...seen, r, wordless: tailRow(reader, bar, wordless), kind: "the tail", fault });
         // In the grey tail the cost drops first (the lead's message of 2026-12-26), so it may go there too.
         if (says.cache !== undefined) cacheLast({ ...seen, r, uncached: tailRow(reader, bar, uncached), mayGo: ["effort", "cost"], fault });
         if (says.model.length > 1) shortNames({ ...seen, r, inForms: says.model.map((_, form) => tailRow(reader, bar, tailOf(inForm(overflow, form), label, hint, columns))), fault });
@@ -159,8 +165,9 @@ const MET = [
   "no plan meter", "a plan meter under blocks", "a plan meter without blocks", "a plan meter without its icon", "a plan meter without its time", "a plan meter missing", "the time of a plan meter missing", "two plan meters", "one plan meter beside the cache meter", "the place under the context meter empty",
   "two plan meters beside the model", "no model", "the model missing", "the model under the amount", "the model where it has room", "form 0", "form 1", "form 2", "the effort", "two cells before the cost", "more in line than before",
   "5H lined up", "7D lined up", "cache lined up", "model lined up", "effort lined up",
-  "the name, blocks", "no name, blocks", "the name, no blocks", "no name, no blocks",
-  "the name, the tail", "no name, the tail", "the tail without the model", "a plan meter missing, the tail",
+  "the row: the word costs the cache meter nothing", "the row: the word costs the cache meter its time", "the row: the word costs the cache meter its blocks", "the row: the word costs the cache meter its place",
+  "the tail: the word costs the cache meter nothing", "the tail: the word costs the cache meter its time", "the tail: the word costs the cache meter its place",
+  "the cache meter missing, the tail", "the tail without the model", "a plan meter missing, the tail",
   "the number of waiting sessions", "no number of waiting sessions, for want of room", "no number of waiting sessions, for a piece on neither row", "a part the plugin does not know", "no piece beside a hint", "the hints beside a $ 0.00 alone",
 ];
 /** With no colour the context meter says its percentage, not its amount, right after its blocks, so the cache meter's lines up with none. */
