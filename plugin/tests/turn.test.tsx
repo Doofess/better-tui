@@ -488,6 +488,22 @@ test('the welcome logo is drawn in Claude orange on the dark reference, every li
   await ui.unmount()
 })
 
+// The owner, 2026-12-29 (Doofess/better-tui#84): no model's name is drawn with a `(…)` at its end.
+for (const [model, drawn] of [
+  ['Fable 5.2 (1M context) with high effort', 'Fable 5.2 with high effort'],
+  ['Fable 5.2 (1M context)', 'Fable 5.2'],
+  ['Fable (preview) 5.2 with low effort', 'Fable (preview) 5.2 with low effort'],
+  ['(1M context)', '(1M context)'],
+] as const) {
+  test(`the welcome logo draws the model "${model}" as "${drawn}"`, async ($, on) => {
+    turnEngine(on)
+
+    const ui = await $.ui.mount(WELCOME({ model }))
+    expect((await welcomeRuns(ui)).map(({ text }) => text)).toContain(`${drawn} · Claude Ultra`)
+    await ui.unmount()
+  })
+}
+
 test("on a light terminal the mascot takes Anthropic's orange, darkened only as far as 4.5:1 needs", async ($, on) => {
   // The shared world beneath the plugin, its terminal One Half Light's #f6f5f3 as TERMINAL_BACKGROUND gives it.
   engine(on, { env: { TERMINAL_BACKGROUND: '#F6F5F3' } })

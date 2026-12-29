@@ -1,7 +1,7 @@
 import { expect, mock, test, type TestBody } from 'claude-code/testing'
 
-import { effortColour, effortLetters, fmtElapsed, fmtTokens, modelColour, palette, REFERENCE } from '../hooks/register'
-import { faked, ICONS, IN_VSCODE, runsOn } from './engine'
+import { agentRow, effortColour, effortLetters, fmtElapsed, fmtTokens, modelColour, palette, REFERENCE } from '../hooks/register'
+import { faked, ICONS, IN_VSCODE, LONG, runsOn } from './engine'
 
 type On = Parameters<TestBody>[1]
 
@@ -16,6 +16,13 @@ test('modelColour names the family colour', () => {
   expect(modelColour('claude-fable-5-1')).toBe('fableGold1')
   expect(modelColour('Mythos')).toBe('text')
   expect(modelColour('other')).toBeUndefined()
+})
+
+// The owner, 2026-12-29 (Doofess/better-tui#84): no model's name is drawn with a `(…)` at its end, one of no known family too.
+test('an agent row names a model of no known family as given, without a "(…)" at its end', () => {
+  const named = (model: string) => agentRow({ type: 'Explore', description: '', model, background: false, startedAt: 0, tokens: 0 }, 0).model
+
+  expect(['claude-fable-5-2', 'Nova 2 (1M context)', 'Nova (beta) 2', '(1M context)'].map(named)).toEqual(['Fable', 'Nova 2', 'Nova (beta) 2', '(1M context)'])
 })
 
 test('effortColour names the level colour', () => {
@@ -1272,7 +1279,8 @@ test('at 60 columns a chipped transcript row with no room for its activity drops
   await ui.unmount()
 })
 
-test('at 60 columns the live check\'s row stays one line as its time grows: the gap before the time narrows, then the name shortens', async ($, on) => {
+// `LONG`: the two rows are drawn again each second of ten minutes, as a session draws them.
+test('at 60 columns the live check\'s row stays one line as its time grows: the gap before the time narrows, then the name shortens', LONG, async ($, on) => {
   // #408, Q30 (the owner's, 2026-12-19): once the activity is gone, the three spaces before the time narrow to one,
   // then the agent's name shortens with `…`; the words, the chip's colour, the model, the effort, the time and the
   // tokens stay whole. The task list's row of the same agent, five cells shorter in its head, keeps a cut activity.
@@ -1408,7 +1416,8 @@ test("a plugin's agent is found under the plugin's root, which plugin.register n
   }
 })
 
-test('each definition is read once a session, however many agents of its type spawn and draw', async ($, on) => {
+// `LONG`: 200 agents spawn, and each has its own row drawn.
+test('each definition is read once a session, however many agents of its type spawn and draw', LONG, async ($, on) => {
   const time = mock.clock(on)
   engine(on)
   const reads = files(on, {

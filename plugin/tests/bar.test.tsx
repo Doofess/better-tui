@@ -10,10 +10,10 @@ import {
   palette,
   REFERENCE,
   remoteRepo,
-  shortRepo,
   tracks,
 } from '../hooks/register'
-import { breakdown, CWD, conversations, copy, engine, HINT_ROW, IN_VSCODE, laidOut, measure, NOW, type On, opened, plain, promptCache, type Raise, REPLY, STATUS, start, themeHint, themeSetting, USER_SETTINGS, usage, welcome } from './engine'
+import { contrast } from './colours'
+import { breakdown, CWD, conversations, copy, engine, HINT_ROW, IN_VSCODE, laidOut, measure, NOW, type On, opened, plain, promptCache, type Raise, LONG, REPLY, resized, STATUS, start, themeHint, themeSetting, USER_SETTINGS, usage, welcome } from './engine'
 
 /** The palette on the dark reference background, which a session that finds no other draws on. */
 const INK = palette(REFERENCE)
@@ -53,7 +53,7 @@ const rowOf = async ($: Raise, target: Parameters<Raise['ui']['mount']>[0]) => {
 /** The bar at `columns`. */
 const drawn = ($: Raise, columns: number, text: string | null = null) => rowOf($, STATUS(columns, text))
 
-/** The second row, the hint line, below a bar of 200 columns: the cache meter and the cost are there at every width. */
+/** The second row, the hint line, below a bar of 200 columns: the cache meter and the cost are there however wide the window. */
 const BELOW = HINT_ROW('? for shortcuts', 204)
 const below = ($: Raise) => rowOf($, BELOW)
 
@@ -116,30 +116,36 @@ test('the model and its effort stay together', async ($, on) => {
   expect(line).toContain('high')
 })
 
-// With the Nerd Font icons and the Symbol icons alike (BETTER_TUI_NERD_FONT at 1, then 0), each icon one cell.
-for (const font of ['1', '0']) {
-  test(`the pieces drop by importance, the repo giving up its cells first, and the context always stays whole (BETTER_TUI_NERD_FONT=${font})`, async ($, on) => {
+// With the Nerd Font icons and the Symbol icons alike (BETTER_TUI_NERD_FONT at 1, then 0), each icon one cell. The repo's
+// last form is GitHub's icon alone, or the word `Git` (Doofess/better-tui#76): it stays, with a separator and the context
+// meter's 7 cells with no figures (Doofess/better-tui#81), down to 11 cells and 13 (Doofess/better-tui#79). `LONG`: the bar
+// is drawn at each of 190 widths, in this test and the next.
+for (const [font, repoIcon, alone, lastRepo] of [['1', '\u{F09B}', '\u{F09B}', 10], ['0', '⚷', 'Git', 12]] as const) {
+  test(`the pieces drop by importance, the repo giving up its cells first, and the repo and the context always stay (BETTER_TUI_NERD_FONT=${font})`, LONG, async ($, on) => {
     const time = engine(on, { env: { BETTER_TUI_NERD_FONT: font } })
     await opened($, time)
-    // In the order they go: the plan meters, each with its reset time (Doofess/better-tui#73), the session time last
-    // (Doofess/better-tui#43) and the branch before it (the owner's Q40, #414: the effort, the model and the branch move
-    // whole to the hint line once all else has, so the engine cuts no figure).
+    // In the order they first go: the plan meters, each with its reset time (Doofess/better-tui#73), the effort and the model
+    // (the owner's Q40, #414: whole, so the engine cuts no figure), the context meter's figures for the branch, the session
+    // time (Doofess/better-tui#43), and only then the branch (the owner, 2026-12-28, Doofess/better-tui#81).
     const markers = {
       '7d meter': '7D █████ → 3d4h',
       '5h meter': '5H █████ → 2h10m',
       effort: 'high',
       model: 'Opus',
+      limit: '/267k',
+      tokens: '→ 112k',
+      'session time': '1h33m',
       // The branch's icon, the Nerd Font's (U+E0A0) or ☍, and its space (#466).
       branch: font === '1' ? '\u{E0A0} ' : '☍ ',
-      'session time': '1h33m',
     }
     const goneAt: Record<string, number> = {}
     let repoGone: number | undefined
-    // The context meter alone, its icon and the space after it, a cell each.
-    const context = [...'  █████ → 112k/267k'].length
+    // The context meter's blocks alone, its icon and the space after it, a cell each.
+    const context = [...'  █████'].length
+    const statusLine = await resized($)
 
-    for (let columns = 200; columns > 10; columns--) {
-      const drawnLine = (await drawn($, columns)).line
+    for (let columns = 200; columns >= context; columns--) {
+      const drawnLine = await statusLine.lineAt(columns)
       const line = plain(drawnLine)
 
       for (const [name, marker] of Object.entries(markers)) {
@@ -148,52 +154,57 @@ for (const font of ['1', '0']) {
         }
       }
 
-      // The repo gives up its cells first and the branch, past it, keeps its first letter at least; once the line is
-      // too wide even so, the repo goes, for good (the owner's Q89, #317).
-      const repo = /^⚷? *(?:Doofess\/)?c/.test(line)
+      // The repo gives up its cells first, in whole forms, and the branch, past it, keeps its first letter at least; the
+      // repo goes only where the context meter has no room beside it (the owner, 2026-12-28, Doofess/better-tui#79).
+      const repo = new RegExp(`^(?:${repoIcon} (?:Doofess/)?claude-setup|${alone}) │ `, 'u').test(drawnLine)
       repoGone ??= repo ? undefined : columns
       expect([columns, repo]).toEqual([columns, repoGone === undefined])
 
-      // The context stays, and wherever it fits alone the line fits the row, so the engine cuts no figure.
-      expect([columns, line.includes('█████ → 112k/267k') || columns < context]).toEqual([columns, true])
-      expect([columns, [...line].length <= columns || columns < context]).toEqual([columns, true])
+      // The context stays, whole until the model has gone, and the line fits the row, so the engine cuts no figure.
+      expect([columns, line.includes(goneAt.model === undefined ? '█████ → 112k/267k' : '█████')]).toEqual([columns, true])
+      expect([columns, [...line].length <= columns]).toEqual([columns, true])
 
       // While the branch is drawn it keeps its first letter at least, after its icon.
       expect([columns, !drawnLine.includes(markers.branch) || new RegExp(`${markers.branch}m(?:ain|a?i?…) │`, 'u').test(drawnLine)]).toEqual([columns, true])
     }
 
+    await statusLine.unmount()
     expect(Object.keys(goneAt)).toEqual(Object.keys(markers))
-    // The effort, the model and the branch go one at a time, after the repo, in that order.
-    expect([goneAt.effort, goneAt.model, goneAt.branch].every((at, i, all) => (repoGone ?? 0) > (at ?? 0) && (i === 0 || (all[i - 1] ?? 0) > (at ?? 0)))).toBe(true)
-    // At a 57-cell footer, 48 beside the session time and its gap, the repo and the branch at one letter each still leave
-    // the line a cell too wide.
-    expect(repoGone).toBe(57)
-    // The context meter's 19 cells, the gap's 2 and the session time's 7 are 28.
-    expect(goneAt['session time']).toBe(27)
+    // They go one at a time, and the repo after them all.
+    expect([...Object.values(goneAt), repoGone].every((at, i, all) => i === 0 || (all[i - 1] ?? 0) > (at ?? 0))).toBe(true)
+    expect(repoGone).toBe(lastRepo)
+    // The branch stands beside the two while its icon, one letter and the separator, 7 cells, fit; the session time beside
+    // the three while its 7 cells and the gap's 2 do.
+    expect([goneAt.branch, goneAt['session time']]).toEqual([lastRepo + 7, lastRepo + 16])
   })
 }
 
-test('on Linux with no Nerd Font the bar narrows in its order, the word labels before any name, and fits its width with the two-cell gaps', async ($, on) => {
+test('on Linux with no Nerd Font the bar narrows in its order, the word labels before any name and the names before any meter, and fits its width with the two-cell gaps', LONG, async ($, on) => {
   const time = engine(on, { env: { BETTER_TUI_NERD_FONT: '0' }, platform: () => 'linux' })
   await opened($, time)
-  // In the order they go, each as it is drawn while whole.
+  // In the order they first go, each as it is drawn while whole. The labels and the names come back into the room a meter
+  // leaves (Doofess/better-tui#76), and the context meter's figures go once the model has (Doofess/better-tui#81).
   const markers = {
-    '7d meter': '▦  7D █████ → 3d4h',
-    '5h meter': '◷  5H █████ → 2h10m',
     'repo label': 'Repo →  ',
     'branch label': 'Branch →  ',
     'repo owner': 'Doofess/',
+    'repo name': 'claude-setup',
+    '7d meter': '▦  7D █████ → 3d4h',
+    '5h meter': '◷  5H █████ → 2h10m',
     'branch name': 'main',
     effort: '↯  high',
     model: '✻  Opus',
+    limit: '/267k',
+    tokens: '→ 112k',
     'session time': '◴  1h33m',
   }
   const goneAt: Record<string, number> = {}
-  // The context meter alone, its symbol and the two cells after it.
-  const context = '≡  █████ → 112k/267k'
+  // The context meter's blocks alone, its symbol and the two cells after it.
+  const context = '≡  █████'
+  const statusLine = await resized($)
 
   for (let columns = 200; columns >= [...context].length; columns--) {
-    const { line } = await drawn($, columns)
+    const line = await statusLine.lineAt(columns)
 
     for (const [name, marker] of Object.entries(markers)) {
       if (!line.includes(marker) && goneAt[name] === undefined) {
@@ -204,10 +215,12 @@ test('on Linux with no Nerd Font the bar narrows in its order, the word labels b
     expect([columns, [...line].length <= columns, line.includes(context)]).toEqual([columns, true, true])
   }
 
+  await statusLine.unmount()
   expect(Object.keys(goneAt)).toEqual(Object.keys(markers))
-  // The whole line is 139 cells, 8 of them the second cell after its two labels' arrows and six symbols; the context
-  // meter's 20, the gap's 2 and the session time's 8 are 30.
-  expect([goneAt['7d meter'], goneAt['session time']]).toEqual([138, 29])
+  // The whole line is 139 cells, 8 of them the second cell after its two labels' arrows and six symbols; with no label and
+  // `Git` for the repo it is 104, and 83 without the 7-day meter's 18 and a separator. `Git`, the branch at one letter and the
+  // context meter's 8 with no figures, a separator between each, the gap's 2 and the session time's 8 are 29.
+  expect([goneAt['repo label'], goneAt['7d meter'], goneAt['5h meter'], goneAt['session time']]).toEqual([138, 103, 82, 28])
 })
 
 test('a 117-cell footer keeps the repo whole', async ($, on) => {
@@ -220,7 +233,7 @@ test('a 117-cell footer keeps the repo whole', async ($, on) => {
   expect(line).toContain('Doofess/claude-setup')
 })
 
-test('a 60-cell footer keeps the context, the model and the session time, and the repo gives up its owner, then most letters', async ($, on) => {
+test('a 60-cell footer keeps the context, the branch, the model and the session time, and the repo is its icon alone', async ($, on) => {
   // statusbar.py at COLUMNS=60, less its margin of 4, the cell Doofess/claude-setup#466's separator adds, the 3 the
   // context meter's arrow takes less than its percentage did (Doofess/better-tui#61) and the 3 blocks it has fewer
   // (Doofess/better-tui#73): 51 cells, and 9 for the session time and its gap.
@@ -232,7 +245,7 @@ test('a 60-cell footer keeps the context, the model and the session time, and th
   for (const stays of ['Opus', 'main', '→ 112k/267k', 'high', '1h33m']) {
     expect(line).toContain(stays)
   }
-  expect(line.trimStart().startsWith('c…')).toBe(true)
+  expect(line).toStartWith('  │   main │ ')
 })
 
 test('absent figures leave their pieces out', async ($, on) => {
@@ -507,14 +520,25 @@ test("in VS Code's terminal on Windows the bar gives up its pieces in the same o
   await opened($, time)
 
   // VSCODE_ROW is 117 cells, ☷ being two, and the session time and its gap 10: at each width the line that fits, whole at
-  // exactly 127 cells and a piece fewer at one less: the 7-day meter with its reset time, then the 5-hour one, whose room
-  // the 7-day one, a cell narrower, does not take. The blank cells before the time are what each leaves of the width.
-  const context = '⚷  Doofess/claude-setup │ ☍  main │ ✻  Opus ↯  high │ ≡  █████ → 112k/267k'
+  // exactly 127 cells and at one less a form of the repo shorter, by the owner's 8 cells, then by the 12 `Git` is shorter
+  // than the symbol and the name; under that the 7-day meter goes with its reset time, and the repo is whole in its room;
+  // and so on to the 5-hour one, whose room the 7-day one, a cell narrower, does not take. The blank cells before the time
+  // are what each leaves of the width.
+  const five = VSCODE_ROW.split(' │ ☷')[0] ?? ''
+  const unowned = (row: string) => row.replace('Doofess/', '')
+  const word = (row: string) => row.replace('⚷  Doofess/claude-setup', 'Git')
   for (const [columns, row, blank] of [
     [127, VSCODE_ROW, 2],
-    [126, `${context} │ ⧗  5H █████ → 2h10m`, 22],
-    [106, `${context} │ ⧗  5H █████ → 2h10m`, 2],
-    [105, context, 23],
+    [126, unowned(VSCODE_ROW), 9],
+    [119, unowned(VSCODE_ROW), 2],
+    [118, word(VSCODE_ROW), 13],
+    [107, word(VSCODE_ROW), 2],
+    [106, five, 2],
+    [105, unowned(five), 9],
+    [98, unowned(five), 2],
+    [97, word(five), 13],
+    [86, word(five), 2],
+    [85, '⚷  Doofess/claude-setup │ ☍  main │ ✻  Opus ↯  high │ ≡  █████ → 112k/267k', 3],
   ] as const) {
     expect([columns, (await drawn($, columns)).line]).toEqual([columns, `${row}${' '.repeat(blank)}✇  1h33m`])
   }
@@ -930,15 +954,17 @@ test('with NO_COLOR set, the bar draws no colour, and each meter says in percent
 const MINUTE = 60_000
 
 // Doofess/better-tui#30 (the owner, 2026-12-23 to 2026-12-26): the time left before the prompt cache expires, a meter that
-// drains, with its percentage where there is colour too. In the second row, blocks under blocks (Doofess/better-tui#73).
-for (const [name, options, meter] of [
-  ['the Nerd Font icons', {}, '\u{F01E} █████ 62%  → 37m'],
-  ['the Symbol icons', { env: { BETTER_TUI_NERD_FONT: '0' } }, '↻ █████ 62%  → 37m'],
-  ["Linux's Symbol icons", { env: { BETTER_TUI_NERD_FONT: '0' }, platform: () => 'linux' }, '↻  █████ 62%  → 37m'],
-  ["the Symbol icons of VS Code's terminal on Windows", { env: IN_VSCODE }, '↻  █████ 62%  → 37m'],
-  ['no colour', { env: { BETTER_TUI_NERD_FONT: '0', NO_COLOR: '1' } }, '↻ █████ 62%  → 37m'],
+// drains, with its percentage where there is colour too. In the second row, blocks under blocks (Doofess/better-tui#73),
+// its name after its icon (the owner, 2026-12-28, Doofess/better-tui#80), and its percentage under what follows the arrow
+// above, or with no colour under the percentage above (the owner, 2026-12-29, Doofess/better-tui#85).
+for (const [name, options, meter, above] of [
+  ['the Nerd Font icons', {}, '\u{F01E} Cache █████   62% → 37m', /█ → (?=\d)/],
+  ['the Symbol icons', { env: { BETTER_TUI_NERD_FONT: '0' } }, '↻ Cache █████   62% → 37m', /█ → (?=\d)/],
+  ["Linux's Symbol icons", { env: { BETTER_TUI_NERD_FONT: '0' }, platform: () => 'linux' }, '↻  Cache █████   62% → 37m', /█ → (?=\d)/],
+  ["the Symbol icons of VS Code's terminal on Windows", { env: IN_VSCODE }, '↻  Cache █████   62% → 37m', /█ → (?=\d)/],
+  ['no colour', { env: { BETTER_TUI_NERD_FONT: '0', NO_COLOR: '1' } }, '↻ Cache █████ 62%  → 37m', /█ (?=\d)/],
 ] as const) {
-  test(`with ${name} the cache meter stands under the context meter, first block under first block: its percentage, two blank cells, the time until it expires`, async ($, on) => {
+  test(`with ${name} the cache meter stands under the context meter, first block under first block and percentage under what follows those above: its name, its percentage, the time until it expires`, async ($, on) => {
     engine(on, { ...options, usage: () => usage({ promptCache: promptCache(37 * MINUTE) }) })
     await start($)
 
@@ -949,6 +975,8 @@ for (const [name, options, meter] of [
     expect(line.trimStart()).toStartWith(`${meter}  `)
     // The default mode's label, 19 cells of the engine's, stands before the second row.
     expect(19 + blockAt(line)).toBe(blockAt(onBar))
+    const [said, percent] = [above.exec(onBar), /█ +(?=62%)/.exec(line)]
+    expect((percent?.[0].length ?? 0) - 1).toBe((said?.[0].length ?? 0) - 1)
   })
 }
 
@@ -991,7 +1019,7 @@ test('the cache meter drains from green through yellow and orange to red, its bl
     await measure($)
     expect([percent, await cacheMeter($)]).toEqual([
       percent,
-      [['↻ ', fill], ['█'.repeat(filled), fill], ...(filled < 5 ? [['█'.repeat(5 - filled), track]] : []), [` ${percent}%`, fill]],
+      [['↻ ', fill], ['Cache ', fill], ['█'.repeat(filled), fill], ...(filled < 5 ? [['█'.repeat(5 - filled), track]] : []), [`   ${percent}%`, fill]],
     ])
   }
 })
@@ -1000,7 +1028,7 @@ test('a cache that lives five minutes drains over five', async ($, on) => {
   engine(on, { env: { BETTER_TUI_NERD_FONT: '0' }, usage: () => usage({ promptCache: promptCache(4 * MINUTE, '5m') }) })
   await start($)
 
-  expect((await below($)).line).toContain('  ↻ █████ 80%  → 4m  ')
+  expect((await below($)).line).toContain('  ↻ Cache █████   80% → 4m  ')
 })
 
 // Expired means empty: the blocks a dim grey's track, as a level's are its colour's, since blocks in the dim grey itself
@@ -1013,9 +1041,9 @@ test('an expired cache is an empty, dim meter at 0% with no time: past its time,
   for (const expired of [promptCache(-MINUTE), promptCache(0), { ...promptCache(-1), isWarm: true }, { ...promptCache(37 * MINUTE), isWarm: false }]) {
     cache = expired
     await measure($)
-    expect([expired, await cacheMeter($)]).toEqual([expired, [['↻ ', INK.dim], ['█████', '#383838'], [' 0%', INK.dim]]])
+    expect([expired, await cacheMeter($)]).toEqual([expired, [['↻ ', INK.dim], ['Cache ', INK.dim], ['█████', '#383838'], ['   0%', INK.dim]]])
     // Only the cost comes after it.
-    expect((await below($)).line).toMatch(/^ {2,}↻ █{5} 0% {2,}\$ 1\.23$/)
+    expect((await below($)).line).toMatch(/^ {2,}↻ Cache █{5} {3}0% {2,}\$ 1\.23$/)
   }
 })
 
@@ -1034,7 +1062,7 @@ test('with a prompt cache or none the bar is the same, and with none read, or no
 
   cache = promptCache(37 * MINUTE)
   await measure($)
-  expect((await below($)).line).toContain('\u{F01E} █')
+  expect((await below($)).line).toContain('\u{F01E} Cache █')
   // The reset times, a moment on, are the only difference.
   const times = /→ \w+ */g
   expect((await drawn($, 200)).line.replace(times, '')).toBe(line.replace(times, ''))
@@ -1056,15 +1084,17 @@ const narrow = (on: Parameters<typeof engine>[0], branch: string, env: Record<st
     env,
   })
 
-test('at an 80-column window the bar keeps its pieces, the repo cut to fit, and narrower the branch', async ($, on) => {
+test('at an 80-column window the bar keeps its pieces, the repo its icon alone, and narrower the branch is cut', async ($, on) => {
   const time = narrow(on, 'mod-statusbar-317')
   await opened($, time)
 
-  // The session time and its gap take 9 of the 76 cells (Doofess/better-tui#43), the clock's icon read as a space.
-  expect(plain((await drawn($, AT_80)).line)).toBe('  c… │   mod-statusbar-317 │   Opus 5.5   high │   █████ → 37k/367k    1h33m')
-  expect(plain((await drawn($, 77 - 4)).line)).toBe('  c… │   mod-statusbar… │   Opus 5.5   high │   █████ → 37k/367k    1h33m')
-  // At 86 columns the branch is whole and the repo alone is cut.
-  expect(plain((await drawn($, 86 - 4)).line)).toBe('  claude-… │   mod-statusbar-317 │   Opus 5.5   high │   █████ → 37k/367k    1h33m')
+  // The session time and its gap take 9 of the 76 cells (Doofess/better-tui#43), the icons read as spaces.
+  expect(plain((await drawn($, AT_80)).line)).toBe('  │   mod-statusbar-317 │   Opus 5.5   high │   █████ → 37k/367k       1h33m')
+  expect(plain((await drawn($, 77 - 4)).line)).toBe('  │   mod-statusbar-317 │   Opus 5.5   high │   █████ → 37k/367k    1h33m')
+  expect(plain((await drawn($, 76 - 4)).line)).toBe('  │   mod-statusbar-3… │   Opus 5.5   high │   █████ → 37k/367k    1h33m')
+  // At 90 columns the repo's name still has its room, a cell less and it goes whole.
+  expect(plain((await drawn($, 90 - 4)).line)).toBe('  claude-setup │   mod-statusbar-317 │   Opus 5.5   high │   █████ → 37k/367k    1h33m')
+  expect(plain((await drawn($, 89 - 4)).line)).toStartWith('  │   mod-statusbar-317 │ ')
 })
 
 test('a branch too long for the window is cut with an ellipsis once the repo is at its shortest, so no piece is cut by the engine', async ($, on) => {
@@ -1074,7 +1104,7 @@ test('a branch too long for the window is cut with an ellipsis once the repo is 
   await opened($, time)
 
   const line = plain((await drawn($, AT_80)).line)
-  expect(line).toBe('  c… │   worktree-agent-a… │   Opus 5.5   high │   █████ → 37k/367k    1h33m')
+  expect(line).toBe('  │   worktree-agent-ae66… │   Opus 5.5   high │   █████ → 37k/367k    1h33m')
   expect([...line].length).toBe(AT_80)
 
   // The fit is the footer row's `columns`, not the window's: `viewport.columns` is the whole surface (d.ts
@@ -1084,21 +1114,22 @@ test('a branch too long for the window is cut with an ellipsis once the repo is 
   await ui.unmount()
 })
 
-test('where the repo and branch at their shortest still leave the line too wide, the repo goes, the branch takes its room and the context stays whole', async ($, on) => {
-  // Live at 60 columns on a worktree branch (c60.png, the live check of f3c5690): `c… │ w… │ … 37k/36…`, the pieces
-  // that always stay a cell over the 56-cell footer even with the repo and the branch at one letter each, and the
-  // engine cut the context's figure. The repo goes then, not the branch (the owner's Q89, #317: the repo does not
-  // change in a session, and the branch tells worktrees and pull requests apart). With #466's separator, a cell wider
-  // than the two spaces were, the 9 cells of the session time and its gap, the 3 the context meter's arrow takes less
-  // than its percentage did (Doofess/better-tui#61) and the 3 blocks it has fewer (Doofess/better-tui#73), that is a
-  // 64-column window, at which the branch takes back the repo's room.
+test('at 61 columns, where the repo and branch at their shortest still leave the line too wide, the effort moves whole to the hint line, the repo stays and the branch takes the room', async ($, on) => {
+  // Live at 60 columns on a worktree branch (c60.png, the live check of f3c5690) the pieces that always stay were a cell
+  // over the 56-cell footer even with the repo and the branch at one letter each, and the engine cut the context's
+  // figure. The repo stays then (the owner, 2026-12-28, Doofess/better-tui#79). With its icon alone, the branch at one
+  // letter and the session time and its gap the line takes 58 cells, a 62-column window's footer.
   const time = narrow(on, 'worktree-agent-ae6698831d44487a6')
   await opened($, time)
 
-  expect(plain((await drawn($, 65 - 4)).line)).toBe('  c… │   w… │   Opus 5.5   high │   █████ → 37k/367k    1h33m')
-  const line = plain((await drawn($, 64 - 4)).line)
-  expect(line).toBe('  worktre… │   Opus 5.5   high │   █████ → 37k/367k    1h33m')
-  expect([...line].length).toBe(60)
+  expect(plain((await drawn($, 62 - 4)).line)).toBe('  │   w… │   Opus 5.5   high │   █████ → 37k/367k    1h33m')
+  const line = plain((await drawn($, 61 - 4)).line)
+  expect(line).toBe('  │   worktre… │   Opus 5.5 │   █████ → 37k/367k    1h33m')
+  expect([...line].length).toBe(57)
+  await time.advance(100)
+  const ui = await $.ui.mount(HINT_ROW('? for shortcuts', 61))
+  expect(plain((await ui.findAll({ type: 'Text' }))[0]?.text)).toContain(' high')
+  await ui.unmount()
 })
 
 // The owner's Q40 (2026-12-19): `Branch →` stays, and no figure is ever cut by the engine at the row's edge; a piece
@@ -1119,33 +1150,37 @@ for (const font of ['1', '0']) {
   }
 }
 
-test('at 57 columns the effort moves whole to the hint line, the branch takes back the room it leaves and the context stays whole', async ($, on) => {
-  // c60.png's world (the live check of f3c5690). The branch at one letter with its icon, the model, the effort and the
-  // context are 45 cells, and the session time and its gap 9: 1 over a 57-column window's 53-cell footer.
+// The manual's 40-column picture (statusbar-narrow.png) showed the context meter cut by the engine. The repo's icon, the
+// branch at eight cells with its icon and the 18-cell context take 35 cells, and the session time and its gap 9. Each step
+// after the model's move is the owner's branch kept on the top row (2026-12-28, Doofess/better-tui#81): the width before it
+// and its own.
+test('narrower than the model has room for, the branch stays on the bar, and the context meter\'s limit, its tokens, the session time, the branch and the repo go, one after the other', async ($, on) => {
   const time = narrow(on, 'worktree-agent-ae6698831d44487a6')
   await opened($, time)
 
-  expect(plain((await drawn($, 58 - 4)).line)).toBe('  w… │   Opus 5.5   high │   █████ → 37k/367k    1h33m')
-  const line = plain((await drawn($, 57 - 4)).line)
-  expect(line).toBe('  worktre… │   Opus 5.5 │   █████ → 37k/367k    1h33m')
-  await time.advance(100)
-  const ui = await $.ui.mount(HINT_ROW('? for shortcuts', 57))
-  expect(plain((await ui.findAll({ type: 'Text' }))[0]?.text)).toContain(' high')
-  await ui.unmount()
-})
-
-test('at 43 columns the model moves too, at 37 the branch and at 30 the session time, the context alone staying whole on the bar', async ($, on) => {
-  // The manual's 40-column picture (statusbar-narrow.png) showed the context meter cut by the engine. With the branch at
-  // its first letter the 18-cell context takes 25 cells, and the session time and its gap 9.
-  narrow(on, 'worktree-agent-ae6698831d44487a6')
-  await start($)
-
-  expect(plain((await drawn($, 43 - 4)).line)).toBe('  worktr… │   █████ → 37k/367k    1h33m')
-  expect(plain((await drawn($, 38 - 4)).line)).toBe('  w… │   █████ → 37k/367k    1h33m')
-  expect(plain((await drawn($, 37 - 4)).line)).toBe(`  █████ → 37k/367k${' '.repeat(8)}  1h33m`)
-  expect(plain((await drawn($, 31 - 4)).line)).toBe('  █████ → 37k/367k    1h33m')
-  // The branch at its first letter would fit in the room the session time leaves: it stays on the hint line.
-  expect(plain((await drawn($, 30 - 4)).line)).toBe('  █████ → 37k/367k')
+  for (const [columns, line] of [
+    [55, '  │   w… │   Opus 5.5 │   █████ → 37k/367k    1h33m'],
+    [54, '  │   worktree-agen… │   █████ → 37k/367k    1h33m'],
+    // The branch at eight cells, then the limit gone and the branch in its room, down to a letter.
+    [48, '  │   worktre… │   █████ → 37k/367k    1h33m'],
+    [47, '  │   worktree-ag… │   █████ → 37k    1h33m'],
+    [37, '  │   w… │   █████ → 37k    1h33m'],
+    // The tokens gone.
+    [36, '  │   worktr… │   █████    1h33m'],
+    [31, '  │   w… │   █████    1h33m'],
+    // The session time gone, and the tokens back in its room until the branch needs it.
+    [30, '  │   wor… │   █████ → 37k'],
+    [28, '  │   w… │   █████ → 37k'],
+    [27, '  │   worktr… │   █████'],
+    [22, '  │   w… │   █████'],
+    // The branch gone, then the repo.
+    [21, '  │   █████ → 37k'],
+    [20, '  │   █████'],
+    [15, '  │   █████'],
+    [14, '  █████'],
+  ] as const) {
+    expect([columns, plain((await drawn($, columns - 4)).line)]).toEqual([columns, line])
+  }
 })
 
 const FIVE = (percentUsed: number, inMs?: number) => ({
@@ -1877,8 +1912,8 @@ test('the cache meter empties at the moment the cache expires, not at the next m
     return plain(await bar(ui))
   }
 
-  expect(await pass(4 * MINUTE + 29_000)).toContain('█████ 10%  →now  ')
-  expect(await pass(1000)).toContain('█████ 0%  ')
+  expect(await pass(4 * MINUTE + 29_000)).toContain('█████   10% →now  ')
+  expect(await pass(1000)).toContain('█████   0%  ')
   await ui.unmount()
 })
 
@@ -1915,10 +1950,10 @@ test('each response moves the expiry, and the meter empties at the last one said
   asked = 0
   await time.advance(MINUTE - 2000)
   expect(asked).toBe(0)
-  expect(plain(await bar(ui))).toContain('█████ 50%  → 2m  ')
+  expect(plain(await bar(ui))).toContain('█████   50% → 2m  ')
 
   await time.advance(MINUTE + 31_000)
-  expect(plain(await bar(ui))).toContain('█████ 0%  ')
+  expect(plain(await bar(ui))).toContain('█████   0%  ')
   await ui.unmount()
 })
 
@@ -1935,7 +1970,7 @@ for (const source of ['clear', 'resume', 'fork'] as const) {
     })
     await opened($, time)
     await drawn($, 200)
-    expect(plain((await below($)).line)).toContain('█████ 90%  → 4m  ')
+    expect(plain((await below($)).line)).toContain('█████   90% → 4m  ')
 
     // Until its first response the new conversation's usage has no cache.
     await talk.next($, source, () => {
@@ -2043,18 +2078,60 @@ test('session time: 0m, 12m, 1h33m, 1d2h, 1d', () => {
   }
 })
 
-test('a short repo: whole, then without its owner, then cut with an ellipsis', () => {
-  expect(shortRepo('Doofess/claude-setup', 20)).toBe('Doofess/claude-setup')
-  expect(shortRepo('Doofess/claude-setup', 19)).toBe('claude-setup')
-  expect(shortRepo('Doofess/claude-setup', 9)).toBe('claude-s…')
-  expect(shortRepo('Doofess/claude-setup', 0)).toBe('c…')
-  // A wide character is two cells, and an emoji is kept or cut whole with what is joined to it.
-  expect(shortRepo('工房/道具箱の家', 10)).toBe('道具箱の家')
-  expect(shortRepo('工房/道具箱の家', 8)).toBe('道具箱…')
-  expect(shortRepo('工房/道具箱の家', 7)).toBe('道具箱…')
-  expect(shortRepo('team/ab👩‍💻cd', 5)).toBe('ab👩‍💻…')
-  expect(shortRepo('team/ab👩‍💻cd', 4)).toBe('ab…')
-  expect(shortRepo('工房/道具箱の家', 0)).toBe('道…')
+// Doofess/better-tui#76 (the owner, 2026-12-28). `NARROW` on `main` has 50 cells after the repo with one cell after each
+// icon, 54 with two, and 51 in Linux's set once both word labels have gone. Each form stands down to the width its cells
+// and those make, and the next one a cell under it.
+for (const [name, set, repo, rest, forms] of [
+  ['on GitHub with the Nerd Font icons', 'nerd', { kind: 'github', path: 'Doofess/better-tui' }, 50, [[20, '\u{F09B} Doofess/better-tui'], [12, '\u{F09B} better-tui'], [1, '\u{F09B}']]],
+  ['on GitLab with the Nerd Font icons', 'nerd', { kind: 'gitlab', path: 'grp/sub/tool' }, 50, [[14, '\u{F296} grp/sub/tool'], [6, '\u{F296} tool'], [1, '\u{F296}']]],
+  ['on another host with the Nerd Font icons', 'nerd', { kind: 'other', path: 'a/b' }, 50, [[5, '\u{F1D3} a/b'], [3, '\u{F1D3} b'], [1, '\u{F1D3}']]],
+  ['on GitHub with the Symbol icons', 'symbols', { kind: 'github', path: 'Doofess/better-tui' }, 50, [[20, '⚷ Doofess/better-tui'], [12, '⚷ better-tui'], [3, 'Git']]],
+  ['on GitLab with the Symbol icons', 'symbols', { kind: 'gitlab', path: 'grp/project' }, 50, [[13, '⚷ grp/project'], [9, '⚷ project'], [3, 'Git']]],
+  ['on another host with the Symbol icons', 'symbols', { kind: 'other', path: 'a/bc' }, 50, [[6, '⚷ a/bc'], [4, '⚷ bc'], [3, 'Git']]],
+  // The word is drawn only where it is the shorter.
+  ['with a name of one letter', 'symbols', { kind: 'github', path: 'a/b' }, 50, [[5, '⚷ a/b'], [3, '⚷ b']]],
+  ['with wide characters in its name', 'symbols', { kind: 'github', path: '工房/道具箱の家' }, 50, [[17, '⚷ 工房/道具箱の家'], [12, '⚷ 道具箱の家'], [3, 'Git']]],
+  ['on GitHub in Linux\'s set', 'linux', { kind: 'github', path: 'Doofess/better-tui' }, 51, [[18, 'Doofess/better-tui'], [10, 'better-tui'], [3, 'Git']]],
+  ['with a name as short as the word in Linux\'s set', 'linux', { kind: 'other', path: 'grp/app' }, 51, [[7, 'grp/app'], [3, 'app']]],
+  ["on GitLab in VS Code's terminal on Windows", 'vscodeWindows', { kind: 'gitlab', path: 'grp/project' }, 54, [[14, '⚷  grp/project'], [10, '⚷  project'], [3, 'Git']]],
+] as const) {
+  test(`a repo ${name} gives way in whole forms, never a cut name`, () => {
+    const at = (room: number) => wholeText(layout({ ...NARROW, repo, branch: 'main' }, BAR_INK, set, room).line)
+
+    forms.forEach(([cells, form], i) => {
+      expect([cells, at(rest + cells).split(' │ ')[0]]).toEqual([cells, form])
+      expect([cells, at(rest + cells - 1).split(' │ ')[0]]).toEqual([cells, forms[i + 1]?.[1] ?? form])
+    })
+    // A cell under the shortest it is the branch that is cut.
+    expect(at(rest + (forms.at(-1)?.[0] ?? 0) - 1)).toContain('ma… │')
+  })
+}
+
+// The icon and the word alike in the host's colour (the owner, 2026-12-28, Doofess/better-tui#79), a word's on each
+// background: `gitlab` and `permission` as the bar's other words have them, at READABLE's 4.5:1 at least.
+for (const [kind, icon, role, colour] of [
+  ['github', '\u{F09B}', 'permission', 'violet'],
+  ['gitlab', '\u{F296}', 'gitlab', "GitLab's orange"],
+  ['other', '\u{F1D3}', 'permission', 'violet'],
+] as const) {
+  for (const background of [REFERENCE, '#f6f5f3']) {
+    test(`with no name of the repo, the icon and the word \`Git\` are ${colour} on ${kind === 'other' ? 'another host' : kind}, on ${background}`, () => {
+      const inks = palette(background)
+
+      for (const [set, text] of [['nerd', icon], ['symbols', 'Git'], ['words', 'Git'], ['linux', 'Git'], ['vscodeWindows', 'Git']] as const) {
+        const { line } = layout({ ...NARROW, repo: { kind, path: 'Doofess/better-tui' }, branch: 'main' }, barInk(inks, tracks(background)), set, 57)
+        expect([set, ...line.slice(0, 2)]).toEqual([set, { text, colour: inks[role], bold: false }, { text: ' │ ', colour: inks.text, bold: false }])
+      }
+      expect(contrast(inks[role], background)).toBeGreaterThanOrEqual(4.5)
+    })
+  }
+}
+
+test('before a name the symbol and the word label keep the text colour, on GitLab too', () => {
+  for (const [set, text] of [['symbols', '⚷ '], ['vscodeWindows', '⚷  '], ['words', 'Repo'], ['linux', 'Repo']] as const) {
+    const { line } = layout({ ...NARROW, repo: { kind: 'gitlab', path: 'Doofess/better-tui' } }, BAR_INK, set, 200)
+    expect([set, line[0]]).toEqual([set, { text, colour: INK.text, bold: false }])
+  }
 })
 
 // Counts of Bun 1.4.2's `stringWidth`, asked on 2026-12-24 (TWO_CELLS above says why Bun's), read here off the blank
@@ -2078,13 +2155,16 @@ test('a branch\'s name takes the cells Claude Code counts for it', () => {
 })
 
 test('a wide branch\'s name is cut to the cells there are, one cell given back where half a character would fit', () => {
-  const at = (room: number) => textOf(layout({ ...NARROW, repo: undefined, branch: '日本語の修正' }, BAR_INK, 'symbols', room).line)
+  const at = (room: number, branch = '日本語の修正') => textOf(layout({ ...NARROW, repo: undefined, branch }, BAR_INK, 'symbols', room).line)
 
   // The mark and the name take 14 cells, the rest 41.
   expect(at(55)).toStartWith('☍ 日本語の修正 │ ')
   expect(at(54)).toStartWith('☍ 日本語の修… │ ')
   expect(at(53)).toStartWith('☍ 日本語の… │ ')
   expect(at(52)).toStartWith('☍ 日本語の… │ ')
+  // An emoji is kept or cut whole with what is joined to it: 8 cells and the rest's 41.
+  expect(at(48, 'ab👩‍💻cd')).toStartWith('☍ ab👩‍💻… │ ')
+  expect(at(47, 'ab👩‍💻cd')).toStartWith('☍ ab… │ ')
 })
 
 test('the repo from the remote: its host kind and path', () => {
@@ -2125,40 +2205,49 @@ const STATUS_X = 2
 test('the session time ends at the bar\'s last cell, the room before it blank, at a wide, a middling and a narrow room', () => {
   const at = (room: number) => wholeText(layout(DEMO, BAR_INK, 'symbols', room).line)
 
-  // The pieces before it are 110 cells, 90 and 19; the clock, a space and `1h33m` 7.
+  // The pieces before it are 110 cells, 90 and 29; the clock, a space and `1h33m` 7.
   expect(at(200)).toBe(
     `⚷ Doofess/claude-setup │ ☍ main │ ✻ Opus ↯ high │ ≡ █████ → 112k/267k │ ◷ 5H █████ → 2h10m │ ▦ 7D █████ → 3d4h${' '.repeat(83)}◴ 1h33m`,
   )
-  expect(at(107)).toBe(`⚷ Doofess/claude-setup │ ☍ main │ ✻ Opus ↯ high │ ≡ █████ → 112k/267k │ ◷ 5H █████ → 2h10m${' '.repeat(10)}◴ 1h33m`)
-  expect(at(33)).toBe(`≡ █████ → 112k/267k${' '.repeat(7)}◴ 1h33m`)
+  expect(at(99)).toBe(`⚷ Doofess/claude-setup │ ☍ main │ ✻ Opus ↯ high │ ≡ █████ → 112k/267k │ ◷ 5H █████ → 2h10m${' '.repeat(2)}◴ 1h33m`)
+  expect(at(40)).toBe(`Git │ ☍ main │ ≡ █████ → 112k${' '.repeat(4)}◴ 1h33m`)
 })
 
 /** The inks of a bar drawn under NO_COLOR: none. */
 const NO_INK = { tracks: {} } as unknown as typeof BAR_INK
 
-// `left` is the first width too narrow for the context meter (19 cells, or 20; 22 with its percentage), two blank cells
-// and the session time.
-for (const [name, set, ink, context, time, left] of [
-  ['with the Nerd Font icons', 'nerd', BAR_INK, '\u{F1C0} █████ → 112k/267k', '\u{F0150} 1h33m', 27],
-  ['with the Symbol icons', 'symbols', BAR_INK, '≡ █████ → 112k/267k', '◴ 1h33m', 27],
-  ["in Linux's set", 'linux', BAR_INK, '≡  █████ → 112k/267k', '◴  1h33m', 29],
-  ['with the Symbol icons and word labels', 'words', BAR_INK, '≡ █████ → 112k/267k', '◴ 1h33m', 27],
-  ["in the set of VS Code's terminal on Windows", 'vscodeWindows', BAR_INK, '≡  █████ → 112k/267k', '✇  1h33m', 29],
-  ['without colour', 'symbols', NO_INK, '≡ █████ 42%  112k/267k', '◴ 1h33m', 30],
+// `left` is the first width too narrow for the repo's last form, the branch at one letter, the context meter with no figures
+// (7 cells, or 8; 11 with its percentage), a separator between each, two blank cells and the session time. In the room that
+// leaves stands the first row that fits of those the ticket has (Doofess/better-tui#81), its tokens back among them.
+for (const [name, set, ink, repo, mark, context, joint, time, left] of [
+  ['with the Nerd Font icons', 'nerd', BAR_INK, '\u{F09B}', '\u{E0A0} ', '\u{F1C0} █████', ' → ', '\u{F0150} 1h33m', 26],
+  ['with the Symbol icons', 'symbols', BAR_INK, 'Git', '☍ ', '≡ █████', ' → ', '◴ 1h33m', 28],
+  ["in Linux's set", 'linux', BAR_INK, 'Git', '', '≡  █████', ' → ', '◴  1h33m', 28],
+  ['with the Symbol icons and word labels', 'words', BAR_INK, 'Git', '', '≡ █████', ' → ', '◴ 1h33m', 26],
+  ["in the set of VS Code's terminal on Windows", 'vscodeWindows', BAR_INK, 'Git', '☍  ', '≡  █████', ' → ', '✇  1h33m', 31],
+  ['without colour', 'symbols', NO_INK, 'Git', '☍ ', '≡ █████ 42%', '  ', '◴ 1h33m', 32],
 ] as const) {
-  test(`${name}, at every width the session time ends at the last cell and the rest is the bar with no session time in the room before it, until the context meter alone is left`, () => {
+  test(`${name}, at every width the session time ends at the last cell and the rest is the bar with no session time in the room before it, until the repo, the branch's first letter and the context meter's blocks are left`, () => {
+    const [limit, tokens] = [`${context}${joint}112k/267k`, `${context}${joint}112k`]
+    const rows = [
+      ...[['main', limit], ['main', tokens], ['ma…', tokens], ['m…', tokens], ['main', context], ['ma…', context], ['m…', context]].map(([branch, meter]) => [repo, `${mark}${branch}`, meter]),
+      [repo, limit], [repo, tokens], [repo, context], [limit], [tokens], [context],
+    ].map(pieces => pieces.join(' │ '))
+
     const at = (data: BarData, room: number) => {
       const { line, overflow } = layout(data, ink, set, room)
       return { text: wholeText(line), overflow }
     }
 
-    for (let room = 200; room > 20; room--) {
+    for (let room = 200; room >= [...context].length; room--) {
       const { text, overflow } = at(DEMO, room)
 
       if (room <= left) {
-        // The context meter alone, and the session time on the hint line, last at its right, once.
+        // The session time on the hint line, last at its right, once; and no form of the repo there, nor the branch.
+        const line = rows.find(row => [...row].length <= room)
         const pieces = overflow.pieces.map(piece => wholeText(piece.spans))
-        expect([room, text, pieces.at(-1), pieces.filter(t => t === time).length]).toEqual([room, context, time, 1])
+        expect([room, text, pieces.at(-1), pieces.filter(t => t === time).length]).toEqual([room, line, time, 1])
+        expect([room, pieces.filter(t => /claude-setup|\u{F09B}|Git|main/u.test(t))]).toEqual([room, []])
         continue
       }
 
@@ -2175,25 +2264,29 @@ for (const [name, set, ink, context, time, left] of [
 // Doofess/better-tui#61: the widest room each piece is missing from the bar at, in the order they go; `was` is 1.2.7's,
 // read off its layout, where the plan meters' are their reset times', as a meter and its time go together now
 // (Doofess/better-tui#73). A meter is shorter by 3 blocks, and in colour by its percentage's cells and the two blank cells
-// after it, less the context meter's arrow; and the cost, in the second row at every width, takes no room.
+// after it, less the context meter's arrow; and the cost, in the second row at every width, takes no room. The repo gives
+// way before the plan meters, down to its icon or the word `Git` (Doofess/better-tui#76), and that stays, so it is the last
+// to go (Doofess/better-tui#79). In colour the cells the meters gave up hold it; without, where the context meter still says
+// its percentage, the word costs the effort and the model the 3 cells of `more`. The branch and the session time stay in the
+// room the context meter's figures leave once the model has gone, the branch the longer (Doofess/better-tui#81).
 const PIECES = [
   ['7-day meter', /7D █+ (?:41% {2})?→ 3d4h/],
   ['5-hour meter', /5H █+ (?:23% {2})?→ 2h10m/],
-  ['repo', /(?:^|[ /])c[^ ]*(?:…|setup) │/],
   ['effort', /high/],
   ['model', /Opus/],
-  ['branch', /m(?:ain|a?i?…) │/],
   ['session time', /1h33m/],
+  ['branch', /m(?:ain|a?i?…) │/],
+  ['repo', /claude-setup │|^(?:\u{F09B}|Git) │/u],
 ] as const
-for (const [name, set, ink, was, gone] of [
-  ['with the Nerd Font icons', 'nerd', BAR_INK, [140, 132, 63, 56, 49, 40, 33], [118, 98, 57, 50, 43, 34, 27]],
-  ['with the Symbol icons', 'symbols', BAR_INK, [140, 132, 63, 56, 49, 40, 33], [118, 98, 57, 50, 43, 34, 27]],
-  ['with the Symbol icons and word labels', 'words', BAR_INK, [152, 144, 59, 54, 47, 38, 33], [130, 110, 53, 48, 41, 32, 27]],
-  ["in Linux's set", 'linux', BAR_INK, [160, 152, 63, 58, 50, 40, 35], [138, 117, 57, 52, 44, 34, 29]],
-  ["in the set of VS Code's terminal on Windows", 'vscodeWindows', BAR_INK, [148, 140, 69, 61, 53, 43, 35], [126, 105, 63, 55, 47, 37, 29]],
-  ['without colour', 'symbols', NO_INK, [140, 132, 63, 56, 49, 40, 33], [131, 106, 60, 53, 46, 37, 30]],
+for (const [name, set, ink, was, gone, more] of [
+  ['with the Nerd Font icons', 'nerd', BAR_INK, [140, 132, 56, 49, 33, 40, 63], [97, 77, 54, 47, 26, 17, 10], 0],
+  ['with the Symbol icons', 'symbols', BAR_INK, [140, 132, 56, 49, 33, 40, 63], [99, 79, 56, 49, 28, 19, 12], 0],
+  ['with the Symbol icons and word labels', 'words', BAR_INK, [152, 144, 54, 47, 33, 38, 59], [97, 77, 54, 47, 26, 17, 12], 0],
+  ["in Linux's set", 'linux', BAR_INK, [160, 152, 58, 50, 35, 40, 63], [103, 82, 58, 50, 28, 18, 13], 0],
+  ["in the set of VS Code's terminal on Windows", 'vscodeWindows', BAR_INK, [148, 140, 61, 53, 35, 43, 69], [106, 85, 61, 53, 31, 21, 13], 0],
+  ['without colour', 'symbols', NO_INK, [140, 132, 56, 49, 33, 40, 63], [112, 87, 59, 52, 32, 23, 16], 3],
 ] as const) {
-  test(`${name} no piece leaves the bar in a wider room than it did in 1.2.7`, () => {
+  test(`${name} no piece leaves the bar in a wider room than it did in 1.2.7${more === 0 ? '' : `, but for ${more} cells`}`, () => {
     PIECES.forEach(([piece, drawnAs], i) => {
       let room = 200
 
@@ -2201,7 +2294,7 @@ for (const [name, set, ink, was, gone] of [
         room--
       }
 
-      expect([piece, room, room <= (was[i] as number)]).toEqual([piece, gone[i] as number, true])
+      expect([piece, room, room <= (was[i] as number) + more]).toEqual([piece, gone[i] as number, true])
     })
   })
 }
@@ -2228,8 +2321,9 @@ for (const [name, repo, branch] of [
       expect([room, [...text].length + wide, text.endsWith('  ◴ 1h33m')]).toEqual([room, room, true])
     }
 
-    // Down to the context meter, two blank cells and the session time: 28 cells.
-    expect(beside).toBe(200 - 27)
+    // Down to `Git`, the branch at one letter, the context meter's blocks, a separator between each, two blank cells and the
+    // session time: 29 cells.
+    expect(beside).toBe(200 - 28)
   })
 }
 
@@ -2314,23 +2408,38 @@ test('in Linux\'s set, narrower, the labels shorten and go first, then the repo,
   expect(at(105)).toBe(`Doofess/claude-setup │ B… →  ${branch}${rest}`)
   expect(at(104)).toBe(`Doofess/claude-setup │ ${branch}${rest}`)
   expect(at(99)).toBe(`Doofess/claude-setup │ ${branch}${rest}`)
-  // Only then the names: the repo's owner, then its name cut, then the branch's end.
+  // Only then the names: the repo's owner, then its name, then the branch's end.
   expect(at(98)).toBe(`claude-setup │ ${branch}${rest}`)
-  expect(at(90)).toBe(`claude-set… │ ${branch}${rest}`)
-  expect(at(81)).toBe(`c… │ ${branch}${rest}`)
-  expect(at(80)).toBe(`c… │ worktree-agent-ae6698831d44487…${rest}`)
-  expect(at(51)).toBe(`c… │ w…${rest}`)
+  expect(at(91)).toBe(`claude-setup │ ${branch}${rest}`)
+  expect(at(90)).toBe(`Git │ ${branch}${rest}`)
+  expect(at(82)).toBe(`Git │ ${branch}${rest}`)
+  expect(at(81)).toBe(`Git │ worktree-agent-ae6698831d44487…${rest}`)
+  expect(at(52)).toBe(`Git │ w…${rest}`)
 
-  for (let room = 117; room >= 51; room--) {
+  for (let room = 117; room >= 52; room--) {
     const line = at(room)
     expect([room, [...line].length <= room, /^(?:R[^ ]* → {2})?[^ ]+ │ (?:B[^ ]* → {2})?[^ ]+ │ ✻ {2}O/.test(line)]).toEqual([room, true, true])
   }
 })
 
-test('below the repo\'s last width the repo goes and the branch, alone, gives up its label before its name', () => {
-  // At 50 cells the repo and the branch at one letter each are a cell too wide: the repo goes, and the branch takes
-  // its room, its label gone as it cannot fit beside one letter of the name.
-  expect(textOf(layout(NARROW, BAR_INK, 'linux', 50).line)).toBe('workt… │ ✻  Opus 5.5 ↯  high │ ≡  █████ → 37k/367k')
+test('in Linux\'s set a branch with no room left goes and moves nowhere, and its label takes no cells off the repo\'s form', () => {
+  const at = (room: number, data: BarData = NARROW) => {
+    const { line, overflow } = layout(data, BAR_INK, 'linux', room)
+    return [textOf(line), overflow.pieces.map(piece => textOf(piece.spans))]
+  }
+  const moved = ['✻  Opus 5.5', '↯  high']
+
+  // At 51 cells `Git`, the branch at one letter, the model and the effort are a cell too wide: the effort goes.
+  expect(at(51)).toEqual(['Git │ worktree… │ ✻  Opus 5.5 │ ≡  █████ → 37k/367k', ['↯  high']])
+  // `Git`, the branch at one letter and the 8-cell context with no figures are 19; without the branch a name has 7 cells, which
+  // the repo takes only with no model known (the review of pull request 78).
+  const project = { ...NARROW, repo: { kind: 'github', path: 'Doofess/project' } } as const
+  expect(at(19)).toEqual(['Git │ w… │ ≡  █████', moved])
+  expect(at(18)).toEqual(['Git │ ≡  █████', moved])
+  expect(at(18, project)).toEqual(['Git │ ≡  █████', moved])
+  expect(at(18, { ...project, model: undefined, effort: undefined })).toEqual(['project │ ≡  █████', []])
+  // Where the context meter has the bar to itself too.
+  expect(at(13)).toEqual(['≡  █████', moved])
 })
 
 test('with no repo in Linux\'s set, narrower, `Branch` is cut first, then the label goes, and only then the name', () => {
@@ -2347,18 +2456,113 @@ test('with no repo in Linux\'s set, narrower, `Branch` is cut first, then the la
   expect(at(47)).toBe(`ma…${rest}`)
 })
 
-test('with icons the names alone give up cells: the icons stay, the repo shortens first, then the branch\'s end', () => {
+test('with icons the repo gives up its owner, then its name, before the branch gives up its end', () => {
   // The Symbol icons: ⚷ and ☍ and a space each, the separator, the repo 20 and the branch 32, and the rest's 41: 100.
   const rest = ' │ ✻ Opus 5.5 ↯ high │ ≡ █████ → 37k/367k'
   const at = (room: number) => textOf(layout(NARROW, BAR_INK, 'symbols', room).line)
 
   expect(at(100)).toBe(`⚷ Doofess/claude-setup │ ☍ worktree-agent-ae6698831d44487a6${rest}`)
   expect(at(99)).toBe(`⚷ claude-setup │ ☍ worktree-agent-ae6698831d44487a6${rest}`)
-  expect(at(81)).toBe(`⚷ c… │ ☍ worktree-agent-ae6698831d44487…${rest}`)
-  expect(at(52)).toBe(`⚷ c… │ ☍ w…${rest}`)
-  // A cell less, the repo goes and the branch takes its room.
-  expect(at(51)).toBe(`☍ worktre…${rest}`)
+  expect(at(91)).toBe(`Git │ ☍ worktree-agent-ae6698831d44487a6${rest}`)
+  expect(at(80)).toBe(`Git │ ☍ worktree-agent-ae6698831d44487…${rest}`)
+  expect(at(51)).toBe(`Git │ ☍ w…${rest}`)
+  // A cell less, the effort goes, the repo stays and the branch takes the room (Doofess/better-tui#79).
+  expect(at(50)).toBe('Git │ ☍ worktre… │ ✻ Opus 5.5 │ ≡ █████ → 37k/367k')
 })
+
+// Doofess/better-tui#81 (the owner, 2026-12-28, on a 40-column window: "you put the branch in the second line. It's the
+// only thing that's wrong"): his session, whose row has 36 cells there.
+const OWNERS: BarData = {
+  ...NARROW,
+  repo: { kind: 'github', path: 'Doofess/better-tui' },
+  branch: 'main',
+  model: { id: 'claude-opus-5-6', label: 'Opus 5.6' },
+  tokens: 39_000,
+  cost: 0.42,
+  startedAt: NOW - 10 * 60_000,
+}
+
+test('at 40 columns the branch is whole on the top row, and the context meter gives up its limit for it', () => {
+  const at = (set: 'nerd' | 'symbols') => wholeText(layout(OWNERS, BAR_INK, set, 40 - 4).line)
+
+  // The time stands over the cost, whose six cells are the row's last.
+  expect(at('symbols')).toBe('Git │ ☍ main │ ≡ █████ → 39k  ◴ 10m')
+  expect(at('nerd')).toBe('\u{F09B} │ \u{E0A0} main │ \u{F1C0} █████ → 39k    \u{F0150} 10m')
+})
+
+// The ticket's steps, each row spelled out from its texts and the first that fits taken: beside the session time, then in
+// the room it leaves, the branch cut to eight cells at least beside the limit, then to one letter beside the tokens and
+// beside the blocks; then no branch, and no repo. Wherever the model has room with the branch at one letter, the row is the
+// one before the ticket: the context meter whole.
+for (const [name, set, ink, repo, mark, meter, joint, icon] of [
+  ['the Nerd Font icons', 'nerd', BAR_INK, '\u{F09B}', '\u{E0A0} ', '\u{F1C0} █████', ' → ', 2],
+  ['the Symbol icons', 'symbols', BAR_INK, 'Git', '☍ ', '≡ █████', ' → ', 2],
+  ["Linux's Symbol icons", 'linux', BAR_INK, 'Git', '', '≡  █████', ' → ', 3],
+  ['the word labels', 'words', BAR_INK, 'Git', '', '≡ █████', ' → ', 2],
+  ["the Symbol icons of VS Code's terminal on Windows", 'vscodeWindows', BAR_INK, 'Git', '☍  ', '≡  █████', ' → ', 3],
+  ['no colour', 'symbols', NO_INK, 'Git', '☍ ', '≡ █████ PCT', '  ', 2],
+] as const) {
+  // `LONG`: the bar is laid out at every width for each repo, branch and set of plan windows.
+  test(`with ${name}, at every width the branch stays on the top row until its first letter has no room, and is never on the second`, LONG, () => {
+    const wrong: unknown[] = []
+    const met = new Set<string>()
+    const cells = (pieces: (string | undefined)[]) => [...pieces.filter(piece => piece !== undefined).join(' │ ')].length
+
+    for (const path of ['Doofess/better-tui', undefined]) {
+      for (const branch of ['main', 'worktree-spec-73', 'worktree-agent-ae6698831d44487a6']) {
+        for (const [tokens, limit, used, percent, startedAt, end] of [
+          [39_000, 367_000, '39k', '11%', NOW - 10 * 60_000, icon + '0.42'.length],
+          [125_000, 267_000, '125k', '47%', NOW - 93 * 60_000, icon + '1h33m'.length],
+        ] as const) {
+          for (const windows of [0, 1, 2]) {
+            const { five_hour, seven_day } = DEMO.plans
+            const plans = { ...(windows > 1 ? { five_hour } : {}), ...(windows > 0 ? { seven_day } : {}) }
+            const data: BarData = { ...OWNERS, repo: path === undefined ? undefined : { kind: 'github', path }, branch, tokens, limit, startedAt, plans }
+            const host = path === undefined ? undefined : repo
+            const blocks = meter.replace('PCT', percent)
+            const meters = [`${blocks}${joint}${used}/${limit / 1000}k`, `${blocks}${joint}${used}`, blocks]
+            const cut = (length: number) => `${branch.slice(0, length - 1)}…`
+            const names = (least: number) => [branch, ...Array.from({ length: Math.max(0, branch.length - least) }, (_, i) => cut(branch.length - 1 - i))]
+            const kept = meters.flatMap((text, i) => names(i === 0 ? 8 : 2).map(shown => [host, `${mark}${shown}`, text]))
+            const rows = [
+              ...kept.map(row => ({ row, time: 2 + end })),
+              ...[...kept, ...meters.map(text => [host, undefined, text]), ...meters.map(text => [undefined, undefined, text])].map(row => ({ row, time: 0 })),
+            ].map(({ row, time }) => ({ row, time, needs: cells(row) + time })) // counted once for all the widths
+
+            for (let columns = 130; columns > 11; columns--) {
+              const room = columns - 4
+              const { line, overflow } = layout(data, ink, set, room)
+              const text = wholeText(line)
+              const hasTime = /(?:10m|1h33m)$/.test(text)
+              const [first = '', ...rest] = text.replace(/ {2,}\S {1,2}(?:10m|1h33m)$/u, '').replace(/B(?:ranch|ran…|ra…|r…|…) → {1,2}/, '').split(' │ ')
+              const drawn = rest.length === 0 || path === undefined ? [undefined, first, ...rest] : [/^(?:\u{F09B}|Git|(?:[⚷\u{F09B}] {1,2})?(?:Doofess\/)?better-tui)$/u.test(first) ? host : first, ...rest]
+              const model = drawn.findIndex(piece => piece?.includes('Opus'))
+
+              if (cells([host, `${mark}${cut(2)}`, `${' '.repeat(icon)}Opus 5.6`, meters[0]]) + 2 + end <= room) {
+                if (model !== 2 || !drawn[1]?.startsWith(`${mark}${branch.slice(0, 1)}`) || drawn[3] !== meters[0] || !hasTime) wrong.push([columns, 'beside the model', text])
+              } else {
+                const { row, time } = rows.find(({ needs }) => needs <= room) ?? { row: [undefined, undefined, blocks], time: 0 }
+                const expected = row.filter(piece => piece !== undefined).join(' │ ')
+                if (drawn.filter(piece => piece !== undefined).join(' │ ') !== expected || hasTime !== time > 0) wrong.push([columns, expected, text])
+                met.add(`${hasTime ? 'the time, ' : ''}${row[1] === undefined ? '' : 'the branch, '}${['limit', 'tokens', 'blocks'][meters.indexOf(row[2] ?? '')]}`)
+              }
+
+              if (overflow.pieces.some(piece => /main|worktree|[☍\u{E0A0}]/u.test(wholeText(piece.spans)))) wrong.push([columns, 'the branch in the second row', text])
+            }
+          }
+        }
+      }
+    }
+
+    expect([wrong.length, wrong.slice(0, 4)]).toEqual([0, []])
+    // Each step is met at some width, so the sweep has not passed by meeting none. A branch with no mark before it leaves
+    // fewer cells than the tokens take.
+    expect([...met].sort()).toEqual([
+      'blocks', 'the branch, blocks', 'the branch, tokens', 'the time, the branch, blocks', 'the time, the branch, limit', 'the time, the branch, tokens',
+      ...(mark === '' ? [] : ['tokens']),
+    ])
+  })
+}
 
 test('a dropped meter moves with its reset time, as one piece of its rank', () => {
   const { overflow } = recordWhere(line => !line.includes('7D'))
@@ -2372,12 +2576,14 @@ test('a dropped meter moves with its reset time, as one piece of its rank', () =
   expect(overflow.pieces[0]?.rank).toBe(2)
 })
 
-test('the record holds the column of each meter\'s first block left on the bar', () => {
+test('the record holds the column of each meter\'s first block left on the bar, and of what it says after its arrow', () => {
+  // Five blocks and ` → ` stand before that.
+  const columnsAt = (first: number) => ({ first: STATUS_X + first, said: STATUS_X + first + 8 })
   const one = recordWhere(line => !line.includes('7D'))
-  expect(one.overflow.blocks).toEqual([STATUS_X + blockAt(one.line), STATUS_X + blockAt(one.line, one.line.indexOf('5H'))])
+  expect(one.overflow.blocks).toEqual([columnsAt(blockAt(one.line)), columnsAt(blockAt(one.line, one.line.indexOf('5H')))])
 
   const two = recordWhere(line => !line.includes('5H') && !line.includes('7D'))
-  expect(two.overflow.blocks).toEqual([STATUS_X + blockAt(two.line)])
+  expect(two.overflow.blocks).toEqual([columnsAt(blockAt(two.line))])
 })
 
 test('the pieces of the second row carry their rank: there the session time drops before the cost', () => {
