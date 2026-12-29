@@ -53,6 +53,21 @@ test("rows.mjs draws both rows of a case at the widths asked for", () => {
   );
 });
 
+// Doofess/better-tui#92: a hint whole, in a row of the plugin's and in a line that stays Claude Code's.
+test("rows.mjs draws the hint line for a hint of Claude Code's whole", () => {
+  const drawn = (hint) => rows("draw", "--icons", "symbols", "--columns", "98", "--mode", "dontAsk", "--hint", hint).out.split("\n").at(-2);
+  assert.equal(drawn("(shift+tab to cycle) · ← 2 agents"), "      ··················⛊ ← 2 agents        ↻ Cache █████   62% → 37m  ▦ 7D █████ → 6d        $ 0.42");
+  assert.equal(drawn("1 shell · enter to view tasks"), "      ··················1 shell · enter to view tasks · ↻ Cache 62% → 37m │ ▦ 7D 20% → 6d │ $ 0.42   (Claude Code's own line)");
+});
+
+test("rows.mjs compare lists a hint line that differs by what its hint says", (t) => {
+  // Two blank cells more after the number of waiting sessions, so that it goes where it stood with two.
+  const { status, out, err } = rows("compare", join(ROOT, "plugin"), changed(t, "hint.ts", "cellsBefore(after) + ROW_GAP", "cellsBefore(after) + 2 * ROW_GAP"), "--icons", "symbols", "--columns", "100-140");
+  assert.deepEqual([status, err], [1, ""]);
+  assert.match(out, /^The hint line, its hint with a number of waiting sessions: the count gone; the same pieces\n\d+ at 1\d\d/m);
+  assert.doesNotMatch(out, /^The (?:top row|second row|grey tail)/m);
+});
+
 test("rows.mjs compare lists no row for the same sources, and the rows of a changed one by kind and width", (t) => {
   const narrow = ["--icons", "linux", "--columns", "60-64"];
   const same = rows("compare", join(ROOT, "plugin"), ...narrow);

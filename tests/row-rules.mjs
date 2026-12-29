@@ -1,10 +1,10 @@
-// The owner's rules for the status bar's two rows (Doofess/better-tui#73, #76, #79 to #85), each read off the two rows'
-// texts by the screen column of their cells, never worked out as the plugin places the pieces. A case's texts are spelled
-// out in its `says` (row-cases.mjs), so a fault in what a piece says shows as well as one in where it stands.
+// The owner's rules for the status bar's two rows (Doofess/better-tui#73, #76, #79 to #85, #92 and #93), each read off the
+// two rows' texts by the screen column of their cells, never worked out as the plugin places the pieces. A case's texts are
+// spelled out in its `says` (row-cases.mjs), so a fault in what a piece says shows as well as one in where it stands.
 //
 // A rule that finds a fault calls `fault(rule, ...what)`, and one that has had a say calls `met(kind)`, so that a sweep can
 // show it has not passed by meeting no row a rule is about. row-sweeps.test.mjs runs them over every case and width.
-import { cellsIn, HINT_X, MARGIN, UNKNOWN, WIDE } from "./rows.mjs";
+import { cellsIn, HINT_X, MARGIN, SELECTED, UNKNOWN, WIDE } from "./rows.mjs";
 import { LABELS } from "./row-cases.mjs";
 
 /** What each piece opens with, in one icon set or another. */
@@ -17,6 +17,8 @@ const ICONS = {
   cost: "$",
   time: "◴✇\u{F0150}",
 };
+/** The cache meter's word, and the blank cell after it. */
+const CACHE = "Cache ";
 const PLANS = ["5H", "7D"];
 const isPlan = ({ role }) => PLANS.includes(role);
 
@@ -48,7 +50,8 @@ export function readerOf({ says }, { icon, isColoured }) {
   };
   const patterns = {
     ...Object.fromEntries(windows.map((title) => [title, plan(title)])),
-    // A cell after its blocks, or three where it stands under what the top row says after its arrow.
+    // A cell after its blocks, or three where it stands under what the top row says after its arrow. One without its word is
+    // read too, as a fault (`alwaysCache`) and in the rows of `wordLast`.
     ...(says.cache === undefined ? {} : { cache: `${opens("cache")}(?:Cache )?(?:█{5} (?: {2})?)?${says.cache.percent}${maybe(after(says.cache.time))}` }),
     model: `${opens("model")}(?:${says.model.map(RegExp.escape).join("|")})`,
     ...(says.effort === undefined ? {} : { effort: `${opens("effort")}${says.effort}` }),
@@ -67,6 +70,8 @@ export function readerOf({ says }, { icon, isColoured }) {
     isColoured,
     /** The cells of a plan meter with its percentage alone, its shortest form with its icon. */
     shortest: (title) => icon + `${title} ${says.plans[title].percent}`.length,
+    /** The cells of the cache meter at its shortest, its icon, its word and its percentage (Doofess/better-tui#93). */
+    shortestCache: says.cache === undefined ? undefined : icon + CACHE.length + says.cache.percent.length,
     /** The cells of a plan meter's blocks and what comes after them. */
     pastBlocks: (title) => 5 + (isColoured ? 0 : 1 + says.plans[title].percent.length) + (says.plans[title].time === undefined ? 0 : (isColoured ? 1 : 2) + says.plans[title].time.length),
     /** The whole pieces of a second row or a grey tail, from left to right, with their cells. */
@@ -76,7 +81,7 @@ export function readerOf({ says }, { icon, isColoured }) {
         const col = cellsIn(row.slice(0, index));
         const icon = ICONS[role].includes([...text][0]) ? cellsIn(/^[^ ]+ +/u.exec(text)[0]) : 0;
         const hasBlocks = text.includes("█");
-        return { role, text, col, to: col + cellsIn(text), icon, said: col + icon, hasBlocks, hasTime: text.includes("→"), isNamed: text.includes("Cache"), mayLine: !hasBlocks && role !== "cost" && role !== "time" };
+        return { role, text, col, to: col + cellsIn(text), icon, said: col + icon, hasBlocks, hasTime: text.includes("→"), mayLine: !hasBlocks && role !== "cost" && role !== "time" };
       }),
     /** The top row: its cells, the first of each meter's blocks and of each text, the amount's and the clock's, and the pieces it has. */
     bar(text) {
@@ -184,7 +189,7 @@ export function wholeRow({ reader, bar, r, rowWithout, fault, met }) {
     // either row it is never drawn (Doofess/better-tui#82, below), nor with the model on neither.
     const last = Math.min(beforeModel(r), pieces.find((piece) => isPlan(piece) && !piece.hasBlocks)?.col ?? end);
     const blank = r.without(() => false);
-    const length = icon + says.cache.percent.length;
+    const length = reader.shortestCache;
     for (let col = start; col + length <= last; col++) {
       if (r.isBlank(blank, col - 2, col + length + 3) && !r.isUnder(col, col + length)) {
         fault("no cache meter, with a place for it");
@@ -200,7 +205,7 @@ export function wholeRow({ reader, bar, r, rowWithout, fault, met }) {
   // A meter without its blocks has none free above it: no place under a meter's, were it not there itself.
   for (const piece of pieces) {
     if ((piece.role !== "cache" && !isPlan(piece)) || piece.hasBlocks) continue;
-    const before = piece.icon + (isPlan(piece) ? "5H ".length : 0);
+    const before = piece.icon + (isPlan(piece) ? "5H " : CACHE).length;
     const past = isPlan(piece) ? reader.pastBlocks(piece.role) : 5 + 1 + says.cache.percent.length;
     const blank = r.without((other) => other === piece);
     const isFree = r.meters.some(
@@ -224,34 +229,38 @@ export function wholeRow({ reader, bar, r, rowWithout, fault, met }) {
   met(plans.some(({ hasBlocks }) => hasBlocks) ? "a plan meter under blocks" : plans.length > 0 ? "a plan meter without blocks" : "no plan meter");
 }
 
-const CACHE_NAME = "Cache ";
-const unnamed = (row) => row.replace(CACHE_NAME, "");
+/** A cache meter's icon with no `Cache` after it. */
+const WORDLESS = /[↻\u{F01E}](?! {1,2}Cache )/u;
 
 /**
- * Doofess/better-tui#80: the cache meter says its name in blank cells alone. With the word taken out each row is the one the
- * same pieces make with no name to say (`bare`), before its pieces line up (`plain`) and after.
+ * Doofess/better-tui#93 (the owner, 2026-12-29: "it will always show both the icon and the word"): no cache meter without its
+ * word, read off the text as it stands, whatever `row` it is in.
  */
-export function cacheName({ r, plain, bare, fault, met }) {
-  if (bare.of("cache") === undefined && r.of("cache") === undefined) return;
+export function alwaysCache(row, fault) {
+  if (WORDLESS.test(row)) fault("a cache meter without its word", row);
+}
 
-  /** Whether the cells for the name are blank in a row that lacks it, two more before them, and none under blocks. */
-  const hasRoomIn = (row) => {
-    const cache = row.of("cache");
-    if (cache === undefined) return false;
-    const first = cache.col - CACHE_NAME.length;
-    return first >= row.start && row.isBlank(row.without(() => false), first - 2, cache.col) && !row.isUnder(first, cache.col);
-  };
-  const [hasName, isNamed] = [plain, r].map((row) => row.of("cache")?.isNamed === true);
-  const spaced = plain.row.replace(/([↻\u{F01E}] {1,2})Cache /u, `${" ".repeat(CACHE_NAME.length)}$1`);
+/**
+ * What the word costs, beside the row the same pieces make with a cache meter that has none (`wordless`), where a row or a grey
+ * tail (`kind`) is short of cells for it: the meter's own time, blocks or place, never the model, a plan meter, nor a plan
+ * meter's time or blocks. Of two plan meters below the bar one alone has blocks, either of them (Doofess/better-tui#85).
+ */
+export function wordLast({ r, wordless, kind, fault, met }) {
+  const [stacked, stackedBefore] = [r, wordless].map(({ pieces }) => pieces.filter((piece) => isPlan(piece) && piece.hasBlocks).length);
+  if (stacked < stackedBefore) fault("the word costs a plan meter its blocks", wordless.row);
 
-  // A separator stands wherever just its cells are blank, so the word may leave them to one (Doofess/better-tui#85).
-  if (spaced.replaceAll("│", " ") !== bare.row.replaceAll("│", " ")) fault("a piece moved for the cache meter's name", plain.row, bare.row);
-  if (hasName !== hasRoomIn(bare)) fault(hasName ? "the cache meter's name in cells that are taken" : "no name of the cache meter, with a place for it", plain.row, bare.row);
-  // Once the pieces line up with the top row the name is still there, and may have come with the cells they leave; it goes
-  // only for a piece, a form or a time that the row in line alone has a place for.
-  const said = (row) => unnamed(row.row).replace(/[ │]+/gu, "");
-  if (r.of("cache") !== undefined && !isNamed && ((hasName && said(r) === said(plain)) || hasRoomIn(r))) fault("no name of the cache meter once the pieces line up, with a place for it", plain.row);
-  if (bare.of("cache") !== undefined) met(`${hasName ? "the name" : "no name"}, ${bare.of("cache").hasBlocks ? "blocks" : "no blocks"}`);
+  for (const was of wordless.pieces) {
+    const now = r.of(was.role);
+    if (was.role === "cache") {
+      if (now === undefined) met(`${kind}: the word costs the cache meter its place`);
+      else if (was.hasBlocks && !now.hasBlocks) met(`${kind}: the word costs the cache meter its blocks`);
+      else if (was.hasTime && !now.hasTime) met(`${kind}: the word costs the cache meter its time`);
+      else met(`${kind}: the word costs the cache meter nothing`);
+    } else if (was.role === "model" || isPlan(was)) {
+      if (now === undefined) fault("the word costs the model or a plan meter its place", wordless.row);
+      else if (isPlan(was) && was.hasTime && !now.hasTime) fault("the word costs a plan meter its time", wordless.row);
+    }
+  }
 }
 
 /**
@@ -339,7 +348,8 @@ export function modelFirst({ reader, bar, r, plain, fault, met }) {
   const isFree = isFreeFor(model.to - model.col);
   met(isFree ? "the model under the amount" : "the model where it has room");
   // The other pieces may line up too, and more come in for it (Doofess/better-tui#85, below).
-  const isAlike = was !== undefined && was.text === model.text && r.pieces.map(({ text }) => unnamed(text).replace(/ +/g, " ")).join() === plain.pieces.map(({ text }) => unnamed(text).replace(/ +/g, " ")).join();
+  const [said, saidBefore] = [r, plain].map(({ pieces }) => pieces.map(({ text }) => text.replace(/ +/g, " ")).join());
+  const isAlike = was !== undefined && was.text === model.text && said === saidBefore;
   if (isFree && model.col !== to) fault("the model not under the amount");
   if (!isFree && isAlike && model.col !== was.col) fault("the model moved to cells that are not blank");
 }
@@ -357,7 +367,6 @@ const worthOf = (pieces) =>
     ({ role }) => role === "effort",
     ({ role, hasTime }) => role === "cache" && hasTime,
     ({ role, hasBlocks }) => role === "cache" && hasBlocks,
-    ({ isNamed }) => isNamed,
   ].map((says) => pieces.filter(says).length);
 
 /** Where a piece stands in the bar's order, the higher the further left; undefined for one that keeps to none. */
@@ -430,6 +439,9 @@ export function linedUp({ reader, bar, r, plain, rowWithout, fault, met }) {
     // One alone may stand under other blocks to keep its icon, which it never lacks where they leave it that.
     const alone = five === undefined ? seven : seven === undefined ? five : undefined;
     let fits;
+    // Whole under the 5-hour meter, the 7-day one leaves the place empty for a cache meter that has room, with its word, only so
+    // (Doofess/better-tui#93): that it is drawn counts for more than whose blocks a plan meter stands under.
+    let isForCache = false;
 
     if (alone === undefined) {
       const [fives, sevens] = [first + reader.pastBlocks("5H"), first + reader.pastBlocks("7D")];
@@ -445,9 +457,14 @@ export function linedUp({ reader, bar, r, plain, rowWithout, fault, met }) {
       fits = isIn(first - 3 - (isWhole ? icon : 0), first + past + 2);
       if (windows.length === 2 && !isWhole && model === undefined && r.meters.some((col) => isIn(col - icon - 3, col + past + 2, col))) fault("a plan meter without its icon or its blocks, with a place for both");
       if (isWhole && isEmpty && isIn(first - 3, first + past + 2)) met("a plan meter with its icon under other blocks");
+      if (isWhole && isEmpty && fits && cached !== undefined) {
+        const moved = { ...alone, col: first - 3 - icon, to: first + past };
+        const others = [...pieces.filter((piece) => piece !== alone && piece !== cached && piece.role !== "effort"), moved].sort((a, b) => a.col - b.col);
+        isForCache = !hasPlaceBeside(r, others, { role: "cache", cells: reader.shortestCache, icon, beforeCost: 3 });
+      }
     }
 
-    if (isEmpty && fits) fault("no plan meter under the context meter, with a place for one");
+    if (isEmpty && fits && !isForCache) fault("no plan meter under the context meter, with a place for one");
     const isPlanUnder = (row) => row.pieces.some((piece) => isPlan(piece) && piece.hasBlocks);
     if (windows.length === 2 && cached !== undefined && !isPlanUnder(r) && isPlanUnder(rowWithout("cache"))) fault("the cache meter costs a plan meter its blocks");
 
@@ -455,7 +472,7 @@ export function linedUp({ reader, bar, r, plain, rowWithout, fault, met }) {
       met("one plan meter beside the cache meter");
       // Left of the cache meter's icon and of what stands left of that, a separator's cells between, before any lined up.
       const beside = unmoved.find(({ to, role }) => to < first && (role === "model" || role === "effort"));
-      const left = Math.min(first - icon, beside?.col ?? first) - 3 - (alone.to - alone.col);
+      const left = Math.min(first - CACHE.length - icon, beside?.col ?? first) - 3 - (alone.to - alone.col);
       if (alone.col > cached.col && left >= start) fault("the plan meter right of the cache meter, with a place left of it");
     }
   }
@@ -561,17 +578,17 @@ export function linedUp({ reader, bar, r, plain, rowWithout, fault, met }) {
   if (differs >= 0 && now[differs] < was[differs] && model?.text === plain.of("model")?.text) fault("something lost once the pieces line up", plain.row);
 
   // The rule itself (the review of pull request 78): no plan meter is missing, nor the cache meter or its time, while the
-  // lined-up row has the cells for it, those of a less important piece and of the cache meter's name counted as blank.
+  // lined-up row has the cells for it, those of a less important piece counted as blank.
   const isOther = (piece) => piece !== cached && piece.role !== "effort";
   if (!r.has("model")) return;
   if (missing.length > 0) {
     if (hasPlaceBeside(r, pieces.filter(isOther), { role: missing[0], cells: reader.shortest(missing[0]), icon, beforeCost: 2 })) fault("a plan meter missing, with a place for it once the row is in line");
   } else if (says.cache !== undefined && cached === undefined) {
     met("the cache meter missing");
-    if (hasPlaceBeside(r, pieces.filter(isOther), { role: "cache", cells: icon + says.cache.percent.length, icon, beforeCost: 3 })) fault("the cache meter missing, with a place for it once the row is in line");
+    if (hasPlaceBeside(r, pieces.filter(isOther), { role: "cache", cells: reader.shortestCache, icon, beforeCost: 3 })) fault("the cache meter missing, with a place for it once the row is in line");
   } else if (says.cache?.time !== undefined && !cached.hasBlocks && !cached.hasTime) {
     met("the time of the cache meter missing");
-    const cells = icon + `${says.cache.percent}  ${says.cache.time}`.length;
+    const cells = reader.shortestCache + `  ${says.cache.time}`.length;
     if (hasPlaceBeside(r, pieces.filter((piece) => piece !== cached), { role: "cache", cells, icon, beforeCost: 3 })) fault("the time of the cache meter missing, with a place for it once the row is in line");
   }
 
@@ -615,19 +632,69 @@ export function shortNames({ reader, bar, r, inForms, fault, met }) {
   if (r.of("effort") !== undefined && r.of("model") === undefined) fault("the effort without the model");
 }
 
+/** What only names a key, or comes and goes as `← 2 done` does: the hints. */
+const HINT_WORDS = /shift\+tab|for shortcuts|esc to interrupt|ctrl\+t|\/tasks to|↓ to manage|← for agents|← \d+\+? done/;
+
 /**
- * Claude Code's own grey tail after a hint of `hintCells`, its text as the pieces are read in it: the cache meter's name only
- * where the whole line still fits with it, never the cache meter beside a missing plan meter, and nothing for a missing model.
+ * Doofess/better-tui#92 (the owner, 2026-12-29: the hints "are the lowest priority in my eyes", and his Q181): the hint line
+ * for a hint whole (`form`, a line of row-cases.mjs's `hintForms`), `line`, beside the row the same pieces make with neither
+ * hint nor number of waiting sessions, `r`. No hint stands beside a piece that tells something; the number stands whole after
+ * what the row keeps, where every piece is on either row and two cells stay blank after it, and nowhere else; and
+ * whatever it says, no piece is anywhere but where `r` has it.
  */
-export function greyTail({ reader, bar, tail, bare, hintCells, columns, fault, met }) {
+export function hintsLast({ reader, bar, r, line, form, fault, met }) {
+  const { says, windows } = reader;
+  const { hint, count, shield, front } = form;
+  const whole = (hint) => `${shield}${hint}`;
+
+  if (r.pieces.length === 0) {
+    met("no piece beside a hint");
+    if (line.placed !== null || line.front !== whole(hint)) fault("not Claude Code's own line, with no piece on it", line.row);
+    return;
+  }
+
+  // The context meter stands after the repo, the branch and the model, if they are on the top row.
+  const before = [says.repo, says.branch, bar.has.has("model") || undefined].filter((name) => name !== undefined).length;
+  const isAll =
+    bar.text.split(" │ ").findIndex((piece) => piece.includes("█")) === before &&
+    ["model", "cost", "time", ...windows, ...(says.effort === undefined ? [] : ["effort"]), ...(says.cache === undefined ? [] : ["cache"])].every(r.has);
+  const cells = [...r.row];
+  const hasRoom = (front) => cellsIn(front) + 2 <= r.pieces[0].col;
+  const withFront = (front) => `${front}${cells.slice([...front].length).join("")}`;
+
+  // Beside a `$ 0.00` alone the hints stay, all of them or none (Doofess/better-tui#73), the number of sessions among them.
+  const isZeroAlone = r.pieces.every(({ role, text }) => role === "cost" && / 0\.00$/.test(text));
+  const hints = whole(isAll ? hint : hint.split(" · ").filter((part) => part !== count).join(" · "));
+  if (isZeroAlone && hasRoom(hints)) {
+    if (HINT_WORDS.test(hint)) met("the hints beside a $ 0.00 alone");
+    if (line.row !== withFront(hints)) fault("not the hints whole beside a $ 0.00 alone", line.row, withFront(hints));
+    return;
+  }
+
+  if (HINT_WORDS.test(line.row)) fault("a hint beside a piece of the bar", line.row);
+  if (form.keeps.includes(UNKNOWN)) met("a part the plugin does not know");
+  const counted = front === "" ? count : front === shield.trimEnd() ? `${shield}${count}` : `${front} · ${count}`;
+  const hasCount = count !== undefined && isAll && hasRoom(counted);
+  if (count !== undefined) met(hasCount ? "the number of waiting sessions" : hasRoom(counted) ? "no number of waiting sessions, for a piece on neither row" : "no number of waiting sessions, for want of room");
+  if (line.row !== withFront(hasCount ? counted : front)) fault(`not the row the pieces make${hasCount ? ", with the number of waiting sessions in its blank cells" : " alone"}`, line.row, withFront(hasCount ? counted : front));
+}
+
+/**
+ * Claude Code's own grey tail after a mode label and a hint of `hintCells` together, its text as the pieces are read in it: no
+ * cache meter missing that has room at its shortest beside the pieces that outrank it, none beside a missing plan meter, and
+ * nothing for a missing model.
+ */
+export function greyTail({ reader, bar, tail, hintCells, columns, fault, met }) {
   const pieces = reader.pieces(tail);
   const has = (role) => bar.has.has(role) || pieces.some((piece) => piece.role === role);
   const cache = pieces.find(({ role }) => role === "cache");
 
-  // Two cells before the line, the label's, the hint's, a ` · `, and three after the tail (Claude Code's limit).
-  const hasRoom = cache !== undefined && HINT_X + LABELS.bypassPermissions + hintCells + 3 + cellsIn(bare) + CACHE_NAME.length <= columns - 3;
-  if (unnamed(tail) !== bare || tail.includes(CACHE_NAME) !== hasRoom) fault("the tail: the cache meter's name", tail, bare);
-  if (cache !== undefined) met(`${hasRoom ? "the name" : "no name"}, the tail`);
+  if (reader.says.cache !== undefined && cache === undefined && has("model") && reader.windows.every(has)) {
+    met("the cache meter missing, the tail");
+    // Two cells before the line, the label's and the hint's, a ` · `, and three after the tail (Claude Code's limit).
+    const others = pieces.filter((piece) => piece.role === "model" || isPlan(piece)).map(({ text }) => `${text} │ `).join("");
+    if (HINT_X + hintCells + 3 + cellsIn(others) + reader.shortestCache <= columns - 3) fault("the tail: no cache meter, with room for it", tail);
+  }
 
   if (tail !== "" && tail.split(" │ ").some((text, i) => pieces[i]?.text !== text)) fault("the tail: something other than whole pieces", tail);
   if (reader.windows.some((title) => !has(title))) {
@@ -762,5 +829,8 @@ export function topRow({ reader, set, branch, repo, columns, bar, wide, moved, u
   if (repo !== undefined) met(form < 0 ? "no repo" : form === forms.length - 1 ? "the last form of the repo" : form === 0 ? "the whole repo" : "the repo's name");
 }
 
-/** The hint of a tail, and the same with a shell's pill. */
-export const TAIL_HINTS = [UNKNOWN, `${UNKNOWN} · 1 shell`];
+/** The lines that stay Claude Code's, with the pieces in its tail: shell mode's, which has no mode label, and one while a pill is selected. */
+export const TAIL_LINES = [
+  { label: 0, hint: "! for shell mode" },
+  { label: LABELS.bypassPermissions, hint: SELECTED },
+];
