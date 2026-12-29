@@ -1234,9 +1234,9 @@ const isHeldBack = (piece: Moved | Time, pieces: Moved[], drawn: ReadonlySet<Mov
  *
  * The place under the context meter's blocks stays empty only where no plan meter fits there (the owner, 2026-12-29,
  * Doofess/better-tui#85): of the ways that fit, a plan meter's comes in with one under those, then with one under other blocks,
- * before any with none under blocks (`plansUnder`). The cache meter takes the leftmost blocks that leaves, and does not come in
- * where it would cost the plan meters their last. Only a plan window reported alone leaves the context meter's to it, its own
- * meter to the left.
+ * before any with none under blocks (`plansUnder`). The cache meter then takes the leftmost blocks that leave a plan meter some:
+ * the context meter's where the 7-day one has a place under the 5-hour one's. It does not come in where it would cost the plan
+ * meters their last, but for a plan window reported alone, whose meter leaves the context meter's to it and stands to its left.
  *
  * The cost under the session time goes in before any other piece, as the two are a pair (the owner, 2026-12-28): only
  * `front` keeps it off. Then by rank, the lowest first (`TIME_RANK` in bar.ts), each piece is drawn that has a place beside

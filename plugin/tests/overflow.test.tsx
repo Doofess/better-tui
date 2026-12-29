@@ -502,7 +502,8 @@ for (const [name, , set, mark] of SETUPS.slice(0, 6)) {
   // What stands before the context meter moves every width a piece goes at: no repo and no branch, no repo, a short one, a
   // long one. The word labels are drawn after a hot reload, when no effort is known yet (the test below).
   for (const [place, repo, branch] of [['no repo and no branch', null, undefined], ['no repo', null, 'main'], ['a short repo', 'a/b', 'main'], ['a long repo', 'Doofess/better-tui', 'worktree-spec-73']] as const) {
-    test(`with ${name} and ${place}, at every width the cache meter and the cost stand in the second row, blocks there under blocks, each time after its meter and the cost under the session time`, () => {
+    // `LONG`: a row is laid out behind each of six hint lines at some 400 windows, and read again for each rule.
+    test(`with ${name} and ${place}, at every width the cache meter and the cost stand in the second row, blocks there under blocks, each time after its meter and the cost under the session time`, LONG, () => {
       const wrong: unknown[] = [] // checked once at the end: an expect at each width would take most of the test's time
       const met = new Set<string>()
       // Every fourth width, each set of figures one further on, as every width of each would take the test most of its 5
@@ -961,6 +962,14 @@ for (const [name, , set, mark] of SETUPS.slice(0, 6)) {
               }
             }
 
+            // With the model in this row, a few windows in all, nor is there one beside it, on either side of the model.
+            const model = pieces.find(({ name }) => name === 'the model')
+            if (first >= 0 && model !== undefined && isEmpty && (five !== undefined || seven !== undefined)) {
+              const [from, to] = [first - 3, first + past(windows === 1 || five === undefined ? '→ 5d3h' : '→ 2h10m')]
+              const modelCells = model.to - model.col
+              if (isIn(from, to + 2) && (from - 1 - modelCells >= after || to + 2 + modelCells + 2 <= last)) faults.push('no plan meter under the context meter beside the model, with a place for one')
+            }
+
             // Every piece lined up, or nowhere to: a blank cell before it, and two after, or one before a piece that lines up.
             for (const [i, piece] of pieces.entries()) {
               const [before, next] = [pieces[i - 1]?.to ?? start, pieces[i + 1]]
@@ -1031,7 +1040,8 @@ const REPO_MARKS = {
 const LABEL = /^(?:R(?:epo|ep…|e…|…)|B(?:ranch|ran…|ra…|r…|…)) → +/
 
 for (const [name, , set] of SETUPS.slice(0, 6)) {
-  test(`with ${name}, at every width the repo is on the bar, in the longest whole form that costs no other piece its place there`, () => {
+  // `LONG`: the bar is laid out at every width for each host, repo, branch and set of plan windows.
+  test(`with ${name}, at every width the repo is on the bar, in the longest whole form that costs no other piece its place there`, LONG, () => {
     const wrong: unknown[] = []
     const met = new Set<string>()
     const ink = name === 'no colour' ? NO_INK : BAR_INK

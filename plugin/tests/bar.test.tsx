@@ -2499,7 +2499,8 @@ for (const [name, set, ink, repo, mark, meter, joint, icon] of [
   ["the Symbol icons of VS Code's terminal on Windows", 'vscodeWindows', BAR_INK, 'Git', '☍  ', '≡  █████', ' → ', 3],
   ['no colour', 'symbols', NO_INK, 'Git', '☍ ', '≡ █████ PCT', '  ', 2],
 ] as const) {
-  test(`with ${name}, at every width the branch stays on the top row until its first letter has no room, and is never on the second`, () => {
+  // `LONG`: the bar is laid out at every width for each repo, branch and set of plan windows.
+  test(`with ${name}, at every width the branch stays on the top row until its first letter has no room, and is never on the second`, LONG, () => {
     const wrong: unknown[] = []
     const met = new Set<string>()
     const cells = (pieces: (string | undefined)[]) => [...pieces.filter(piece => piece !== undefined).join(' │ ')].length
