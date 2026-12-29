@@ -10,7 +10,8 @@
  * the session has run. The second row holds the cache meter, the share left of the prompt cache's life with the time until
  * it expires, and the cost, however wide the window (the owner, 2026-12-27, Doofess/better-tui#73), and the pieces a narrow
  * window takes off the line, but the repo and the branch, which never move; where a plan meter has no room on either row,
- * the cache meter gives way (the owner, 2026-12-28, Doofess/better-tui#82). Each piece has an icon in front, or a word
+ * the cache meter gives way (the owner, 2026-12-28, Doofess/better-tui#82), and where the model has none, the effort and
+ * every meter do (the owner, 2026-12-29, Doofess/better-tui#84). Each piece has an icon in front, or a word
  * label (`Repo → owner/name │ Branch → main`, Doofess/claude-setup#466), from the icon set the whole plugin shares
  * (icons.ts).
  */
@@ -41,9 +42,10 @@ type PieceRole = 'repo' | 'branch' | 'model' | 'effort' | 'context' | Window
 /**
  * One piece of the line but the session time (`sessionTime`), `cells` the width of its `spans`: `rank` is its place in the
  * second row's drop order, a higher number dropping sooner; a group's pieces sit together, `gap` blank cells before one that
- * comes after another. `moved` is a plan meter as the second row has it; any other piece's `spans` serve for both.
+ * comes after another. `moved` is a plan meter as the second row has it; any other piece's `spans` serve for both. `figures` is
+ * the cells of the context meter's, the last of its own.
  */
-type Segment = { spans: Span[]; cells: number; gap?: number; rank: number; group: number; role: PieceRole; moved?: Moved }
+type Segment = { spans: Span[]; cells: number; gap?: number; rank: number; group: number; role: PieceRole; moved?: Moved; figures?: number }
 
 /** A piece with its cells counted, once: `layout` adds them up for each try at the line. */
 const segment = (spans: Span[], rest: Omit<Segment, 'spans' | 'cells'>): Segment => ({ spans, cells: widthOf(spans), ...rest })
@@ -55,12 +57,13 @@ const segment = (spans: Span[], rest: Omit<Segment, 'spans' | 'cells'>): Segment
 // gives up its limit for it, then its tokens, then the session time moves. Only past that does the branch go. The repo and
 // the context meter's blocks stay, and the context meter alone where the two do not fit.
 //
-// The ranks are the second row's order alone. The model has the lowest (0), so it stays longest; the repo, the branch and
-// the context meter, never there, have it too. The cache meter's name has none, as it takes only cells that every piece
-// leaves blank (`Moved`). The cache's time drops first, then the effort, before any meter: a level is the person's own
-// choice, and a meter tells what they cannot know (the ruling of 2026-12-28, Doofess/better-tui#79). Then the cache meter,
-// which is never drawn while a plan meter is on neither row (the owner, 2026-12-28, Doofess/better-tui#82). The cost under a
-// session time on the bar drops for none of them (`placeRow`): the two are a pair (the owner, 2026-12-28,
+// The ranks are the second row's order alone. The model has the lowest (0), so it stays longest, and with no room for it
+// neither the effort nor a meter is drawn, though it would fit (the owner, 2026-12-29, Doofess/better-tui#84); the repo, the
+// branch and the context meter, never there, have it too. The cache meter's name has none, as it takes only cells that every
+// piece leaves blank (`Moved`). The cache's time drops first, then the effort, before any meter: a level is the person's
+// own choice, and a meter tells what they cannot know (the ruling of 2026-12-28, Doofess/better-tui#79). Then the cache
+// meter, which is never drawn while a plan meter is on neither row (the owner, 2026-12-28, Doofess/better-tui#82). The cost
+// under a session time on the bar drops for none of them (`placeRow`): the two are a pair (the owner, 2026-12-28,
 // Doofess/better-tui#73). Its rank and the session time's, the first to drop, hold where the time is off the bar, and in the
 // engine's grey tail (`fitPieces`), where alone a plan meter's time has a rank of its own.
 const TIME_RANK = 10
@@ -469,7 +472,8 @@ function steady(data: BarData, ink: BarInk, set: IconSet): { model: Segment[]; c
   const used = Math.max(0, Math.trunc(data.tokens))
   const pct = used > 0 && data.limit > 0 ? (used / data.limit) * 100 : 0
   const tokens = fmtTokens(used)
-  const context = (figures: string) => segment(meter('ctx', pct, figures, '').spans, { rank: 0, group: G_CONTEXT, role: 'context' })
+  const context = (figures: string) =>
+    segment(meter('ctx', pct, figures, '').spans, { rank: 0, group: G_CONTEXT, role: 'context', figures: cellsOf(figures) })
 
   for (const [key, window] of [['five_hour', '5h'], ['seven_day', '7d']] as const) {
     const plan = data.plans[key]
@@ -533,9 +537,20 @@ export type Time = { spans: Span[]; gap: number; rank: number; mayDrop?: true }
  * and `spans`, its percentage in their stead, for anywhere else and for the engine's grey tail, where full and empty blocks
  * look the same. The two open with one span, its icon, and `name` is what may stand after that (`withName`), in
  * blank cells alone: no piece is placed or dropped by it. Only a plan meter has `noIcon`, `stacked` without the icon, for
- * a row that holds neither of the two with its time (`FORMS` in register.tsx).
+ * a row that holds neither of the two with its time (`FORMS` in register.tsx). The model and the effort say their `role`: the
+ * one stands under the context meter's `amount` (Overflow) where it can, and the other waits for it (Doofess/better-tui#84).
  */
-export type Moved = { spans: Span[]; rank: number; col?: number; isZero?: boolean; stacked?: Span[]; noIcon?: Span[]; name?: Span; time?: Time }
+export type Moved = {
+  spans: Span[]
+  rank: number
+  role?: 'model' | 'effort'
+  col?: number
+  isZero?: boolean
+  stacked?: Span[]
+  noIcon?: Span[]
+  name?: Span
+  time?: Time
+}
 
 /** A meter's `spans`, its name after its icon. */
 export const withName = ([icon, ...rest]: Span[], name: Span | undefined): Span[] =>
@@ -543,10 +558,11 @@ export const withName = ([icon, ...rest]: Span[], name: Span | undefined): Span[
 
 /**
  * What the second row, the hint line, is laid out from (`placeRow`): its pieces in the bar's order, the cache meter before
- * the plan meters; `blocks`, the screen column of the first block of each meter on the top row; `label`, the cells of the
- * mode label before the row; and `badgeLinks`, what the PR badge's number goes after in its link (BarData).
+ * the plan meters; `blocks`, the screen column of the first block of each meter on the top row; `amount`, that of the first
+ * digit of the context meter's tokens, none where it has given them up; `label`, the cells of the mode label before the row;
+ * and `badgeLinks`, what the PR badge's number goes after in its link (BarData).
  */
-export type Overflow = { pieces: Moved[]; blocks?: number[]; label?: number; badgeLinks?: BarData['badgeLinks'] }
+export type Overflow = { pieces: Moved[]; blocks?: number[]; amount?: number; label?: number; badgeLinks?: BarData['badgeLinks'] }
 
 /** The bar laid out at a width: the line it draws, and what the hint line draws of the rest. */
 export type Layout = { line: Span[]; overflow: Overflow }
@@ -655,20 +671,30 @@ export function layout(data: BarData, ink: BarInk, set: IconSet, room: number): 
   // A repo or a branch that is off the bar moves nowhere.
   const dropped = piecesOf({ ...WHOLE, off: ['repo', 'branch', ...kept.map(s => s.role)] })
   const pieces: Moved[] = [
-    ...dropped.filter(s => s.moved === undefined).map(({ spans, rank }) => ({ spans, rank })),
+    ...dropped.flatMap(({ spans, rank, role }) => (role === 'model' || role === 'effort' ? [{ spans, rank, role }] : [])),
     ...(data.cache === undefined ? [] : [cacheMeter(data.cache, data.now, ink, set)]),
     ...dropped.flatMap(s => s.moved ?? []),
     ...cost.map(piece => (isTimeOnBar ? { ...piece, col: STATUS_X + room - endCells } : piece)),
     ...(time.length === 0 || isTimeOnBar ? [] : [{ spans: time, rank: TIME_RANK }]),
   ]
   // A meter is the only piece of its group, so the line up to it ends with it.
-  const blocks = kept.flatMap((s, i) =>
-    s.role === 'context' || s.moved !== undefined ? [STATUS_X + cellsJoined(kept.slice(0, i + 1)) - s.cells + toBlock(s.spans)] : [],
-  )
+  const blocks: number[] = []
+  let amount: number | undefined
+
+  for (const [i, s] of kept.entries()) {
+    if (s.role === 'context' || s.moved !== undefined) {
+      const end = STATUS_X + cellsJoined(kept.slice(0, i + 1))
+      blocks.push(end - s.cells + toBlock(s.spans))
+
+      if (s.figures) {
+        amount = end - s.figures
+      }
+    }
+  }
 
   return {
     line: isTimeOnBar ? [...line, blank(room - cellsJoined(kept) - endCells), ...time] : line,
-    overflow: { pieces, blocks, ...(data.badgeLinks === undefined ? {} : { badgeLinks: data.badgeLinks }) },
+    overflow: { pieces, blocks, ...(amount === undefined ? {} : { amount }), ...(data.badgeLinks === undefined ? {} : { badgeLinks: data.badgeLinks }) },
   }
 }
 
