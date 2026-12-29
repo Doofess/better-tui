@@ -4,7 +4,7 @@
 //
 // A rule that finds a fault calls `fault(rule, ...what)`, and one that has had a say calls `met(kind)`, so that a sweep can
 // show it has not passed by meeting no row a rule is about. row-sweeps.test.mjs runs them over every case and width.
-import { cellsIn, HINT_X, MARGIN, UNKNOWN, WIDE } from "./rows.mjs";
+import { cellsIn, HINT_X, MARGIN, SELECTED, UNKNOWN, WIDE } from "./rows.mjs";
 import { LABELS } from "./row-cases.mjs";
 
 /** What each piece opens with, in one icon set or another. */
@@ -615,8 +615,55 @@ export function shortNames({ reader, bar, r, inForms, fault, met }) {
   if (r.of("effort") !== undefined && r.of("model") === undefined) fault("the effort without the model");
 }
 
+/** What only names a key, or comes and goes as `← 2 done` does: the hints. */
+const HINT_WORDS = /shift\+tab|for shortcuts|esc to interrupt|ctrl\+t|\/tasks to|↓ to manage|← for agents|← \d+\+? done/;
+
 /**
- * Claude Code's own grey tail after a hint of `hintCells`, its text as the pieces are read in it: the cache meter's name only
+ * Doofess/better-tui#92 (the owner, 2026-12-29: the hints "are the lowest priority in my eyes", and his Q181): the hint line
+ * for a hint whole (`form`, a line of row-cases.mjs's `hintForms`), `line`, beside the row the same pieces make with neither
+ * hint nor number of waiting sessions, `r`. No hint stands beside a piece that tells something; the number stands whole after
+ * what the row keeps, where every piece is on either row and two cells stay blank after it, and nowhere else; and
+ * whatever it says, no piece is anywhere but where `r` has it.
+ */
+export function hintsLast({ reader, bar, r, line, form, fault, met }) {
+  const { says, windows } = reader;
+  const { hint, count, shield, front } = form;
+  const whole = (hint) => `${shield}${hint}`;
+
+  if (r.pieces.length === 0) {
+    met("no piece beside a hint");
+    if (line.placed !== null || line.front !== whole(hint)) fault("not Claude Code's own line, with no piece on it", line.row);
+    return;
+  }
+
+  // The context meter stands after the repo, the branch and the model, if they are on the top row.
+  const before = [says.repo, says.branch, bar.has.has("model") || undefined].filter((name) => name !== undefined).length;
+  const isAll =
+    bar.text.split(" │ ").findIndex((piece) => piece.includes("█")) === before &&
+    ["model", "cost", "time", ...windows, ...(says.effort === undefined ? [] : ["effort"]), ...(says.cache === undefined ? [] : ["cache"])].every(r.has);
+  const cells = [...r.row];
+  const hasRoom = (front) => cellsIn(front) + 2 <= r.pieces[0].col;
+  const withFront = (front) => `${front}${cells.slice([...front].length).join("")}`;
+
+  // Beside a `$ 0.00` alone the hints stay, all of them or none (Doofess/better-tui#73), the number of sessions among them.
+  const isZeroAlone = r.pieces.every(({ role, text }) => role === "cost" && / 0\.00$/.test(text));
+  const hints = whole(isAll ? hint : hint.split(" · ").filter((part) => part !== count).join(" · "));
+  if (isZeroAlone && hasRoom(hints)) {
+    if (HINT_WORDS.test(hint)) met("the hints beside a $ 0.00 alone");
+    if (line.row !== withFront(hints)) fault("not the hints whole beside a $ 0.00 alone", line.row, withFront(hints));
+    return;
+  }
+
+  if (HINT_WORDS.test(line.row)) fault("a hint beside a piece of the bar", line.row);
+  if (form.keeps.includes(UNKNOWN)) met("a part the plugin does not know");
+  const counted = front === "" ? count : front === shield.trimEnd() ? `${shield}${count}` : `${front} · ${count}`;
+  const hasCount = count !== undefined && isAll && hasRoom(counted);
+  if (count !== undefined) met(hasCount ? "the number of waiting sessions" : hasRoom(counted) ? "no number of waiting sessions, for a piece on neither row" : "no number of waiting sessions, for want of room");
+  if (line.row !== withFront(hasCount ? counted : front)) fault(`not the row the pieces make${hasCount ? ", with the number of waiting sessions in its blank cells" : " alone"}`, line.row, withFront(hasCount ? counted : front));
+}
+
+/**
+ * Claude Code's own grey tail after a mode label and a hint of `hintCells` together, its text as the pieces are read in it: the cache meter's name only
  * where the whole line still fits with it, never the cache meter beside a missing plan meter, and nothing for a missing model.
  */
 export function greyTail({ reader, bar, tail, bare, hintCells, columns, fault, met }) {
@@ -624,8 +671,8 @@ export function greyTail({ reader, bar, tail, bare, hintCells, columns, fault, m
   const has = (role) => bar.has.has(role) || pieces.some((piece) => piece.role === role);
   const cache = pieces.find(({ role }) => role === "cache");
 
-  // Two cells before the line, the label's, the hint's, a ` · `, and three after the tail (Claude Code's limit).
-  const hasRoom = cache !== undefined && HINT_X + LABELS.bypassPermissions + hintCells + 3 + cellsIn(bare) + CACHE_NAME.length <= columns - 3;
+  // Two cells before the line, the label's and the hint's, a ` · `, and three after the tail (Claude Code's limit).
+  const hasRoom = cache !== undefined && HINT_X + hintCells + 3 + cellsIn(bare) + CACHE_NAME.length <= columns - 3;
   if (unnamed(tail) !== bare || tail.includes(CACHE_NAME) !== hasRoom) fault("the tail: the cache meter's name", tail, bare);
   if (cache !== undefined) met(`${hasRoom ? "the name" : "no name"}, the tail`);
 
@@ -762,5 +809,8 @@ export function topRow({ reader, set, branch, repo, columns, bar, wide, moved, u
   if (repo !== undefined) met(form < 0 ? "no repo" : form === forms.length - 1 ? "the last form of the repo" : form === 0 ? "the whole repo" : "the repo's name");
 }
 
-/** The hint of a tail, and the same with a shell's pill. */
-export const TAIL_HINTS = [UNKNOWN, `${UNKNOWN} · 1 shell`];
+/** The lines that stay Claude Code's, with the pieces in its tail: shell mode's, which has no mode label, and one while a pill is selected. */
+export const TAIL_LINES = [
+  { label: 0, hint: "! for shell mode" },
+  { label: LABELS.bypassPermissions, hint: SELECTED },
+];

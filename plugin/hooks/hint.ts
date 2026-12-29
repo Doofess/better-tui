@@ -5,7 +5,7 @@
  */
 
 import { cellsOf, type Overflow } from './bar'
-import { fitPieces, HINT_X, type Placed, placeRow, tailEnd } from './row'
+import { fitPieces, HINT_X, type Placed, placeRow, ROW_GAP, tailEnd } from './row'
 
 /** The default permission mode's hint, which no other mode has. */
 export const DEFAULT_HINT = '? for shortcuts'
@@ -19,9 +19,9 @@ const BETWEEN = ' · '
  * The hints: parts of Claude Code's `hint` that only name a key. None stands on a row with a piece of the bar, whether or
  * not the pieces need the room (the owner, 2026-12-27, Doofess/better-tui#67), but beside a `$ 0.00` alone, which tells
  * nothing yet (2026-12-28, Doofess/better-tui#73). Observed on 2.1.358, in each mode, idle and while a turn runs:
- * agent-wiki shared/notes/claude-code/2026-12-27-hint-line-hint-strings-and-pills-2.1.358.md. Left out on purpose, so a
- * line with one stays Claude Code's: shell mode's `! for shell mode`, and `enter to view tasks`, there while the pill is
- * selected.
+ * agent-wiki shared/notes/claude-code/2026-12-27-hint-line-hint-strings-and-pills-2.1.358.md, and 2026-12-29-hint-line-agent-count-2.1.358.md
+ * for the two that come and go (Doofess/better-tui#92): `/tasks to see subagents`, for half a minute after a subagent ends, and
+ * the sessions just finished (`isHint`).
  */
 const HINTS: ReadonlySet<string> = new Set([
   CYCLE_HINT,
@@ -31,16 +31,25 @@ const HINTS: ReadonlySet<string> = new Set([
   '↓ to manage',
   'ctrl+t to hide tasks',
   'ctrl+t to show tasks',
+  '/tasks to see subagents',
 ])
 
+/** Whether a part of the hint is a hint: one of HINTS, or `← 2 done`, the background sessions finished in the last seconds. */
+const isHint = (part: string) => HINTS.has(part) || /^← \d+\+? done$/.test(part)
+
 /**
- * What `hint` keeps on a row with a piece of the bar, the pill and the PR badge; null where another part is there too,
- * information the plugin does not know.
+ * Whether a part of the hint is the waiting count, the number of waiting sessions: `← 2 agents`, the background sessions, of any folder, that wait
+ * for the person (the note of 2026-12-29 `HINTS` names; `← 99+ agents` by Claude Code's docs). It is news, so it goes with no
+ * hint, but the first of all: it stands only where the row has cells to spare (the owner's Q181, 2026-12-29,
+ * Doofess/better-tui#92).
  */
-const withoutHints = (hint: string): string | null => {
-  const kept = hint.split(BETWEEN).filter(part => part !== '' && !HINTS.has(part))
-  return kept.every(part => PILL.test(part) || PR_BADGE.test(part)) ? kept.join(BETWEEN) : null
-}
+const isWaiting = (part: string) => /^← \d+\+? agents?$/.test(part)
+
+/**
+ * The parts that leave the whole line Claude Code's, its hints and all, with the pieces in the engine's tail: shell mode's own
+ * hint, and the one while a pill is selected, whose highlight a changed line would lose (the notes `HINTS` names).
+ */
+const OWN_LINE: ReadonlySet<string> = new Set(['! for shell mode', 'enter to view tasks'])
 
 /**
  * The background-tasks pill as the engine labels it: shells and monitors, agents, workflows, teams, MCP tasks, a
@@ -111,6 +120,7 @@ export type HintLine = { parts: HintPiece[]; cells: number; placed: Placed[] } |
  * it, an icon and the blank cells after it, or none.
  */
 export function hintLine(record: Overflow, hint: string, shield: { text: string; after: string }, columns: number): HintLine {
+  const parts = hint.split(BETWEEN)
   const withTail = (): HintLine => {
     // The engine squeezes the tail's spaces, so no blocks could line up under others: the flat list packs left.
     // The tail is one dim grey, so the list has each meter's percentage for its blocks.
@@ -121,32 +131,35 @@ export function hintLine(record: Overflow, hint: string, shield: { text: string;
     return { tail: fitPieces(record.pieces, start, tailEnd(columns)) }
   }
 
-  // A row with a piece of the bar that tells something keeps the pill and the PR badge, and no hint (`HINTS`), idle and
-  // while a turn runs. Only a line with a part the plugin does not know, which may be live (a cloud session, the bridge),
-  // keeps its hints (`kept` null), with the pieces in the engine's tail; where it opens with the mode's own hint, which
-  // the engine draws as plain text, they are drawn here, after all of it.
-  const kept = withoutHints(hint)
-
-  if (kept === null && !hint.startsWith(DEFAULT_HINT) && !hint.startsWith(CYCLE_HINT)) {
+  if (parts.some(part => OWN_LINE.has(part))) {
     return withTail()
   }
 
-  const rowAfter = (after: string) => {
-    const front = after === '' ? shield.text : `${shield.text}${shield.after}${after}`
-    return { after, front, cells: cellsOf(front), placed: placeRow(record, cellsOf(front), columns) }
-  }
-  const withoutHint = rowAfter(kept ?? hint)
-  // A `$ 0.00` alone tells nothing yet, so the hints stay beside it, while the two fit (2026-12-28, Doofess/better-tui#73).
-  const zero = record.pieces.find(piece => piece.isZero)?.spans
-  const withHint = withoutHint.placed?.every(piece => piece.spans === zero) === true ? rowAfter(hint) : null
-  const { after, front, cells, placed } = withHint === null || withHint.placed === null ? withoutHint : withHint
+  // A row with a piece of the bar that tells something keeps the pill, the PR badge and a part the plugin does not know, which
+  // may be news (a cloud session, the bridge), and no hint (`isHint`), idle and while a turn runs.
+  const kept = parts.filter(part => !isHint(part) && !isWaiting(part))
+  /** The shield before the parts of the hint the row has after it, alone where it has none. */
+  const markOf = (after: readonly string[]) => (after.join('') === '' ? shield.text : `${shield.text}${shield.after}`)
+  const cellsBefore = (after: readonly string[]) => cellsOf(`${markOf(after)}${after.join(BETWEEN)}`)
+  const placed = placeRow(record, cellsBefore(kept), columns)
 
   if (placed === null) {
     // With no hint on it the engine's line may still have a piece in its tail, which may stand under blocks.
-    return kept === hint ? withTail() : { tail: '' }
+    return kept.length === parts.length ? withTail() : { tail: '' }
   }
 
+  // The pieces have their places by now, whatever else is on the line: more of the hint takes only cells they leave blank, and
+  // two stay blank after it, so nothing of a piece goes for it, and none moves when it changes.
+  const zero = record.pieces.find(piece => piece.isZero)?.spans
+  // One on neither row has gone for want of room, and the number of waiting sessions goes before any.
+  const isAll = placed.length === record.pieces.length
+  const more: (readonly string[])[] = [
+    // A `$ 0.00` alone tells nothing yet, so the hints stay beside it, while the two fit (2026-12-28, Doofess/better-tui#73).
+    ...(placed.every(piece => piece.spans === zero) ? [isAll ? parts : parts.filter(part => !isWaiting(part))] : []),
+    ...(isAll ? [[...kept, ...parts.filter(isWaiting)]] : []),
+  ]
+  const after = more.find(after => cellsBefore(after) + ROW_GAP <= (placed[0]?.col ?? 0)) ?? kept
   // The shield apart from the rest, as a PR badge is told by a part of its own.
-  const mark = front.slice(0, front.length - after.length)
-  return { parts: [...(mark === '' ? [] : [{ kind: 'text' as const, text: mark }]), ...hintPieces(after)], cells, placed }
+  const mark = markOf(after)
+  return { parts: [...(mark === '' ? [] : [{ kind: 'text' as const, text: mark }]), ...hintPieces(after.join(BETWEEN))], cells: cellsBefore(after), placed }
 }

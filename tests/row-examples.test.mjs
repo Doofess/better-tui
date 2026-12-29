@@ -6,7 +6,7 @@ import { test } from "node:test";
 import { LABELS, NOW } from "./row-cases.mjs";
 import { HINT_X, rowsAt, textOf, UNKNOWN } from "./rows.mjs";
 
-const { barOf, rowOf, tailOf, placeRow, fitPieces } = await rowsAt();
+const { barOf, rowOf, lineOf, tailOf, placeRow, fitPieces } = await rowsAt();
 
 const MINUTE = 60_000;
 const [HOUR, DAY] = [60 * MINUTE, 24 * 60 * MINUTE];
@@ -141,6 +141,63 @@ for (const [name, set, columns, mode, front, data, bar, row] of [
   });
 }
 
+// The hint line for Claude Code's hint whole (Doofess/better-tui#92; the owner, 2026-12-29: "I think hints are the lowest
+// priority in my eyes"): no hint stands beside a piece that tells something, whatever else is on the line. The hints are
+// row-cases.mjs's, where the note they come from is named.
+const BESIDE_SHIELD = "⛊                   ↻ Cache █████   100% → 59m ▦ 7D █████ → 2d6h      $ 0.42";
+const BESIDE_PILL = "1 shell             ↻ Cache █████   100% → 59m ▦ 7D █████ → 2d6h      $ 0.42";
+for (const [name, mode, hint, row] of [
+  ["the first seconds' ← for agents goes", "dontAsk", "(shift+tab to cycle) · ← for agents", BESIDE_SHIELD],
+  ["/tasks to see subagents goes, and the hints beside it", "dontAsk", "(shift+tab to cycle) · /tasks to see subagents · esc to interrupt", BESIDE_SHIELD],
+  ["the sessions that are done go, and the hints beside them", "dontAsk", "(shift+tab to cycle) · ← 2 done", BESIDE_SHIELD],
+  ["one session that is done goes too", "dontAsk", "(shift+tab to cycle) · ← 1 done", BESIDE_SHIELD],
+  ["beside a pill they go too", "dontAsk", "1 shell · /tasks to see subagents · esc to interrupt · ← 2 done · ↓ to manage", BESIDE_PILL],
+  // A part the plugin does not know stays, whatever it stands behind, and keeps no hint.
+  ["a part the plugin does not know stays, behind the shield", "dontAsk", `(shift+tab to cycle) · ${UNKNOWN} · ← for agents`, BESIDE_SHIELD.replace(" ".repeat(8), ` ${UNKNOWN}`)],
+  ["it stays behind a pill", "dontAsk", `1 shell · ${UNKNOWN} · ↓ to manage`, BESIDE_PILL.replace(" ".repeat(10), ` · ${UNKNOWN}`)],
+  ["it stays alone", "dontAsk", `esc to interrupt · ${UNKNOWN}`, BESIDE_PILL.replace("1 shell", UNKNOWN)],
+]) {
+  test(`at 98 columns in ${mode} mode ${name}`, () => {
+    const { overflow } = barOf(EARLY, { set: "symbols" }, 98);
+    assert.equal(lineOf(overflow, { label: LABELS[mode], hint, set: "symbols" }, 98).row, row);
+  });
+}
+
+// The number of waiting sessions (the owner, 2026-12-29, his Q181, of Doofess/better-tui#92): only where there is room to
+// spare, and the first to go. Each with the row's front, the hint, and the two rows drawn, dots for the mode label.
+const ALL_ON_TOP = "⚷ better-tui │ ☍ main │ ✻ Opus 5.6 ↯ high │ ≡ █████ → 35k/367k │ ◷ 5H █████ → 2h10m │ ▦ 7D █████ → 2d6h       ◴ 10m";
+const ALL_BUT_SEVEN = "⚷ better-tui │ ☍ main │ ✻ Opus 5.6 ↯ high │ ≡ █████ → 35k/367k │ ◷ 5H █████ → 2h10m     ◴ 10m";
+for (const [name, columns, mode, hint, bar, row] of [
+  ["stands behind the shield", 98, "dontAsk", "(shift+tab to cycle) · ← 2 agents", ALL_BUT_SEVEN, "⛊ ← 2 agents        ↻ Cache █████   100% → 59m ▦ 7D █████ → 2d6h      $ 0.42"],
+  ["stands first in the default mode, which has no shield", 98, "default", "esc to interrupt · ← 1 agent · ↓ to manage", ALL_BUT_SEVEN, "← 1 agent          ↻ Cache █████   100% → 59m ▦ 7D █████ → 2d6h      $ 0.42"],
+  ["stands after a pill, two blank cells before the first piece", 120, "plan", "1 shell · ← 1 agent · ↓ to manage", ALL_ON_TOP, `1 shell · ← 1 agent  ↻ Cache █████   100% → 59m${" ".repeat(46)}$ 0.42`],
+  ["goes, whole, where it is a cell short of that, and costs the cache meter not even its name", 120, "dontAsk", "1 shell · ← 1 agent · ↓ to manage", ALL_ON_TOP, `1 shell             ↻ Cache █████   100% → 59m${" ".repeat(46)}$ 0.42`],
+  ["a cell longer goes there, and no piece moves", 120, "plan", "1 shell · ← 2 agents · ↓ to manage", ALL_ON_TOP, `1 shell              ↻ Cache █████   100% → 59m${" ".repeat(46)}$ 0.42`],
+  ["goes where a piece is on neither row, here the model, though there is room for it", 42, "default", "← 1 agent", "Git │ ☍ main │ ≡ █████ → 35k    ◴ 10m", "             $ 0.42"],
+  ["goes beside a pull request's number too, where it has no room", 98, "dontAsk", "(shift+tab to cycle) · PR #55 · ← 2 agents", ALL_BUT_SEVEN, "⛊ PR #55            ↻ Cache █████   100% → 59m ▦ 7D █████ → 2d6h      $ 0.42"],
+  ["stands behind it in a wider window", 160, "dontAsk", "(shift+tab to cycle) · PR #55 · ← 2 agents", `⚷ Doofess/better-tui │ ☍ main │ ✻ Opus 5.6 ↯ high │ ≡ █████ → 35k/367k │ ◷ 5H █████ → 2h10m │ ▦ 7D █████ → 2d6h${" ".repeat(39)}◴ 10m`, `⛊ PR #55 · ← 2 agents       ↻ Cache █████   100% → 59m${" ".repeat(78)}$ 0.42`],
+  ["stays in Claude Code's own line, where no piece has a place", 42, "bypassPermissions", "1 shell · ← 2 agents · ↓ to manage", "Git │ ☍ main │ ≡ █████ → 35k    ◴ 10m", "1 shell · ← 2 agents · ↓ to manage"],
+]) {
+  test(`at ${columns} columns in ${mode} mode the number of waiting sessions ${name}`, () => {
+    const { bar: drawn, overflow } = barOf(EARLY, { set: "symbols" }, columns);
+    assert.deepEqual([drawn, lineOf(overflow, { label: LABELS[mode], hint, set: "symbols" }, columns).row], [bar, row]);
+  });
+}
+
+// Beside a `$ 0.00` alone, which tells nothing yet (Doofess/better-tui#73), all of the hint stays or none of the hints; the
+// number then stands as beside any piece, not where one is on neither row.
+const LONG_HINT = "(shift+tab to cycle) · /tasks to see subagents · esc to interrupt · ← 1 agent";
+for (const [name, columns, mode, hint, row] of [
+  ["leaves the hint whole", 120, "dontAsk", LONG_HINT, `⛊ ${LONG_HINT}${" ".repeat(92 - 79)}$ 0.00`],
+  ["leaves the number of waiting sessions where the hints have no room", 98, "dontAsk", LONG_HINT, `⛊ ← 1 agent${" ".repeat(70 - 11)}$ 0.00`],
+  ["leaves no number of waiting sessions where the model is on neither row", 42, "default", "← 1 agent", "             $ 0.00"],
+]) {
+  test(`at ${columns} columns in ${mode} mode a $ 0.00 alone ${name}`, () => {
+    const { overflow } = barOf({ ...EARLY, cost: 0, cache: undefined, plans: {} }, { set: "symbols" }, columns);
+    assert.equal(lineOf(overflow, { label: LABELS[mode], hint, set: "symbols" }, columns).row, row);
+  });
+}
+
 // A six-figure count, and no model: an effort beside a model under the amount, and a session whose model is not known yet has
 // none to wait for.
 for (const [name, isKnown, columns, row, tail] of [
@@ -154,7 +211,7 @@ for (const [name, isKnown, columns, row, tail] of [
   test(`at ${columns} columns ${name}`, () => {
     const data = { ...LATE, ...alone(20, 5 * DAY + 3 * HOUR), ...(isKnown ? {} : { model: undefined, effort: undefined }) };
     const { overflow } = barOf(data, { set: "symbols" }, columns);
-    assert.deepEqual([rowOf(overflow, { label: LABELS.dontAsk, front: "⛊" }, columns).row, tailOf(overflow, LABELS.dontAsk, UNKNOWN, columns)], [row, tail]);
+    assert.deepEqual([rowOf(overflow, { label: LABELS.dontAsk, front: "⛊" }, columns).row, tailOf(overflow, LABELS.dontAsk, "1 shell", columns)], [row, tail]);
   });
 }
 

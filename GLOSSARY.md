@@ -68,8 +68,12 @@ _Avoid_: overflow row
 Claude Code's own row under the status bar, with the permission mode, the hints and the pills.
 
 **Hint**:
-A part of the hint line that only names a key, such as `(shift+tab to cycle)`, `esc to interrupt` or `? for shortcuts`. None stands on a hint line that holds the second row, but beside a `$ 0.00` alone or a part better-tui does not know.
-_Avoid_: calling the permission mode, the shield, a pill or the PR badge a hint
+A part of the hint line that only names a key or a command, such as `(shift+tab to cycle)`, `esc to interrupt`, `? for shortcuts` or `/tasks to see subagents`, or that shows for a few seconds that background sessions are done (`← 2 done`). None stands on a hint line that holds the second row, but beside a `$ 0.00` alone, or while a pill is selected or shell mode is on, when Claude Code draws the line itself.
+_Avoid_: calling the permission mode, the shield, a pill, the PR badge or the waiting count a hint
+
+**Waiting count**:
+The part of the hint line that says how many background sessions, in any folder, wait for you to answer: `← 1 agent`, `← 2 agents`. On a hint line that holds the second row it stands behind the pill and the PR badge, only where the cells there are blank and no piece is missing from the status bar; else it goes, whole, before any piece gives up its place or its form.
+_Avoid_: agent count (it counts no subagent, and no session that works or is done)
 
 **Pill**:
 A label on the hint line for background work, such as `1 shell`, that opens the task list when clicked. On a hint line that holds the second row it is plain text while a turn runs, and clickable again once Claude is idle.

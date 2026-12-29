@@ -6,11 +6,11 @@
 // One way of drawing: `node --test --test-name-pattern=linux tests/row-sweeps.test.mjs`.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { casesFor, DRAWN, hintLines, LABELS } from "./row-cases.mjs";
-import { cacheLast, cacheName, greyTail, linedUp, modelFirst, planMeters, readerOf, rowAt, shortNames, TAIL_HINTS, topRow, wholeRow } from "./row-rules.mjs";
+import { casesFor, DRAWN, hintForms, hintLines } from "./row-cases.mjs";
+import { cacheLast, cacheName, greyTail, hintsLast, linedUp, modelFirst, planMeters, readerOf, rowAt, shortNames, TAIL_LINES, topRow, wholeRow } from "./row-rules.mjs";
 import { cellsIn, rowsAt, textOf } from "./rows.mjs";
 
-const { barOf, rowOf, tailOf } = await rowsAt();
+const { barOf, rowOf, lineOf, tailOf } = await rowsAt();
 
 /** The shield of each icon set and the cells after it, as the row opens in a mode that has one. */
 const SHIELDS = { nerd: "\u{F0BC5} ", symbols: "⛊ ", linux: "♜  ", vscodeWindows: "⛊  ", words: "⛊ " };
@@ -61,9 +61,10 @@ function sweep(name) {
   const way = DRAWN[name];
   const [faults, known, met] = [new Map(), new Set(), new Set()];
 
-  for (const one of casesFor(name)) {
+  for (const [i, one] of casesFor(name).entries()) {
     const { says, data } = one;
     const reader = readerOf(one, way);
+    const forms = hintForms(SHIELDS[way.set], i);
     const lines = [...new Map(hintLines(SHIELDS[way.set], says.repo).map((line) => [`${line.label} ${line.front}`, line]))];
     const wide = reader.bar(barOf(data, way, 500).bar);
     /** The window one column wider, by the hint line. */
@@ -114,22 +115,29 @@ function sweep(name) {
         if (says.cache !== undefined) cacheLast({ ...rows, uncached: rowIn(uncachedPieces), mayGo: ["effort"] });
         if (says.model.length > 1) shortNames({ ...rows, inForms: says.model.map((_, form) => rowIn(inForm(overflow, form))) });
 
-        // A window one column wider never loses the model (the live check of dd01a2b), but below 40 columns where the session
-        // time comes back to the bar: the cost under it has its place before any other piece (Doofess/better-tui#73).
+        // A window one column wider never loses the model (the live check of dd01a2b), but up to 40 columns where the session
+        // time comes back to the bar: the cost under it has its place before any other piece (Doofess/better-tui#73). At 40
+        // itself only a cost of four figures does so, with no colour.
         const before = wider.get(at);
-        const isTimeBack = columns + 1 < 40 && !bar.has.has("time") && before?.bar.has.has("time");
+        const isTimeBack = columns + 1 <= 40 && !bar.has.has("time") && before?.bar.has.has("time");
         if (before !== undefined && r.has("model") && !before.r.has("model") && !isTimeBack) before.fault("a window one column wider loses the model", `${text}\n${r.row}`);
         wider.set(at, { bar, r, fault });
       }
 
-      for (const hint of TAIL_HINTS) {
-        const [tail, bare, uncached] = [overflow, unnamed(overflow), uncachedPieces].map((pieces) => pieces && tailOf(pieces, LABELS.bypassPermissions, hint, columns));
+      for (const form of forms) {
+        const r = rowAt(reader, bar, form, columns, rowOf(overflow, form, columns).row);
+        const line = lineOf(overflow, { ...form, set: way.set }, columns);
+        hintsLast({ ...seen, r, line, form, fault: faultAt(r, `${" ".repeat(form.label)}${r.row}\n${form.mode}, ${form.hint}`) });
+      }
+
+      for (const { label, hint } of TAIL_LINES) {
+        const [tail, bare, uncached] = [overflow, unnamed(overflow), uncachedPieces].map((pieces) => pieces && tailOf(pieces, label, hint, columns));
         const fault = faultAt(undefined, tail);
         const r = tailRow(reader, bar, tail);
-        greyTail({ ...seen, tail, bare, hintCells: cellsIn(hint), columns, fault });
+        greyTail({ ...seen, tail, bare, hintCells: label + cellsIn(hint), columns, fault });
         // In the grey tail the cost drops first (the lead's message of 2026-12-26), so it may go there too.
         if (says.cache !== undefined) cacheLast({ ...seen, r, uncached: tailRow(reader, bar, uncached), mayGo: ["effort", "cost"], fault });
-        if (says.model.length > 1) shortNames({ ...seen, r, inForms: says.model.map((_, form) => tailRow(reader, bar, tailOf(inForm(overflow, form), LABELS.bypassPermissions, hint, columns))), fault });
+        if (says.model.length > 1) shortNames({ ...seen, r, inForms: says.model.map((_, form) => tailRow(reader, bar, tailOf(inForm(overflow, form), label, hint, columns))), fault });
       }
     }
   }
@@ -153,6 +161,7 @@ const MET = [
   "5H lined up", "7D lined up", "cache lined up", "model lined up", "effort lined up",
   "the name, blocks", "no name, blocks", "the name, no blocks", "no name, no blocks",
   "the name, the tail", "no name, the tail", "the tail without the model", "a plan meter missing, the tail",
+  "the number of waiting sessions", "no number of waiting sessions, for want of room", "no number of waiting sessions, for a piece on neither row", "a part the plugin does not know", "no piece beside a hint", "the hints beside a $ 0.00 alone",
 ];
 /** With no colour the context meter says its percentage, not its amount, right after its blocks, so the cache meter's lines up with none. */
 const MET_IN_COLOUR = ["the cache meter's 2 cells lined up", "the cache meter's 3 cells lined up", "the cache meter's 4 cells lined up", "the cache meter's percentage with no room to line up"];

@@ -75,7 +75,7 @@ export const VALUES = {
     repo("other", "other", "team/website", "website"),
     repo("none"),
   ],
-  cost: [cost(0.42), cost(12.34), cost(123.45), cost(1234.56)],
+  cost: [cost(0.42), cost(12.34), cost(123.45), cost(1234.56), cost(0)],
   session: [session("10m", 10 * MINUTE), session("0m", 0), session("2h5m", 2 * HOUR + 5 * MINUTE), session("1h33m", 93 * MINUTE)],
   context: [context(35_000, 367_000, "35k", "367k"), context(0, 267_000, "0", "267k"), context(950, 267_000, "950", "267k"), context(125_000, 267_000, "125k", "267k"), context(1_240_000, 1_967_000, "1.2M", "2M")],
 };

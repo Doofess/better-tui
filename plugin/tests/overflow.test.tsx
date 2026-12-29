@@ -22,9 +22,15 @@ const MARGIN = 4
 /** The hint line while a turn runs. */
 const WORKING = (hint: string, columns: number) => HINT_ROW(hint, columns, { props: { isDraft: false, isWorking: true, hint } })
 
-/** A hint the plugin does not know, as wide as `1 shell`: Claude Code's own line stays, with the pieces in its grey tail. */
+/** A part of a hint the plugin does not know. */
 const UNKNOWN = '◉ cloud'
-const TAILED = (columns: number) => HINT_ROW(UNKNOWN, columns)
+
+/**
+ * The hint while the pill is selected with ↓, 29 cells (2.1.358, the note cited at `CYCLE_HINTS`): the line stays Claude Code's
+ * own, with the pieces in its grey tail.
+ */
+const SELECTED = '1 shell · enter to view tasks'
+const TAILED = (columns: number) => HINT_ROW(SELECTED, columns)
 
 type Texts = { findAll: (q: { type: 'Text' }) => Promise<{ text: string }[]> }
 
@@ -92,12 +98,12 @@ test('one column too narrow for the context meter\'s blocks and the session time
   expect(await drawnLine($, STATUS(29))).toBe('≡  █████ → 112k      ◴  1h33m')
   expect(await drawnLine($, STATUS(18))).toBe('≡  █████  ◴  1h33m')
   await time.advance(100)
-  expect(await drawnLine($, TAILED(52))).toBe(`engine ${UNKNOWN} · ✻ Opus`)
+  expect(await drawnLine($, TAILED(74))).toBe(`engine ${SELECTED} · ✻ Opus`)
 
   expect(await drawnLine($, STATUS(17))).toBe('≡  █████ → 112k')
   await time.advance(100)
   // In the engine's own tail one cell after each symbol; on the row the mod draws, in its colour.
-  expect(await drawnLine($, TAILED(52))).toBe(`engine ${UNKNOWN} · ✻ Opus │ ◴ 1h33m`)
+  expect(await drawnLine($, TAILED(74))).toBe(`engine ${SELECTED} · ✻ Opus │ ◴ 1h33m`)
   const ui = await $.ui.mount(HINT_ROW('1 shell', 52))
   const texts = (await ui.findAll({ type: 'Text' })).map(t => [t.text, t.props.color])
   expect(texts.slice(-2)).toEqual([['◴  ', INK.permission], ['1h33m', INK.permission]])
@@ -202,6 +208,10 @@ const CYCLE_HINTS = [
   [true, `${BYPASS} · esc to interrupt`],
   [true, `${BYPASS} · esc to interrupt · ↓ to manage`],
   [true, `${BYPASS} · esc to interrupt · ctrl+t to hide tasks`],
+  // Doofess/better-tui#92: agent-wiki shared/notes/claude-code/2026-12-29-hint-line-agent-count-2.1.358.md, "Strings".
+  [false, `${BYPASS} · ← 2 done`],
+  [false, `${BYPASS} · /tasks to see subagents`],
+  [true, `${BYPASS} · /tasks to see subagents · esc to interrupt`],
 ] as const
 const DEFAULT_HINTS = [
   [false, ''],
@@ -211,6 +221,7 @@ const DEFAULT_HINTS = [
   [false, '↓ to manage'],
   [true, 'esc to interrupt'],
   [true, 'esc to interrupt · ↓ to manage'],
+  [false, '/tasks to see subagents'],
 ] as const
 const MODES = [
   ['bypassPermissions', 27, CYCLE_HINTS, '⛊'],
@@ -453,8 +464,8 @@ for (const [name, options, set, mark, modes] of SETUPS) {
           expect([...at, mode, row]).toEqual([...at, mode, rowOf(label, front, whole)])
         }
 
-        const tail = tailOf(LABELS[mode], UNKNOWN)
-        expect([...at, await drawnLine($, TAILED(columns))]).toEqual([...at, `engine ${UNKNOWN}${tail === '' ? '' : ` · ${tail}`}`])
+        const tail = tailOf(LABELS[mode], SELECTED)
+        expect([...at, await drawnLine($, TAILED(columns))]).toEqual([...at, `engine ${SELECTED}${tail === '' ? '' : ` · ${tail}`}`])
       }
     }
   })
@@ -790,22 +801,50 @@ for (const [mode, label] of [['bypassPermissions', 27], ['default', 19]] as cons
   }
 }
 
-// Lines that stay Claude Code's own with the pieces in their tail, their hints with them (the contract of 2026-12-27,
-// Doofess/better-tui#67): the pill selected with ↓, and a part the plugin does not know. The first as 2.1.358 hands it
-// (the note cited at `CYCLE_HINTS`).
-for (const [isWorking, hint] of [
-  [false, '1 shell · enter to view tasks'],
-  [true, '1 shell · enter to view tasks'],
-  [false, '← for agents · something new'],
-  [true, '1 shell · something new'],
+// The number of waiting sessions (Doofess/better-tui#92, the owner's Q181, 2026-12-29), beside the shield and beside a pill, in
+// the hints 2.1.358 hands (the note of 2026-12-29 cited at `CYCLE_HINTS`): in the cells the row leaves blank, so the meter
+// stands where it does without it, 49 cells after the line's start, and dim as Claude Code's hint. The bypass label leaves the
+// row 22 cells before the meter, just those of `1 shell · ← 2 agents` and the two blank ones after it.
+for (const [mode, label, idle, working, shown] of [
+  ['bypassPermissions', 27, `${BYPASS} · ← 2 agents`, `${BYPASS} · esc to interrupt · ← 2 agents`, '⛊ ← 2 agents'],
+  ['default', 19, '← 1 agent', 'esc to interrupt · ← 1 agent', '← 1 agent'],
+  ['bypassPermissions', 27, '1 shell · ← 2 agents · ↓ to manage', '1 shell · esc to interrupt · ← 2 agents · ↓ to manage', '1 shell · ← 2 agents'],
+  // With no room for it, it goes, whole.
+  ['bypassPermissions', 27, '2 background tasks · ← 1 agent · ↓ to manage', '2 background tasks · esc to interrupt · ← 1 agent · ↓ to manage', '2 background tasks'],
 ] as const) {
-  test(`${isWorking ? 'while a turn runs' : 'idle'} the hint ${hint} stays whole, the pieces in its tail`, async ($, on) => {
+  test(`in ${mode} beside a piece of the bar the hint ${idle} keeps "${shown}", dim, and the piece its place`, async ($, on) => {
+    const time = owners(on, { mode: () => mode })
+    const commands = ran(on)
+    await opened($, time, 'Opus 5.6 with high effort')
+    await drawnLine($, STATUS(82 - MARGIN))
+    await time.advance(100)
+    const row = withZero(`${shown.padEnd(49 - label)}${SEVEN}`, label, 82)
+    expect([await rowText($, HINT_ROW(idle, 82)), await rowText($, WORKING(working, 82))]).toEqual([row, row])
+
+    const ui = await $.ui.mount(HINT_ROW(idle, 82))
+    const waiting = (await ui.findAll({ type: 'Text' })).filter(({ text }) => /^(?: · )?← \d agents?$/.test(text))
+    expect(waiting.at(-1)?.props.color).toBe(shown.includes('←') ? INK.dim : undefined)
+
+    // The pill stays a button beside it while idle.
+    if (shown.includes('shell') || shown.includes('tasks')) {
+      await ui.press({ plugin: 'better-tui', key: 'tasks' })
+      expect(commands).toEqual(['tasks'])
+    }
+
+    await ui.unmount()
+  })
+}
+
+// Lines that stay Claude Code's own with the pieces in their tail, their hints with them (the contract of 2026-12-27,
+// Doofess/better-tui#67): the pill selected with ↓, as 2.1.358 hands it (the note cited at `CYCLE_HINTS`).
+for (const isWorking of [false, true]) {
+  test(`${isWorking ? 'while a turn runs' : 'idle'} the hint of a selected pill stays whole, the pieces in its tail`, async ($, on) => {
     const time = owners(on)
     await opened($, time, 'Opus 5.6 with high effort')
     await drawnLine($, STATUS(96 - MARGIN))
     await time.advance(100)
 
-    expect(await drawnLine($, HINT_ROW(hint, 96, { props: { isDraft: false, isWorking, hint } }))).toStartWith(`engine ${hint} · `)
+    expect(await drawnLine($, HINT_ROW(SELECTED, 96, { props: { isDraft: false, isWorking, hint: SELECTED } }))).toStartWith(`engine ${SELECTED} · `)
   })
 }
 
@@ -836,14 +875,26 @@ for (const [mode, hint, columns, row] of [
   })
 }
 
-// As before #67. The line's 28 cells reach the meter's place, 22 in, so it stands without blocks, its text under the tokens
-// (Doofess/better-tui#85), before the cost, which ends the row's 65. With no repo the bar has no name to give up, so the meter leaves it at this width.
-test('a part the plugin does not know keeps the hint before it, the pieces after them in the bar\'s colours', async ($, on) => {
-  const time = owners(on, { vcs: () => copy(null, LONG_BRANCH) })
-  await opened($, time, 'Opus 5.6 with high effort')
+// Doofess/better-tui#92: it may be news, so it stays, dim, but no hint does beside it, and the pieces are the bar's own. The meter
+// stands under the context meter, 22 cells after the bypass label.
+for (const [hint, shown] of [
+  [`${BYPASS} · ${UNKNOWN} · ← for agents`, `⛊ ${UNKNOWN}`],
+  [`esc to interrupt · ${UNKNOWN}`, UNKNOWN],
+  [`1 shell · ${UNKNOWN} · ↓ to manage`, `1 shell · ${UNKNOWN}`],
+] as const) {
+  test(`a part the plugin does not know stays of the hint ${hint}, and no hint, the pieces after it in the bar's colours`, async ($, on) => {
+    const time = owners(on)
+    await opened($, time, 'Opus 5.6 with high effort')
+    await drawnLine($, STATUS(82 - MARGIN))
+    await time.advance(100)
 
-  expect((await stacked($, time, 96, `${BYPASS} · new`)).row).toBe(`⛊ ${BYPASS} · new${' '.repeat(5)}▦ 7D 20% → 5d3h${' '.repeat(65 - 28 - 5 - 15 - 6)}$ 0.00`)
-})
+    expect(await rowText($, HINT_ROW(hint, 82))).toBe(withZero(`${shown.padEnd(22)}${SEVEN}`, 27, 82))
+    const ui = await $.ui.mount(HINT_ROW(hint, 82))
+    expect((await ui.findAll({ type: 'Text' })).filter(({ text }) => /^(?: · )?◉ cloud$/.test(text)).at(-1)?.props.color).toBe(INK.dim)
+    expect((await ui.find({ type: 'Text', text: /^→ 5d3h$/ }))?.props.color).toBe(INK.text)
+    await ui.unmount()
+  })
+}
 
 // In VS Code's terminal on Windows the 7-day meter's ☷ is two cells to Claude Code and one character to `cellsOf`
 // (Doofess/better-tui#36), so a column after it on the row is one more than its characters.
@@ -1142,13 +1193,15 @@ test('a write refused while a draw still runs is made again a moment later', asy
   await hint.unmount()
 })
 
-test('beside a hint the plugin does not know the engine\'s line stays and the pieces go in its tail, a meter without its blocks', async ($, on) => {
-  engine(on)
-  await start($)
+test('while a pill is selected the engine\'s line stays and the pieces go in its tail, a meter without its blocks', async ($, on) => {
+  const time = engine(on)
+  await opened($, time)
+  await drawnLine($, STATUS(90 - MARGIN))
+  await time.advance(100)
 
   // The tail is one dim grey, so a meter's full and empty blocks would look alike: its percentage stays.
   const tail = await drawnLine($, TAILED(90))
-  expect(tail).toStartWith(`engine ${UNKNOWN} · `)
+  expect(tail).toStartWith(`engine ${SELECTED} · `)
   expect(tail).toContain('7D 41%')
   expect(tail).not.toContain('█')
 })
@@ -1179,8 +1232,11 @@ for (const [name, options, tails] of [
     const time = engine(on, options)
     await opened($, time)
 
+    // The bar of a window of `columns`, and a tail as wide as beside a hint of 7 cells there, 22 less than the selected pill's.
     for (const [columns, tail] of tails) {
-      expect([columns, await drawnLine($, TAILED(columns))]).toEqual([columns, `engine ${UNKNOWN} · ${tail}`])
+      await drawnLine($, STATUS(columns - MARGIN))
+      await time.advance(100)
+      expect([columns, await drawnLine($, TAILED(columns + 22))]).toEqual([columns, `engine ${SELECTED} · ${tail}`])
     }
   })
 }
@@ -1228,8 +1284,8 @@ for (const [name, cache, tails] of [
     await time.advance(100)
     const drawn: string[] = []
 
-    for (let columns = 130; columns > 30; columns--) {
-      const tail = (await drawnLine($, TAILED(columns))).replace(/^engine ◉ cloud(?: · )?/, '')
+    for (let columns = 152; columns > 52; columns--) {
+      const tail = (await drawnLine($, TAILED(columns))).replace(/^engine 1 shell · enter to view tasks(?: · )?/, '')
 
       if (tail !== drawn.at(-1)) {
         drawn.push(tail)
@@ -1243,16 +1299,16 @@ for (const [name, cache, tails] of [
 // Doofess/better-tui#52: Claude Code draws its tail whole up to the window's columns less 3, one short of the bar's end,
 // and ends a longer one in an ellipsis (2.1.358, measured: agent-wiki
 // shared/notes/claude-code/2026-12-25-hint-line-right-limit-2.1.358.md). `exact` is the window that leaves the whole run
-// just its cells: the 2 before the line, the mode label's (27 in bypass, 19 in the default mode), the hint's 7 and the
+// just its cells: the 2 before the line, the mode label's (27 in bypass, 19 in the default mode), the hint's 29 and the
 // ` · `'s 3, the run as the tail shows it, and the 3 after. The bar is drawn once, so its pieces stay the same at both
 // windows.
 for (const [name, options, footer, exact, rest] of [
-  ['of one moved meter', {}, 97, 66, '\u{F073} 7D 41% → 3d4h'],
-  ['behind the default mode\'s label', { mode: () => 'default' }, 97, 58, '\u{F073} 7D 41% → 3d4h'],
+  ['of one moved meter', {}, 97, 88, '\u{F073} 7D 41% → 3d4h'],
+  ['behind the default mode\'s label', { mode: () => 'default' }, 97, 80, '\u{F073} 7D 41% → 3d4h'],
   // Two cells follow each symbol on the bar, and a meter's blocks stand there: the tail shows one cell and no blocks.
-  ['of whole meters', { env: { BETTER_TUI_NERD_FONT: '0' }, platform: () => 'linux' }, 82, 85, '◷ 5H 23% → 2h10m │ ▦ 7D 41% → 3d4h'],
+  ['of whole meters', { env: { BETTER_TUI_NERD_FONT: '0' }, platform: () => 'linux' }, 82, 107,'◷ 5H 23% → 2h10m │ ▦ 7D 41% → 3d4h'],
   // ☷ is two cells to Claude Code.
-  ['with a two-cell symbol', { env: IN_VSCODE }, 85, 86, '⧗ 5H 23% → 2h10m │ ☷ 7D 41% → 3d4h'],
+  ['with a two-cell symbol', { env: IN_VSCODE }, 85, 108,'⧗ 5H 23% → 2h10m │ ☷ 7D 41% → 3d4h'],
 ] as const) {
   test(`a tail ${name} that fills the room exactly is whole, and a cell less drops its last piece`, async ($, on) => {
     const time = engine(on, { mode: () => 'bypassPermissions', ...options })
@@ -1260,8 +1316,8 @@ for (const [name, options, footer, exact, rest] of [
     await drawnLine($, STATUS(footer))
     await time.advance(100)
 
-    expect(await drawnLine($, TAILED(exact))).toBe(`engine ${UNKNOWN} · ${rest} │ $ 1.23`)
-    expect(await drawnLine($, TAILED(exact - 1))).toBe(`engine ${UNKNOWN} · ${rest}`)
+    expect(await drawnLine($, TAILED(exact))).toBe(`engine ${SELECTED} · ${rest} │ $ 1.23`)
+    expect(await drawnLine($, TAILED(exact - 1))).toBe(`engine ${SELECTED} · ${rest}`)
   })
 }
 
@@ -1378,13 +1434,6 @@ for (const [name, env, background] of [
     await ui.unmount()
   })
 }
-
-test('a pill hint beside a part the hook does not know keeps the engine\'s line', async ($, on) => {
-  engine(on, { mode: () => 'default' })
-  await start($)
-
-  expect((await drawnLine($, HINT_ROW('1 shell · ◉ cloud', 124))).startsWith('engine 1 shell · ◉ cloud · ')).toBe(true)
-})
 
 test('the PR badge: its mark in the warning colour, its number in text and underlined, a link to the PR in a GitHub repo', async ($, on) => {
   let remote = 'https://github.com/Doofess/claude-setup.git'

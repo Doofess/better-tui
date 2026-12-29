@@ -1,7 +1,7 @@
 /**
  * The second row's layout (Doofess/better-tui#90): where the pieces a layout of the bar leaves it (bar.ts's `Overflow`) stand
  * on the hint line, as a row the mod draws (`placeRow`) or in Claude Code's own grey tail (`fitPieces`). Pure, as bar.ts is:
- * the hooks module says what the row opens with and draws what comes back.
+ * hint.ts says what the row opens with and which of the two it is, and the hooks module draws what comes back.
  */
 
 import { BLOCKS, cellsOf, MARGIN, type Moved, type Overflow, SEPARATOR, type Span, type Time, toBlock, type TopBlocks, widthOf, withTime } from './bar'
@@ -65,7 +65,7 @@ type Standing = Loose & { col: number; under?: TopBlocks; isNamed?: boolean; isL
 const endOf = (piece: Standing) => piece.col + piece.cells
 
 /** Blank cells at least after a piece, and after the row's own front. */
-const ROW_GAP = 2
+export const ROW_GAP = 2
 
 /**
  * Blank cells enough on either side of a piece that lines up with the top row, and between the cache meter's percentage there

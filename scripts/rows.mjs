@@ -114,10 +114,12 @@ const GROUPS = [
 ];
 const groupOf = (hint) => GROUPS.filter(([, is]) => is.test(hint)).map(([name]) => name).join(" and ") || "no such part";
 
-/** What changed in a whole hint line from `was` to `is`, in words: whose line it is, the parts of the hint, then the pieces. */
+/** What changed in a whole hint line from `was` to `is`, in words: whose line it is, the parts of the hint, then the pieces, by name only where one goes. */
 function lineChanges(version, set, was, is) {
   const lineOf = ({ placed }) => (placed === null ? "Claude Code's line" : "the plugin's row");
   const pieces = ({ placed, tail }) => (placed === null ? piecesOf(version, set, tail === "" ? [] : tail.split(" │ ")) : inSecond(version, set, placed));
+  const words = changes(pieces(was), pieces(is)).split("; ");
+  const lost = words.filter((word) => word.endsWith(" gone"));
   const parts = [was, is].map(({ front }) => front.replace(version.iconText(set, "shield"), "").split(" · "));
   const isCount = (part) => /^← \d+\+? agents?$/.test(part);
   const gone = parts[0].filter((part) => part !== "" && !parts[1].includes(part));
@@ -125,7 +127,8 @@ function lineChanges(version, set, was, is) {
     ...(lineOf(was) === lineOf(is) ? [] : [`${lineOf(was)} > ${lineOf(is)}`]),
     ...(gone.some((part) => !isCount(part) && part !== version.iconAt(set, "shield").text) ? ["the hints gone"] : []),
     ...(gone.some(isCount) ? ["the count gone"] : parts[1].some(isCount) ? ["the count kept"] : []),
-    ...(lineOf(was) === lineOf(is) ? [changes(pieces(was), pieces(is))] : []),
+    ...lost,
+    words.some((word) => word.endsWith(" new")) ? "more pieces" : lost.length > 0 ? "no more pieces" : "the same pieces",
   ].join("; ");
 }
 
