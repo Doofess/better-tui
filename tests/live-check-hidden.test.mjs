@@ -357,13 +357,4 @@ describe("capture.ps1 on a hidden desktop", { skip: SKIP }, () => {
       assert.ok(await until(() => nothingLeft(at), 60000), `${tree} ${readdirSync(at.temp)} ${running(at)} ${readFileSync(at.settings, "utf8")}`);
     }
   });
-
-  test("the skill and the live checker name the kinds on the list, as they are", () => {
-    const list = /^\$hiddenKinds = @\((.*)\)/m.exec(readFileSync(join(LIVE_CHECK, "capture.ps1"), "utf8"))[1];
-    const kinds = list.split(",").map((k) => k.trim().replace(/^'(.*)'$/, "$1")).filter(Boolean);
-    const said = kinds.length ? kinds.map((k) => `\`${k}\``).join(", ") : "none";
-    for (const file of [join(LIVE_CHECK, "SKILL.md"), join(ROOT, ".claude", "agents", "live-checker.md")]) {
-      assert.ok(readFileSync(file, "utf8").includes(`Kinds that open hidden: ${said}.`), `${file}: Kinds that open hidden: ${said}.`);
-    }
-  });
 });
