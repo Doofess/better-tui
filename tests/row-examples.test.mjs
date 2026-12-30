@@ -3,10 +3,10 @@
 // plugin/tests/overflow.test.tsx: what Node draws is what that draws.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { LABELS, NOW } from "./row-cases.mjs";
+import { caseOf, DRAWN, LABELS, NOW } from "./row-cases.mjs";
 import { HINT_X, rowsAt, textOf, UNKNOWN } from "./rows.mjs";
 
-const { barOf, rowOf, tailOf, placeRow, fitPieces } = await rowsAt();
+const { barOf, rowOf, lineOf, tailOf, placeRow, fitPieces } = await rowsAt();
 
 const MINUTE = 60_000;
 const [HOUR, DAY] = [60 * MINUTE, 24 * 60 * MINUTE];
@@ -41,7 +41,7 @@ for (const [name, set, columns, mode, front, data, bar, row] of [
   [
     "with a long branch the 5-hour meter has the place under the context meter, and the cache meter none", "symbols", 98, "bypassPermissions", "⛊", { ...LATE, ...NO_REPO, branch: LONG_BRANCH },
     "☍ feat-cache-meter-second-row │ ✻ Opus 5.6 ↯ high │ ≡ █████ → 125k/267k                ◴ 1h33m",
-    "⛊    ↻ 62%  → 37m     ◷ 5H █████ → 2h10m  ▦ 7D 20% → 5d3h │ $ 1.23",
+    "⛊    ↻ Cache 62%      ◷ 5H █████ → 2h10m  ▦ 7D 20% → 5d3h │ $ 1.23",
   ],
   [
     "the cache meter's percentage stands under the amount, a blank cell before the 7-day meter", "symbols", 98, "dontAsk", "⛊", EARLY,
@@ -100,8 +100,8 @@ for (const [name, set, columns, mode, front, data, bar, row] of [
   ],
 
   // The review of pull request 78: a piece that fits in the lined-up row with one blank cell on either side is there. A plan
-  // meter comes in before the effort, the cache's time before its name (Doofess/better-tui#80), and the place under the
-  // context meter's blocks is filled where a plan meter fits there without its icon.
+  // meter comes in before the effort, and the place under the context meter's blocks is filled where a plan meter fits there
+  // without its icon.
   [
     "a plan meter stands in the cells the effort had", "nerd", 53, "dontAsk", SHIELD, { ...EARLY, ...alone(36, 2 * DAY + 7 * HOUR) },
     "\u{F09B} │ \u{E0A0} main │ \u{F1C0} █████ → 35k/367k            \u{F0150} 10m", `${SHIELD}  \u{F073} 7D 36%  \u{F06A9} Opus 5.6  $ 0.42`,
@@ -111,12 +111,12 @@ for (const [name, set, columns, mode, front, data, bar, row] of [
     "\u{F09B} │ \u{E0A0} main │ \u{F1C0} █████ → 35k/367k           \u{F0150} 10m", `${SHIELD}  \u{F073} 7D 36% \u{F06A9} Opus 5.6  $ 0.42`,
   ],
   [
-    "the cache's time stands in the cells of its name", "symbols", 86, "default", "", { ...EARLY, branch: "worktree-spec-73" },
-    "⚷ better-tui │ ☍ worktree-spec-73 │ ✻ Opus 5.6 ↯ high │ ≡ █████ → 35k/367k  ◴ 10m", "   ↻ 100%  → 59m ◷ 5H 62% → 2h10m ▦ 7D █████ → 2d6h      $ 0.42",
+    "the cache meter says its name, three cells too few for its time", "symbols", 86, "default", "", { ...EARLY, branch: "worktree-spec-73" },
+    "⚷ better-tui │ ☍ worktree-spec-73 │ ✻ Opus 5.6 ↯ high │ ≡ █████ → 35k/367k  ◴ 10m", "↻ Cache 100%     ◷ 5H 62% → 2h10m ▦ 7D █████ → 2d6h      $ 0.42",
   ],
   [
-    "the cache's time stands in cells that were blank", "symbols", 93, "dontAsk", "⛊", { ...EARLY, branch: "worktree-spec-73" },
-    "⚷ better-tui │ ☍ worktree-spec-73 │ ✻ Opus 5.6 ↯ high │ ≡ █████ → 35k/367k         ◴ 10m", "⛊   ↻ 100%  → 59m ◷ 5H 62% → 2h10m ▦ 7D █████ → 2d6h             $ 0.42",
+    "the cache meter stands in line, a blank cell before the 5-hour one", "symbols", 93, "dontAsk", "⛊", { ...EARLY, branch: "worktree-spec-73" },
+    "⚷ better-tui │ ☍ worktree-spec-73 │ ✻ Opus 5.6 ↯ high │ ≡ █████ → 35k/367k         ◴ 10m", "⛊    ↻ Cache 100% ◷ 5H 62% → 2h10m ▦ 7D █████ → 2d6h             $ 0.42",
   ],
   [
     "the 7-day meter stands under the context meter without its icon", "linux", 67, "default", "MR !1", EARLY,
@@ -141,6 +141,63 @@ for (const [name, set, columns, mode, front, data, bar, row] of [
   });
 }
 
+// The hint line for Claude Code's hint whole (Doofess/better-tui#92; the owner, 2026-12-29: "I think hints are the lowest
+// priority in my eyes"): no hint stands beside a piece that tells something, whatever else is on the line. The hints are
+// row-cases.mjs's, where the note they come from is named.
+const BESIDE_SHIELD = "⛊                   ↻ Cache █████   100% → 59m ▦ 7D █████ → 2d6h      $ 0.42";
+const BESIDE_PILL = "1 shell             ↻ Cache █████   100% → 59m ▦ 7D █████ → 2d6h      $ 0.42";
+for (const [name, mode, hint, row] of [
+  ["the first seconds' ← for agents goes", "dontAsk", "(shift+tab to cycle) · ← for agents", BESIDE_SHIELD],
+  ["/tasks to see subagents goes, and the hints beside it", "dontAsk", "(shift+tab to cycle) · /tasks to see subagents · esc to interrupt", BESIDE_SHIELD],
+  ["the sessions that are done go, and the hints beside them", "dontAsk", "(shift+tab to cycle) · ← 2 done", BESIDE_SHIELD],
+  ["one session that is done goes too", "dontAsk", "(shift+tab to cycle) · ← 1 done", BESIDE_SHIELD],
+  ["beside a pill they go too", "dontAsk", "1 shell · /tasks to see subagents · esc to interrupt · ← 2 done · ↓ to manage", BESIDE_PILL],
+  // A part the plugin does not know stays, whatever it stands behind, and keeps no hint.
+  ["a part the plugin does not know stays, behind the shield", "dontAsk", `(shift+tab to cycle) · ${UNKNOWN} · ← for agents`, BESIDE_SHIELD.replace(" ".repeat(8), ` ${UNKNOWN}`)],
+  ["it stays behind a pill", "dontAsk", `1 shell · ${UNKNOWN} · ↓ to manage`, BESIDE_PILL.replace(" ".repeat(10), ` · ${UNKNOWN}`)],
+  ["it stays alone", "dontAsk", `esc to interrupt · ${UNKNOWN}`, BESIDE_PILL.replace("1 shell", UNKNOWN)],
+]) {
+  test(`at 98 columns in ${mode} mode ${name}`, () => {
+    const { overflow } = barOf(EARLY, { set: "symbols" }, 98);
+    assert.equal(lineOf(overflow, { label: LABELS[mode], hint, set: "symbols" }, 98).row, row);
+  });
+}
+
+// The number of waiting sessions (the owner, 2026-12-29, his Q181, of Doofess/better-tui#92): only where there is room to
+// spare, and the first to go. Each with the row's front, the hint, and the two rows drawn, dots for the mode label.
+const ALL_ON_TOP = "⚷ better-tui │ ☍ main │ ✻ Opus 5.6 ↯ high │ ≡ █████ → 35k/367k │ ◷ 5H █████ → 2h10m │ ▦ 7D █████ → 2d6h       ◴ 10m";
+const ALL_BUT_SEVEN = "⚷ better-tui │ ☍ main │ ✻ Opus 5.6 ↯ high │ ≡ █████ → 35k/367k │ ◷ 5H █████ → 2h10m     ◴ 10m";
+for (const [name, columns, mode, hint, bar, row] of [
+  ["stands behind the shield", 98, "dontAsk", "(shift+tab to cycle) · ← 2 agents", ALL_BUT_SEVEN, "⛊ ← 2 agents        ↻ Cache █████   100% → 59m ▦ 7D █████ → 2d6h      $ 0.42"],
+  ["stands first in the default mode, which has no shield", 98, "default", "esc to interrupt · ← 1 agent · ↓ to manage", ALL_BUT_SEVEN, "← 1 agent          ↻ Cache █████   100% → 59m ▦ 7D █████ → 2d6h      $ 0.42"],
+  ["stands after a pill, two blank cells before the first piece", 120, "plan", "1 shell · ← 1 agent · ↓ to manage", ALL_ON_TOP, `1 shell · ← 1 agent  ↻ Cache █████   100% → 59m${" ".repeat(46)}$ 0.42`],
+  ["goes, whole, where it is a cell short of that, and costs the cache meter nothing", 120, "dontAsk", "1 shell · ← 1 agent · ↓ to manage", ALL_ON_TOP, `1 shell             ↻ Cache █████   100% → 59m${" ".repeat(46)}$ 0.42`],
+  ["a cell longer goes there, and no piece moves", 120, "plan", "1 shell · ← 2 agents · ↓ to manage", ALL_ON_TOP, `1 shell              ↻ Cache █████   100% → 59m${" ".repeat(46)}$ 0.42`],
+  ["goes where a piece is on neither row, here the model, though there is room for it", 42, "default", "← 1 agent", "Git │ ☍ main │ ≡ █████ → 35k    ◴ 10m", "             $ 0.42"],
+  ["goes beside a pull request's number too, where it has no room", 98, "dontAsk", "(shift+tab to cycle) · PR #55 · ← 2 agents", ALL_BUT_SEVEN, "⛊ PR #55            ↻ Cache █████   100% → 59m ▦ 7D █████ → 2d6h      $ 0.42"],
+  ["stands behind it in a wider window", 160, "dontAsk", "(shift+tab to cycle) · PR #55 · ← 2 agents", `⚷ Doofess/better-tui │ ☍ main │ ✻ Opus 5.6 ↯ high │ ≡ █████ → 35k/367k │ ◷ 5H █████ → 2h10m │ ▦ 7D █████ → 2d6h${" ".repeat(39)}◴ 10m`, `⛊ PR #55 · ← 2 agents       ↻ Cache █████   100% → 59m${" ".repeat(78)}$ 0.42`],
+  ["stays in Claude Code's own line, where no piece has a place", 42, "bypassPermissions", "1 shell · ← 2 agents · ↓ to manage", "Git │ ☍ main │ ≡ █████ → 35k    ◴ 10m", "1 shell · ← 2 agents · ↓ to manage"],
+]) {
+  test(`at ${columns} columns in ${mode} mode the number of waiting sessions ${name}`, () => {
+    const { bar: drawn, overflow } = barOf(EARLY, { set: "symbols" }, columns);
+    assert.deepEqual([drawn, lineOf(overflow, { label: LABELS[mode], hint, set: "symbols" }, columns).row], [bar, row]);
+  });
+}
+
+// Beside a `$ 0.00` alone, which tells nothing yet (Doofess/better-tui#73), all of the hint stays or none of the hints; the
+// number then stands as beside any piece, not where one is on neither row.
+const LONG_HINT = "(shift+tab to cycle) · /tasks to see subagents · esc to interrupt · ← 1 agent";
+for (const [name, columns, mode, hint, row] of [
+  ["leaves the hint whole", 120, "dontAsk", LONG_HINT, `⛊ ${LONG_HINT}${" ".repeat(92 - 79)}$ 0.00`],
+  ["leaves the number of waiting sessions where the hints have no room", 98, "dontAsk", LONG_HINT, `⛊ ← 1 agent${" ".repeat(70 - 11)}$ 0.00`],
+  ["leaves no number of waiting sessions where the model is on neither row", 42, "default", "← 1 agent", "             $ 0.00"],
+]) {
+  test(`at ${columns} columns in ${mode} mode a $ 0.00 alone ${name}`, () => {
+    const { overflow } = barOf({ ...EARLY, cost: 0, cache: undefined, plans: {} }, { set: "symbols" }, columns);
+    assert.equal(lineOf(overflow, { label: LABELS[mode], hint, set: "symbols" }, columns).row, row);
+  });
+}
+
 // A six-figure count, and no model: an effort beside a model under the amount, and a session whose model is not known yet has
 // none to wait for.
 for (const [name, isKnown, columns, row, tail] of [
@@ -148,13 +205,38 @@ for (const [name, isKnown, columns, row, tail] of [
   ["an effort stands beside a model under the amount, with no cells for a plan meter", true, 54, "⛊    ✻ Opus 5.6 ↯ high │ $ 1.23", "✻ Opus 5.6 │ ▦ 7D 20%"],
   ["a model under the amount, two cells from the cost, has no separator", true, 46, "⛊    ✻ Opus 5.6  $ 1.23", "✻ Opus 5.6"],
   ["with no room for the model there is nothing but the cost, in the grey tail too", true, 42, "⛊            $ 1.23", "$ 1.23"],
-  ["with no model known the meters have the row", false, 60, "⛊  ▦ 7D █████ → 5d3h │ ↻ 62% │ $ 1.23", "↻ 62% │ ▦ 7D 20% → 5d3h"],
+  // The cache meter with its name has room in neither (Doofess/better-tui#93), and in the tail the shorter cost has.
+  ["with no model known the plan meter has the row", false, 60, "⛊  ▦ 7D █████ → 5d3h           $ 1.23", "▦ 7D 20% → 5d3h │ $ 1.23"],
   ["with no model known a meter stands as narrow as it fits", false, 44, "⛊    ▦ 7D 20%  $ 1.23", "▦ 7D 20%"],
 ]) {
   test(`at ${columns} columns ${name}`, () => {
     const data = { ...LATE, ...alone(20, 5 * DAY + 3 * HOUR), ...(isKnown ? {} : { model: undefined, effort: undefined }) };
     const { overflow } = barOf(data, { set: "symbols" }, columns);
-    assert.deepEqual([rowOf(overflow, { label: LABELS.dontAsk, front: "⛊" }, columns).row, tailOf(overflow, LABELS.dontAsk, UNKNOWN, columns)], [row, tail]);
+    assert.deepEqual([rowOf(overflow, { label: LABELS.dontAsk, front: "⛊" }, columns).row, tailOf(overflow, LABELS.dontAsk, "1 shell", columns)], [row, tail]);
+  });
+}
+
+// The cache meter always says `Cache` beside its icon (the owner, 2026-12-29, Doofess/better-tui#93): where its cells run short
+// its time goes, then its blocks, then the whole meter. The cases are row-cases.mjs's, the everyday one but for what each names.
+const ONE_WINDOW = { plans: "one-low" };
+const TWO_WINDOWS = { effort: "xhigh", cache: "0", plans: "two-full", branch: "none", cost: "12.34", session: "2h5m", context: "0/267k" };
+const LONG_NAME = { model: "id", cache: "0", plans: "one-full", cost: "12.34", session: "1h33m", context: "125k/267k" };
+for (const [name, drawn, columns, mode, front, values, row] of [
+  ["whole", "symbols", 91, "bypassPermissions", "⛊", ONE_WINDOW, "⛊                         ↻ Cache █████   62% → 37m │ $ 0.42"],
+  ["without its time", "symbols", 88, "bypassPermissions", "⛊", ONE_WINDOW, "⛊                         ↻ Cache █████   62%      $ 0.42"],
+  ["without its blocks, which the 7-day meter has", "symbols", 84, "bypassPermissions", "⛊", ONE_WINDOW, "⛊    ↻ Cache 62%      ▦ 7D █████ → 5d3h        $ 0.42"],
+  ["not at all, where it has no room beside the 7-day meter", "symbols", 81, "bypassPermissions", "⛊", ONE_WINDOW, "⛊             ▦ 7D █████ → 5d3h             $ 0.42"],
+  ["expired", "symbols", 84, "bypassPermissions", "⛊", { ...ONE_WINDOW, cache: "0" }, "⛊    ↻ Cache 0%       ▦ 7D █████ → 5d3h        $ 0.42"],
+  // Under the context meter's blocks the 7-day meter would leave it a cell too few before the cost.
+  ["left of the 7-day meter, which stands under the 5-hour one", "words", 93, "bypassPermissions", "⛊ PR #55", TWO_WINDOWS, "⛊ PR #55               ↻ Cache 0% ▦ 7D █████ → 3d14h │ $ 12.34"],
+  ["right of it a column wider, where both have room", "words", 94, "bypassPermissions", "⛊ PR #55", TWO_WINDOWS, "⛊ PR #55    ▦ 7D █████ → 3d14h               ↻ Cache 0% $ 12.34"],
+  // A meter with no colour says its percentage after its blocks, so the one of a window alone may be too long to stand beside them.
+  ["not in the place of the 7-day meter's blocks, a cell too narrow for a separator", "nocolour", 94, "acceptEdits", "PR #55 · 1 shell", LONG_NAME, "PR #55 · 1 shell             ▦ 7D █████ 100%  → 19m           $ 12.34"],
+  ["under them where all have a separator's cells", "nocolour", 95, "acceptEdits", "PR #55 · 1 shell", LONG_NAME, "PR #55 · 1 shell          ↻ Cache █████ 0% ▦ 7D 100%  → 19m    $ 12.34"],
+]) {
+  test(`${drawn}, at ${columns} columns in ${mode} mode: the cache meter is drawn ${name}`, () => {
+    const { overflow } = barOf(caseOf(values).data, DRAWN[drawn], columns);
+    assert.equal(rowOf(overflow, { label: LABELS[mode], front }, columns).row, row);
   });
 }
 

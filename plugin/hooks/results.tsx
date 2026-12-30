@@ -259,6 +259,44 @@ export function callRow(el: El, tool: string, input: unknown, state: { isRunning
   )
 }
 
+/** The tools whose full view row names a file alone, by the name Claude Code writes there, with the input fields they take. */
+const FILE_ROWS: Readonly<Record<string, { name: string; fields: readonly string[] }>> = {
+  Read: { name: 'Read', fields: ['file_path'] },
+  Write: { name: 'Write', fields: ['file_path', 'content'] },
+  Edit: { name: 'Update', fields: ['file_path', 'old_string', 'new_string', 'replace_all'] },
+}
+
+/** The file such a row names, as the tool gave it; undefined for a row that may say more, as a Read of some lines may. */
+export function fileOfRow(tool: string, input: unknown): string | undefined {
+  const row = Object.hasOwn(FILE_ROWS, tool) ? FILE_ROWS[tool] : undefined
+
+  if (row === undefined || !only(input, row.fields) || typeof input.file_path !== 'string' || /\p{Cc}/u.test(input.file_path)) {
+    return undefined
+  }
+
+  // An Edit of no text makes a file, which no picture shows the row of.
+  return tool === 'Edit' && (typeof input.old_string !== 'string' || input.old_string === '') ? undefined : input.file_path
+}
+
+/**
+ * A finished call's row in the full view that names `path` (`fileOfRow`), for a file a click would run
+ * (Doofess/better-tui#86): as Claude Code writes it, `● Read(C:\dev\setup.exe)`, less its link, which it puts on the path
+ * whatever the file (2.1.358, observed: agent-wiki shared/notes/claude-code/
+ * 2026-12-29-plain-click-on-a-file-link-mod-handler-2.1.358.md, section 3). A path wider than the view goes on in the next
+ * line, where Claude Code cuts it.
+ */
+export function fileRow(el: El, tool: string, path: string, isErrored: boolean, ink: Partial<RowInk>) {
+  const { Text } = el
+
+  return (
+    <Text>
+      <Text color={isErrored ? ink.error : ink.success}>{'● '}</Text>
+      <Text bold>{FILE_ROWS[tool]?.name}</Text>
+      {`(${path})`}
+    </Text>
+  )
+}
+
 /**
  * A notice under the logo (d.ts 2.1.352 InfoNotice, 15665): its text, then its slash command after a dot, all in the dim
  * grey, as the d.ts describes Claude Code's: "one dim status line under the logo (the model source, an experiment

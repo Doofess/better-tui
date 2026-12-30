@@ -200,8 +200,8 @@ test('a link whose label is another address, and an address a short address coul
 /** The files the replies name: `CWD`'s, but for one on another drive and one in the home folder. */
 const FILES = Object.fromEntries(
   [
-    ...['plugin/hooks/bar.ts', 'bar.ts', 'docs/manual.md', 'docs/LICENSE', 'LICENSE', '__init__.py', 'pkg/__init__.py', 'pages/[id].tsx', 'a_b/c_d.ts', '.claude/x.json', 'a&b/~c.ts', 'my notes/plan.md', "my notes/Claude's plan.md", 'my notes/__a__ [b] & ~d~.md', '.gitignore', 'Makefile', '(app)/page.tsx', '[id](modal)/page.tsx', 'notes', 'notes(1)', 'C#/a.cs'].map(path => `${CWD}/${path}`),
-    'D:/other/b.py',
+    ...['plugin/hooks/bar.ts', 'bar.ts', 'docs/manual.md', 'docs/LICENSE', 'LICENSE', '__init__.pyi', 'pkg/__init__.pyi', 'pages/[id].tsx', 'a_b/c_d.ts', '.claude/x.json', 'a&b/~c.ts', 'my notes/plan.md', "my notes/Claude's plan.md", 'my notes/__a__ [b] & ~d~.md', '.gitignore', 'Makefile', '(app)/page.tsx', '[id](modal)/page.tsx', 'notes', 'notes(1)', 'C#/a.cs'].map(path => `${CWD}/${path}`),
+    'D:/other/b.rs',
     `${HOME}/notes/n.md`,
   ].map(path => [path, 'x']),
 )
@@ -228,9 +228,9 @@ test('a file that is there, bare or alone in backticks, is a link under its path
     // As Windows writes it, and from another folder or the home folder.
     ['`plugin\\hooks\\bar.ts` and plugin\\hooks\\bar.ts', `${bar('plugin\\\\hooks\\\\bar.ts')} and ${bar('plugin\\\\hooks\\\\bar.ts')}`],
     ['C:\\dev\\claude-setup\\.claude\\x.json', `[${FILE}C:\\\\dev\\\\claude-setup\\\\.claude\\\\x.json](file:///C:/dev/claude-setup/.claude/x.json)`],
-    ['`D:/other/b.py` ~/notes/n.md', `[${FILE}D:/other/b.py](file:///D:/other/b.py) [${FILE}\\~/notes/n.md](file:///C:/Users/me/notes/n.md)`],
+    ['`D:/other/b.rs` ~/notes/n.md', `[${FILE}D:/other/b.rs](file:///D:/other/b.rs) [${FILE}\\~/notes/n.md](file:///C:/Users/me/notes/n.md)`],
     // A name with characters Markdown reads comes out as written.
-    ['`__init__.py` pkg/__init__.py', `[${FILE}\\_\\_init\\_\\_.py](file:///C:/dev/claude-setup/__init__.py) [${FILE}pkg/\\_\\_init\\_\\_.py](file:///C:/dev/claude-setup/pkg/__init__.py)`],
+    ['`__init__.pyi` pkg/__init__.pyi', `[${FILE}\\_\\_init\\_\\_.pyi](file:///C:/dev/claude-setup/__init__.pyi) [${FILE}pkg/\\_\\_init\\_\\_.pyi](file:///C:/dev/claude-setup/pkg/__init__.pyi)`],
     ['`pages/[id].tsx` a_b/c_d.ts `a&b/~c.ts`', `[${FILE}pages/\\[id\\].tsx](file:///C:/dev/claude-setup/pages/%5Bid%5D.tsx) [${FILE}a\\_b/c\\_d.ts](file:///C:/dev/claude-setup/a_b/c_d.ts) [${FILE}a\\&b/\\~c.ts](file:///C:/dev/claude-setup/a%26b/%7Ec.ts)`],
     // Lists, quotes, headings and tables.
     ['## bar.ts\n- [ ] bar.ts\n- [x] `bar.ts`\n    - bar.ts\n\n> 1. bar.ts', '## B\n- [ ] B\n- [x] B\n    - B\n\n> 1. B'.replaceAll('B', `[${FILE}bar.ts](file:///C:/dev/claude-setup/bar.ts)`)],
@@ -322,15 +322,183 @@ test("a link's target names a file as text in backticks does, a blank written as
   }
 })
 
-test('a link to a network folder, a device or another scheme is never looked up', async ($, on) => {
+test('a link to a network folder or a device is never looked up and loses its link, its text left as inline code; one of another scheme or to a folder stays', async ($, on) => {
   const calls: string[] = []
   engine(on, { files: FILES, calls })
   await start($)
   await laidOut($, 1)
   calls.length = 0
-  const wrote = '[a](//server/share/a.ts) [a](%5C%5Cserver%5Cshare%5Ca.ts) [a](file://server/share/a.ts) [a](file:////server/share/a.ts) [a](nul) [a](mailto:a.ts) [a](docs/) [a](a%0Ab.ts)'
-  expect(await drawn($, wrote)).toBe(wrote)
+
+  for (const target of ['//server/share/a.ts', '\\\\\\\\server\\share\\a.ts', '%5C%5Cserver%5Cshare%5Ca.ts', 'file://server/share/a.ts', 'file:////server/share/a.ts', '//server/share/a.exe', 'nul', 'COM1.log', 'file:///C:/dev/a.exe::$DATA', 'docs/setup.exe?x=1']) {
+    expect([target, await drawn($, `See [the *old* one](${target}).`)]).toEqual([target, 'See `the old one`.'])
+  }
+
+  // Its own address as the label, which a terminal may make a link of, reads as its path.
+  expect(await drawn($, '[file://server/share/a.ts](file://server/share/a.ts) <file://server/share/a.ts>')).toBe('`//server/share/a.ts` `//server/share/a.ts`')
+  const kept = '[a](mailto:a.ts) [a](docs/) [a](a%0Ab.ts)'
+  expect(await drawn($, kept)).toBe(kept)
   expect(calls).toEqual([])
+})
+
+/** The files that run or install, of the session's folder, and a script, which runs unless Windows says that an editor opens it. */
+const RUNNING = Object.fromEntries(['setup.exe', 'docs/install.bat', 'my notes/new setup.msi', 'a_b/~x.cmd', 'app.js', 'run.py'].map(path => [`${CWD}/${path}`, 'x']))
+
+test('a file that runs or installs has the file icon and its name as inline code, and no link, wherever it stands', async ($, on) => {
+  engine(on, { files: { ...FILES, ...RUNNING } })
+  await start($)
+  await laidOut($, 1)
+  const setup = `${FILE}\`setup.exe\``
+
+  for (const [wrote, shown] of [
+    ['Run setup.exe, then `setup.exe`.', `Run ${setup}, then ${setup}.`],
+    ['`docs\\install.bat:12` docs/install.bat#L3 `my notes/new setup.msi`', `${FILE}\`docs\\install.bat:12\` ${FILE}\`docs/install.bat:3\` ${FILE}\`my notes/new setup.msi\``],
+    // Inline code shows a name's own marks as they are.
+    ['a_b/~x.cmd', `${FILE}\`a_b/~x.cmd\``],
+    ['# setup.exe\n- **setup.exe**: _`setup.exe`_\n\n> (setup.exe)\n\n| a | b |\n|---|---|\n| `setup.exe` | bar.ts |', `# ${setup}\n- **${setup}**: _${setup}_\n\n> (${setup})\n\n| a | b |\n|---|---|\n| ${setup} | ${linked('bar.ts')} |`],
+    // Not there, a command, or in a fence: as written.
+    ['gone.exe `gone.exe` `setup.exe /quiet`\n\n```\nsetup.exe\n```', 'gone.exe `gone.exe` `setup.exe /quiet`\n\n```\nsetup.exe\n```'],
+  ] as const) {
+    expect(await drawn($, wrote)).toBe(shown)
+  }
+})
+
+test("Claude's own link to a file that runs loses its link: its text stays, after the file icon, with no name added", async ($, on) => {
+  engine(on, { files: { ...FILES, ...RUNNING } })
+  await start($)
+  await laidOut($, 1)
+  const mark = (shown: string) => `${FILE}\`${shown}\``
+
+  for (const [wrote, shown] of [
+    ['Get [setup.exe](setup.exe), [install.bat](docs/install.bat#L3).', `Get ${mark('setup.exe')}, ${mark('install.bat')}.`],
+    [`[the installer](file:///C:/dev/claude-setup/setup.exe "Get it") [new](my%20notes/new%20setup.msi)`, `${mark('the installer')} ${mark('new')}`],
+    // Each way to write the address of a file on this PC.
+    ...['C:\\dev\\claude-setup\\setup.exe', '<C:\\dev\\claude-setup\\my notes\\new setup.msi>', 'file:/C:/dev/claude-setup/setup.exe', 'file://localhost/C:/dev/claude-setup/setup.exe', 'file:C:/dev/claude-setup/setup.exe', 'setup.exe#x'].map(target => [`[it](${target})`, mark('it')] as const),
+    // Its text as the screen showed it: emphasis, code, a mark of its own, two lines.
+    ['[**the** `docs/*.exe` _file_](setup.exe) [a\\*b\nc](setup.exe) [`x` 1 * 2](setup.exe)', `${mark('the docs/*.exe file')} ${mark('a*b c')} ${mark('x 1 * 2')}`],
+    // A backtick in it, one right after it, and a table's bar.
+    ['[a `` b`c `` d](setup.exe) [x](setup.exe)`y`', `${FILE}\`\`a b\`c d\`\` ${FILE}x\`y\``],
+    ['| a |\n|-|\n| [a\\|b](setup.exe) |', `| a |\n|-|\n| ${FILE}a\\|b |`],
+    // An address as the label, or as the link, reads as the path it is.
+    ['[file:///C:/dev/claude-setup/setup.exe](setup.exe) <file:///C:/dev/claude-setup/my%20notes/new%20setup.msi>', `${mark('C:/dev/claude-setup/setup.exe')} ${mark('C:/dev/claude-setup/my notes/new setup.msi')}`],
+    // No text at all.
+    ['[](setup.exe)', mark('setup.exe')],
+    // Where no other link is rewritten: beside a word, a bracket or a strike, with a title in two lines, an address as its text.
+    ['foo**[x](setup.exe)**bar a[0][x](setup.exe) ~~a [b~~ c](setup.exe)', `foo**${mark('x')}**bar a[0]${mark('x')} ~~a ${mark('b~~ c')}`],
+    ['[x](setup.exe "a\nb") [https://claude.com](setup.exe) [![logo](a.png)](setup.exe)', `${mark('x')} ${mark('https://claude.com')} ${mark('logo')}`],
+    // By a definition.
+    ['[x][1] [setup][] [setup] [y][2]\n\n[1]: setup.exe\n[Setup]: <docs/install.bat> "t"\n[2]: bar.ts', `${mark('x')} ${mark('setup')} ${mark('setup')} [y][2]\n\n[1]: setup.exe\n[Setup]: <docs/install.bat> "t"\n[2]: bar.ts`],
+    // One that is not there may be by the time it is clicked: no icon, as there is no file to name, and no link.
+    ['[the build](dist/setup.exe)', '`the build`'],
+  ] as const) {
+    expect([wrote, await drawn($, wrote)]).toEqual([wrote, shown])
+  }
+})
+
+test("Claude's own link to a file that runs loses its link where no other text around it is changed", async ($, on) => {
+  engine(on, { files: { ...FILES, ...RUNNING } })
+  await start($)
+  await laidOut($, 1)
+  const it = `${FILE}\`it\``
+
+  for (const [wrote, shown] of [
+    // After what looks like a link and is none, a blank in its address, or after an address that code goes on.
+    ['[plan](my notes/plan.md) and [it](setup.exe), bar.ts', `[plan](my notes/plan.md) and ${it}, bar.ts`],
+    ['[a](foo(bar) [it][1]\n\n[1]: setup.exe', `[a](foo(bar) ${it}\n\n[1]: setup.exe`],
+    ['https://x.com/`y` then [it](setup.exe)', `https://x.com/\`y\` then ${it}`],
+    // In brackets, or in the label of another link.
+    ['[see [it](setup.exe)] [b][1]\n\n[1]: bar.ts', `[see ${it}] [b][1]\n\n[1]: bar.ts`],
+    ['[see [it](setup.exe)][1] [see [it][2]]\n\n[1]: bar.ts\n[2]: setup.exe', `[see ${it}][1] [see ${it}]\n\n[1]: bar.ts\n[2]: setup.exe`],
+    ['[a [it](setup.exe) b](bar.ts) [a](https://x.com)[it](setup.exe)', `[a ${it} b](bar.ts) [${WEB}a](https://x.com)${it}`],
+    ['a[0][it](setup.exe) [a][it](file:///C:/dev/claude-setup/setup.exe)', `a[0]${it} [a]${it}`],
+    // An address takes it in, and an image is no link.
+    ['https://x.com/[it](setup.exe) ![it](setup.exe)', 'https://x.com/[it](setup.exe) ![it](setup.exe)'],
+  ] as const) {
+    expect([wrote, await drawn($, wrote)]).toEqual([wrote, shown])
+  }
+})
+
+// On a Mac a program may have no ending, as a folder has none: `$.fs.stat` tells them apart (d.ts 2.1.358 FsStat `kind` at 7813).
+for (const platform of ['macos', 'windows', 'linux']) {
+  const isMac = platform === 'macos'
+
+  test(`on ${platform} Claude's own link to a folder stays as written, and one to what may be a program ${isMac ? 'loses its link, a bundle and a file with no ending among them' : 'loses it as before'}`, async ($, on) => {
+    engine(on, { files: { [`${CWD}/src/a.ts`]: 'x', [`${CWD}/three.js/a.ts`]: 'x', [`${CWD}/Tool.app/Contents/Info.plist`]: 'x', [`${CWD}/tool`]: 'x' }, platform: () => platform })
+    await start($)
+    await laidOut($, 1)
+    // Which icons are drawn differs by system: the file's is read off what runs on each.
+    const icon = ((await drawn($, '[x](Tool.app)')) ?? '').replace('`x`', '')
+    const src = 'file:///C:/dev/claude-setup/src'
+
+    for (const wrote of ['[src](src)', `[the code](${src}) <${src}>, ${src}`, '[src][1] [src]\n\n[1]: src\n[src]: ./src', '[docs](src/) and [src](src), then bar.ts']) {
+      expect([wrote, await drawn($, wrote)]).toEqual([wrote, wrote])
+    }
+
+    for (const [wrote, onMac, elsewhere] of [
+      // A file that may be a program, a folder that opens as one.
+      ['[the tool](tool)', `${icon}\`the tool\``, `[${icon}the tool](file:///C:/dev/claude-setup/tool)`],
+      ['[the app](Tool.app)', `${icon}\`the app\``, `${icon}\`the app\``],
+      // A folder with a script's name; what is not there, or has more after it, may be anything.
+      ['[three](three.js)', '[three](three.js)', '`three`'],
+      ['[it](gone)', '`it`', '[it](gone)'],
+      ['[it](src?x=1)', '`it`', '[it](src?x=1)'],
+      ['[it](src/run.exe?x=1)', '`it`', '`it`'],
+    ] as const) {
+      expect([wrote, await drawn($, wrote)]).toEqual([wrote, isMac ? onMac : elsewhere])
+    }
+
+    // Past the 200 files one reply asks for, nothing is known.
+    const names = Array.from({ length: 200 }, (_, i) => `x/f${i}.ts`).join(' ')
+    expect(await drawn($, `${names} [src](src)`)).toBe(`${names} ${isMac ? '`src`' : '[src](src)'}`)
+  })
+}
+
+test('the bare address of a file that runs, or of one on another PC, which a terminal makes a link of, reads as its path', async ($, on) => {
+  engine(on, { files: { ...FILES, ...RUNNING, [`${CWD}/__x__/a.exe`]: 'x' } })
+  await start($)
+  await laidOut($, 1)
+  const at = 'file:///C:/dev/claude-setup'
+  const setup = `${FILE}\`C:/dev/claude-setup/setup.exe\``
+
+  for (const [wrote, shown] of [
+    // Windows Terminal links any `https?|ftp|file` address it sees (Terminal.cpp:1432 at v1.25.3551.0), one in backticks too.
+    [`Open ${at}/setup.exe, then \`${at}/setup.exe\`.`, `Open ${setup}, then ${setup}.`],
+    [`(${at}/setup.exe) **${at}/setup.exe** ${at}/setup.exe's "${at}/setup.exe"!`, `(${setup}) **${setup}** ${setup}'s "${setup}"!`],
+    [`${at}/my%20notes/new%20setup.msi#L3 <${at}/__x__/a.exe>`, `${FILE}\`C:/dev/claude-setup/my notes/new setup.msi:3\` ${FILE}\`C:/dev/claude-setup/__x__/a.exe\``],
+    [`FILE://localhost/C:/dev/claude-setup/setup.exe ${at}/gone.exe file://server/share/a.ts \`file://a/b\``, `${setup} \`C:/dev/claude-setup/gone.exe\` \`//server/share/a.ts\` \`//a/b\``],
+    // One of a file to view stays as written, and so does a word that only ends so.
+    [`${at}/bar.ts \`${at}/bar.ts\` profile:///C:/setup.exe`, `${at}/bar.ts \`${at}/bar.ts\` profile:///C:/setup.exe`],
+  ] as const) {
+    expect([wrote, await drawn($, wrote)]).toEqual([wrote, shown])
+  }
+})
+
+test("in a reply that names more files than are looked up, Claude's own link to one that runs loses its link all the same", async ($, on) => {
+  engine(on, { files: { ...FILES, ...RUNNING } })
+  await start($)
+  await laidOut($, 1)
+  const names = Array.from({ length: 200 }, (_, i) => `src/f${i}.ts`).join(' ')
+  expect(await drawn($, `${names} [it](setup.exe)`)).toBe(`${names} \`it\``)
+})
+
+test("a reply's scripts are highlighted alone until Windows has answered, then those an editor opens are links", async ($, on) => {
+  const asked: (readonly string[])[] = []
+  const code = 'C:\\Program Files\\Microsoft VS Code\\Code.exe'
+  // The lines the question prints, as links.test.tsx's `ANSWER` has them.
+  const time = engine(on, { files: { ...FILES, ...RUNNING }, asked, associations: () => `.js|${code}|Microsoft.VisualStudioCode|"${code}" "%1"\r\n.py|C:\\WINDOWS\\system32\\OpenWith.exe||C:\\WINDOWS\\system32\\OpenWith.exe "%1"\r\n` })
+  await start($)
+  await laidOut($, 1)
+  await drawn($, 'bar.ts setup.exe [x](setup.exe)')
+  await time.advance(1)
+  expect(asked.length).toBe(0)
+
+  const wrote = 'app.js run.py [the app](app.js#L3)'
+  const reply = await $.ui.mount(REPLY(wrote))
+  const said = async () => (await reply.find({ type: 'Text' }))?.text
+  expect(await said()).toBe(`${FILE}\`app.js\` ${FILE}\`run.py\` ${FILE}\`the app\``)
+  await time.advance(1)
+  expect(await said()).toBe(`${linked('app.js')} ${FILE}\`run.py\` ${linked('app.js', 'the app')}`)
+  expect(asked.length).toBe(1)
+  await reply.unmount()
 })
 
 test("in plain text what ends a sentence after a file, or an 's, stays outside its link", async ($, on) => {
@@ -353,7 +521,7 @@ test('a reply with many code spans and no file passes on as written, and what ca
   await start($)
   await laidOut($, 1)
   calls.length = 0
-  const never = ['a\nb', '*.ts', 'a > b', 'Map<string>', 'a | b', '"bar.ts"', "'bar.ts'", "git commit -m 'x'", '-p', '--fix bar.ts', 'file://a/b', 'https://', '//server/share/a.ts', '\\\\server\\share\\a.ts', 'src/', '..', 'nul', 'a.exe', 'bar.ts:hidden']
+  const never = ['a\nb', '*.ts', 'a > b', 'Map<string>', 'a | b', '"bar.ts"', "'bar.ts'", "git commit -m 'x'", '-p', '--fix bar.ts', 'https://', '//server/share/a.ts', '\\\\server\\share\\a.ts', 'src/', '..', 'nul', 'a.exe::$DATA', 'bar.ts:hidden']
   const none = never.map((text, i) => `${i}. \`${text}\`, then\n`).join('')
   expect(await drawn($, none)).toBe(none)
   expect(calls).toEqual([])
@@ -392,9 +560,9 @@ test('a link to a file is drawn under its path where its label names the file, a
     ['[`bar.ts`](plugin/hooks/bar.ts) [`plugin/hooks/bar.ts`](./plugin/hooks/bar.ts "t")', `${bar('plugin/hooks/bar.ts')} [${FILE}plugin/hooks/bar.ts](${BAR} "t")`],
     // A target from the root, as an address or not, in the session's folder and out of it.
     [`[bar.ts](${BAR}#L3) [bar.ts](${CWD}/plugin/hooks/bar.ts)`, `${bar('plugin/hooks/bar.ts:3')} ${bar('plugin/hooks/bar.ts')}`],
-    ['[b.py](D:/other/b.py) [x](file:///D:/other/b.py)', `[${FILE}D:/other/b.py](file:///D:/other/b.py) [${FILE}x](file:///D:/other/b.py)`],
+    ['[b.rs](D:/other/b.rs) [x](file:///D:/other/b.rs)', `[${FILE}D:/other/b.rs](file:///D:/other/b.rs) [${FILE}x](file:///D:/other/b.rs)`],
     // A name with no ending, and characters of an address's own.
-    ['[LICENSE](docs/LICENSE) [id](pages/%5Bid%5D.tsx) [`__init__.py`](pkg/__init__.py)', `[${FILE}docs/LICENSE](file:///C:/dev/claude-setup/docs/LICENSE) [${FILE}id](file:///C:/dev/claude-setup/pages/%5Bid%5D.tsx) [${FILE}pkg/\\_\\_init\\_\\_.py](file:///C:/dev/claude-setup/pkg/__init__.py)`],
+    ['[LICENSE](docs/LICENSE) [id](pages/%5Bid%5D.tsx) [`__init__.pyi`](pkg/__init__.pyi)', `[${FILE}docs/LICENSE](file:///C:/dev/claude-setup/docs/LICENSE) [${FILE}id](file:///C:/dev/claude-setup/pages/%5Bid%5D.tsx) [${FILE}pkg/\\_\\_init\\_\\_.pyi](file:///C:/dev/claude-setup/pkg/__init__.pyi)`],
     // Any other label stays, its own marks too, and the link's title.
     ['[**the bar**](plugin/hooks/bar.ts) [my_bar\nfile](plugin/hooks/bar.ts)', `${bar('**the bar**')} ${bar('my_bar\nfile')}`],
     ['[bar.ts:42-51](plugin/hooks/bar.ts#L42-L51) [install](docs/manual.md#install "How")', `${bar('plugin/hooks/bar.ts:42-51')} [${FILE}install](file:///C:/dev/claude-setup/docs/manual.md "How")`],
@@ -739,10 +907,12 @@ for (const [where, platform, env, gap] of [
   ["in VS Code's terminal on Windows", 'windows', IN_VSCODE, '\u00A0\u00A0'],
 ] as const) {
   test(`${where} a link's icon is a Symbol icon, with that set's blanks after it`, async ($, on) => {
-    engine(on, { files: FILES, env, platform: () => platform })
+    engine(on, { files: { ...FILES, ...RUNNING }, env, platform: () => platform })
     await start($)
     await laidOut($, 1)
     expect(await drawn($, `[a](${PAGE}) bar.ts`)).toBe(`[➚${gap}a](${PAGE}) [▤${gap}bar.ts](file:///C:/dev/claude-setup/bar.ts)`)
+    // A file that runs has the same icon and no link.
+    expect(await drawn($, 'setup.exe [x](setup.exe)')).toBe(`▤${gap}\`setup.exe\` ▤${gap}\`x\``)
   })
 }
 

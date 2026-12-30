@@ -2,7 +2,7 @@
 // shortened, how the mod learns that the terminal shows links, and the tool rows that link what they name.
 import { expect, test } from 'claude-code/testing'
 
-import { fileAt, looksLikePath, shortAddress } from '../hooks/register'
+import { clickRuns, editorsIn, fileAt, looksLikePath, shortAddress } from '../hooks/register'
 import { BAND, CWD, conversations, copy, engine, HOME, laidOut, type On, type Raise, REPLY, start, themeSetting } from './engine'
 
 /** A finished call's row as the engine asks for it (d.ts 2.1.353 ToolUse at 15400). */
@@ -585,40 +585,305 @@ test('fileAt gives a path in the text its absolute path and its percent-encoded 
   }
 })
 
-test('fileAt gives no address to a file a click would run, and one to a script', () => {
-  const at = (text: string) => fileAt(text, 'C:/dev', 'C:/Users/me')?.path
+/** What runs, installs or mounts whatever the PC: the issue's list (Doofess/better-tui#86) and those before it. */
+const RUNS = [
+  ...['lnk', 'hta', 'msi', 'msp', 'scr', 'pif', 'cpl', 'jar', 'reg', 'url', 'scf', 'appref-ms', 'application', 'command', 'exe', 'com'],
+  ...['bat', 'cmd', 'vbs', 'vbe', 'jse', 'wsf', 'wsh', 'msc', 'msix', 'appx', 'msixbundle', 'appxbundle', 'appinstaller', 'xll', 'vsix', 'diagcab', 'settingcontent-ms', 'chm', 'iso'],
+  // Other systems' (agent-wiki shared/notes/claude-code/2026-12-29-which-endings-run-and-unlinked-highlight-2.1.358.md).
+  ...['tool', 'terminal', 'desktop', 'app', 'pkg', 'mpkg', 'dmg', 'scpt', 'applescript', 'workflow', 'deb', 'rpm', 'AppImage', 'run', 'bin'],
+]
+/** What runs on one PC and opens in an editor on another (the same note, "Recommended", step 2). */
+const SCRIPTS = ['js', 'mjs', 'cjs', 'py', 'pyw', 'pyz', 'pyzw', 'sh', 'bash', 'zsh', 'fish', 'rb', 'rbw', 'pl', 'php', 'lua', 'tcl', 'ahk', 'au3', 'r', 'jl', 'groovy', 'ps1', 'psm1']
 
-  for (const ending of ['lnk', 'hta', 'msi', 'msp', 'scr', 'pif', 'cpl', 'jar', 'reg', 'url', 'scf', 'appref-ms', 'application', 'command', 'exe', 'com']) {
-    // However it is written, by the file it leads to; and an ending is only a name's last.
-    for (const text of [`a/x.${ending}`, `C:\\dev\\x.${ending.toUpperCase()}`, `C:/dev/x.${ending}/`, `a/x.${ending}/.`, `a/x.ts.${ending}`]) {
-      expect([text, at(text)]).toEqual([text, undefined])
+test('a file runs by the last ending of its name, however written, and a script unless the PC is known to open it in an editor', () => {
+  const opens = (text: string, opening: Parameters<typeof clickRuns>[1]) => clickRuns(fileAt(text, 'C:/dev', 'C:/Users/me')?.path ?? '', opening)
+  const unknown = { isMac: false, editors: null }
+
+  for (const ending of [...RUNS, ...SCRIPTS]) {
+    for (const text of [`a/x.${ending}`, `C:\\dev\\x.${ending.toUpperCase()}`, `a/x.ts.${ending}`, `x.${ending}. .`, `.${ending}`]) {
+      expect([text, opens(text, unknown)]).toEqual([text, true])
     }
 
-    expect(at(`a.${ending}/x.${ending}.md`)).toBe(`C:/dev/a.${ending}/x.${ending}.md`)
+    expect([ending, opens(`a.${ending}/x.${ending}.md`, unknown)]).toEqual([ending, false])
+    // Only a script is ever an editor's.
+    const known = { isMac: false, editors: [`.${ending.toLowerCase()}`] }
+    expect([ending, opens(`x.${ending.toUpperCase()}`, known)]).toEqual([ending, RUNS.includes(ending)])
+    expect([ending, opens(ending === 'js' ? 'x.py' : 'x.js', known)]).toEqual([ending, true])
   }
 
-  for (const ending of ['bat', 'cmd', 'js', 'ps1', 'py', 'sh', 'vbs']) {
-    expect(at(`a/x.${ending}`)).toBe(`C:/dev/a/x.${ending}`)
+  for (const text of ['a/exe', 'src/command', 'x.commands', 'x.jars', 'a.ts', 'a.tsx', 'a.md', 'a.json', 'LICENSE', '.gitignore', 'a.']) {
+    expect([text, opens(text, unknown)]).toEqual([text, false])
   }
 
-  // Names that only sound alike.
-  expect(['a/exe', 'src/command', 'x.commands', 'x.jars'].map(at)).toEqual(['C:/dev/a/exe', 'C:/dev/src/command', 'C:/dev/x.commands', 'C:/dev/x.jars'])
+  // On a Mac a name with no ending may be a program: what says so, its mode, no plugin can read.
+  expect(['bin/tool', 'LICENSE', '.gitignore', 'a.md', '.env.local'].map(text => opens(text, { isMac: true, editors: null }))).toEqual([true, true, true, false, false])
 })
 
-test('a file a click would run is no link, on a tool row or in a reply', async ($, on) => {
-  engine(on, { files: { [`${CWD}/setup.lnk`]: 'x', [`${CWD}/setup.ps1`]: 'x' } })
+/**
+ * Windows' answers as the query's script prints them, `ending|program|app id|command`, each observed on 2026-12-29 (the
+ * note above, section 1, and its script run again with the check of the two registry choices): VS Code, the packaged
+ * Notepad, whose command has no `"%1"`, the picker and the Python app. The rest are its command shapes, some read alone.
+ */
+const CODE = 'C:\\Users\\me\\AppData\\Local\\Programs\\Microsoft VS Code\\Code.exe'
+const NOTEPAD = 'C:\\Program Files\\WindowsApps\\Microsoft.WindowsNotepad_11.2609.11.0_x64__8wekyb3d8bbwe\\Notepad\\Notepad.exe'
+const PYTHON = 'C:\\Program Files\\WindowsApps\\PythonSoftwareFoundation.PythonManager_26.5.240.0_x64__3847v3x7pw1km\\python.exe'
+const PICKER = 'C:\\WINDOWS\\system32\\OpenWith.exe'
+const ANSWER = [
+  `.js|${CODE}|Microsoft.VisualStudioCode|"${CODE}" "%1"`,
+  `.py|${PICKER}||${PICKER} "%1"`,
+  `.pyz|${PYTHON}|PythonSoftwareFoundation.PythonManager_3847v3x7pw1km!Python.Exe|"${PYTHON}"`,
+  `.ps1|${NOTEPAD}|Microsoft.WindowsNotepad_8wekyb3d8bbwe!App|"${NOTEPAD}"`,
+  '',
+].join('\r\n')
+
+test('a script opens in an editor only where Windows names a known one and gives it the file alone', () => {
+  expect(editorsIn(ANSWER)).toEqual(['.js', '.ps1'])
+
+  const sublime = 'C:\\Program Files\\Sublime Text\\sublime_text.exe'
+
+  for (const [line, isEditor] of [
+    // The program's path as it is written, quoted or not, in any case.
+    [`.js|${sublime}||${sublime} "%1"`, true],
+    [`.js|${CODE.toUpperCase()}||"${CODE}" "%1"`, true],
+    ['.js|C:\\Windows\\System32\\notepad.exe||"C:\\Windows\\System32\\notepad.exe" "%1"', true],
+    // More than the file, another program's command, an interpreter, the file itself run, none.
+    [`.js|${CODE}||"${CODE}" --wait "%1"`, false],
+    [`.js|${CODE}||"${CODE}" "%1" %*`, false],
+    [`.js|${CODE}||"C:\\x\\node.exe" "%1"`, false],
+    [`.js|${CODE}||"${CODE}"`, false],
+    ['.js|C:\\Windows\\System32\\WScript.exe||"C:\\Windows\\System32\\WScript.exe" "%1" %*', false],
+    ['.sh|C:\\Program Files\\Git\\git-bash.exe||"C:\\Program Files\\Git\\git-bash.exe" --no-cd "%L" %*', false],
+    ['.py|C:\\Windows\\py.exe||"C:\\Windows\\py.exe" "%1"', false],
+    ['.js|%1||"%1" %*', false],
+    ['.js|||', false],
+    ['.js', false],
+    ['not known', false],
+  ] as const) {
+    expect([line, editorsIn(line)]).toEqual([line, isEditor ? ['.js'] : []])
+  }
+})
+
+/** A finished row's parts as drawn, each text with its colour and weight, and its link's address where it has one. */
+const partsOf = async ($: Raise, target: ReturnType<typeof ROW>) => {
+  const row = await $.ui.mount(target)
+  const texts = (await row.findAll({ type: 'Text' })).map(({ text, props }) => ({ text, color: props.color, bold: props.bold === true }))
+  const href = (await row.find({ type: 'Link' }))?.props.href
+  await row.unmount()
+  return { texts, href }
+}
+
+for (const [name, env, icon] of [
+  ['Nerd Font icons on dark', { TERMINAL_BACKGROUND: '#0c0c0c' }, '\u{F15C} '],
+  ['Nerd Font icons on light', { TERMINAL_BACKGROUND: '#f6f5f3' }, '\u{F15C} '],
+  ['Symbol icons', { BETTER_TUI_NERD_FONT: '0' }, '\u25A4 '],
+  ['no colour', { NO_COLOR: '1' }, '\u{F15C} '],
+] as const) {
+  test(`the row of a file that runs or installs shows it with the file icon in the verb's colour and no link, with ${name}`, async ($, on) => {
+    engine(on, { files: { [`${CWD}/setup.bat`]: 'x', [`${CWD}/notes.md`]: 'x' }, env })
+    runsTools(on)
+    await start($)
+    await laidOut($, 1)
+    const edited = async (file: string) => {
+      await $.tool.call({ tool: 'Edit', tool_use_id: 't1', file_path: `${CWD}/${file}` } as never)
+      return partsOf($, ROW('Edit', { file_path: `${CWD}/${file}` }))
+    }
+    const setup = await edited('setup.bat')
+    const verb = setup.texts.find(({ text }) => text === 'Edited')
+    expect(verb?.color === undefined).toBe(name === 'no colour')
+    expect(setup.texts.find(({ text }) => text.endsWith('setup.bat'))).toEqual({ text: `${icon}setup.bat`, color: verb?.color, bold: false })
+    expect(setup.href).toBeUndefined()
+    expect((await edited('notes.md')).href).toBe('file:///C:/dev/claude-setup/notes.md')
+  })
+}
+
+test('a row too narrow for the name of a file that runs cuts it and stays one line, and one whose file is gone, or that runs still, is plain', async ($, on) => {
+  engine(on, { files: { [`${CWD}/${'d'.repeat(60)}.exe`]: 'x' } })
+  runsTools(on)
+  await start($)
+  await laidOut($, 1)
+  const long = { file_path: `${CWD}/${'d'.repeat(60)}.exe` }
+
+  for (const file of [long.file_path, `${CWD}/gone.exe`]) {
+    await $.tool.call({ tool: 'Edit', tool_use_id: 't1', file_path: file } as never)
+  }
+
+  const row = (await drawn($, ROW('Edit', long, {}, 40))).row ?? ''
+  expect(row).toMatch(/^\u{F040} Edited \u{F15C} d+…$/u)
+  expect([...row].length).toBe(40)
+
+  // A call that failed, or that an abort cut, says so after the name (d.ts 2.1.358 ToolUse at 15422, 15429 and 15447).
+  for (const [ended, mark] of [
+    [{ isErrored: true, output: 'File has not been read yet' }, ' ✗'],
+    [{ isErrored: true, isInterrupted: true, output: 'aborted' }, ' (stopped)'],
+  ] as const) {
+    const { row = '', ...link } = await drawn($, ROW('Edit', long, ended, 40))
+    expect([row.endsWith(`d…${mark}`), row.startsWith('\u{F040} Edited \u{F15C} dd'), [...row].length, link]).toEqual([true, true, 40, {}])
+  }
+
+  expect(await drawn($, ROW('Edit', { file_path: `${CWD}/gone.exe` }))).toEqual({ row: '\u{F040} Edited gone.exe' })
+  expect(await drawn($, ROW('Edit', { file_path: `${CWD}/${'d'.repeat(60)}.exe` }, { isRunning: true }))).toEqual({ row: `\u{F040} Editing ${'d'.repeat(60)}.exe` })
+})
+
+/** The rows of `files`, mounted, and each one's address. */
+const mounted = async ($: Raise, files: string[]) => {
+  const rows = await Promise.all(files.map((file, i) => $.ui.mount({ ...ROW('Edit', { file_path: `${CWD}/${file}` }), requestId: `t${i}` })))
+  return {
+    hrefs: () => Promise.all(rows.map(async row => (await row.find({ type: 'Link' }))?.props.href)),
+    unmount: () => Promise.all(rows.map(row => row.unmount())),
+  }
+}
+const SCRIPT_FILES = { [`${CWD}/a.js`]: 'x', [`${CWD}/b.py`]: 'x', [`${CWD}/c.ps1`]: 'x', [`${CWD}/d.md`]: 'x' }
+const addressOf = (name: string) => `file:///C:/dev/claude-setup/${name}`
+
+test('scripts are no links until Windows has answered, once for all of them and off the draw, then those an editor opens are; a new conversation keeps the answer', async ($, on) => {
+  const asked: (readonly string[])[] = []
+  const talk = conversations(on)
+  const time = engine(on, { files: SCRIPT_FILES, associations: () => ANSWER, asked })
   runsTools(on)
   await start($)
   await laidOut($, 1)
 
-  for (const [name, isLink] of [
-    ['setup.lnk', false],
-    ['setup.ps1', true],
-  ] as const) {
-    await $.tool.call({ tool: 'Write', tool_use_id: 't1', file_path: `${CWD}/${name}` } as never)
-    expect([name, (await drawn($, ROW('Write', { file_path: `${CWD}/${name}` }))).link]).toEqual([name, isLink ? name : undefined])
-    expect([name, (await replied($, `See ${name} now`)) === `See ${name} now`]).toEqual([name, !isLink])
+  for (const file of Object.keys(SCRIPT_FILES)) {
+    await $.tool.call({ tool: 'Edit', tool_use_id: 't1', file_path: file } as never)
   }
+
+  // Nothing is asked for a file that is no script.
+  const other = await mounted($, ['d.md'])
+  await time.advance(1)
+  await other.unmount()
+  expect(asked).toEqual([])
+
+  const rows = await mounted($, ['a.js', 'b.py', 'c.ps1', 'd.md', 'a.js'])
+  expect(await rows.hrefs()).toEqual([undefined, undefined, undefined, addressOf('d.md'), undefined])
+  expect(asked).toEqual([])
+  await time.advance(1)
+  expect(await rows.hrefs()).toEqual([addressOf('a.js'), undefined, addressOf('c.ps1'), addressOf('d.md'), addressOf('a.js')])
+  await rows.unmount()
+
+  // Windows PowerShell by its whole path, with no profile of the person's, asked for every script at once.
+  expect(asked.length).toBe(1)
+  expect(asked[0]?.slice(0, 4)).toEqual(['C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe', '-NoProfile', '-NonInteractive', '-Command'])
+  expect(asked[0]?.[4]).toContain(`'${SCRIPTS.map(ending => `.${ending}`).join(' ')}'`)
+  expect(asked[0]?.[4]).not.toContain('"')
+
+  await talk.next($, 'clear')
+  const after = await mounted($, ['a.js', 'b.py'])
+  expect(await after.hrefs()).toEqual([addressOf('a.js'), undefined])
+  await time.advance(1)
+  expect([await after.hrefs(), asked.length]).toEqual([[addressOf('a.js'), undefined], 1])
+  await after.unmount()
+})
+
+for (const [name, options, runsOne] of [
+  ['the question ends badly', { associations: () => undefined }, 1],
+  ['the session runs over ssh', { associations: () => ANSWER, env: { SSH_CONNECTION: '10.0.0.2 50000 10.0.0.1 22' } }, 0],
+  ['the PC runs Linux', { associations: () => ANSWER, platform: () => 'linux' }, 0],
+  ['the PC is a Mac', { associations: () => ANSWER, platform: () => 'macos' }, 0],
+] as const) {
+  test(`no script is a link where ${name}, and it is not asked again`, async ($, on) => {
+    const asked: (readonly string[])[] = []
+    const time = engine(on, { files: SCRIPT_FILES, asked, ...options })
+    runsTools(on)
+    await start($)
+    await laidOut($, 1)
+
+    for (const file of Object.keys(SCRIPT_FILES)) {
+      await $.tool.call({ tool: 'Edit', tool_use_id: 't1', file_path: file } as never)
+    }
+
+    for (let i = 0; i < 3; i++) {
+      const rows = await mounted($, ['a.js', 'b.py', 'c.ps1', 'd.md'])
+      await time.advance(1)
+      expect(await rows.hrefs()).toEqual([undefined, undefined, undefined, addressOf('d.md')])
+      await rows.unmount()
+    }
+
+    expect(asked.length).toBe(runsOne)
+  })
+}
+
+test('where the terminal shows no links, a file that runs is plain and Windows is asked nothing', async ($, on) => {
+  const asked: (readonly string[])[] = []
+  const time = engine(on, { files: { ...SCRIPT_FILES, [`${CWD}/setup.exe`]: 'x' }, associations: () => ANSWER, asked })
+  runsTools(on)
+  await start($)
+  await laidOut($, 44)
+
+  for (const name of ['a.js', 'setup.exe']) {
+    await $.tool.call({ tool: 'Edit', tool_use_id: 't1', file_path: `${CWD}/${name}` } as never)
+    expect(await drawn($, ROW('Edit', { file_path: `${CWD}/${name}` }))).toEqual({ row: `\u{F040} Edited ${name}` })
+  }
+
+  await time.advance(1)
+  expect(asked).toEqual([])
+})
+
+/** A call's row in the full view (ctrl+o) of the fullscreen layout (d.ts 2.1.358 ToolUse `isExpanded` at 15434). */
+const FULL = (tool: string, input: object, props: object = {}, isFullscreen = true) =>
+  ({ ...ROW(tool, input, { isExpanded: true, ...props }), viewport: { columns: 120, rows: 30, isFullscreen } }) as const
+
+/** A group of one call, `t1`, as the folded view, or an expanded group, draws it (d.ts 2.1.358 ToolGroup at 15523). */
+const grouped = async ($: Raise, tool: string, input: object, isExpanded: boolean) => {
+  const calls = [{ tool_use_id: 't1', tool, input, isRunning: false, isErrored: false, isInterrupted: false, output: {} }]
+  const props = { calls, isActive: false, isExpanded, isCallsOnly: true }
+  const ui = await $.ui.mount({ plugin: 'better-tui', surface: 'terminal', component: 'ToolGroup', requestId: 'g1', props, viewport: { columns: 120, rows: 30, isFullscreen: true } } as const)
+  await ui.unmount()
+}
+
+for (const env of [{ NO_COLOR: '' }, { NO_COLOR: '1' }]) {
+  test(`in the full view${env.NO_COLOR === '1' ? ' with NO_COLOR' : ''} the row of a file that runs keeps Claude Code's words and loses its link, and any other file's is Claude Code's`, async ($, on) => {
+    engine(on, { env })
+    await start($)
+    await laidOut($, 1)
+    const fullRow = async (target: ReturnType<typeof FULL>) => {
+      const ui = await $.ui.mount(target)
+      const text = (await ui.find({ type: 'Text' }))?.text
+      const link = await ui.find({ type: 'Link' })
+      await ui.unmount()
+      return link === undefined ? text : 'a link'
+    }
+    const setup = 'C:\\dev\\setup.exe'
+    const edit = { file_path: setup, old_string: 'a', new_string: 'b' }
+
+    // Claude Code's words (`● Read(…)`, 2.1.353, observed: agent-wiki shared/notes/claude-code/
+    // 2026-12-20-tool-result-pictures-2.1.353.md; `● Write(…)` and `● Update(…)`, 2.1.358, observed: 2026-12-29-plain-
+    // click-on-a-file-link-mod-handler-2.1.358.md, section 3): the path as the tool gave it, a link there (OSC 8).
+    await grouped($, 'Read', { file_path: setup }, false)
+    expect(await fullRow(FULL('Read', { file_path: setup }))).toBe(`● Read(${setup})`)
+    expect(await fullRow(FULL('Write', { file_path: setup, content: 'x' }))).toBe(`● Write(${setup})`)
+    expect(await fullRow(FULL('Edit', { ...edit, replace_all: false }))).toBe(`● Update(${setup})`)
+    expect(await fullRow(FULL('Edit', edit, { isErrored: true }))).toBe(`● Update(${setup})`)
+    // A script no editor is known to open, a file on another PC, one wider than the view, which wraps.
+    for (const path of ['C:/dev/a.py', '\\\\server\\share\\a.txt', `C:/dev/${'d'.repeat(130)}.bat`]) {
+      expect(await fullRow(FULL('Write', { file_path: path, content: 'x' }))).toBe(`● Write(${path})`)
+    }
+
+    // A file to view; a call still running, or one an abort cut (`output` its text, d.ts 2.1.358 ToolUse at 15429 and
+    // 15447), whose bullet no picture shows; an input its row may say more of, a Read's of some lines (d.ts 26683) or an
+    // Edit's that fills an empty file; the main screen's full view; a row that may hold its result.
+    expect(await fullRow(FULL('Write', { file_path: 'C:/dev/a.md', content: 'x' }))).toBe('engine')
+    expect(await fullRow(FULL('Edit', edit, { isRunning: true }))).toBe('engine')
+    expect(await fullRow(FULL('Edit', edit, { isErrored: true, isInterrupted: true, output: 'aborted' }))).toBe('engine')
+    expect(await fullRow(FULL('Edit', { ...edit, old_string: '' }))).toBe('engine')
+    for (const part of [{ offset: 3 }, { limit: 5 }, { offset: 3, limit: 5 }, { pages: '1-2' }]) {
+      expect(await fullRow(FULL('Read', { file_path: setup, ...part }))).toBe('engine')
+    }
+
+    for (const [tool, input] of [['Read', { file_path: setup }], ['Write', { file_path: setup, content: 'x' }], ['Edit', edit]] as const) {
+      expect(await fullRow(FULL(tool, input, {}, false))).toBe('engine')
+    }
+    await grouped($, 'Read', { file_path: setup }, true)
+    expect(await fullRow(FULL('Read', { file_path: setup }))).toBe('engine')
+  })
+}
+
+test("where the terminal shows no links, a full view row of a file that runs is Claude Code's", async ($, on) => {
+  engine(on)
+  await start($)
+  await laidOut($, 44)
+  const ui = await $.ui.mount(FULL('Write', { file_path: 'C:/dev/setup.exe', content: 'x' }))
+  expect((await ui.find({ type: 'Text' }))?.text).toBe('engine')
+  await ui.unmount()
 })
 
 test('fileAt gives no address to a folder, a device, or what names a hidden part of a file', () => {

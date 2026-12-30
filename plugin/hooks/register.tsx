@@ -24,12 +24,14 @@ import { type IconSet, iconAt, iconText, labelIcon, type SymbolSet, type ToolSit
 import { type AgentColour, chipFill, chipOf, conversions, correct, type DiffInk, diffInk, type Kind, kindOf, PILL_COLOUR, palette, REFERENCE, REFERENCE_COLOURS, tracks, type Palette, type Role } from './colour'
 import { addPlugin, colourOf, type Definitions, definitions, keptColour, lookedUpBefore } from './definitions'
 import { diffTree, patchOf } from './diff'
-import { callRow, fetchTree, field, groupTree, noticeTree, readTree, SHELL_TOOLS, searchTree, shellTree } from './results'
+import { callRow, fetchTree, field, fileOfRow, fileRow, groupTree, noticeTree, readTree, SHELL_TOOLS, searchTree, shellTree } from './results'
+import { CYCLE_HINT, DEFAULT_HINT, hintLine, type HintPiece } from './hint'
 import { folders, noColourIn } from './home'
-import { type FileAt, fileAt, type Files, isFileAt, LINK_BLUE, type Linked, linkTree, outdate, relative, webLink } from './links'
+import { type FileAt, fileAt, type Files, LINK_BLUE, type Linked, linkTree, outdate, placeAt, relative, webLink, whatIsAt } from './links'
 import { badgeLinks, gitlabHost, remoteRepo } from './remotes'
 import { linkedReply } from './replies'
-import { fitPieces, HINT_X, placeRow, separatorSpan, tailEnd } from './row'
+import { separatorSpan } from './row'
+import { clickRuns, isScript, namesScript, type Opening, scriptEditors } from './runs'
 import { type Found, themeFor, type Themed } from './theme'
 
 export type { BarData, Overflow, Palette, Role, TurnRecord }
@@ -39,6 +41,7 @@ export { remoteRepo } from './remotes'
 export { envBackground, resolveBackground, terminalBackground, terminalSettings, themeBackground, themeFile }
 export { LIGHT_REFERENCE } from './background'
 export { fileAt, looksLikePath, shortAddress } from './links'
+export { clickRuns, editorsIn } from './runs'
 
 /**
  * The terminal background the mod draws on (background.ts finds it): every draw reads it, so a new one draws every
@@ -797,7 +800,7 @@ const tell = ($: EngineInterface, seen: { columns: number; aside: boolean }): Pr
 /**
  * Cells of the mode label the engine draws before the hint, its ` · ` among them, by the live permission mode (measured
  * on 2.1.358, the note row.ts's `rowEnd` names). The default mode's is `⏸ manual mode on · `, before `? for shortcuts` too
- * (observed on 2.1.358, the note `HINTS` names).
+ * (observed on 2.1.358, the note hint.ts's `HINTS` names).
  */
 const LABEL_CELLS: Record<string, number> = { default: 19, acceptEdits: 21, auto: 18, bypassPermissions: 27, dontAsk: 18, plan: 17 }
 
@@ -809,99 +812,9 @@ const LABEL_CELLS: Record<string, number> = { default: 19, acceptEdits: 21, auto
  */
 const MODE_LABEL = 27
 
-/** The default permission mode's hint, which no other mode has. */
-const DEFAULT_HINT = '? for shortcuts'
-/** The hint of every permission mode but the default one. */
-const CYCLE_HINT = '(shift+tab to cycle)'
-
-/**
- * The hints: parts of Claude Code's `hint` that only name a key. None stands on a row with a piece of the bar, whether or
- * not the pieces need the room (the owner, 2026-12-27, Doofess/better-tui#67), but beside a `$ 0.00` alone, which tells
- * nothing yet (2026-12-28, Doofess/better-tui#73). Observed on 2.1.358, in each mode, idle and while a turn runs:
- * agent-wiki shared/notes/claude-code/2026-12-27-hint-line-hint-strings-and-pills-2.1.358.md. Left out on purpose, so a
- * line with one stays Claude Code's: shell mode's `! for shell mode`, and `enter to view tasks`, there while the pill is
- * selected.
- */
-const HINTS: ReadonlySet<string> = new Set([
-  CYCLE_HINT,
-  DEFAULT_HINT,
-  'esc to interrupt',
-  '← for agents',
-  '↓ to manage',
-  'ctrl+t to hide tasks',
-  'ctrl+t to show tasks',
-])
-
-/**
- * What `hint` keeps on a row with a piece of the bar, the pill and the PR badge; null where another part is there too,
- * information the plugin does not know.
- */
-const withoutHints = (hint: string): string | null => {
-  const kept = hint.split(' · ').filter(part => part !== '' && !HINTS.has(part))
-  return kept.every(part => PILL.test(part) || PR_BADGE.test(part)) ? kept.join(' · ') : null
-}
-
-/**
- * The background-tasks pill as the engine labels it: shells and monitors, agents, workflows, teams, MCP tasks, a
- * count of tasks, cloud sessions and ultraplan behind a ◇ or ◆, or a lone task with no count (`dreaming`). Read from
- * 2.1.332's label switch on 2026-11-30; `local agents` is 2.1.310's.
- */
-const PILL = new RegExp(
-  '^(?:' +
-    [
-      String.raw`\d+ shells?(?:, \d+ monitors?)?`,
-      String.raw`\d+ (?:(?:Artifact comment )?monitors?|teams?|(?:local|background) agents?|background dynamic workflows?|MCP tasks?|(?:background|scheduled) tasks?)`,
-      String.raw`◇ \d+ cloud (?:sessions?|dynamic workflows?)`,
-      '◇ ultraplan(?: needs your input)?|◆ ultraplan ready',
-      'dreaming|auto-mode scan|saving memories',
-    ].join('|') +
-    ')$',
-  'u',
-)
-
-/** The PR badge as the hint line reads it: `PR #12`, or GitLab's `MR !12`. */
-const PR_BADGE = /^([PM]R) ([#!])(\d+)$/
-
 /** The PR badge's mark in the palette's yellow, its number in its text colour. */
 const BADGE_MARK: Role = 'warning'
 const BADGE_NUMBER: Role = 'text'
-
-/** One part of a hint the hook draws: dim text, the PR badge, or the background-tasks pill. */
-export type HintPiece =
-  | { kind: 'text'; text: string }
-  | { kind: 'badge'; word: string; mark: string; number: string }
-  | { kind: 'pill'; text: string }
-
-/** The hint's ` · `-separated parts as pieces, with the separators in the text pieces around them. */
-export function hintPieces(hint: string): HintPiece[] {
-  const pieces: HintPiece[] = []
-  const text = (more: string) => {
-    const last = pieces[pieces.length - 1]
-
-    if (last?.kind === 'text') {
-      last.text += more
-    } else if (more !== '') {
-      pieces.push({ kind: 'text', text: more })
-    }
-  }
-
-  hint.split(' · ').forEach((part, i) => {
-    text(i === 0 ? '' : ' · ')
-    const badge = PR_BADGE.exec(part)
-
-    if (PILL.test(part)) {
-      pieces.push({ kind: 'pill', text: part })
-    } else if (badge !== null) {
-      // The regex's three groups always match; the defaults only satisfy the index type.
-      const [, word = '', mark = '', number = ''] = badge
-      pieces.push({ kind: 'badge', word, mark, number })
-    } else {
-      text(part)
-    }
-  })
-
-  return pieces
-}
 
 /**
  * Whether the font lacks the Nerd Font glyphs (font.ts): BETTER_TUI_NERD_FONT at 1 or 0 says so either way; else the
@@ -1034,9 +947,9 @@ async function inkOf($: EngineInterface, colouring: Colouring): Promise<Ink> {
  * What a gather does not ask the engine for each time: whether anything draws the session, the minute, the last gather
  * asked for (`queue`), which the next waits for, the live welcome logo's model line last heard (`logo`,
  * `heardWelcome`), whether the engine is swapping the conversation (`swapping`, inside `session.load`), and the bar,
- * the terminal background, the status line's width, whether the terminal shows links and the theme's kind as last found
- * (`bar`, `background`, `footer`, `links`, `theme`): the module's own copies, which outlive the session state where a
- * new conversation in the same process empties it (`carried`, `putBack`).
+ * the terminal background, the status line's width, whether the terminal shows links, the theme's kind and the scripts an
+ * editor opens, as last found (`bar`, `background`, `footer`, `links`, `theme`, `editors`): the module's own copies, which
+ * outlive the session state where a new conversation in the same process empties it (`carried`, `putBack`).
  */
 type Sources = {
   interactive?: boolean
@@ -1051,6 +964,9 @@ type Sources = {
   footer?: { columns: number; aside: boolean }
   links?: boolean
   theme?: Kind | null
+  /** The operating system Claude Code runs on, and on Windows the endings of the scripts that open in an editor there. */
+  platform?: string
+  editors?: string[]
 }
 
 /**
@@ -1245,8 +1161,53 @@ const TEST_LINK = 'links'
 /** The kind of the theme Claude Code draws, null where it is not known (`learnTheme`). */
 const themeKindAtom = atom({ plugin: 'better-tui', key: 'themeKind' } as const, null as Kind | null)
 
-/** Writes whether the terminal shows links and the kind of the theme, as last heard, each when it is news. */
-async function putLinksAndTheme($: EngineInterface, { links, theme }: Sources): Promise<void> {
+/**
+ * The endings of the scripts that open in an editor on this Windows PC (`scriptEditors`), null until it has said: read by
+ * the rows and replies that name a script alone, so the answer draws those again, once, and no other.
+ */
+const editorsAtom = atom({ plugin: 'better-tui', key: 'editors' } as const, null as string[] | null)
+
+/**
+ * How files open here (`clickRuns`), for a draw that names a script (`hasScript`) or none. As a draw starts no process, the
+ * first that names one on Windows has it asked once the draw is over, and until then no script opens in an editor; the
+ * answer, none among them, stands for as long as the module does, so one process is started, not one a conversation.
+ */
+async function openingOf($: EngineInterface, sources: Sources, pending: Set<string>, hasScript: boolean): Promise<Opening> {
+  sources.platform ??= (await $.session.info().catch(() => undefined))?.platform
+  const { platform } = sources
+
+  if (platform !== 'windows' || !hasScript) {
+    return { isMac: platform === 'macos', editors: null }
+  }
+
+  const editors = (await read($, editorsAtom)) ?? sources.editors ?? null
+
+  if (editors === null) {
+    afterDraw($, pending, 'editors', async () => {
+      sources.editors ??= await scriptEditors($)
+      await written($, () => putLinksAndTheme($, sources))
+    })
+  }
+
+  return { isMac: false, editors }
+}
+
+/** Whether no link may lead to `path`, as a tool gave it, there or not: a click would run it, or reach another PC or a device. */
+async function isBarred($: EngineInterface, sources: Sources, pending: Set<string>, path: string): Promise<boolean> {
+  const place = placeAt(path, await $.session.root(), path.startsWith('~') ? (await folders($)).home : '')
+
+  return place === 'never' || (place !== undefined && clickRuns(place.path, await openingOf($, sources, pending, isScript(place.path))))
+}
+
+/**
+ * Writes whether the terminal shows links, the kind of the theme and the scripts an editor opens, as last heard, each when
+ * it is news.
+ */
+async function putLinksAndTheme($: EngineInterface, { links, theme, editors }: Sources): Promise<void> {
+  if (editors !== undefined && (await read($, editorsAtom)) === null) {
+    await update($, editorsAtom, () => editors)
+  }
+
   if (links !== undefined && links !== (await read($, linksAtom))) {
     await update($, linksAtom, () => links)
   }
@@ -1279,11 +1240,12 @@ async function fileNamed($: EngineInterface, d: Described, root: string): Promis
 
 /**
  * The link of a tool row's detail (Doofess/better-tui#66): a fetch's page under its short address, or a file's path where
- * the file is there. Undefined where the terminal shows no links or there is none. As a draw reads no file, a row is
+ * the file is there; `runs` where that file is one a click would run, which `opening` says and which is highlighted alone
+ * (Doofess/better-tui#86). Undefined where the terminal shows no links or there is none. As a draw reads no file, a row is
  * drawn by the last answer, none being no file, and one from before a tool call finished, or none yet, as in a resumed
  * conversation, is asked once the draw is over (`lookUpAfter`).
  */
-async function linkOf($: EngineInterface, files: Files, d: Described, root: string): Promise<Linked | undefined> {
+async function linkOf($: EngineInterface, files: Files, d: Described, root: string, opening: (path: string) => Promise<Opening>): Promise<Linked | 'runs' | undefined> {
   if ((d.site !== 'webFetch' && !FILE_SITES.has(d.site)) || !(await read($, linksAtom))) {
     return undefined
   }
@@ -1295,7 +1257,7 @@ async function linkOf($: EngineInterface, files: Files, d: Described, root: stri
   }
 
   const known = files.known.get(file.path)
-  const isFile = known?.isFile === true
+  const isFile = known?.what === 'file'
 
   // Only a row that waits for an answer is drawn again with it: one changed file does not have every row ask anew.
   if (known?.round !== files.round) {
@@ -1303,7 +1265,11 @@ async function linkOf($: EngineInterface, files: Files, d: Described, root: stri
     lookUpAfter($, files, file.path, isFile)
   }
 
-  return isFile ? { text: d.detail, href: file.href } : undefined
+  if (!isFile) {
+    return undefined
+  }
+
+  return clickRuns(file.path, await opening(file.path)) ? 'runs' : { text: d.detail, href: file.href }
 }
 
 /**
@@ -1324,7 +1290,7 @@ function lookUpAfter($: EngineInterface, files: Files, path: string, isFile: boo
   const run = async () => {
     const drawn = [...wanted]
     wanted.clear()
-    const changed = await Promise.all(drawn.map(async ([each, was]) => (await isFileAt($, files, each)) !== was))
+    const changed = await Promise.all(drawn.map(async ([each, was]) => ((await whatIsAt($, files, each)) === 'file') !== was))
 
     if (changed.includes(true)) {
       await written($, async () => void (await update($, filesChanged, n => n + 1)))
@@ -1360,8 +1326,8 @@ async function linkBlue($: EngineInterface, colouring: Colouring): Promise<strin
 
 /**
  * Puts back what is the terminal's where a new conversation emptied the session state, from the module's own copies:
- * what the status line's draw saw, unless one has drawn since, whether links work and the theme's kind, as the test link
- * posts its width once, then the background, last, as its lack is what tells.
+ * what the status line's draw saw, unless one has drawn since, whether links work, the theme's kind and the scripts an
+ * editor opens, as the test link posts its width once, then the background, last, as its lack is what tells.
  * A state that still stands (a `/compact`) is left, and so is one the session's start has yet to fill.
  */
 async function putBack($: EngineInterface, sources: Sources): Promise<void> {
@@ -2067,7 +2033,7 @@ export const register: Register = on => {
         const file = await fileNamed($, describeTool(e.tool, e, root), root)
 
         if (file !== undefined) {
-          await isFileAt($, files, file.path)
+          await whatIsAt($, files, file.path)
         }
       }
     } catch {
@@ -2484,6 +2450,21 @@ export const register: Register = on => {
     // colours (`callRow`, #419), for a row a folded group listed (`rowResults`). A row an expanded group listed draws
     // its result inline, and one no group the mod saw listed may: both stay the engine's, as do the main screen's
     // expanded rows, NO_COLOR's and the tasks'.
+    //
+    // First a row that names a file a click would run, or one on another PC, whose link Claude Code would draw
+    // (`fileRow`, Doofess/better-tui#86), under NO_COLOR too. A Write's or an Edit's is in no group, so its result is its
+    // own ToolResult (d.ts 2.1.358 ToolUse `output`), unless a group said otherwise.
+    const place = rowResults.get(e.props.tool_use_id)
+
+    if (e.surface === 'terminal' && isExpanded === true && e.viewport?.isFullscreen === true && !stillRunning && !isInterrupted && place !== 'inline') {
+      const path = place === 'standalone' || tool !== 'Read' ? fileOfRow(tool, input) : undefined
+
+      if (path !== undefined && (await read($, linksAtom)) && (await isBarred($, sources, waiting, path))) {
+        const { successMark, errorMark } = await inkOf($, colouring)
+        return fileRow($.ui.resolve(e), tool, path, isErrored, { success: successMark, error: errorMark })
+      }
+    }
+
     if (e.surface === 'terminal' && isExpanded === true && e.viewport?.isFullscreen === true && rowResults.get(e.props.tool_use_id) === 'standalone') {
       const { successMark, errorMark } = await inkOf($, colouring)
       const row =
@@ -2589,9 +2570,12 @@ export const register: Register = on => {
     const mark = MARK[state]
     const lead = iconText(icons, d.site)
     const room = (e.viewport?.columns ?? 120) - cellsOf(`${lead}${verb} `) - mark.length
-    // A finished call's file or page is a link (`linkOf`) where it fits whole; else the row says it as far as it fits.
-    const found = state === 'running' ? undefined : await linkOf($, files, d, root)
-    const link = found !== undefined && cellsOf(found.text) <= room ? found : undefined
+    // A finished call's file or page is a link (`linkOf`) where it fits whole; else the row says it as far as it fits. A
+    // file that runs has the file icon and the verb's colour, which inline code has in a reply too, and never a link.
+    const found = state === 'running' ? undefined : await linkOf($, files, d, root, path => openingOf($, sources, waiting, isScript(path)))
+    const icon = found === 'runs' ? iconText(icons, 'file') : ''
+    const highlight = icon !== '' && cellsOf(icon) < room ? `${icon}${cut(d.detail, room - cellsOf(icon))}` : undefined
+    const link = found !== undefined && found !== 'runs' && cellsOf(found.text) <= room ? found : undefined
 
     // The icon and the verb in the permission colour (lavender on the dark reference), the detail in text.
     return (
@@ -2600,8 +2584,9 @@ export const register: Register = on => {
         <Text color={ink.permission} bold>
           {verb}
         </Text>
-        <Text color={ink.text}>{link === undefined ? ` ${cut(d.detail, room)}` : ' '}</Text>
+        <Text color={ink.text}>{link === undefined && highlight === undefined ? ` ${cut(d.detail, room)}` : ' '}</Text>
         {link !== undefined && linkTree($.ui.resolve(e), link, await linkBlue($, colouring))}
+        {highlight !== undefined && <Text color={ink.permission}>{highlight}</Text>}
         {state === 'failed' && <Text color={ink.errorMark}>{mark}</Text>}
         {state === 'stopped' && <Text color={ink.text}>{mark}</Text>}
       </Box>
@@ -2797,7 +2782,8 @@ export const register: Register = on => {
   })
 
   // A reply's links and files (d.ts 2.1.358 AssistantMessage, 15315), each with its icon, in the Markdown Claude Code
-  // draws the reply from (`linkedReply`); the stored message and `/copy` keep the original. Only where the terminal
+  // draws the reply from (`linkedReply`), a file a click would run highlighted with no link, one Claude wrote to it taken
+  // off (Doofess/better-tui#86); the stored message and `/copy` keep the original. Only where the terminal
   // shows links, as Claude Code writes the address after every label where it does not. A rewrite that fails leaves the
   // reply as written.
   on('ui.render', { component: 'AssistantMessage' }, async ($, e, next) => {
@@ -2806,14 +2792,17 @@ export const register: Register = on => {
     if (e.surface === 'terminal' && (await read($, linksAtom))) {
       try {
         const icons = await drawnIcons($, glyphs, waiting)
+        const opening = await openingOf($, sources, waiting, namesScript(text))
         text = await linkedReply(text, {
+          runs: path => clickRuns(path, opening),
+          isMac: opening.isMac,
           web: labelIcon(icons, 'web'),
           file: labelIcon(icons, 'file'),
           ownGitlab: await read($, gitlabHostAtom),
           // The folder the session started in, as for a tool row's path: a shell's `cd` does not move it.
           root: await $.session.root(),
           home: text.includes('~') ? (await folders($)).home : '',
-          isFile: path => isFileAt($, files, path),
+          whatIsAt: path => whatIsAt($, files, path),
         })
       } catch {
         // As written.
@@ -2936,7 +2925,8 @@ export const register: Register = on => {
     // is dim like the hint rather than in the mode's colour.
     const shield = label > 0 && hint.startsWith(CYCLE_HINT) ? iconAt(icons, 'shield') : { text: '', after: '' }
     const whole = `${shield.text}${shield.after}${hint}`
-    const engineLine = () => next(whole === hint ? e : { ...e, props: { ...e.props, hint: whole } })
+    // Claude Code's own line, the same string where no shield is put before it, as a pill in a changed one takes no click.
+    const engineLine = (tail = '') => next(whole === hint && tail === '' ? e : { ...e, props: { ...e.props, hint: whole, ...(tail === '' ? {} : { tail }) } })
 
     if (laidAt === null || footer?.aside === true) {
       return engineLine()
@@ -2946,47 +2936,13 @@ export const register: Register = on => {
     colouring.none ??= await noColourIn($)
     // The status line's own width, as its last draw found it; before that draw, the footer's as the engine keeps it.
     const record: Overflow = { ...laidAt(footer?.columns ?? columns - MARGIN, colouring.none, icons).overflow, label }
+    const drawn = hintLine(record, hint, shield, columns)
 
-    const overflow: Overflow = record // for the closures below
-    const withTail = () => {
-      // The engine squeezes the tail's spaces, so no blocks could line up under others: the flat list packs left.
-      // The tail is one dim grey, so the list has each meter's percentage for its blocks.
-      // The engine draws a ` · ` of its own between the hint and the tail; with an empty hint the tail comes right after
-      // the label's (2.1.358, on the screens recorded for the note row.ts's `rowEnd` names).
-      const start = HINT_X + label + (whole === '' ? 0 : cellsOf(whole) + ' · '.length)
-      const tail = fitPieces(overflow.pieces, start, tailEnd(columns))
-      return next(tail === '' ? e : { ...e, props: { ...e.props, tail } })
+    if ('tail' in drawn) {
+      return engineLine(drawn.tail)
     }
 
-    // A row with a piece of the bar that tells something keeps the pill and the PR badge, and no hint (`HINTS`), idle and
-    // while a turn runs. Only a line with a part the plugin does not know, which may be live (a cloud session, the bridge),
-    // keeps its hints (`kept` null), with the pieces in the engine's tail; where it opens with the mode's own hint, which
-    // the engine draws as plain text, they are drawn here, after all of it.
-    const kept = withoutHints(hint)
-
-    if (kept === null && !hint.startsWith(DEFAULT_HINT) && !hint.startsWith(CYCLE_HINT)) {
-      return withTail()
-    }
-
-    const rowAfter = (after: string) => {
-      const front = after === '' ? shield.text : `${shield.text}${shield.after}${after}`
-      return { after, front, cells: cellsOf(front), placed: placeRow(record, cellsOf(front), columns) }
-    }
-    const withoutHint = rowAfter(kept ?? hint)
-    // A `$ 0.00` alone tells nothing yet, so the hints stay beside it, while the two fit (2026-12-28, Doofess/better-tui#73).
-    const zero = overflow.pieces.find(piece => piece.isZero)?.spans
-    const withHint = withoutHint.placed?.every(piece => piece.spans === zero) === true ? rowAfter(hint) : null
-    const { after, front, cells, placed } = withHint === null || withHint.placed === null ? withoutHint : withHint
-
-    if (placed === null) {
-      // With no hint on it the engine's line may still have a piece in its tail, which may stand under blocks.
-      return kept === hint ? withTail() : engineLine()
-    }
-
-    // The shield apart from the rest, as a PR badge is told by a part of its own.
-    const mark = front.slice(0, front.length - after.length)
-    const parts: HintPiece[] = [...(mark === '' ? [] : [{ kind: 'text' as const, text: mark }]), ...hintPieces(after)]
-
+    const { parts, cells, placed } = drawn
     const { Box, Text, Link, Button } = $.ui.resolve(e)
     const ink = await inkOf($, colouring)
     const colourless = ink === NO_INK
@@ -3019,7 +2975,7 @@ export const register: Register = on => {
         return <Text color={part.kind === 'pill' ? ink.pill : ink.dim}>{part.text}</Text>
       }
 
-      const before = overflow.badgeLinks?.[part.mark]
+      const before = record.badgeLinks?.[part.mark]
       const href = before === undefined ? undefined : `${before}${part.number}`
       const number = [
         <Text color={ink[markOf(BADGE_MARK)]}>{part.mark}</Text>,
@@ -3031,7 +2987,7 @@ export const register: Register = on => {
     }
 
     // While a turn runs the pill is text and no button: a press would only queue /tasks until the turn ends (the owner's
-    // Q149, 2026-12-27, Doofess/better-tui#67). ↓ then Enter opens the list then too (the note `HINTS` names).
+    // Q149, 2026-12-27, Doofess/better-tui#67). ↓ then Enter opens the list then too (the note hint.ts's `HINTS` names).
     if (e.props.isWorking || !parts.some(part => part.kind === 'pill')) {
       // One Text, so a row narrower than the estimate cuts its end instead of wrapping onto a second line.
       return (

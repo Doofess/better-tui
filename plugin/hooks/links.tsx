@@ -7,6 +7,7 @@ import type { Elements, EngineInterface } from 'claude-code'
 
 import { cellsOf } from './bar'
 import type { Kind } from './colour'
+import { isBundle, mayRun } from './runs'
 
 /** A mark at a word's ends that is its sentence's (a bracket, a quote, a full stop), so the word is no path as it stands. */
 const WRAPPED = /^[(["'`<{]|[)\].,;:'"`}>]$/
@@ -23,7 +24,7 @@ const NETWORK = /^[\\/]{2}/
 const FOLDER = /(?:^~|(?:^|\/)\.{0,2})$/
 /**
  * What no name on Windows holds. A guard too: after a `:` comes a part hidden in a file, and `a.exe::$DATA` is `a.exe`
- * to a click and not to `RUNS`.
+ * to a click and not to `clickRuns`.
  */
 const NOT_ON_WINDOWS = /[:*?"<>|]/
 /**
@@ -31,12 +32,6 @@ const NOT_ON_WINDOWS = /[:*?"<>|]/
  * about `COM1` can open the port.
  */
 const DEVICE = /^(?:con|prn|aux|nul|conin\$|conout\$|(?:com|lpt)[\d¹²³]) *(?:\..*)?$/i
-/**
- * A file a click would run. A guard: a click is meant to read, and a terminal may run one of these and not ask first
- * (Windows Terminal 1.25 asks for the endings in PATHEXT alone); `.exe` and `.com` are never there to read. The scripts
- * one does read (`.ps1`, `.bat`) stay links.
- */
-const RUNS = /\.(?:lnk|hta|msi|msp|scr|pif|cpl|jar|reg|url|scf|appref-ms|application|command|exe|com)[. ]*$/i
 
 /**
  * Whether a word of plain text, whole, reads as a path, so that no other word of a sentence is marked because a file
@@ -131,32 +126,35 @@ const HREF_MAX = 2048
 /** The most paths whose answers are kept: the oldest go past it. */
 const FILES_KEPT = 5000
 
+/** What a path leads to: a folder that opens as a program (`isBundle`) is a `file`, and what cannot be told is `none`. */
+export type What = 'file' | 'folder' | 'none'
+
 /**
- * What the lookups said of each path (`known`): a file is there, or none is, and in which `round` it was asked. Each tool
+ * What the lookups said is at each path (`known`), and in which `round` it was asked. Each tool
  * call that finishes begins a new round (`outdate`), as it may have written, renamed or deleted any file: an answer of an
  * earlier one is asked again by the next draw that wants it, and nothing before. `asked` holds the lookups of this round
  * under way, and `wanted` the paths tool rows wait to have looked up, each with whether the row was drawn as if a file
  * is there.
  */
 export type Files = {
-  known: Map<string, { isFile: boolean; round: number }>
+  known: Map<string, { what: What; round: number }>
   round: number
-  asked: Map<string, Promise<boolean>>
+  asked: Map<string, Promise<What>>
   wanted: Map<string, boolean>
 }
 
-/** Asks whether a file is at `path`: a link that leads to one counts, a folder does not. */
-async function lookUp($: EngineInterface, files: Files, path: string): Promise<boolean> {
+/** Asks what is at `path`, or where a link there leads. */
+async function lookUp($: EngineInterface, files: Files, path: string): Promise<What> {
   const { round } = files
-  const isFile = await $.fs.stat(path).then(
-    ({ kind }) => kind === 'file',
-    () => false,
+  const what = await $.fs.stat(path).then(
+    ({ kind }): What => (kind === 'file' || (kind === 'dir' && isBundle(path)) ? 'file' : kind === 'dir' ? 'folder' : 'none'),
+    (): What => 'none',
   )
 
   // Kept as of the round it was asked in, as a call that finished since may have changed it, and never over a newer one.
   if ((files.known.get(path)?.round ?? -1) <= round) {
     files.known.delete(path)
-    files.known.set(path, { isFile, round })
+    files.known.set(path, { what, round })
   }
 
   for (const oldest of files.known.keys()) {
@@ -167,18 +165,18 @@ async function lookUp($: EngineInterface, files: Files, path: string): Promise<b
     files.known.delete(oldest)
   }
 
-  return isFile
+  return what
 }
 
 /**
- * Whether a file is at `path`, as looked up since the last tool call finished, else looked up now: once, however many ask
- * while it is under way.
+ * What is at `path`, as looked up since the last tool call finished, else looked up now: once, however many ask while it
+ * is under way.
  */
-export function isFileAt($: EngineInterface, files: Files, path: string): boolean | Promise<boolean> {
+export function whatIsAt($: EngineInterface, files: Files, path: string): What | Promise<What> {
   const known = files.known.get(path)
 
   if (known?.round === files.round) {
-    return known.isFile
+    return known.what
   }
 
   const underWay = files.asked.get(path)
@@ -252,7 +250,7 @@ export function relative(path: string, cwd: string): string {
   return slashed
 }
 
-/** A file a text names: its absolute path, with forward slashes, and its address. */
+/** A file a text names: its absolute path, with forward slashes, and its address, a link's only where the file does not run (`clickRuns`). */
 export type FileAt = { path: string; href: string }
 
 /** One part of a path as an address holds it: `(` and `)` too, which would end a link in Markdown, and `~`, a mark there. */
@@ -261,14 +259,32 @@ const encoded = (part: string) => encodeURIComponent(part).replace(/[!'()*~]/g, 
 /**
  * The file `text` names, whatever its name, relative to the session's folder `cwd`, absolute, or from the home folder
  * `home` (`~/`). Undefined where `text` can name no file or a folder alone, the folder it starts from is not known, it
- * leads to a network folder or a device, a click would run it (`RUNS`), or its address is longer than a link takes.
- * Whether the file is there, the lookup says.
+ * leads to a network folder or a device, or its address is longer than a link takes. Whether the file is there, the
+ * lookup says, and whether a click would run it, `clickRuns`.
  */
 export function fileAt(text: string, cwd: string, home: string): FileAt | undefined {
+  const found = placeAt(text, cwd, home)
+  return found === 'never' ? undefined : found
+}
+
+/**
+ * `fileAt`, but `never` for a path no link may lead to: a network folder's, a device's, or one Windows may read as a file
+ * that runs though no name is written so (`a.exe::$DATA`).
+ */
+export function placeAt(text: string, cwd: string, home: string): FileAt | 'never' | undefined {
   const slashed = text.replace(/\\/g, '/')
 
+  if (NETWORK.test(slashed)) {
+    return 'never'
+  }
+
+  // A folder, but one that opens as a program (`Tool.app/`), or a file's name with a slash after it.
+  if (FOLDER.test(slashed)) {
+    return mayRun(slashed.replace(/[/. ]+$/, '')) ? 'never' : undefined
+  }
+
   // A control character, a line break among them, would break the row or the link that shows it.
-  if (NETWORK.test(slashed) || FOLDER.test(slashed) || /\p{Cc}/u.test(text)) {
+  if (/\p{Cc}/u.test(text)) {
     return undefined
   }
 
@@ -284,7 +300,7 @@ export function fileAt(text: string, cwd: string, home: string): FileAt | undefi
 
   // A share as the folder it starts from makes any path a network one.
   if (NETWORK.test(whole)) {
-    return undefined
+    return 'never'
   }
 
   const at = drive.exec(whole)?.[0] ?? ''
@@ -298,10 +314,12 @@ export function fileAt(text: string, cwd: string, home: string): FileAt | undefi
     }
   }
 
-  const name = parts.at(-1) ?? ''
+  if (at !== '' && NOT_ON_WINDOWS.test(whole.slice(at.length))) {
+    return mayRun(whole.slice(at.length)) ? 'never' : undefined
+  }
 
-  if (RUNS.test(name) || (at !== '' && (NOT_ON_WINDOWS.test(whole.slice(at.length)) || DEVICE.test(name)))) {
-    return undefined
+  if (at !== '' && DEVICE.test(parts.at(-1) ?? '')) {
+    return 'never'
   }
 
   try {
