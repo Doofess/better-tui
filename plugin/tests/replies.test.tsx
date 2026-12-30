@@ -408,7 +408,7 @@ test("Claude's own link to a file that runs loses its link where no other text a
     // In brackets, or in the label of another link.
     ['[see [it](setup.exe)] [b][1]\n\n[1]: bar.ts', `[see ${it}] [b][1]\n\n[1]: bar.ts`],
     ['[see [it](setup.exe)][1] [see [it][2]]\n\n[1]: bar.ts\n[2]: setup.exe', `[see ${it}][1] [see ${it}]\n\n[1]: bar.ts\n[2]: setup.exe`],
-    ['[a [it](setup.exe) b](bar.ts) [a](https://x.com)[it](setup.exe)', `[a ${it} b](bar.ts) [${WEB}a](https://x.com)${it}`],
+    ['[a [it](setup.exe) b](bar.ts) [a](https://x.com)[it](setup.exe)', `[a](bar.ts) ${it} [b](bar.ts) [${WEB}a](https://x.com)${it}`],
     ['a[0][it](setup.exe) [a][it](file:///C:/dev/claude-setup/setup.exe)', `a[0]${it} [a]${it}`],
     // An address takes it in, and an image is no link.
     ['https://x.com/[it](setup.exe) ![it](setup.exe)', 'https://x.com/[it](setup.exe) ![it](setup.exe)'],
@@ -597,6 +597,30 @@ test('a link in the label of a link to a site, a folder or a place in a document
     ['[<run.py:3>](example.com)', `${FILE}\`run.py:3\``],
     // One to a file that opens, or an image, is no reason to take the site off.
     ['[[x](bar.ts)](example.com) [![x](a.png)](example.com)', '[[x](bar.ts)](example.com) [![x](a.png)](example.com)'],
+  ])
+})
+
+// A click on such a label follows the inner link, and the outer one beside it (2.1.358, observed: agent-wiki shared/notes/
+// claude-code/2026-12-30-known-link-faults-in-claude-code-2.1.358.md, section 3).
+test("of a link in another's label the one to a file that runs goes and the other leads where it led, over its own text alone", async ($, on) => {
+  await expectDrawn($, on, [
+    // The outer one leads nowhere from the inner one's text.
+    ['[[x](setup.exe)](bar.ts) [[x](setup.exe)](docs) [[x](setup.exe)](https://x.com/a "t")', `${FILE}\`x\` ${FILE}\`x\` ${FILE}\`x\``],
+    ['[![i](bar.ts) [x](setup.exe)](bar.ts)', `[![i](bar.ts)](bar.ts) ${FILE}\`x\``],
+    ['[**a**, [x](setup.exe)b [y](gone.exe)\nc](https://x.com)', `[**a**,](https://x.com) ${FILE}\`x\`[b](https://x.com) \`y\`\n[c](https://x.com)`],
+    // In a quote in a list, whose later lines are read twice.
+    ['- > b\n  > [a [x](setup.exe)](https://x.com)', `- > b\n  > [a](https://x.com) ${FILE}\`x\``],
+    // With nothing between them.
+    ['[a[bar.ts](bar.ts)[y](setup.exe)b](https://x.com)', `[a](https://x.com)${linked('bar.ts')}${FILE}\`y\`[b](https://x.com)`],
+    // What runs in what is left of its label is no link there either.
+    [`[<run.py:3> [x](setup.exe) ${AT}/setup.exe](https://x.com)`, `[${FILE}\`run.py:3\`](https://x.com) ${FILE}\`x\` [${FILE}\`C:/dev/claude-setup/setup.exe\`](https://x.com)`],
+    // The inner one stays, with its icon.
+    ['[[x](bar.ts)](setup.exe) [[x](https://x.com/a)](gone.exe) [[x](gone.ts)](setup.exe)', `${linked('bar.ts', 'x')} [${WEB}x](https://x.com/a) [x](gone.ts)`],
+    ['[see [x](bar.ts), or [y](setup.exe) now](setup.exe)', `${FILE}\`see\` ${linked('bar.ts', 'x')}\`, or\` ${FILE}\`y\` \`now\``],
+    // A site or a folder by whose name no file runs stays, and with it all of the link.
+    ['[a [x](example.com)](bar.ts) [[x](bar.ts) [y](docs/)](example.com)', '[a [x](example.com)](bar.ts) [[x](bar.ts) [y](docs/)](example.com)'],
+    // With emphasis from one part of its label into the next it cannot be parted: no link of it leads to what runs.
+    ['[**a [x](setup.exe) b**](bar.ts) [**a [x](bar.ts) b**](setup.exe)', `[**a ${FILE}\`x\` b**](bar.ts) ${FILE}\`a x b\``],
   ])
 })
 
