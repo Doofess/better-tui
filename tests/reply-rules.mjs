@@ -83,7 +83,9 @@ export function readBy(reply) {
 
   const addresses = [...text.matchAll(FILE_ADDRESS)].flatMap(({ 0: found, index }) => {
     const stretch = stretches.find(({ from, to }) => from <= index && index < to);
-    return stretch === undefined ? [] : [{ href: found, within: stretch.within, token: stretch.token, shown: stretch.shown ?? stretch.token.text, at: index - stretch.from }];
+    // A page's address in a definition's line is a link there, and what stands in it a part of that one.
+    const isInLink = stretch?.token.type === "def" && /https?:\/\/[^\s<]*$/i.test(text.slice(stretch.from, index));
+    return stretch === undefined || isInLink ? [] : [{ href: found, within: stretch.within, token: stretch.token, shown: stretch.shown ?? stretch.token.text, at: index - stretch.from }];
   });
   return { links, addresses, blocks, text, tokens };
 }
@@ -364,7 +366,8 @@ const isUnsure = (reply) => hasOpenFence(reply) || TAG_FIRST.test(reply) || /^\s
 /**
  * What the plugin leaves as Claude Code draws it, on purpose, though a link there leads to a file that runs, or takes no
  * chance with: text it cannot write back exactly, as where it ends or whether it is code is read otherwise by some (pull
- * request #97, and blocksOf and partsOf of markdown.ts). Each is looked for around the fault, in a reply made as short as
+ * request #97, and blocksOf and partsOf of markdown.ts), and what is a fault by `marked` and none as Claude Code 2.1.358
+ * draws it (Doofess/better-tui#107). Each is looked for around the fault, in a reply made as short as
  * still has it, so that what only stands by excuses nothing; `reply` is one such, which shows that the plugin still leaves it.
  */
 export const LEFT = [
@@ -390,7 +393,7 @@ export const LEFT = [
       const item = fault.within.findLast(({ type }) => type === "list_item")?.raw ?? "";
       const [mark = ""] = /^\s*(?:[-*+]|\d+[.)])[ \t]*/.exec(item) ?? [];
       const isLeftOfItem = [...item.matchAll(/\n( *)</g)].some(([, blanks]) => blanks.length < mark.length);
-      return stays(fault) && (isLeftOfItem || /^\s*<[^\n]*\n\s*(?:-+|=+)\s*$/.test(lineOf(fault).raw) || /^\s*(?:(?:[-*+]|\d+[.)])[ \t]*)+\n+ {4,}/m.test(upTo(fault)));
+      return stays(fault) && (isLeftOfItem || /^\s*<[^\n]*\n\s*(?:-+|=+)\s*$/.test(lineOf(fault).raw) || /^\s*(?:(?:[-*+]|\d+[.)])[ \t]*)+(?:>[ \t]*)?\n+(?:[ \t]*>[ \t]*\n+)* {4,}/m.test(upTo(fault)));
     },
   },
   {
@@ -442,7 +445,12 @@ export const LEFT = [
     what: `what the plugin takes for a definition and marked does not, or the other way round: a \`)\` or more after a \`>\` as its address, or a fence; a fault ${BY_MARKED}`,
     reply: "[a]: setup.exe\n[a]: )",
     // One in round brackets leads by them to no file, and another one once the address in them has no scheme.
-    isIn: ({ rule, isNew, href, token, after }) => (rule === "runs" ? /^\[[^\]]*\]$/.test(token.raw) && ODD_DEFINITION.test(`${token.raw}${after}`) : (isNew ? /^\(\// : /^\(file:/i).test(href)),
+    // After a fence the plugin reads on in code, where marked reads text.
+    isIn: (fault) => {
+      const { rule, isNew, href, token, after } = fault;
+      if (rule === "leads") return (isNew ? /^\(\// : /^\(file:/i).test(href);
+      return (/^\[[^\]]*\]$/.test(token.raw) && ODD_DEFINITION.test(`${token.raw}${after}`)) || (stays(fault) && /^\[[^\]]*\]:[ \t]*\n[ \t]*(?:`{3}|~{3})/m.test(upTo(fault)));
+    },
   },
   {
     // Drawn with the plugin on by Claude Code 2.1.358 (Doofess/better-tui#107): the whole address is linked, and without it cut.
@@ -458,16 +466,16 @@ export const LEFT = [
 ];
 
 /**
- * Faults in today's code that the first draws found, left for a ticket of their own (Doofess/better-tui#107), as
- * Doofess/better-tui#103 changes nothing of the plugin: why each happens, and about the shortest `reply` that has it, which
- * is to have it until the fault is mended and leaves the list. Each `isIn` asks of the fault's own rule, token and place,
+ * Faults in today's code that the first draws found, good links lost or wrong, left for a ticket of their own
+ * (Doofess/better-tui#111); those that left a file that runs to a click are mended (Doofess/better-tui#107). Why each
+ * happens, and about the shortest `reply` that has it, which is to have it until the fault is mended and leaves the list. Each `isIn` asks of the fault's own rule, token and place,
  * never of the reply alone: one that looks anywhere in it covers a plain link that a broken plugin gets wrong too, and
  * reply-draws.test.mjs holds that it covers no fault but the plugin's own. Draws of other seeds find more now and then,
  * what is written for one of these falling together with something else.
  */
 export const KNOWN = [
   {
-    what: "a link in another's label: the inner is taken off or not looked at, and the label then leads where the outer did not",
+    what: "a link in another's label: the inner is taken off, and the label then leads where the outer did not",
     reply: "[[x](setup.exe)](a.ts)",
     isIn: (fault) => {
       const { world, links } = fault.read;
@@ -526,11 +534,11 @@ export const KNOWN = [
     what: "a \\ right before the address of a file that is not there: it escapes the backtick put after it",
     reply: "\\file://server/share/setup.exe `[x](a.ts)`",
     // Code and text are swapped from there on, up to the last backtick, the reply's or one written for a link taken off.
-    isIn: ({ isNew, rule, before, after, read }, reply) =>
+    isIn: ({ isNew, rule, token, before, after, read }, reply) =>
       isNew
         ? /\\file:/i.test(reply) && before.includes("\\`")
         : rule === "runs"
           ? /\\file:[^\s`]*$/i.test(before)
-          : /\\file:/i.test(before) && (/`|file:/i.test(after) || read.links.some(({ runs, token }) => runs && after.includes(token.raw))),
+          : /\\file:/i.test(before) && (/`|file:/i.test(`${token.raw}${after}`) || read.links.some(({ runs, token }) => runs && after.includes(token.raw))),
   },
 ];

@@ -624,6 +624,8 @@ test('a link right after another whose label is an address is a link of its own'
   expectDrawn($, on, [
     ['[https://x.com/a](https://x.com/a)[x](setup.exe)', `[${WEB}x.com/a](https://x.com/a)${FILE}\`x\``],
     [`[see www.x.com](bar.ts)[x](setup.exe) [see https://x.com/a](bar.ts)${AT}/setup.exe`, `[see www.x.com](bar.ts)${FILE}\`x\` [see https://x.com/a](bar.ts)${FILE}\`C:/dev/claude-setup/setup.exe\``],
+    // One in emphasis ends with it.
+    ['_https://x.com/a_[x](setup.exe) *see https://x.com/a*[x](setup.exe)', `_https://x.com/a_${FILE}\`x\` *see https://x.com/a*${FILE}\`x\``],
     // A bare address goes on into the next one.
     ['https://x.com/a[b](c)[x](setup.exe)', 'https://x.com/a[b](c)[x](setup.exe)'],
   ]))
@@ -670,7 +672,7 @@ test('on a Mac the address of a file stays though what stands before a bracket i
 
 test('an address that goes on as that of a file that runs where its code or emphasis ends has no scheme', ($, on) =>
   expectDrawn($, on, [
-    [`\`${AT}/setup.\`exe \`${AT}/a\`.exe`, '`C:/dev/claude-setup/setup.`exe `C:/dev/claude-setup/a`.exe'],
+    [`\`${AT}/setup.\`exe \`${AT}/a\`.exe \`\` ${AT}/a \`\`.exe`, '`C:/dev/claude-setup/setup.`exe `C:/dev/claude-setup/a`.exe `` C:/dev/claude-setup/a ``.exe'],
     [`${AT}/\`setup.exe\` ${AT}/setup.[exe](https://x.com)`, 'C:/dev/claude-setup/`setup.exe` C:/dev/claude-setup/setup.[exe](https://x.com)'],
     [`\`${AT}/bar.ts\`, ${AT}/**bar**.ts, \`${AT}/bar.ts\` setup.exe`, `\`${AT}/bar.ts\`, ${AT}/**bar**.ts, \`${AT}/bar.ts\` ${FILE}\`setup.exe\``],
   ]))

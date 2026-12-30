@@ -679,14 +679,14 @@ function placesIn({ at, text }: Run, kind: Kind, linking: Linking, definitions: 
    */
   const isInAddress = (start: number, from: number) => {
     const before = text.slice(Math.max(from, start - WORD_MAX), start)
-    const { 0: address, index = 0 } = IN_ADDRESS.exec(before) ?? {}
+    const [address] = IN_ADDRESS.exec(before) ?? []
 
     if (address === undefined) {
       return false
     }
 
-    const [mark] = /[*_~]$/.exec(before.slice(0, index)) ?? []
-    const isEmphasis = mark !== undefined && new RegExp(`[${mark}](?![\\p{L}\\p{N}])`, 'u').test(address)
+    const opened = text.slice(0, start - address.length).match(/(?<![\p{L}\p{N}])[*_~]/gu) ?? []
+    const isEmphasis = (address.match(/[*_~](?![\p{L}\p{N}])/gu) ?? []).some(mark => opened.includes(mark))
     const isOpen = /(?<!\])\([^)]*$/.test(address) && !(matchAt(/[^\s<]*/y, text, start)?.[0] ?? '').includes(')')
 
     return !isEmphasis && !isOpen
@@ -811,8 +811,10 @@ function placesIn({ at, text }: Run, kind: Kind, linking: Linking, definitions: 
     const short = SEEN_ADDRESS.exec(found)?.[0] ?? ''
     const cut = bar === undefined ? short.slice(0, addressEnd(short)) : address
     const cutBar = bar ?? barOf(cut)
-    const seen = text
-      .slice(index, index + WORD_MAX)
+    // The blank between code and its backticks does not show either.
+    const inCode = holder?.kind === 'code' ? text.slice(index, holder.end).replace(/\s?`+$/, '') : ''
+    const goesOn = inCode === '' ? index : (holder?.end ?? index)
+    const seen = `${inCode}${text.slice(goesOn, goesOn + WORD_MAX)}`
       .split(/[\s<]/, 1)[0]
       ?.replace(/\[([^[\]]*)\](?:\([^()]*\)|\[[^[\]]*\])/g, '$1')
       .replace(/[`*\\]|~~/g, '')

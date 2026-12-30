@@ -147,11 +147,12 @@ test("replies.mjs draws a reply as the test prints it, from a file, or from the 
 
   // One of KNOWN of reply-rules.mjs, for the files of the draw.
   const broken = (reply) => replies("draw", "--files", "draw", `--reply=${reply}`).out.match(/^A link .+$/gm);
-  assert.match(broken("<run.py:3>").join("\n"), /^A link leads to a file that runs: run\.py:3 \(a known fault: .+\)$/);
-  assert.match(broken("- > [x](setup.exe)").join("\n"), /^A link leads to a file that runs: setup\.exe \(left so on purpose: a quote in a list, .+\)$/);
-  // Each by its own cause, whatever else the reply holds.
-  const both = broken("see <run.py:3>\n\n- > [x](setup.exe)");
-  assert.deepEqual(both.map((line) => /\((a known fault|left so on purpose): /.exec(line)?.[1]), ["a known fault", "left so on purpose"]);
+  const [known, left] = ["[0][x](https://x.com/a)", "see <kbd>[x](setup.exe)</kbd>"];
+  assert.match(broken(known)[0], /^A link does not lead where it led: https:\/\/x\.com\/a is gone \(a known fault: .+\)$/);
+  assert.match(broken(left).join("\n"), /^A link leads to a file that runs: setup\.exe \(left so on purpose: HTML: .+\)$/);
+  // Each by its own cause, whatever else the reply holds: the link that runs, the one that is gone, and the one in its place.
+  const both = broken(`${known}\n\n${left}`);
+  assert.deepEqual(both.map((line) => /\((a known fault|left so on purpose): /.exec(line)?.[1]), ["left so on purpose", "a known fault", "a known fault"]);
   const [first, again, other] = [["--nth", "7"], ["--nth", "7"], ["--nth", "8"]].map((nth) => replies("draw", "--seed", "3", ...nth).out);
   assert.match(first, /^\nReply 7 of seed 3, on windows, the files: draw\n/);
   assert.equal(first, again);
