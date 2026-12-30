@@ -1,5 +1,7 @@
-"""check_edit.py, the edit check after each Edit or Write of mod-dev and the merger: Biome on the plugin's TypeScript
-and the live check's Node scripts, ruff on Python, the Windows PowerShell 5.1 parse on PowerShell."""
+"""check_edit.py, the edit check after each Edit or Write of mod-dev and the merger, and after a Bash call of mod-dev that
+changed files: Biome on the plugin's TypeScript and the live check's Node scripts, ruff on Python, the Windows PowerShell
+5.1 parse on PowerShell."""
+import io
 import json
 import os
 import shutil
@@ -17,6 +19,7 @@ from support import (
     ROOT,
     WINDOWS,
     git,
+    hook_process,
     run_hook,
     set_up_temp,
     tear_down_temp,
@@ -197,6 +200,216 @@ class CheckEditTest(unittest.TestCase):
         with mock.patch.object(CHECK.subprocess, "run", lambda *a, **k: seen.update(k)):
             CHECK.run(["x"])
         self.assertEqual((seen.get("encoding"), seen.get("errors")), ("utf-8", "replace"))
+
+
+class ChangedByScriptTest(unittest.TestCase):
+    """Doofess/better-tui#98: after a Bash call of mod-dev that changed files, one line names them and says that Edit is
+    the way here, then their findings. The payload is what Claude Code 2.1.358 hands a PostToolUse hook:
+    tool_response.bashEditDiff (claude-code.d.ts line 31061), the commands real ones of the builders' transcripts."""
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp(prefix="script test ")
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        git(self.tmp, "init", "-q")
+
+    def payload(self, command, changed, **more):
+        """A Bash call's payload; `changed` holds repo-relative names or full paths, as `created` and `deleted` in
+        `more` do. Any other key of `more` goes into bashEditDiff as it stands."""
+        def full(names):
+            return [os.path.join(self.tmp, *n.split("/")) for n in names]
+
+        diff = {"files": [], "moreFiles": len(changed), "changedFiles": full(changed)}
+        for key in ("created", "deleted"):
+            if key in more:
+                diff[key + "Files"] = full(more.pop(key))
+        return {"tool_name": "Bash", "tool_input": {"command": command}, "cwd": self.tmp,
+                "tool_response": {"stdout": "", "stderr": "", "interrupted": False, "isImage": False,
+                                  "noOutputExpected": False, "bashEditDiff": {**diff, **more}}}
+
+    def advice(self, payload):
+        """What the hook hands the agent as context, or None when it is silent. Never exit 2, which reads as an error."""
+        p = hook_process(CHECK_EDIT, payload)
+        self.assertEqual((p.returncode, p.stderr), (0, ""))
+        if not p.stdout:
+            return None
+        out = json.loads(p.stdout)["hookSpecificOutput"]
+        self.assertEqual(sorted(out), ["additionalContext", "hookEventName"])
+        self.assertEqual(out["hookEventName"], "PostToolUse")
+        return out["additionalContext"]
+
+    def test_a_script_that_changed_a_file_is_told_that_edit_is_the_way(self):
+        # Also where nothing is wrong in the file and nothing lints its kind (the owner's Q196).
+        write(self.tmp, "docs/manual.md", "# hi\n")
+        text = self.advice(self.payload("sed -i 's/a/b/' docs/manual.md", ["docs/manual.md"]))
+        self.assertEqual(len(text.splitlines()), 1)
+        self.assertTrue(text.startswith("Changed by script: docs/manual.md. "), text)
+        self.assertIn("Edit is the way here", text)
+        self.assertIn("friction:", text)
+
+    @unittest.skipUnless(HAS_RUFF and HAS_BIOME, "needs ruff, node and Biome")
+    def test_the_findings_of_every_file_come_after_the_line(self):
+        shutil.copy(os.path.join(ROOT, "biome.json"), self.tmp)
+        names = ["m.py", "tests/n.py", "plugin/hooks/a.ts", "plugin/hooks/b.tsx", "notes.md"]
+        for name in names:
+            write(self.tmp, name, {"py": "import os\n", "md": "# hi\n"}.get(name.rsplit(".", 1)[1], "debugger;\n"))
+        with mock.patch.dict(os.environ, {"CLAUDE_PROJECT_DIR": ROOT}):
+            line, *found = self.advice(self.payload("node fix.mjs", names)).splitlines()
+        self.assertTrue(line.startswith("Changed by script: m.py, tests/n.py, plugin/hooks/a.ts, plugin/hooks/b.tsx, notes.md. "))
+        self.assertEqual(len(found), 4, found)
+        for name, rule in (("m.py", "F401"), ("n.py", "F401"), ("a.ts", "noDebugger"), ("b.tsx", "noDebugger")):
+            self.assertEqual(len([ln for ln in found if name in ln and rule in ln]), 1, (name, found))
+
+    @unittest.skipUnless(HAS_PS, "needs powershell.exe")
+    def test_every_ps1_of_the_call_is_parsed(self):
+        for name in ("a.ps1", "b c.ps1"):
+            write(self.tmp, name, "$x ??= 1\n")
+        text = self.advice(self.payload("sed -i 's/=/??=/' *.ps1", ["a.ps1", "b c.ps1"]))
+        self.assertIn("a.ps1:1:", text)
+        self.assertIn("b c.ps1:1:", text)
+
+    @unittest.skipUnless(HAS_BIOME, "needs node and Biome")
+    def test_one_cap_holds_for_all_findings_and_counts_the_rest(self):
+        # Biome prints 20 findings unless told otherwise, so the count would leave the rest out.
+        shutil.copy(os.path.join(ROOT, "biome.json"), self.tmp)
+        names = ["plugin/hooks/%s.ts" % n for n in "abc"]
+        for name in names:
+            write(self.tmp, name, "debugger;\n" * 20)
+        with mock.patch.dict(os.environ, {"CLAUDE_PROJECT_DIR": ROOT}):
+            line, *found = self.advice(self.payload("node fix.mjs", names)).splitlines()
+        self.assertTrue(line.startswith("Changed by script: "))
+        self.assertEqual((len(found), found[-1]), (30, "... (31 more lines)"))
+
+    def test_many_files_stay_one_line_that_counts_the_rest(self):
+        # Claude Code lists at most 200; `files` and `moreFiles` count them all.
+        names = ["docs/%03d.md" % n for n in range(200)]
+        for name in names:
+            write(self.tmp, name, "# hi\n")
+        text = self.advice(self.payload("sed -i 's/a/b/' docs/*.md", names, moreFiles=212))
+        self.assertEqual(len(text.splitlines()), 1)
+        self.assertIn("docs/029.md and 182 more. Edit is", text)
+
+    @unittest.skipUnless(HAS_RUFF, "needs ruff")
+    def test_what_there_was_no_time_to_check_is_named_last(self):
+        # The hook has 60 s for all its tools, and a killed hook would say nothing at all.
+        for name in ("a.py", "b.md"):
+            write(self.tmp, name, "import os\n")
+        payload = self.payload("python fix.py", ["a.py", "b.md"])
+        stdin = mock.Mock(buffer=io.BytesIO(json.dumps(payload).encode("utf-8")))
+        with mock.patch.object(CHECK, "BUDGET", 0), mock.patch("sys.stdin", stdin), \
+                mock.patch("sys.stdout", io.StringIO()) as out:
+            self.assertEqual(CHECK.main(), 0)
+        line, *rest = json.loads(out.getvalue())["hookSpecificOutput"]["additionalContext"].splitlines()
+        self.assertTrue(line.startswith("Changed by script: a.py, b.md. "))
+        self.assertEqual(rest, ["Not checked, as the linter did not finish: a.py."])
+
+    def test_a_file_that_is_gone_a_picture_and_a_lockfile_are_not_named(self):
+        for name in ("docs/images/statusbar.PNG", "package-lock.json", "package.json"):
+            write(self.tmp, name, "{}\n")
+        gone = "plugin/tests/zz-probe.test.tsx"
+        for names in ([gone], ["docs/images/statusbar.PNG"], ["package-lock.json"]):
+            self.assertIsNone(self.advice(self.payload("python make.py", names)), names)
+        text = self.advice(self.payload("npm install left-pad", ["package-lock.json", "package.json", gone]))
+        self.assertTrue(text.startswith("Changed by script: package.json. "), text)
+
+    def test_a_file_outside_the_worktree_is_not_named(self):
+        other = tempfile.mkdtemp(prefix="other ")
+        self.addCleanup(shutil.rmtree, other, True)
+        payload = self.payload("node fix.mjs", ["notes.md"])
+        diff = payload["tool_response"]["bashEditDiff"]
+        diff["changedFiles"] = [write(other, "notes.md", "# hi\n")]
+        self.assertIsNone(self.advice(payload))
+        diff["changedFiles"] += [write(self.tmp, "in.md", "# hi\n"), write(self.tmp, "..notes.md", "# hi\n")]
+        self.assertTrue(self.advice(payload).startswith("Changed by script: in.md, ..notes.md. "))
+
+    def test_without_a_list_of_changed_files_the_hook_is_silent(self):
+        # A command that changed nothing, one in the background, git's own work the engine skipped, another mode.
+        response = {"stdout": "", "stderr": "", "interrupted": False, "isImage": False}
+        for more in ({}, {"backgroundTaskId": "bt6wa92bi"}, {"bashEditDiff": {"files": [], "moreFiles": 0, "skipped": True}},
+                     {"bashEditDiff": {"files": [], "moreFiles": 0, "shared": True, "unavailable": True}}, {"bashEditDiff": None}):
+            payload = {"tool_name": "Bash", "tool_input": {"command": "sed -i 's/a/b/' x.md"}, "cwd": self.tmp,
+                       "tool_response": {**response, **more}}
+            self.assertIsNone(self.advice(payload), more)
+        self.assertIsNone(self.advice({**payload, "tool_response": "a plain string"}))
+
+    def shown(self, name, text, sign):
+        """One entry of bashEditDiff.files: a file created (sign +) or deleted (-) whole, as a builder's `mv
+        plugin/hooks/links.ts plugin/hooks/links.tsx` came back."""
+        lines = [sign + ln for ln in text.splitlines()]
+        old, new = (0, len(lines)) if sign == "+" else (len(lines), 0)
+        hunk = {"oldStart": min(old, 1), "oldLines": old, "newStart": min(new, 1), "newLines": new, "lines": lines}
+        return {"filePath": os.path.join(self.tmp, name), "hunks": [hunk], "created" if sign == "+" else "deleted": True}
+
+    def test_a_plain_rename_is_silent_and_one_with_an_edit_is_not(self):
+        command = "mv links.md linked.md; ls -a"
+        for new, silent in (("# hi\nold\n", True), ("# hi\nnew\n", False)):
+            write(self.tmp, "linked.md", new)
+            files = [self.shown("links.md", "# hi\nold\n", "-"), self.shown("linked.md", new, "+")]
+            text = self.advice(self.payload(command, ["linked.md", "links.md"], created=["linked.md"], deleted=["links.md"],
+                                            files=files, moreFiles=0))
+            self.assertEqual(text is None, silent, new)
+        self.assertTrue(text.startswith("Changed by script: linked.md. "), text)
+
+    def test_a_rename_claude_code_shows_no_lines_of_is_told_by_git(self):
+        # `git mv -f plugin/hooks/replies.ts plugin/hooks/markdown.ts` came back with `files` empty, `moreFiles` 2.
+        for name in ("links.md", "other.md"):
+            write(self.tmp, name, "# %s\n" % name)
+        git(self.tmp, "add", ".")
+        git(self.tmp, "-c", "user.email=t@example.com", "-c", "user.name=t", "-c", "commit.gpgsign=false", "commit", "-qm", "x")
+        os.rename(os.path.join(self.tmp, "links.md"), os.path.join(self.tmp, "linked.md"))
+        more = {"created": ["linked.md"], "deleted": ["links.md"]}
+        self.assertIsNone(self.advice(self.payload("mv links.md linked.md", ["linked.md", "links.md"], **more)))
+        # Another file the command changed is named, and so is the renamed one once its text is another.
+        names = ["linked.md", "links.md", "other.md"]
+        command = "mv links.md linked.md && sed -i 's/#/##/' other.md"
+        self.assertTrue(self.advice(self.payload(command, names, **more)).startswith("Changed by script: other.md. "))
+        write(self.tmp, "linked.md", "## links.md\n")
+        self.assertTrue(self.advice(self.payload(command, names, **more))
+                        .startswith("Changed by script: linked.md, other.md. "))
+
+    def test_git_alone_is_silent(self):
+        # Claude Code lists what these change as it lists a script's work, so the command's text tells them apart.
+        write(self.tmp, "a.md", "# hi\n")
+        for command in (
+            "git reset --hard spec-28",
+            "git merge --ff-only 2723ec5f7c2431ee011b2b93d99bab45d5ac0339",
+            "git merge --no-edit worktree-agent-aa583b70a283b5470",
+            "git checkout origin/main -- docs/manual.md",
+            'git apply --3way "C:/Users/Home Office/AppData/Local/Temp/claude/s/582186495027/scratchpad/lead/i12.patch"',
+            "cd /c/dev/better-tui/.claude/worktrees/agent-a8a57753feba48837 && git reset --hard spec-28",
+            '"C:/Program Files/Git/cmd/git.exe" reset --hard spec-28',
+            "GIT_EDITOR=true git rebase --continue",
+            "git reset --hard \\\n  spec-28",
+            # What only prints beside git changes no file.
+            "git rev-parse --show-toplevel; git status --porcelain; git merge release-1.2.10 2>&1 | tail -20; git log --oneline -8",
+            'git mv a.ts b.tsx; grep -n "themePicked\\|a file" -A38 b.tsx | sed -n 1,110p; sed -n 205,222p c.tsx',
+            "git stash pop > /dev/null 2>&1; echo done",
+            "git reset --hard setup-1230 && npm ci",
+        ):
+            self.assertIsNone(self.advice(self.payload(command, ["a.md"])), command)
+
+    def test_a_script_beside_git_is_not(self):
+        write(self.tmp, "a.md", "# hi\n")
+        for command in (
+            "sed -i 's/→ 27m/→ 28m/g' a.md; git diff --stat",
+            "git status --porcelain\nsed -i 's/a/b/' a.md",
+            "git log -1 # don't\nsed -i 's/a/b/' a.md",
+            "git show origin/main:a.md > a.md",
+            "git grep -l hi | xargs sed -i 's/hi/ho/'",
+            "git checkout $(python pick.py) -- a.md",
+            "git log --format=`python write.py`",
+            "git diff --no-index <(python write.py) a.md",
+            "git status; sed -n -i 1,16p a.md",
+            "git status; sed -ni 1,16p a.md",
+            "cat >> a.md <<'EOF'\nmore\nEOF\ngit diff --stat",
+            "python - <<'EOF'\nopen('a.md','w').write('git reset')\nEOF",
+            "ruff check --fix",
+            "npx biome lint --write",
+            "npm install left-pad",
+            "cp ../a.md a.md",
+            "git commit -m 'unclosed",
+            "",
+        ):
+            self.assertIsNotNone(self.advice(self.payload(command, ["a.md"])), command)
 
 
 class CheckEditScopeTest(unittest.TestCase):
