@@ -31,10 +31,13 @@ function* withoutWords(text) {
 /** A reply given as a text, as a tree of its lines, so that it too is first made shorter by whole parts. */
 const byLine = (text) => ({ parts: text.split(/(?<=\n)/), write: (lines) => lines.join("") });
 
+/** The ways double with every fault, and a plugin that gets many links wrong alike is to fail the test, not to hang it. */
+const MOST_WAYS = 100;
+
 /**
  * The shortest replies, by whole parts, that still have what `faulty` finds in `first`, `faults` alike in all but their
  * place. While more than one is left, each part that takes some with it and not all is a way of its own to go on from,
- * so that each fault is followed to its own cause.
+ * so that each fault is followed to its own cause, up to `MOST_WAYS` of them; past that only the first is.
  */
 async function causesOf(first, faulty) {
   const [causes, pending, seen] = [[], [first], new Set()];
@@ -49,8 +52,9 @@ async function causesOf(first, faulty) {
 
     const ways = asMany === undefined ? fewer : [asMany];
     if (ways.length === 0) causes.push(next);
-    pending.push(...ways.filter(({ reply }) => !seen.has(reply)));
-    for (const { reply } of ways) seen.add(reply);
+    const unseen = ways.filter(({ reply }) => !seen.has(reply)).slice(0, seen.size < MOST_WAYS ? undefined : 1);
+    pending.push(...unseen);
+    for (const { reply } of unseen) seen.add(reply);
   }
   return causes;
 }

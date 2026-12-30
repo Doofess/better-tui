@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs";
 import { parseArgs } from "node:util";
 import { LOOKUPS_SAID, repliesAt, SYSTEMS, worldOf } from "../tests/replies.mjs";
 import { drawnReply, shorter, textOf, WORLDS } from "../tests/reply-cases.mjs";
-import { beside, KNOWN, placed, readBy, RULES } from "../tests/reply-rules.mjs";
+import { beside, KNOWN, placed, placeOf, readBy, RULES } from "../tests/reply-rules.mjs";
 import { faultsOf, shortestOf } from "../tests/reply-search.mjs";
 
 const HELP = `Replies as the plugin rewrites them, outside Claude Code.
@@ -100,8 +100,8 @@ const indented = (text) => text.split(/\r?\n/).map((line) => `  ${line}`);
 const labelOf = ({ label, href }) => label.replace(/\s+/g, " ") || `(no label, ${href})`;
 
 /** Why the plugin makes no link of a path, by what it asked of it; one the reply has a link to is taken off by its name alone. */
-function whyNot(path, { isMac }, { asked, run }, isLink) {
-  const isIt = (other) => (isMac ? other === path : other.toLowerCase() === path.toLowerCase());
+function whyNot(path, { asked, run }, isLink) {
+  const isIt = (other) => placeOf(other) === placeOf(path);
   const what = [...asked].find(([other]) => isIt(other))?.[1];
   if ((isLink || what === "file") && [...run].some(isIt)) return "a click there would run it";
   if (what !== undefined) return { none: "nothing is there", folder: "a folder is there", file: "a file is there, and the plugin leaves it" }[what];
@@ -116,12 +116,12 @@ async function linesOf({ linkedReply }, tree, name, world) {
   const [before, after] = [reply, drawing.text].map((text) => placed(readBy(text).links, world));
   const pairs = beside(before, after);
   const gone = pairs.filter(({ is }) => is === undefined).map(({ was }) => was);
-  const isMentioned = (path) => [...after, ...gone].some(({ to }) => to === (world.isMac ? path : path.toLowerCase()));
+  const isMentioned = (path) => [...after, ...gone].some(({ to }) => to === placeOf(path));
 
   const links = pairs.filter(({ is }) => is !== undefined).map(({ was, is }) => `${labelOf(is)}  ${is.token.type === "image" ? "an image from" : "leads to"} ${is.href}${was === undefined ? ", a link the plugin made" : ""}`);
   const none = [
-    ...gone.map((link) => `${labelOf(link)}  ${link.href}: ${whyNot(link.to, world, drawing, true)}`),
-    ...[...drawing.asked.keys()].filter((path) => !isMentioned(path)).map((path) => `${path}: ${whyNot(path, world, drawing, false)}`),
+    ...gone.map((link) => `${labelOf(link)}  ${link.href}: ${whyNot(link.to, drawing, true)}`),
+    ...[...drawing.asked.keys()].filter((path) => !isMentioned(path)).map((path) => `${path}: ${whyNot(path, drawing, false)}`),
     ...readBy(reply).blocks.map(() => "a code block: nothing in one is made a link"),
   ];
   // What runs is spelled for the draw's own files alone.

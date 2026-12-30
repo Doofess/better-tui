@@ -56,8 +56,8 @@ test("a folder of this PC is asked by this PC's rules alone, and what cannot be 
   assert.equal(own.isMac, process.platform === "darwin");
   assert.throws(() => worldOf(folder, other), new RegExp(`the files of a folder go by this PC's rules, ${own.name}, and not by ${other.name}'s`));
 
-  // A path no program may ask about, or what is neither a file nor a folder; and a name longer than any may be.
-  for (const path of [process.platform === "win32" ? "C:/pagefile.sys" : "/dev/null", `${own.root}/${"a".repeat(5000)}.ts`]) assert.equal(own.whatIsAt(path), "none", path);
+  // A path no system can be asked about, and what is neither a file nor a folder or, on Windows, may not be looked at.
+  for (const path of [`${own.root}/a\0.ts`, process.platform === "win32" ? "C:/pagefile.sys" : "/dev/null"]) assert.equal(own.whatIsAt(path), "none", path);
   assert.equal(own.whatIsAt(own.root), "folder");
 });
 

@@ -9,7 +9,7 @@ import { test } from "node:test";
 import { parseArgs } from "node:util";
 import { repliesAt } from "./replies.mjs";
 import { drawnReply, WORLDS } from "./reply-cases.mjs";
-import { faultsIn, KNOWN, LEFT, RULES } from "./reply-rules.mjs";
+import { faultsIn, KNOWN, LEFT, leadsTo, placeOf, RULES } from "./reply-rules.mjs";
 import { excuseOf, faultsOf, searchReplies } from "./reply-search.mjs";
 
 const { values: options } = parseArgs({ options: { seed: { type: "string", default: "1" }, replies: { type: "string", default: "4000" }, at: { type: "string" } } });
@@ -56,8 +56,13 @@ test("the draw finds a rewriting that does nothing, and one that takes off every
 
 const APP = "file:///C:/dev/app";
 
-/** Two rewriters broken on purpose: each link that runs stays, and each other is lost. */
-const BROKEN = { "leaves all as written": async (reply) => ({ text: reply }), "loses every link": async () => ({ text: "" }) };
+/** Rewriters broken on purpose: each link that runs stays, each other is lost, or each is a new one, to what runs or in code. */
+const BROKEN = {
+  "leaves all as written": async (reply) => ({ text: reply }),
+  "loses every link": async () => ({ text: "" }),
+  "turns every link to a file that runs": async (reply) => ({ text: reply.replace(/\]\([^()\n]*\)/g, "](gone.exe)") }),
+  "writes every target as code": async (reply) => ({ text: reply.replace(/\]\(([^()\s]*)\)/g, "](`$1`)") }),
+};
 
 test("no exception covers a plain spelling that a broken rewriter gets wrong, as one covers its own fault alone", async () => {
   const uncovered = async (broken, replies) => {
@@ -91,6 +96,13 @@ test("two faults with one target are each followed to their own cause, and one's
   assert.deepEqual(await causes("a\n\n[x](setup.exe)\n\nb\n\n- > [x](setup.exe)\n\n[x](setup.exe)"), [quoted, plain]);
   // Two of one cause are told once.
   assert.deepEqual(await causes("- > [x](setup.exe)\n\n- > [x](setup.exe)"), [quoted]);
+
+  // Many of them are not followed in each combination: a plugin that breaks so is to fail the test, and not to hang it.
+  let asked = 0;
+  const count = async (reply) => ({ text: (asked++, reply) });
+  const many = Array.from({ length: 14 },(_, i) => `${"b ".repeat(i)}[x](setup.exe)`).join("\n\n");
+  assert.equal((await Array.fromAsync(faultsOf(count, many, WORLDS.windows))).length, 1);
+  assert.ok(asked < 5000, `${asked} replies rewritten for one`);
 });
 
 test("what an exception covers is a fault of the plugin's own code, not of a broken rewriter alone", async () => {
@@ -139,8 +151,15 @@ test("the judge finds a link to a file that runs, and one that leads elsewhere, 
   // Of two links to one place the one whose label is gone is the one that is gone, wherever it stands.
   for (const [reply, drawn, label] of [
     ["[y](src/a.ts) [x](src/a.ts)", `y [▤\u00A0x](${APP}/src/a.ts)`, "y"],
-    ["[y](src/a.ts) [x](src/a.ts)", `[▤\u00A0y](${APP}/src/a.ts) x`, "x"],  ]) {
+    ["[y](src/a.ts) [x](src/a.ts)", `[▤\u00A0y](${APP}/src/a.ts) x`, "x"],
+  ]) {
     assert.deepEqual(faultsIn(reply, drawn, WORLDS.windows).map((fault) => [fault.what, fault.label]), [["src/a.ts is gone", label]]);
+  }
+
+  // A place is told by its path, in any case where the folder has a drive and in its own where it has none, as on Linux.
+  for (const [root, to] of [["C:/Dev", "c:/dev/plan.md"], ["/tmp/X", "/tmp/X/Plan.md"]]) {
+    const place = leadsTo("Plan.md", { isMac: false, root, home: root, whatIsAt: () => "file" });
+    assert.deepEqual([place.to, placeOf(place.path)], [to, to]);
   }
 
   // On a Mac a name with no ending may be a program's, and no script opens in an editor.
