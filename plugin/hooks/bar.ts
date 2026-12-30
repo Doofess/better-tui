@@ -160,14 +160,24 @@ export const goldLetters = (name: string): { text: string; color: Role; bold: tr
 }
 
 /**
- * A text's characters as a terminal places them, each with the marks and joiners that take no cell after it: a flag's
- * two letters, a keycap, an emoji with its skin tone and all a joiner ties to it, or any one code point.
+ * A mark or joiner that takes no cell of its own. Of the spacing marks (Mc) these are signs of India's scripts, most of
+ * them vowels: Bun 1.4.2's `stringWidth` (why Bun's: `TWO_CELLS`) gives a cell or two to every one outside U+0900 to
+ * U+0D4F, and to the eleven named here (asked of each on 2026-12-30).
  */
-const CHARACTERS =
-  /(?:\p{RI}{2}|[0-9#*]\uFE0F?\u20E3|\p{ExtPict}[\uFE0F\p{EMod}]?(?:\u200D\p{ExtPict}[\uFE0F\p{EMod}]?)*|.)[\p{Mn}\p{Me}\p{Cf}\u1160-\u11FF]*/gsu
+const MARK =
+  /[\p{Mn}\p{Me}\p{Cf}\u1160-\u11FF]|(?![\u0903\u094E\u094F\u0983\u0A03\u0A83\u0B03\u0C03\u0C83\u0CF3\u0D03])(?=\p{Mc})[\u0900-\u0D4F]/u
+
+/**
+ * A text's characters as a terminal places them, each with the marks and joiners that take no cell after it (`MARK`): a
+ * flag's two letters, a keycap, an emoji with its skin tone and all a joiner ties to it, or any one code point.
+ */
+const CHARACTERS = new RegExp(
+  `(?:\\p{RI}{2}|[0-9#*]\\uFE0F?\\u20E3|\\p{ExtPict}[\\uFE0F\\p{EMod}]?(?:\\u200D\\p{ExtPict}[\\uFE0F\\p{EMod}]?)*|.)(?:${MARK.source})*`,
+  'gsu',
+)
 
 /** A character that is only marks and joiners, with nothing before them to sit on. */
-const NO_CELL = /^[\p{Mn}\p{Me}\p{Cf}\u1160-\u11FF]/u
+const NO_CELL = new RegExp(`^(?:${MARK.source})`, 'u')
 
 /**
  * A character Claude Code counts as two cells: an emoji, a keycap, or East Asian wide text, ☰ (U+2630) and ☷ (U+2637)

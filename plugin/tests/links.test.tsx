@@ -989,6 +989,8 @@ for (const [columns, path, content, rows] of [
   [130, LONG_PATH, TWO, [`Wrote 2 lines to >${PROBED}/a-rather-long-fo`, 'lder-name-for-wrapping/another-long-folder-name-to-push-it-further/the-very-long-file-name-of-an-installer.bat']],
   [50, LONG_PATH, TWO, ['Wrote 2 lines to >C:/Users/Home ', 'Office/AppData/Local/Temp/claude/s/19828', '8045300/scratchpad/wrote-probe/w/a-rathe', 'r-long-folder-name-for-wrapping/another-', 'long-folder-name-to-push-it-further/the-', 'very-long-file-name-of-an-installer.bat']],
   [50, 'C:/dev/x/文档 資料/很长的文件夹名字很长的文件夹名字很长的文件夹名字/a.bat', 'x\n'.repeat(1500), ['Wrote 1500 lines to >C:/dev/x/文档 ', '資料/很长的文件夹名字很长的文件夹名字很', '长的文件夹名字/a.bat']],
+  // Vowel signs that take no cell (Bun 1.4.2's `wrapAnsi`, asked on 2026-12-30: one row from 50 columns on).
+  [50, 'C:/dev/தமிழ் கோப்பு/நிறுவு.bat', 'x\n'.repeat(12), ['Wrote 12 lines to >C:/dev/தமிழ் கோப்பு/நிறுவு.bat']],
   // After a row filled to its last cell one blank is gone, but took its cell where the next row was filled: words of 23
   // and 60, a second blank, and two words as long as a row, each after an empty one.
   [50, `C:/${'a'.repeat(20)}  bbb/c.ps1`, TWO, [`Wrote 2 lines to >C:/${'a'.repeat(20)}`, ' bbb/c.ps1']],
@@ -1073,6 +1075,39 @@ test("at every width the heading is at least as tall as Claude Code's own beneat
     }
   }
 })
+
+// Names that Claude Code's own heading could break where the longer path does not: with blanks in them, with wide
+// characters, with a mark that takes no cell. On a Mac, where a name with no ending may be a program's. At 45 columns the
+// first, in `tools/`, took 3 rows beneath the 2 of the heading over them, which then stood on the row above the result.
+for (const name of [
+  'convert-all-the-customer-invoices to-pdf',
+  'run-database-migration (copy)',
+  'cgbfcdcehgdeaggeaaagdh f',
+  'b.exe  ',
+  '安装程序安装程序安装程序安装程序安装程序安装程序安',
+  '\u0301.command',
+]) {
+  test(`at no width does Claude Code's own heading take more rows than the one over it for ${JSON.stringify(name)}`, LONG, async ($, on) => {
+    wroteBeneath(on)
+    on('*', (_, e, next) => (next.is('session.root', e) ? ({ value: '/home/u/p' } as never) : next(e as never)))
+    engine(on, { platform: () => 'macos', env: { USERPROFILE: '', HOME: '/home/u' }, vcs: () => null })
+    await start($)
+    await laidOut($, 1)
+    const taller: unknown[] = []
+
+    for (const folder of ['/home/u/p/', '/home/u/p/tools/', '/home/u/']) {
+      for (let columns = 11; columns <= 50; columns++) {
+        const { rows, pulled } = await wrote($, WROTE(`${folder}${name}`, FORTY, columns))
+
+        if (rows.length === 0 || rows.length < -(pulled as number)) {
+          taller.push([folder, columns, rows.length, pulled])
+        }
+      }
+    }
+
+    expect(taller).toEqual([])
+  })
+}
 
 for (const [name, env, icon] of [
   ['Nerd Font icons on dark', { TERMINAL_BACKGROUND: '#0c0c0c' }, '\u{F15C} '],
