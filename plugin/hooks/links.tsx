@@ -5,7 +5,7 @@
 
 import type { Elements, EngineInterface } from 'claude-code'
 
-import { cellsOf } from './bar'
+import { cellsOf, cutEnd } from './bar'
 import type { NameInk } from './colour'
 import { isBundle, mayRun } from './runs'
 
@@ -243,6 +243,9 @@ export function nameIn(name: string, icon: string, room: number, isLink: boolean
   const forms = [...(isLink ? [` ${icon}${name} `] : []), `${icon}${name}`, name]
   return forms.find(text => cellsOf(text) <= room)
 }
+
+/** A name cut to `room` cells, its end an ellipsis; none of it where there is no room. */
+export const cutName = (name: string, room: number): string => (room <= 0 ? '' : cutEnd(name, room, true))
 
 /** Forward slashes, relative to `cwd` when under it, else as given. */
 export function relative(path: string, cwd: string): string {

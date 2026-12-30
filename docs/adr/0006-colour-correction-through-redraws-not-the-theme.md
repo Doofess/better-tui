@@ -29,7 +29,8 @@ two backgrounds, #0C0C0C and #FAFAFA, and on any other they are corrected as the
 fill, whatever Claude Code's theme. The heading the mod lays over Claude Code's (the first update above) now stands over
 every new file, with a link to the file where a click opens it, as Claude Code's own white heading matched no tool row.
 Such a file's stand-in path is its whole name, by which Claude Code may colour the preview (`CMakeLists.txt`). A new plan
-keeps Claude Code's heading, as Claude Code tells a plan's file by its path. The links and the inline code in Claude's
+in the default plans folder keeps Claude Code's result, which seems to be one of its own (read in the 2.1.358 binary, not
+observed). The links and the inline code in Claude's
 replies keep Claude Code's colours: no mod can give them others short of drawing the whole reply.
 
 The reason (the owner, 2026-12-19): better-tui is built to be fit for Anthropic's official plugin directory. It never

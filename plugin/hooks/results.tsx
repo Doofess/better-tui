@@ -29,8 +29,10 @@ export const field = (input: unknown, key: string): unknown =>
 /** A piece of a line: its text, bold or not. */
 type Run = { text: string; bold?: boolean }
 
-/** The terminal's Box and Text, and its Link. */
+/** The terminal's Box and Text. */
 type El = Pick<Elements['terminal'], 'Box' | 'Text'>
+
+/** The terminal's Text and Link. */
 type LinkEl = Pick<Elements['terminal'], 'Text' | 'Link'>
 
 /** A call of a folded group, as much of it as the line reads (d.ts 2.1.353 ToolGroupCall at 21370). */

@@ -546,7 +546,7 @@ for (const [name, options, file, page] of [
   ["the icons of VS Code's terminal", { env: IN_VSCODE }, '▤  ', '➚  '],
 ] as const) {
   test(`as a row narrows its link loses the two blanks, then the icon, then the link, and stays one line, with ${name}`, LONG, async ($, on) => {
-    const there = ['docs/plan.md', 'docs/文档 資料.md', 'setup.exe']
+    const there = ['docs/plan.md', 'docs/文档 資料.md', 'setup.exe', '安装程序安装程序.exe']
     engine(on, { files: Object.fromEntries(there.map(path => [`${CWD}/${path}`, 'x'])), ...options })
     runsTools(on)
     await start($)
@@ -562,6 +562,7 @@ for (const [name, options, file, page] of [
       ['WebFetch', { url: 'https://example.com/a' }, 'example.com/a', page, 'link'],
       ['Edit', { file_path: `${CWD}/gone.md` }, 'gone.md', file, 'plain'],
       ['Edit', { file_path: `${CWD}/setup.exe` }, 'setup.exe', file, 'runs'],
+      ['Edit', { file_path: `${CWD}/安装程序安装程序.exe` }, '安装程序安装程序.exe', file, 'runs'],
     ] as const) {
       for (const [props, mark] of [[{}, ''], [{ isErrored: true }, ' ✗'], [{ isInterrupted: true }, ' (stopped)']] as const) {
         const wide = (await drawn($, ROW(tool, input, props))).row ?? ''
@@ -574,7 +575,7 @@ for (const [name, options, file, page] of [
           const { row = '', link } = await drawn($, ROW(tool, input, props, columns))
           const form = forms.find(text => cellsOf(`${lead}${text}${mark}`) <= columns)
           const held = row.slice(lead.length, row.length - mark.length)
-          expect([columns, row.startsWith(lead), row.endsWith(mark)]).toEqual([columns, true, true])
+          expect([columns, row.startsWith(lead), row.endsWith(mark), cellsOf(row) <= columns ? 'one line' : row]).toEqual([columns, true, true, 'one line'])
 
           if (form !== undefined) {
             expect([columns, held, link]).toEqual([columns, form, kind === 'link' ? form : undefined])
@@ -1206,7 +1207,7 @@ test("the result of any other Write, and of one that failed or has a shape not k
   const bat = 'C:/dev/a.bat'
 
   for (const [why, target] of [
-    // Under a plan's Claude Code says how to open it (`/plan to preview`, in the 2.1.358 binary at 109658493), by its path.
+    // Claude Code seems to have a result of its own for one (`/plan to preview`, in the 2.1.358 binary at 109658493).
     ['a plan', WROTE(`${HOME}/.claude/plans/quiet-otter.md`, TWO)],
     ['a plan, as Windows writes its path', WROTE(`${HOME}/.claude/plans/quiet-otter.md`.replaceAll('/', '\\'), TWO)],
     // What the plugin can give no address.
