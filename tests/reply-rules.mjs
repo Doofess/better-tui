@@ -601,9 +601,9 @@ export const KNOWN = [
     isIn: ({ rule, token, after }) => rule === "runs" && /^\[[^\]]*\]$/.test(token.raw) && ODD_DEFINITION.test(`${token.raw}${after}`),
   },
   {
-    // Text for marked by its `)` alone; Claude Code 2.1.358 reads no definition, so there each such line may be drawn.
+    // Text for marked by its lone bracket alone; Claude Code 2.1.358 reads no definition, so there each such line may be drawn.
     what: "the address of a file that runs in what the plugin takes for a definition, where it is text: it stays for a terminal to link",
     reply: "[a]:file:///C:/dev/app/setup.exe)",
-    isIn: (fault) => stays(fault) && isAddress(fault) && /^\s*\[[^\]]*\]:\s*$/.test(fault.before) && /^\)\s*$/.test(fault.after),
+    isIn: (fault) => stays(fault) && isAddress(fault) && /^\s*\[[^\]]*\]:\s*\(?$/.test(fault.before) && /^\)?\s*$/.test(fault.after),
   },
 ];
