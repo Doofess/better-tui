@@ -10,6 +10,13 @@ Claude Code's: the spinner, whose render props carry its word but not the elapse
 Before, it corrected them by writing two generated themes, `better-tui-dark` and `better-tui-light`, that the user had
 to pick in `/theme`.
 
+Update (2026-12-30): one part is drawn in place of Claude Code's though the mod cannot redraw it whole, and with an icon
+added: the heading over a new file that a click would run, `Wrote 2 lines to ▤ install.bat`. Claude Code links the file
+there, a click on the link runs it, and no mod can take the link off; the owner wanted it gone (Q188 of 2026-12-30,
+Doofess/better-tui#100). So the mod lays its own heading over Claude Code's, which still draws the preview under it. The
+cost: Claude Code, and any other plugin that draws the result, is handed a stand-in path (`_.bat`) for the file's, and
+the mod breaks the heading's rows by a copy of Claude Code's rules, to be read again after each engine update.
+
 The reason (the owner, 2026-12-19): better-tui is built to be fit for Anthropic's official plugin directory. It never
 changes a setting silently and may only encourage a change, and it must look right out of the box with nothing
 changed. A plugin cannot set the theme: its `settings.json` drops `theme`, and `$.config.set` refuses custom themes
