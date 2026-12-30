@@ -787,6 +787,24 @@ test('in a quote in a list a file that runs is no link, over two lines too, and 
     ['- > ```\n  > [x](setup.exe)\n  > ```', '- > ```\n  > [x](setup.exe)\n  > ```'],
   ]))
 
+// How Claude Code reads a fence there nobody has seen.
+test('a quote in a list that opens with a fence holds text again after it, and so does the reply', ($, on) => {
+  const x = `${FILE}\`x\``
+  // Where its quote ends first, or the fence stands further in than its text could, some read on in code: all of it stays.
+  const unsure = ['- > ```\n  > a\n\n[x](setup.exe)', '- > ```\n  a\n  > ```\n  > [x](setup.exe)', '- > ```\n> a\n> ```\n> [x](setup.exe)', '- > a ``` b\n  > [x](setup.exe)']
+
+  return expectDrawn($, on, [
+    ['- > ```\n  > a\n  > ```\n  > [x](setup.exe)', `- > \`\`\`\n  > a\n  > \`\`\`\n  > ${x}`],
+    ['- > ```sh\n  > [y](setup.exe)\n  >\n  > ```\n  > a\n\n[x](setup.exe) bar.ts', `- > \`\`\`sh\n  > [y](setup.exe)\n  >\n  > \`\`\`\n  > a\n\n${x} ${linked('bar.ts')}`],
+    // After the item's own text, in an item further in, in a quote around the list, and of tildes that hold a shorter one.
+    ['- a\n  > ```\n  > b\n  > ```\n  > [x](setup.exe)', `- a\n  > \`\`\`\n  > b\n  > \`\`\`\n  > ${x}`],
+    ['- a\n  > b\n  > ```\n  > c\n  > ```\n  > [x](setup.exe)', `- a\n  > b\n  > \`\`\`\n  > c\n  > \`\`\`\n  > ${x}`],
+    ['1. a\n   - > ```\n     > b\n     > ```\n     > [x](setup.exe)', `1. a\n   - > \`\`\`\n     > b\n     > \`\`\`\n     > ${x}`],
+    ['> - > ~~~~\n>   > ~~~\n>   > ~~~~\n>   > [x](setup.exe)', `> - > ~~~~\n>   > ~~~\n>   > ~~~~\n>   > ${x}`],
+    ...unsure.map((kept): [string, string] => [kept, kept]),
+  ])
+})
+
 test('a backslash before the address of a file that runs stays on screen, and code and links after it stay what they are', ($, on) =>
   expectDrawn($, on, [
     ['\\file://server/share/setup.exe `[x](bar.ts)`', '\\\\`//server/share/setup.exe` `[x](bar.ts)`'],
