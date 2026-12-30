@@ -37,7 +37,8 @@ const MOST_WAYS = 100;
 /**
  * The shortest replies, by whole parts, that still have what `faulty` finds in `first`, `faults` alike in all but their
  * place. While more than one is left, each part that takes some with it and not all is a way of its own to go on from,
- * so that each fault is followed to its own cause, up to `MOST_WAYS` of them; past that only the first is.
+ * so that each fault is followed to its own cause. Past `MOST_WAYS` of them `first` is one of the causes, as it holds every
+ * fault, and each needs an exception of its own there: so none is lost that was not followed.
  */
 async function causesOf(first, faulty) {
   const [causes, pending, seen] = [[], [first], new Set()];
@@ -52,9 +53,9 @@ async function causesOf(first, faulty) {
 
     const ways = asMany === undefined ? fewer : [asMany];
     if (ways.length === 0) causes.push(next);
-    const unseen = ways.filter(({ reply }) => !seen.has(reply)).slice(0, seen.size < MOST_WAYS ? undefined : 1);
-    pending.push(...unseen);
-    for (const { reply } of unseen) seen.add(reply);
+    pending.push(...ways.filter(({ reply }) => !seen.has(reply)));
+    for (const { reply } of ways) seen.add(reply);
+    if (seen.size > MOST_WAYS && pending.length > 0) return [...causes, first];
   }
   return causes;
 }

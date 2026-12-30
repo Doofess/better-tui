@@ -77,6 +77,7 @@ test("no exception covers a plain spelling that a broken rewriter gets wrong, as
     `(${APP}/setup.exe), x`, `see (${APP}/setup.exe).`, `[https://x.com/a](${APP}/setup.exe)`, "[x](https://x.com/a)[y](setup.exe)", `[x](${APP}/setup.exe)[y](a.ts)`,
     // Each beside what one of the exceptions is about, and not a case of it.
     "a[0][x](setup.exe)", `\\${APP}/setup.exe`, "[1]: see [x](setup.exe) `a`", "- > a\n\n[x](setup.exe)", "<b>a</b>\n\n[x](setup.exe)", "[x](setup.exe) \\`", "[x](setup.exe)\n\n- ```\na",
+    `see\n[a]: ${APP}/setup.exe`, `[a]: ${APP}/setup.exe) b`,
   ]);
   await uncovered("loses every link", [
     `**[x](${APP}/src/a.ts)**`, `~~[x](${APP}/src/a.ts)~~`, `[${APP}/src/a.ts](${APP}/src/a.ts)`, "[https://x.com/a](https://x.com/a)", "a[0][x](#install)",
@@ -103,6 +104,9 @@ test("two faults with one target are each followed to their own cause, and one's
   const many = Array.from({ length: 14 },(_, i) => `${"b ".repeat(i)}[x](setup.exe)`).join("\n\n");
   assert.equal((await Array.fromAsync(faultsOf(count, many, WORLDS.windows))).length, 1);
   assert.ok(asked < 5000, `${asked} replies rewritten for one`);
+  // Nor is a plain one lost among them, wherever it stands.
+  const others = Array.from({ length: 13 }, (_, i) => `- > ${"b ".repeat(i)}[x](setup.exe)\n\n${"c ".repeat(i + 1)}`);
+  for (const at of [0, 6, 13]) assert.ok((await causes(others.toSpliced(at, 0, "[x](setup.exe)").join("\n\n"))).some(([, excuse]) => excuse === undefined), `the plain one at ${at}`);
 });
 
 test("what an exception covers is a fault of the plugin's own code, not of a broken rewriter alone", async () => {
