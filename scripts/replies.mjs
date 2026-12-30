@@ -26,7 +26,7 @@ The replies, each option as often as needed:
   --nth <n>          that reply of the draw alone
   --replies <n>      so many of the draw, from the first
 
-  --on <system>      ${Object.keys(SYSTEMS).join(", ")}: whose rules, whatever this PC is (draw: windows, compare: both)
+  --on <system>      ${Object.keys(SYSTEMS).join(", ")}: whose rules, whatever this PC is (draw: windows, compare: both; a folder's files: this PC's alone)
   --files <name>     what is at each path (the draw's own replies: draw, others: opens)
 ${Object.entries({ draw: "the files the test's draw names, a folder or two among them", ...LOOKUPS_SAID, "<folder>": "what this PC has, the folder being the session's; every script counts as run, as which open in an editor is not asked" })
   .map(([name, said]) => `      ${name.padEnd(12)} ${said}`)
@@ -66,22 +66,32 @@ const repliesIn = (path) => {
     .flatMap(({ message }) => message.content.filter(({ type }) => type === "text").map((part) => part.text));
 };
 
-/** The replies asked for, each a tree or a text and, where it is drawn, its number; `count` is how many of the draw with no word of it. */
+/** The replies an option gives, blank ones left out. With none it stops: the draw's own, in their place, would pass for them. */
+const given = (name, repliesOf) =>
+  options[name].flatMap((value) => {
+    const replies = repliesOf(value).filter((text) => text.trim() !== "");
+    if (replies.length === 0) throw new Error(`no reply in --${name} ${JSON.stringify(value)}`);
+    return replies;
+  });
+
+/**
+ * The replies asked for, each a tree or a text and, where it is drawn, its number; `count` is how many of the draw with no
+ * word of it.
+ */
 function repliesAsked(count) {
-  const given = [...options.reply, ...options.json.map(parsed), ...options.file.flatMap(repliesIn)];
-  if (given.length > 0) return given.map((tree) => ({ tree }));
+  const replies = [...given("reply", (text) => [text]), ...given("json", (text) => [parsed(text)]), ...given("file", repliesIn)];
+  if (replies.length > 0) return replies.map((tree) => ({ tree }));
   const [seed, first] = [numberOf("seed", 1), numberOf("nth", 0)];
   const indexes = Array.from({ length: options.nth === undefined ? numberOf("replies", count) : 1 }, (_, i) => first + i);
   return indexes.map((index) => ({ tree: drawnReply(seed, index), name: `reply ${index} of seed ${seed}` }));
 }
 
-/** The world asked for, on each system asked for. */
+/** The worlds asked for: on each system asked for, or on this PC's own where the files are a folder's. */
 function worldsAsked(isDrawn, systems) {
   const files = options.files ?? (isDrawn ? "draw" : "opens");
-  return (options.on === undefined ? systems : [options.on]).map((system) => {
-    if (!Object.hasOwn(SYSTEMS, system)) throw new Error(`no system "${system}": ${Object.keys(SYSTEMS).join(", ")}`);
-    return { files, ...(files === "draw" ? WORLDS[system] : worldOf(files, SYSTEMS[system])) };
-  });
+  if (options.on !== undefined && !Object.hasOwn(SYSTEMS, options.on)) throw new Error(`no system "${options.on}": ${Object.keys(SYSTEMS).join(", ")}`);
+  if (files !== "draw" && !Object.hasOwn(LOOKUPS_SAID, files)) return [{ files, ...worldOf(files, SYSTEMS[options.on]) }];
+  return (options.on === undefined ? systems : [options.on]).map((system) => ({ files, ...(files === "draw" ? WORLDS[system] : worldOf(files, SYSTEMS[system])) }));
 }
 
 /** `text` as a line starts with it. */

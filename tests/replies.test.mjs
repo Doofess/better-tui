@@ -49,6 +49,57 @@ test("a lookup is known by its name or by a folder that is there, and an answer 
   }
 });
 
+test("a folder of this PC is asked by this PC's rules alone, and what cannot be told of a path is nothing, as the plugin has it", (t) => {
+  const folder = tempFolder(t, "replies ");
+  const own = worldOf(folder);
+  const other = own.isMac ? windows : mac;
+  assert.equal(own.isMac, process.platform === "darwin");
+  assert.throws(() => worldOf(folder, other), new RegExp(`the files of a folder go by this PC's rules, ${own.name}, and not by ${other.name}'s`));
+
+  // A path no program may ask about, or what is neither a file nor a folder; and a name longer than any may be.
+  for (const path of [process.platform === "win32" ? "C:/pagefile.sys" : "/dev/null", `${own.root}/${"a".repeat(5000)}.ts`]) assert.equal(own.whatIsAt(path), "none", path);
+  assert.equal(own.whatIsAt(own.root), "folder");
+});
+
+test("replies.mjs draws and compares by the files of a folder on this PC's system alone, each file linked told once", (t) => {
+  const folder = tempFolder(t, "replies ");
+  writeFileSync(join(folder, "Plan.md"), "");
+  const { name, isMac } = worldOf(folder);
+  const other = isMac ? "windows" : "mac";
+
+  const { status, out } = replies("draw", "--reply", "[the plan](Plan.md)", "--files", folder);
+  assert.equal(status, 0);
+  assert.match(out, new RegExp(`^\nThe reply, on ${name}, the files: `));
+  assert.match(out, /leads to file:\S+\/Plan\.md\n/);
+  assert.doesNotMatch(out, /Plan\.md: /);
+  assert.match(replies("compare", PLUGIN, "--reply", "[the plan](Plan.md)", "--files", folder).out, new RegExp(`: 1 reply on ${name}\\.\n$`));
+  for (const command of [["draw"], ["compare", PLUGIN]]) {
+    const refused = replies(...command, "--reply", "a", "--files", folder, "--on", other);
+    assert.deepEqual([refused.status, refused.out], [2, ""]);
+    assert.match(refused.err, /^replies\.mjs: the files of a folder go by this PC's rules/);
+  }
+});
+
+test("replies.mjs says which of two links to one place the plugin made, by their labels", () => {
+  assert.match(replies("draw", "--reply", "src/a.ts [x](src/a.ts)").out, /\n {2}▤ src\/a\.ts {2}leads to \S+, a link the plugin made\n {2}▤ x {2}leads to \S+\n/);
+  assert.match(replies("draw", "--reply", "[x](src/a.ts) src/a.ts").out, /\n {2}▤ x {2}leads to \S+\n {2}▤ src\/a\.ts {2}leads to \S+, a link the plugin made\n/);
+});
+
+test("replies.mjs stops where a reply it is given is none, and draws none of its own in its place", (t) => {
+  const folder = tempFolder(t, "replies ");
+  const [session, blank] = [join(folder, "session.jsonl"), join(folder, "blank.md")];
+  writeFileSync(session, `${JSON.stringify({ type: "user", message: { content: "a question" } })}\n`);
+  writeFileSync(blank, "\n");
+
+  for (const args of [["--file", session], ["--file", blank], ["--reply", "a", "--file", session], ["--reply="], ["--json", '""']]) {
+    for (const command of [["draw"], ["compare", PLUGIN]]) {
+      const { status, out, err } = replies(...command, ...args);
+      assert.deepEqual([status, out], [2, ""], args.join(" "));
+      assert.match(err, /^replies\.mjs: no reply in --(?:file|reply|json)\b/);
+    }
+  }
+});
+
 test("replies.mjs draw shows what a reply becomes: its links, where each leads, and what is no link and why", () => {
   const { status, out, err } = replies("draw", "--reply", "see [x](setup.exe), src/a.ts and [y](https://x.com/a)\n\n```\nb.ts\n```");
   assert.deepEqual([status, err], [0, ""]);
