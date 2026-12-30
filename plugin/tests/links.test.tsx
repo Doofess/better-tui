@@ -591,9 +591,17 @@ const RUNS = [
   ...['bat', 'cmd', 'vbs', 'vbe', 'jse', 'wsf', 'wsh', 'msc', 'msix', 'appx', 'msixbundle', 'appxbundle', 'appinstaller', 'xll', 'vsix', 'diagcab', 'settingcontent-ms', 'chm', 'iso'],
   // Other systems' (agent-wiki shared/notes/claude-code/2026-12-29-which-endings-run-and-unlinked-highlight-2.1.358.md).
   ...['tool', 'terminal', 'desktop', 'app', 'pkg', 'mpkg', 'dmg', 'scpt', 'applescript', 'workflow', 'deb', 'rpm', 'AppImage', 'run', 'bin'],
+  // The review round of pull request #97: what else Windows runs, installs or mounts, then a Mac, then Linux.
+  ...['img', 'vhd', 'vhdx', 'msu', 'wsl', 'wsb', 'emsix', 'emsixbundle', 'eappx', 'eappxbundle', 'jnlp', 'xbap', 'vsto', 'gadget', 'hlp', 'ws', 'psc1', 'shb', 'shs', 'pyc', 'pyo', 'a3x', 'luac'],
+  ...['website', 'rdp', 'theme', 'themepack', 'deskthemepack', 'printerexport', 'webpnp', 'pfx', 'p12', 'xpi', 'oxt', 'air', 'appcontent-ms', 'inf', 'ins', 'isp', 'wsc', 'sct', 'psc2'],
+  ...['prefPane', 'saver', 'sparseimage', 'sparsebundle', 'toast', 'wdgt', 'scptd', 'ipa', 'shortcut', 'mobileconfig', 'webloc', 'inetloc', 'fileloc'],
+  ...['flatpak', 'flatpakref', 'flatpakrepo', 'apk'],
 ]
 /** What runs on one PC and opens in an editor on another (the same note, "Recommended", step 2). */
-const SCRIPTS = ['js', 'mjs', 'cjs', 'py', 'pyw', 'pyz', 'pyzw', 'sh', 'bash', 'zsh', 'fish', 'rb', 'rbw', 'pl', 'php', 'lua', 'tcl', 'ahk', 'au3', 'r', 'jl', 'groovy', 'ps1', 'psm1']
+const SCRIPTS = [
+  ...['js', 'mjs', 'cjs', 'py', 'pyw', 'pyz', 'pyzw', 'sh', 'bash', 'zsh', 'fish', 'rb', 'rbw', 'pl', 'php', 'lua', 'tcl', 'ahk', 'au3', 'r', 'jl', 'groovy', 'ps1', 'psm1'],
+  ...['ksh', 'csh', 'tcsh', 'phar', 'tk', 'wlua', 'snap'],
+]
 
 test('a file runs by the last ending of its name, however written, and a script unless the PC is known to open it in an editor', () => {
   const opens = (text: string, opening: Parameters<typeof clickRuns>[1]) => clickRuns(fileAt(text, 'C:/dev', 'C:/Users/me')?.path ?? '', opening)
@@ -617,6 +625,15 @@ test('a file runs by the last ending of its name, however written, and a script 
 
   // On a Mac a name with no ending may be a program: what says so, its mode, no plugin can read.
   expect(['bin/tool', 'LICENSE', '.gitignore', 'a.md', '.env.local'].map(text => opens(text, { isMac: true, editors: null }))).toEqual([true, true, true, false, false])
+  // Digits alone are a version, no ending: `python3.12` is a program's name.
+  for (const [text, runs] of [['python3.12', true], ['bin/tool-1.2', true], ['a.mp4', false], ['a.7z', false]] as const) {
+    expect([text, opens(text, { isMac: true, editors: null }), opens(text, unknown)]).toEqual([text, runs, false])
+  }
+
+  // A document is no such file, though it may hold macros, nor is what opens in an editor or as a folder.
+  for (const ending of ['docm', 'xlsm', 'pptm', 'xlam', 'mdb', 'accdb', 'ini', 'plist', 'zip', 'cab', 'dll', 'ttf']) {
+    expect([ending, opens(`x.${ending}`, unknown), opens(`x.${ending}`, { isMac: true, editors: null })]).toEqual([ending, false, false])
+  }
 })
 
 /**

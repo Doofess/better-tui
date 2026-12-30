@@ -5,7 +5,7 @@
  */
 
 import { type FileAt, fileAt, looksLikePath, placeAt, relative, webLink, type What } from './links'
-import { DEFINITIONS, definitionName, definitionsIn, type Part, partsOf, type Run, runsOf, targetAt } from './markdown'
+import { blocksOf, definitionName, definitionsIn, type Part, partsOf, type Run, targetAt, unescaped } from './markdown'
 
 /** The most files one reply asks for, always the same ones, so that a second draw asks for no more. */
 const FILES_ASKED = 200
@@ -32,12 +32,12 @@ export type Linking = {
 type Change = { start: number; end: number; text: string }
 
 /**
- * The changes that make one link, or none, where each of `files` is there, or, for `areFolders`, is a folder. `isWord`:
- * code that is a file only if one happens to have its name.
+ * The changes that make one link, or none, where each of `files` is there, as a file or as what they `are`, and each path of
+ * `without` was looked up and is no file. `isWord`: code that is a file only if one happens to have its name.
  */
-type Reading = { files: string[]; changes: Change[]; isWord?: boolean; areFolders?: boolean }
+type Reading = { files: string[]; are?: What; without?: string[]; changes: Change[]; isWord?: boolean }
 
-/** A place that may be a link: its readings, the first whose files are there counts. */
+/** A place that may be a link: its readings, the first that holds counts. */
 type Place = Reading[]
 
 /**
@@ -47,11 +47,7 @@ type Place = Reading[]
 const asText = (text: string): string => text.replace(/[\\`*_[\]~<&|]|(?<=\])\(/g, '\\$&')
 
 /** A label's text, less its backticks and the backslashes before its marks. */
-const plainLabel = (label: string): string =>
-  label
-    .replace(/`+/g, '')
-    .replace(/\\([!-/:-@[-`{-~])/g, '$1')
-    .trim()
+const plainLabel = (label: string): string => unescaped(label.replace(/`+/g, '')).trim()
 
 /** The code and the escaped marks of a label, which emphasis passes over. */
 const LITERAL = /(?<!`)(`+)(?!`)([\s\S]*?[^`])\1(?!`)|\\([!-/:-@[-`{-~])/g
@@ -156,10 +152,10 @@ function canLink(text: string, start: number, end: number): boolean {
 }
 
 /**
- * The address of a file with nothing around it, up to a quote. A terminal makes a link of one it sees, in code too
- * (Windows Terminal 1.25.3551.0, read in its source: any `file://` address).
+ * The addresses of files, each up to a quote, a backtick or a bracket with no other of its pair. A terminal makes a link of
+ * one it sees, in code too (Windows Terminal 1.25.3551.0, read in its source: any `file://` address).
  */
-const BARE_FILE = /(?<![\p{L}\p{N}_])file:\/\/[^\s<"'\u2018-\u201F]*/iu
+const FILE_ADDRESSES = /(?<![\p{L}\p{N}_])file:\/\/(?:[^\s<>"'`[\]\u2018-\u201F]|\[[^\s<>"'`[\]\u2018-\u201F]*\])*/giu
 
 /** The end of the address at the start of `text`: what ends a sentence or wraps the address is no part of it. */
 function addressEnd(text: string): number {
@@ -267,16 +263,24 @@ function decoded(text: string): string {
 }
 
 /**
- * The files a link's target may name, the likelier first, each with its line. An address's part after its `#` is a line or
- * a place in the file; where it goes on as a path does, the `#` may be the name's own (`C#/a.cs`).
+ * A link's target without its `file:`: `file:///C:/a.ts`, its `:` as `%3A` too and with any number of slashes, or
+ * `file:///home/u/a.ts`. One on another PC (`file://server/a.ts`) becomes that PC's path, `//server/a.ts`.
  */
-function targetFiles(address: string): Named[] {
-  // `file:///C:/a.ts`, its `:` as `%3A` too and with any number of slashes, or `file:///home/u/a.ts`. One on another PC
-  // (`file://server/a.ts`) becomes that PC's path, `//server/a.ts`.
-  const path = address
+const withoutScheme = (address: string): string =>
+  address
     .replace(/^file:[\\/]{2}localhost(?=[\\/])/i, 'file://')
     .replace(/^file:[\\/]*(?=[a-z](?::|%3a))/i, '')
     .replace(/^file:(?:[\\/]{2}(?=[\\/]))?/i, '')
+
+/** What a link's target may name; `isWhole` where a `#` and what follows it are read as the name's own. */
+type Target = Named & { isWhole: boolean }
+
+/**
+ * The files a link's target may name, the likelier first, each with its line. An address's part after its `#` is a line or
+ * a place in the file; where it goes on as a path does, the `#` may be the name's own (`C#/a.cs`).
+ */
+function targetFiles(address: string): Target[] {
+  const path = withoutScheme(address)
 
   // Another scheme's address, `mailto:`, and no line, `bar.ts:12`.
   if (/^[a-z][a-z\d+.-]+:(?!\d)/i.test(path)) {
@@ -286,9 +290,17 @@ function targetFiles(address: string): Named[] {
   const [before = ''] = path.split('#', 1)
   const place = path.slice(before.length)
   const [, from, to] = /^#L(\d+)(?:C\d+)?(?:-L?(\d+))?/.exec(place) ?? []
-  const names = namesIn(decoded(before)).map(name => ({ ...name, line: name.line || lineOf(from, to) }))
+  const names = namesIn(decoded(before)).map(name => ({ ...name, line: name.line || lineOf(from, to), isWhole: false }))
 
-  return /[./]/.test(place) ? [...names, ...namesIn(decoded(path))] : names
+  return /[./]/.test(place) ? [...names, ...namesIn(decoded(path)).map(name => ({ ...name, isWhole: true }))] : names
+}
+
+/** The path and line a file's address says; as the address writes it where a mark in it would end code or a table's cell. */
+function pathOf(address: string): string {
+  const [named] = targetFiles(address)
+  const path = named === undefined ? '' : `${named.path}${named.line}`
+
+  return path === '' || /[`|\p{Cc}]/u.test(path) ? withoutScheme(address) : path
 }
 
 /**
@@ -309,8 +321,8 @@ function isLoneText(label: string, before: string): boolean {
   )
 }
 
-/** The places of one run that may be links, in order. `definitions`: the reply's, null where it holds none. */
-function placesIn({ at, text }: Run, linking: Linking, definitions: ReadonlyMap<string, string> | null): Place[] {
+/** The places of one run that may be links, in order. `definitions`: the reply's (`definitionsIn`), null where it holds none. */
+function placesIn({ at, text }: Run, linking: Linking, definitions: ReadonlyMap<string, string[]> | null): Place[] {
   const parts = partsOf(text)
   const places: Place[] = []
 
@@ -333,46 +345,88 @@ function placesIn({ at, text }: Run, linking: Linking, definitions: ReadonlyMap<
     return change(start, end, `${icon}${isCode ? asCode(shown) : asText(shown)}`)
   }
 
-  /** The files a link's target may name, each with its place on this PC, `never` where no link may lead there. */
-  const targetsOf = (address: string) => targetFiles(address).map(target => ({ ...target, file: placeAt(target.path, linking.root, linking.home) }))
+  /** Where the path a link's target names is on this PC, `never` where no link may lead there. */
+  const placeOf = (path: string): FileAt | 'never' | undefined => {
+    const place = placeAt(path, linking.root, linking.home)
+    // `next.js/` is a folder's path, barred by its name: what is there says whether it is one.
+    const bare = path.replace(/(?:[\\/]\.?)+$/, '')
 
-  /** Whether a link to `address` may not stay one: a click on it could run something, or reach another PC or a device. */
-  const isBarred = (address: string): boolean =>
-    targetsOf(address).some(({ path, file }) => {
-      // What comes after a `?` is no part of a file's name to a terminal.
-      const bare = path.includes('?') ? fileAt(path.slice(0, path.indexOf('?')), linking.root, linking.home) : undefined
-      return file === 'never' || (file !== undefined && linking.runs(file.path)) || (bare !== undefined && linking.runs(bare.path))
+    return place === 'never' && bare !== '' && bare !== path ? (placeAt(bare, linking.root, linking.home) ?? place) : place
+  }
+
+  /** Whether an address with no scheme reads as a site's, though `.com` runs: `www.example.com`, `example.com/a?b`. */
+  const isSite = (address: string): boolean => {
+    const [host = ''] = address.split(/[/:?#]/, 1)
+    const isNamed = SITE.test(host) || /^www\.[a-z\d.-]+$/i.test(host)
+
+    return isNamed && (/\.com$/i.test(host) || !linking.runs(host)) && !/(?:^|[\\/])\.\.(?:[\\/]|$)/.test(decoded(address))
+  }
+
+  /**
+   * What bars a link to `address`, undefined for nothing: a click on it could run something, or reach another PC or a
+   * device. `running` are the files it could run, `isDocument` where only a name with the address's `#` in it is one, and
+   * `asWritten` the readings in which the link stays, all of it looked up: a folder, which runs nothing, a site no file has
+   * the name of, or a document that is there, with no file of the whole name.
+   */
+  const barOf = (address: string): { running: string[]; isDocument: boolean; asWritten: Reading[] } | undefined => {
+    const isOfSite = isSite(address)
+    // A site's port and its query are no part of a file's name, nor for a terminal is what comes after any `?`.
+    const read = isOfSite ? address.replace(/^([^/:?#]+):\d+/, '$1').replace(/\?.*$/s, '') : address
+    const targets = targetFiles(read).map(target => ({ ...target, file: placeOf(target.path) }))
+    const pathsOf = (isWhole: boolean) => targets.flatMap(({ file, isWhole: is }) => (is === isWhole && file !== undefined && file !== 'never' ? [file.path] : []))
+    const own = pathsOf(false).filter(linking.runs)
+    const wholes = pathsOf(true).filter(linking.runs)
+    const isNever = targets.some(({ file }) => file === 'never')
+    const cut = targets.flatMap(({ path }) => (path.includes('?') ? (fileAt(path.slice(0, path.indexOf('?')), linking.root, linking.home) ?? []) : []))
+    const isCut = cut.some(({ path }) => linking.runs(path))
+    const running = [...own, ...wholes]
+
+    if (!isNever && !isCut && running.length === 0) {
+      return undefined
+    }
+
+    const isDocument = !isNever && !isCut && own.length === 0 && !isOfSite
+    const asWritten = (): Reading[] => {
+      if (isNever || isCut) {
+        return []
+      }
+
+      if (isOfSite) {
+        return [{ files: [], without: running, changes: [] }]
+      }
+
+      // With no path before the `#`, a place in Claude's own text (`#install.sh`), there is nothing more to be there.
+      const isFolder: Reading = { files: isDocument ? pathsOf(false) : own, are: 'folder', without: wholes, changes: [] }
+      return isDocument ? [...pathsOf(false).map(path => ({ files: [path], without: wholes, changes: [] })), isFolder] : [isFolder]
+    }
+
+    return { running, isDocument, asWritten: asWritten() }
+  }
+
+  /** `said` with the address of each file no link may lead to, which a terminal would make a link of, as its path. */
+  const withPaths = (said: string): string =>
+    said.replace(FILE_ADDRESSES, found => {
+      const address = found.slice(0, addressEnd(found))
+      return barOf(address) === undefined ? found : `${pathOf(address)}${found.slice(address.length)}`
     })
 
   /**
-   * Claude's own link from `start` to `end` to a file that runs (`isBarred`), as its label alone, highlighted, with the
-   * file icon where the file is there. A guard: it loses its link whether or not the file is there or was looked up, as
-   * a click comes later than the draw.
+   * Claude's own link from `start` to `end` to a file that runs, which `bar` says (`barOf`), as its label alone,
+   * highlighted, with the file icon where the file is there. A guard: it loses its link where the file is not there or was
+   * not looked up too, as a click comes later than the draw. `asDocument` is how it is drawn where it leads to a document.
    */
-  const withoutLink = (start: number, end: number, label: string, address: string): Reading[] => {
-    const targets = targetsOf(address)
-    const said = shownLabel(label)
-    // An address, which a terminal may make a link of, reads as the path it is, and so does a link with no text.
-    const [named] = said === '' ? targets : /^file:/i.test(said) ? targetFiles(said) : []
+  const withoutLink = (start: number, end: number, label: string, address: string, bar: NonNullable<ReturnType<typeof barOf>>, asDocument: Reading[] = []): Reading[] => {
+    const said = withPaths(shownLabel(label))
+    // An address reads as the path it is, and so does a link with no text.
+    const [named] = said === '' ? targetFiles(address) : /^file:/i.test(said) ? targetFiles(said) : []
     const shown = named === undefined ? said : `${named.path}${named.line}`
-    const there = targets.flatMap(({ file }) => (file !== undefined && file !== 'never' && linking.runs(file.path) ? [file.path] : []))
-
-    // On a Mac a name with no ending is a program's or a folder's, which runs nothing: known to be one, the link stays as
-    // written. Not where the address may lead to more than what is looked up.
-    const isSure = linking.isMac && there.length > 0 && !targets.some(({ path, file }) => file === 'never' || path.includes('?'))
 
     return [
-      ...(isSure ? [{ files: there, changes: [], areFolders: true }] : []),
-      ...there.map(path => ({ files: [path], changes: [highlight(start, end, shown, linking.file)] })),
+      ...bar.running.map(path => ({ files: [path], changes: [highlight(start, end, shown, linking.file)] })),
+      ...(bar.isDocument ? asDocument.map(reading => ({ ...reading, without: bar.running })) : []),
+      ...bar.asWritten,
       { files: [], changes: [highlight(start, end, shown, '')] },
     ]
-  }
-
-  /** The address of a file from `start` to `end`, which a terminal makes a link of: as its path where no link may lead there. */
-  const addFileAddress = (start: number, end: number, address: string) => {
-    if (isBarred(address)) {
-      places.push(withoutLink(start, end, '', address))
-    }
   }
 
   // Whether the text read so far holds a ~, or an underscore that may start emphasis.
@@ -429,7 +483,6 @@ function placesIn({ at, text }: Run, linking: Linking, definitions: ReadonlyMap<
       const start = from + index
       const end = start + word.length
       const address = word.search(/https?:\/\//i)
-      const bare = BARE_FILE.exec(word)
 
       if (word.length > WORD_MAX || (wasGlued && start === from)) {
         continue
@@ -447,9 +500,6 @@ function placesIn({ at, text }: Run, linking: Linking, definitions: ReadonlyMap<
         }
 
         noteMarks(word)
-      } else if (bare !== null) {
-        const length = addressEnd(bare[0])
-        addFileAddress(start + bare.index, start + bare.index + length, bare[0].slice(0, length))
       } else if (!word.includes('://') && /^\s?$/.test((start === from ? text[from - 1] : '') ?? '') && (end < to || /^\s?$/.test(text[to] ?? ''))) {
         const names = pathsIn(word).map(path => ({ start: start + path.from, end: start + path.to, ...splitLine(word.slice(path.from, path.to)) }))
         addPath(names.filter(name => looksLikePath(name.path) && BEFORE.test(text[name.start - 1] ?? '')))
@@ -497,12 +547,12 @@ function placesIn({ at, text }: Run, linking: Linking, definitions: ReadonlyMap<
    */
   const besideLabel = (label: Part, end: number, link: string): Change[] => [change(label.start, label.start + 1, ''), change(label.end - 1, end, ` (${link})`)]
 
-  /** A link to a file: under its path where the label names it, else under the label, which describes it. */
-  const addFile = (label: Part, { address, title, end }: { address: string; title: string; end: number }) => {
+  /** The readings of a link to a file: under its path where the label names it, else under the label, which describes it. */
+  const fileReadings = (label: Part, { address, title, end }: { address: string; title: string; end: number }): Reading[] => {
     const shown = plainLabel(label.text).replace(/\s*[\r\n]\s*/g, ' ')
 
     if (shown === '' || /[\r\n]/.test(title) || !canLink(text, label.start, end)) {
-      return
+      return []
     }
 
     // A strike left open before the link could end in it, and leave no link.
@@ -519,7 +569,7 @@ function placesIn({ at, text }: Run, linking: Linking, definitions: ReadonlyMap<
     const hasAddress = own.some(name => isAddress(name.path)) || /:\/\/|www\./i.test(shown)
     const isLone = isLoneText(label.text, text.slice(0, label.start)) && !/^[\p{L}\p{N}_]/u.test(text.slice(end, end + 2))
 
-    const readings = targetFiles(address).flatMap((target): Reading[] => {
+    return targetFiles(address).flatMap((target): Reading[] => {
       const file = fileAt(target.path, linking.root, linking.home)
 
       if (file === undefined) {
@@ -559,32 +609,39 @@ function placesIn({ at, text }: Run, linking: Linking, definitions: ReadonlyMap<
         { files: [file.path], changes: [...underIcon(label, linking.file, codeIn(label).filter(isText)), change(label.end, end, `(${file.href}${title})`)] },
       ]
     })
-
-    if (readings.length > 0) {
-      places.push(readings)
-    }
   }
 
   // Where each pair of brackets ends, by its start: a reference link is two.
   const brackets = new Map(parts.filter(part => part.kind === 'brackets').map(part => [part.start, part.end]))
 
-  /** Where the link that `label` starts leads, and its end: by the target or the name after it, or by its own as a name. */
-  const linkOf = (label: Part): { address: string | undefined; end: number } | undefined => {
-    if (text[label.end] === '(') {
-      return targetAt(text, label.end)
+  /** Whether the brackets at `start` are an image's: after a `!` no `\` writes as text. */
+  const isImageAt = (start: number): boolean => text[start - 1] === '!' && ((/\\*$/.exec(text.slice(Math.max(0, start - WORD_MAX), start - 1))?.[0].length ?? 0) % 2 === 0)
+
+  /**
+   * Where the link that `label` starts may lead, and its end: by the target after it, else by the name after it or its own,
+   * also where what follows only looks like a target (`[docs](see below)`). Undefined for no link.
+   */
+  const linkOf = (label: Part): { addresses: string[]; end: number; target?: ReturnType<typeof targetAt> } | undefined => {
+    const target = text[label.end] === '(' ? targetAt(text, label.end) : undefined
+
+    if (target !== undefined) {
+      return { addresses: [target.address], end: target.end, target }
     }
 
-    const end = text[label.end] === '[' ? (brackets.get(label.end) ?? label.end) : label.end
+    const end = brackets.get(label.end) ?? label.end
+    const addresses = definitions?.get(definitionName(text.slice(label.end + 1, end - 1) || label.text))
 
-    // In `a[0][x](setup.exe)` the second brackets are the link's.
-    return end > label.end && text[end] === '(' ? undefined : { address: definitions?.get(definitionName(text.slice(label.end + 1, end - 1) || label.text)), end }
+    return addresses === undefined ? undefined : { addresses, end }
   }
 
   /**
-   * Claude's own links that may not stay links (`isBarred`), each without its link. A guard, so it looks at every pair of
-   * brackets, also where the rest of the run stays as written as what is before them is not sure.
+   * What may not stay as written: Claude's own links to what no link may lead to (`barOf`), and the addresses of such files
+   * in text and in code. A guard, so it looks at every part of the run, also where the rest stays as written as what is
+   * before them is not sure.
    */
   const unlinked: { start: number; end: number; place: Place }[] = []
+  // The links, in whose labels a terminal looks for no other.
+  const links: { start: number; end: number }[] = []
   let read = 0
 
   for (const part of parts) {
@@ -598,12 +655,45 @@ function placesIn({ at, text }: Run, linking: Linking, definitions: ReadonlyMap<
     }
 
     const link = linkOf(part)
-    const before = text.slice(Math.max(read, part.start - WORD_MAX), part.start)
 
-    if (link?.address !== undefined && !before.endsWith('!') && !IN_ADDRESS.test(before) && isBarred(link.address)) {
-      unlinked.push({ start: part.start, end: link.end, place: withoutLink(part.start, link.end, part.text, link.address) })
+    if (link === undefined || IN_ADDRESS.test(text.slice(Math.max(read, part.start - WORD_MAX), part.start))) {
+      continue
+    }
+
+    const holdsLink = /\][([]/.test(part.text)
+    const [barred] = isImageAt(part.start) ? [] : link.addresses.flatMap(address => ({ address, bar: barOf(address) })).filter(({ bar }) => bar !== undefined)
+
+    if (barred?.bar !== undefined) {
+      const asDocument = link.target === undefined || holdsLink ? [] : fileReadings(part, link.target)
+      unlinked.push({ start: part.start, end: link.end, place: withoutLink(part.start, link.end, part.text, barred.address, barred.bar, asDocument) })
       read = link.end
     }
+
+    if (barred !== undefined || !holdsLink) {
+      links.push({ start: part.start, end: link.end })
+    }
+  }
+
+  for (const { 0: found, index } of text.matchAll(FILE_ADDRESSES)) {
+    const holder = parts.find(({ kind, start, end }) => kind !== 'brackets' && start <= index && index < end)
+    const isAlone = holder !== undefined && holder.text.trim() === found
+    const address = isAlone ? found : found.slice(0, addressEnd(found))
+    const bar = barOf(address)
+
+    if (
+      bar === undefined ||
+      (holder !== undefined && holder.kind !== 'code' && !isAlone) ||
+      links.some(({ start, end }) => start <= index && index < end) ||
+      IN_ADDRESS.test(text.slice(Math.max(0, index - WORD_MAX), index))
+    ) {
+      continue
+    }
+
+    const start = isAlone ? holder.start : index
+    const end = isAlone ? holder.end : index + address.length
+    // Beside other words in code its path stands in the same code.
+    const isInCode = holder !== undefined && !isAlone
+    unlinked.push({ start, end, place: isInCode ? [...bar.asWritten, { files: [], changes: [change(start, end, pathOf(address))] }] : withoutLink(start, end, '', address, bar) })
   }
 
   /** The places found, those of `unlinked` in their turn, and none that overlaps one of these. */
@@ -632,8 +722,6 @@ function placesIn({ at, text }: Run, linking: Linking, definitions: ReadonlyMap<
       if (part.kind !== 'code') {
         if (part.kind === 'address' && !isGlued) {
           addAddress(part.start, part.end, part.text)
-        } else if (/^file:/i.test(part.text)) {
-          addFileAddress(part.start, part.end, part.text)
         }
 
         // An address ends at a `<`.
@@ -644,10 +732,6 @@ function placesIn({ at, text }: Run, linking: Linking, definitions: ReadonlyMap<
         const code = part.text.trim()
         addAddress(part.start, part.end, code, code)
 
-        if (BARE_FILE.exec(code)?.[0] === code) {
-          addFileAddress(part.start, part.end, code)
-        }
-
         // Beside more of a path or a word it is no name of its own: another folder's file, or none.
         const before = text.slice(Math.max(0, part.start - 8), part.start).replace(/[*_~]+$/, '').slice(-1)
         const isPart = !BEFORE.test(before) || GOES_ON.test(text.slice(part.end))
@@ -657,7 +741,7 @@ function placesIn({ at, text }: Run, linking: Linking, definitions: ReadonlyMap<
       continue
     }
 
-    const isImage = text[part.start - 1] === '!'
+    const isImage = isImageAt(part.start)
     const after = text[part.end]
 
     if (after === '(') {
@@ -672,11 +756,12 @@ function placesIn({ at, text }: Run, linking: Linking, definitions: ReadonlyMap<
       past = target.end
 
       // A link in the label, or an image: more than text. One no link may lead to is `unlinked`'s.
-      if (!isImage && !/\][([]/.test(part.text) && !isBarred(target.address)) {
+      if (!isImage && !/\][([]/.test(part.text) && barOf(target.address) === undefined) {
         if (/^https?:/i.test(target.address)) {
           addWeb(part, target.address)
         } else {
-          addFile(part, target)
+          const readings = fileReadings(part, target)
+          places.push(...(readings.length > 0 ? [readings] : []))
         }
       }
     } else if (after === '[') {
@@ -700,18 +785,21 @@ function placesIn({ at, text }: Run, linking: Linking, definitions: ReadonlyMap<
  * byte for byte, where it holds no such place.
  */
 export async function linkedReply(reply: string, linking: Linking): Promise<string> {
-  const definitions = DEFINITIONS.test(reply) ? definitionsIn(reply) : null
-  const places = runsOf(reply).flatMap(run => placesIn(run, linking, definitions))
+  const blocks = blocksOf(reply)
+  const definitions = definitionsIn(reply, blocks)
+  const places = blocks.runs.flatMap(run => placesIn(run, linking, definitions))
   const readings = places.flat()
   const inTurn = [...readings.filter(({ isWord }) => !isWord), ...readings.filter(({ isWord }) => isWord)]
-  const asked = [...new Set(inTurn.flatMap(({ files }) => files))].slice(0, FILES_ASKED)
+  const asked = [...new Set(inTurn.flatMap(({ files, without = [] }) => [...files, ...without]))].slice(0, FILES_ASKED)
   const answers = await Promise.all(asked.map(linking.whatIsAt))
   const there = new Map(asked.map((file, i) => [file, answers[i]]))
+  // What was not looked up may be a file.
+  const holds = ({ files, are = 'file', without = [] }: Reading) => files.every(file => there.get(file) === are) && without.every(file => (there.get(file) ?? 'file') !== 'file')
   let drawn = ''
   let at = 0
 
   for (const place of places) {
-    for (const { start, end, text } of place.find(({ files, areFolders }) => files.every(file => there.get(file) === (areFolders ? 'folder' : 'file')))?.changes ?? []) {
+    for (const { start, end, text } of place.find(holds)?.changes ?? []) {
       drawn += `${reply.slice(at, start)}${text}`
       at = end
     }

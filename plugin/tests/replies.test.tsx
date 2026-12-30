@@ -438,7 +438,7 @@ for (const platform of ['macos', 'windows', 'linux']) {
       ['[the tool](tool)', `${icon}\`the tool\``, `[${icon}the tool](file:///C:/dev/claude-setup/tool)`],
       ['[the app](Tool.app)', `${icon}\`the app\``, `${icon}\`the app\``],
       // A folder with a script's name; what is not there, or has more after it, may be anything.
-      ['[three](three.js)', '[three](three.js)', '`three`'],
+      ['[three](three.js)', '[three](three.js)', '[three](three.js)'],
       ['[it](gone)', '`it`', '[it](gone)'],
       ['[it](src?x=1)', '`it`', '[it](src?x=1)'],
       ['[it](src/run.exe?x=1)', '`it`', '`it`'],
@@ -451,6 +451,146 @@ for (const platform of ['macos', 'windows', 'linux']) {
     expect(await drawn($, `${names} [src](src)`)).toBe(`${names} ${isMac ? '`src`' : '[src](src)'}`)
   })
 }
+
+/** Each reply of `cases` and what is drawn of it, beside the files of `FILES`, `RUNNING` and `more`. */
+const expectDrawn = async ($: Raise, on: Parameters<typeof engine>[0], cases: readonly (readonly [string, string])[], more: string[] = [], platform = 'windows') => {
+  engine(on, { files: { ...FILES, ...RUNNING, ...Object.fromEntries(more.map(path => [`${CWD}/${path}`, 'x'])) }, platform: () => platform, env: { BETTER_TUI_NERD_FONT: '1' } })
+  await start($)
+  await laidOut($, 1)
+
+  for (const [wrote, shown] of cases) {
+    expect([wrote, await drawn($, wrote)]).toEqual([wrote, shown])
+  }
+}
+
+test('an escaped ! before a link makes no image of it, and one behind an escaped backslash does', ($, on) =>
+  expectDrawn($, on, [
+    ['Done\\![x](setup.exe)', `Done\\!${FILE}\`x\``],
+    ['Done\\\\![x](setup.exe)', 'Done\\\\![x](setup.exe)'],
+    ['Done\\\\\\![x](https://x.com)', `Done\\\\\\![${WEB}x](https://x.com)`],
+  ]))
+
+test('a link by a name goes by its definition, never by one in code or in a paragraph', ($, on) => {
+  const running = '[docs]: setup.exe'
+  const viewed = '[docs]: bar.ts'
+
+  return expectDrawn(
+    $,
+    on,
+    [
+      ['```\nA\n```', '\n\n'],
+      ['~~~\n\nA\n~~~', '\n'],
+      ['text\n\n    A', '\n\n'],
+      ['a `b\nA\nc` d', '\n\n'],
+      ['<pre>\nA\n</pre>', '\n\n'],
+    ]
+      .flatMap(([code = '', gap = '']): [string, string][] => [
+        [`${code.replace('A', viewed)}${gap}See [docs].\n\n${running}`, `${code.replace('A', viewed)}${gap}See ${FILE}\`docs\`.\n\n${running}`],
+        [`${code.replace('A', running)}${gap}See [docs].\n\n${viewed}`, `${code.replace('A', running)}${gap}See [docs].\n\n${viewed}`],
+      ])
+      .concat([
+        // In a paragraph it is text, whose files are drawn as any other's.
+        [`a\n${viewed}\n\nSee [docs].\n\n${running}`, `a\n${FILE}\`docs\`: ${linked('bar.ts')}\n\nSee ${FILE}\`docs\`.\n\n${running}`],
+        // Where it is not sure what is code, one that may be a definition counts beside the first sure one.
+        [`See [docs].\n\n- \`\`\`\nx\n\`\`\`\n\n${running}`, `See ${FILE}\`docs\`.\n\n- \`\`\`\nx\n\`\`\`\n\n${running}`],
+        [`See [docs].\n\n- a\n  > ${running}\n\n${viewed}`, `See ${FILE}\`docs\`.\n\n- a\n  > ${running}\n\n${viewed}`],
+        // The first of a name counts, and one stands in a quote too, its address in the next line.
+        [`${viewed}\n${running}\n\nSee [docs].`, `${viewed}\n${running}\n\nSee [docs].`],
+        ['> See [docs].\n>\n> [docs]:\n> setup.exe', `> See ${FILE}\`docs\`.\n>\n> [docs]:\n> setup.exe`],
+      ]),
+  )
+})
+
+test('what goes on after its first word is no definition, but text', ($, on) =>
+  expectDrawn(
+    $,
+    on,
+    [
+      ['As shown in [1], it scales[^1].\n\n[1]: Smith et al. 2020, page 4\n[^1]: Only on macOS so far.', 'As shown in [1], it scales[^1].\n\n[1]: Smith et al. 2020, page 4\n[^1]: Only on macOS so far.'],
+      ['It works[^1].\n\n[^1]: Get [it](setup.exe) first.', `It works[^1].\n\n[^1]: Get ${FILE}\`it\` first.`],
+      // With a title, or right before other text, it is one.
+      ['[1]: setup.exe "Get it"\nThen [it](docs/install.bat), [1].', `[1]: setup.exe "Get it"\nThen ${FILE}\`it\`, ${FILE}\`1\`.`],
+      ["[1]: setup.exe\n  'two\nlines'\n\n[1]", `[1]: setup.exe\n  'two\nlines'\n\n${FILE}\`1\``],
+      ['Get it[^1].\n\n[^1]: setup.exe', `Get it${FILE}\`^1\`.\n\n[^1]: setup.exe`],
+    ],
+    [],
+    'macos',
+  ))
+
+test('brackets with no target after them are a link by their own name', ($, on) =>
+  expectDrawn($, on, [
+    ['Use [installer](run as admin).\n\n[installer]: setup.exe', `Use ${FILE}\`installer\`(run as admin).\n\n[installer]: setup.exe`],
+    ['Use [0][installer](run as admin).\n\n[installer]: setup.exe', `Use ${FILE}\`0\`(run as admin).\n\n[installer]: setup.exe`],
+    // The name counts before a target after it, but only where it is defined.
+    ['Use [0][installer](bar.ts).\n\n[installer]: setup.exe', `Use ${FILE}\`0\`(bar.ts).\n\n[installer]: setup.exe`],
+    ['Use a[0][x](setup.exe).\n\n[installer]: setup.exe', `Use a[0]${FILE}\`x\`.\n\n[installer]: setup.exe`],
+  ]))
+
+test('the address of a file that runs reads as its path beside other words too, in the label of its link and in inline code', ($, on) => {
+  const at = 'file:///C:/dev/claude-setup'
+
+  return expectDrawn($, on, [
+    [`[Open ${at}/setup.exe now](setup.exe)`, `${FILE}\`Open C:/dev/claude-setup/setup.exe now\``],
+    [`Run \`msiexec /i ${at}/my%20notes/new%20setup.msi /q\` or \`\`a\`b ${at}/x%60y%7Cz.exe\`\``, 'Run `msiexec /i C:/dev/claude-setup/my notes/new setup.msi /q` or ``a`b C:/dev/claude-setup/x%60y%7Cz.exe``'],
+    [`[${at}/bar.ts and ${at}/setup.exe](setup.exe) \`${at}/setup.exe\`/\`${at}/gone.exe\``, `${FILE}\`C:/dev/claude-setup/bar.ts and C:/dev/claude-setup/setup.exe\` ${FILE}\`C:/dev/claude-setup/setup.exe\`/\`C:/dev/claude-setup/gone.exe\``],
+    // Where the text around it stays as written, or in brackets of a reply with definitions.
+    [`[plan](my notes/plan.md) and ${at}/setup.exe`, `[plan](my notes/plan.md) and ${FILE}\`C:/dev/claude-setup/setup.exe\``],
+    [`[see ${at}/setup.exe] [r]\n\n[r]: bar.ts`, `[see ${FILE}\`C:/dev/claude-setup/setup.exe\`] [r]\n\n[r]: bar.ts`],
+    // A file to view, another link's label and address, and fenced code stay as written.
+    [`\`type ${at}/bar.ts\``, `\`type ${at}/bar.ts\``],
+    [`[see ${at}/setup.exe](https://x.com) https://x.com/?u=${at}/setup.exe`, `[${WEB}see ${at}/setup.exe](https://x.com) [${WEB}x.com](https://x.com/?u=${at}/setup.exe)`],
+    [`\`\`\`\nmsiexec /i ${at}/setup.exe\n\`\`\``, `\`\`\`\nmsiexec /i ${at}/setup.exe\n\`\`\``],
+  ])
+})
+
+test("a link to a site with no https:// stays as written though .com runs, unless a file of that name is there", ($, on) => {
+  const sites = '[our site](www.example.com) [x](example.com) [x](example.com:8080/a.exe?b=c#d) [x][1]\n\n[1]: www.example.com'
+  // Past the 200 files one reply asks for, nothing is known.
+  const names = Array.from({ length: 200 }, (_, i) => `x/f${i}.ts`).join(' ')
+
+  return expectDrawn(
+    $,
+    on,
+    [
+      [sites, sites],
+      ['[x](there.com) [x](www.there.com/setup.exe)', `${FILE}\`x\` ${FILE}\`x\``],
+      ['[x](there.com?a=b) [x](there.com:12) [x](example.com/../setup.exe)', `${FILE}\`x\` ${FILE}\`x\` ${FILE}\`x\``],
+      [`${names} [x](example.com)`, `${names} \`x\``],
+      // What only looks so: another folder, a program, a hidden part of one.
+      ['[x](my.folder/gone.exe) [x](www.setup.exe) [x](./example.com) [x](example.com/a.exe::$DATA)', '`x` `x` `x` `x`'],
+    ],
+    ['there.com', 'www.there.com/setup.exe'],
+  )
+})
+
+test('a link to a place in a document is a link though the place ends as a script does, unless a file of that whole name is there', async ($, on) => {
+  await expectDrawn(
+    $,
+    on,
+    [
+      ['[the guide](docs/manual.md#install.sh)', linked('docs/manual.md', 'the guide')],
+      ['[w](whole.md#run.sh) [g](gone.md#run.sh)', `${FILE}\`w\` \`g\``],
+      ['[a](#install.sh) [the guide][1]\n\n[1]: docs/manual.md#install.sh', '[a](#install.sh) [the guide][1]\n\n[1]: docs/manual.md#install.sh'],
+    ],
+    ['whole.md', 'whole.md#run.sh'],
+  )
+})
+
+test('on a Mac a place in a document has no ending and its link stays', ($, on) => expectDrawn($, on, [['[the guide](docs/manual.md#setup/config)', linked('docs/manual.md', 'the guide')]], [], 'macos'))
+
+test('a link to a folder that is there stays as written whatever its name, but for a package', ($, on) => {
+  const kept = '[Next](vendor/next.js/) [Next](vendor/next.js) [x](old.exe/.) <file:///C:/dev/claude-setup/vendor/next.js/>'
+
+  return expectDrawn(
+    $,
+    on,
+    [
+      [kept, kept],
+      ['[x](gone.js/) [x](Tool.app/) [x](setup.exe/) [x](setup.exe/..)', `\`x\` ${FILE}\`x\` ${FILE}\`x\` \`x\``],
+    ],
+    ['vendor/next.js/a.ts', 'old.exe/a.ts', 'Tool.app/Contents/Info.plist'],
+  )
+})
 
 test('the bare address of a file that runs, or of one on another PC, which a terminal makes a link of, reads as its path', async ($, on) => {
   engine(on, { files: { ...FILES, ...RUNNING, [`${CWD}/__x__/a.exe`]: 'x' } })
