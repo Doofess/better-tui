@@ -613,7 +613,7 @@ test("of a link in another's label the one to a file that runs goes and the othe
     // With nothing between them.
     ['[a[bar.ts](bar.ts)[y](setup.exe)b](https://x.com)', `[a](https://x.com)${linked('bar.ts')}${FILE}\`y\`[b](https://x.com)`],
     // What runs in what is left of its label is no link there either.
-    [`[<run.py:3> [x](setup.exe) ${AT}/setup.exe](https://x.com)`, `[${FILE}\`run.py:3\`](https://x.com) ${FILE}\`x\` [${FILE}\`C:/dev/claude-setup/setup.exe\`](https://x.com)`],
+    [`[<run.py:3> [x](setup.exe) ${AT}/setup.exe](https://x.com)`, `${FILE}\`run.py:3\` ${FILE}\`x\` [${FILE}\`C:/dev/claude-setup/setup.exe\`](https://x.com)`],
     // The inner one stays, with its icon.
     ['[[x](bar.ts)](setup.exe) [[x](https://x.com/a)](gone.exe) [[x](gone.ts)](setup.exe)', `${linked('bar.ts', 'x')} [${WEB}x](https://x.com/a) [x](gone.ts)`],
     ['[see [x](bar.ts), or [y](setup.exe) now](setup.exe)', `${FILE}\`see\` ${linked('bar.ts', 'x')}\`, or\` ${FILE}\`y\` \`now\``],
@@ -642,8 +642,19 @@ test('on a Mac a link in the label of a link to a folder loses its own link wher
 test('a file that runs with a line in angle brackets is no link, and an address of another kind stays one', ($, on) =>
   expectDrawn($, on, [
     ['See <run.py:3>, <gone.exe:3> and <setup.exe:3:7>.', `See ${FILE}\`run.py:3\`, \`gone.exe:3\` and ${FILE}\`setup.exe:3:7\`.`],
-    ['[see <run.py:3>](https://x.com)', `[${WEB}see ${FILE}\`run.py:3\`](https://x.com)`],
     ...['<bar.ts:3> <example.com:8080> <me@setup.exe> <mailto:me@example.com> <tel:123> <vscode://file/setup.exe>'].map((kept): [string, string] => [kept, kept]),
+  ]))
+
+// Nobody has seen Claude Code draw one: it is read as any other link in a label there.
+test("a file with its line in angle brackets in a link's label is said once and is no link, and the link stays over the rest", ($, on) =>
+  expectDrawn($, on, [
+    ['[see <run.py:3>](bar.ts) [<run.py:3>](https://x.com/a) [see <gone.exe:3>](https://x.com)', `[see](bar.ts) ${FILE}\`run.py:3\` ${FILE}\`run.py:3\` [see](https://x.com) \`gone.exe:3\``],
+    ['[see <run.py:3> and `c`](https://x.com/a)', `[see](https://x.com/a) ${FILE}\`run.py:3\` [and \`c\`](https://x.com/a)`],
+    ['- > [see <run.py:3>](bar.ts)', `- > [see](bar.ts) ${FILE}\`run.py:3\``],
+    // Where emphasis keeps the link one, the file loses its own link in its place.
+    ['[**see <run.py:3>** now](bar.ts) [**see <run.py:3>** now](https://x.com)', `[**see ${FILE}\`run.py:3\`** now](bar.ts) [**see ${FILE}\`run.py:3\`** now](https://x.com)`],
+    // One that opens is a link too, and stays where the link around it goes.
+    ['[see <bar.ts:3>](setup.exe) [<bar.ts:3>](https://x.com) [see <bar.ts:3>](docs/a.ts)', `${FILE}\`see\` <bar.ts:3> [<bar.ts:3>](https://x.com) [see <bar.ts:3>](docs/a.ts)`],
   ]))
 
 test('a link right after another whose label is an address is a link of its own', ($, on) =>
