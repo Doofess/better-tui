@@ -310,16 +310,17 @@ const APART_ON = (background: string) => (background === '#808080' ? 0.02 : APAR
 /**
  * Opus, Sonnet, Haiku, Mythos. Fable's name is the bar's gold gradient (#467, the owner's of 2026-12-20, reversing
  * #407's red held apart), which no rule keeps from an effort's colour: its second stop, #ffc400, is all but medium's
- * `warning`, #ffc107, as on the bar. It is held apart from the verb colour alone.
+ * `warning`, #ffc107, as on the bar. It is held apart from the text colour and the lavender alone.
  */
 const MODEL_ROLES = ['claude', 'ide', 'planMode', 'text'] as const
 const EFFORT_ROLES = ['success', 'warning', 'error', 'autoAccept'] as const // low, medium, high and max's bolt, xhigh
 
-test("no model but Fable is drawn near an effort colour or another model, and Fable's gold is apart from the verb colour", () => {
+test("no model but Fable is drawn near an effort colour or another model, and Fable's gold is apart from the text colour and the lavender", () => {
   for (const background of [REFERENCE, '#242424', ...OTHERS]) {
     const p = palette(background)
     const apart = APART_ON(background)
-    const pairs: [string, string][] = GOLD.map(stop => [stop, 'text'])
+    // The text colour a tool row's verb has, and the lavender the bar's repo and session time have beside the model's name.
+    const pairs: [string, string][] = GOLD.flatMap(stop => [[stop, 'text'], [stop, 'permission']] as [string, string][])
 
     for (const [i, model] of MODEL_ROLES.entries()) {
       pairs.push(...EFFORT_ROLES.map(effort => [model, effort] as [string, string]))
