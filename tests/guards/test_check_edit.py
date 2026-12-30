@@ -259,6 +259,20 @@ class ChangedByScriptTest(unittest.TestCase):
         for name, rule in (("m.py", "F401"), ("n.py", "F401"), ("a.ts", "noDebugger"), ("b.tsx", "noDebugger")):
             self.assertEqual(len([ln for ln in found if name in ln and rule in ln]), 1, (name, found))
 
+    @unittest.skipUnless(HAS_BIOME, "needs node and Biome")
+    def test_a_file_that_does_not_parse_is_reported_beside_another_ones_lint_finding(self):
+        # PR #109's review round, finding 1: the broken file's lines were dropped once another file had a lint finding.
+        shutil.copy(os.path.join(ROOT, "biome.json"), self.tmp)
+        names = ["plugin/hooks/a.ts", "plugin/hooks/b.ts"]
+        for name, text in zip(names, ("const = ;\n", "debugger;\n")):
+            write(self.tmp, name, text)
+        with mock.patch.dict(os.environ, {"CLAUDE_PROJECT_DIR": ROOT}):
+            _, *found = self.advice(self.payload("node fix.mjs", names)).splitlines()
+        self.assertTrue([ln for ln in found if "a.ts:1:7: parse" in ln], found)
+        self.assertTrue([ln for ln in found if "b.ts:1:1: lint/suspicious/noDebugger" in ln], found)
+        # Biome's own summary lines stay out.
+        self.assertEqual([ln for ln in found if "a.ts:" not in ln and "b.ts:" not in ln], [])
+
     @unittest.skipUnless(HAS_PS, "needs powershell.exe")
     def test_every_ps1_of_the_call_is_parsed(self):
         for name in ("a.ps1", "b c.ps1"):
@@ -365,6 +379,25 @@ class ChangedByScriptTest(unittest.TestCase):
         write(self.tmp, "linked.md", "## links.md\n")
         self.assertTrue(self.advice(self.payload(command, names, **more))
                         .startswith("Changed by script: linked.md, other.md. "))
+
+    def test_a_deleted_file_outside_the_worktree_is_no_renames_old_name(self):
+        # PR #109's review round, finding 2: git took no path outside the repository, so a real rename beside one was
+        # named; a path on another drive ended the hook in a traceback.
+        write(self.tmp, "links.md", "# links\n")
+        git(self.tmp, "add", ".")
+        git(self.tmp, "-c", "user.email=t@example.com", "-c", "user.name=t", "-c", "commit.gpgsign=false", "commit", "-qm", "x")
+        os.rename(os.path.join(self.tmp, "links.md"), os.path.join(self.tmp, "linked.md"))
+        write(self.tmp, "in.md", "# in\n")
+        other_drive = "D:\\x\\in.md" if not self.tmp.upper().startswith("D:") else "C:\\x\\in.md"
+        for outside in [os.path.join(os.path.dirname(self.tmp), "in.md"), *([other_drive] if WINDOWS else [])]:
+            payload = self.payload("mv links.md linked.md", ["linked.md", "links.md"], created=["linked.md"], deleted=["links.md"])
+            payload["tool_response"]["bashEditDiff"]["deletedFiles"].append(outside)
+            self.assertIsNone(self.advice(payload), outside)
+            # A file moved in from outside is one the command made, whatever lines Claude Code shows of both.
+            files = [{**self.shown("in.md", "# in\n", "-"), "filePath": outside}, self.shown("in.md", "# in\n", "+")]
+            payload = self.payload("mv %s in.md" % outside, ["in.md"], created=["in.md"], deleted=[], files=files, moreFiles=0)
+            payload["tool_response"]["bashEditDiff"]["deletedFiles"] = [outside]
+            self.assertTrue((self.advice(payload) or "").startswith("Changed by script: in.md"), outside)
 
     def test_git_alone_is_silent(self):
         # Claude Code lists what these change as it lists a script's work, so the command's text tells them apart.
