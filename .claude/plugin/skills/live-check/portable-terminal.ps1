@@ -78,7 +78,8 @@ function Get-Build {
     if ($folders.Count -ne 1 -or -not $folders[0].PSIsContainer) { return "$url does not hold one folder" }
     $why = Test-Build $folders[0].FullName
     if ($why) { return "${url}: $why" }
-    try { Move-Item -LiteralPath $folders[0].FullName -Destination $kept } catch {
+    # Why .NET's move: Move-Item puts the build inside a folder that is there, and says nothing; this one throws.
+    try { [IO.Directory]::Move($folders[0].FullName, $kept) } catch {
       if (-not (Test-Path -LiteralPath $kept)) { throw }
       return (Test-Build $kept)   # another capture's fetch came first
     }
@@ -86,20 +87,34 @@ function Get-Build {
   } catch { return "${url}: $($_.Exception.Message)" }
   finally { Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue }
 }
+# Takes away what is old in the cache, by its exact name, as anything else there is not ours: a fetch folder an hour old,
+# which a killed capture left (a younger one's may be running), and with -Builds the builds of other versions.
+function Clear-Cache([switch]$Builds) {
+  foreach ($old in @(Get-ChildItem -LiteralPath $Cache -Directory -Force -ErrorAction SilentlyContinue)) {
+    if ($old.Name -cnotmatch '^Microsoft\.WindowsTerminal_\d+(\.\d+){3}_(x64|x86|arm64)(\.fetch-[0-9a-f]{32})?\z') { continue }
+    $stale = if ($Matches[3]) { $old.CreationTime -le (Get-Date).AddHours(-1) } else { $Builds -and $old.Name -cne $build }
+    if ($stale) { Remove-Item -LiteralPath $old.FullName -Recurse -Force -ErrorAction SilentlyContinue }
+  }
+}
+Clear-Cache
 if (Test-Path -LiteralPath $kept) {
   $why = try { Test-Build $kept } catch { $_.Exception.Message }
   if (-not $why) { Write-Output $kept; exit 0 }
   Write-Output "the kept build is fetched again: $why"
-  Remove-Item -LiteralPath $kept -Recurse -Force -ErrorAction SilentlyContinue
+  # Why renamed, then removed: a rename takes the whole folder or none of it, while a removal that fails halfway, on a
+  # file in use, would leave half a build to be handed out as the checked one. What stays of it goes as a fetch folder.
+  $aside = "$kept.fetch-$([guid]::NewGuid().ToString('N'))"
+  try { [IO.Directory]::Move($kept, $aside) } catch {
+    if (Test-Path -LiteralPath $kept) {   # else another capture took it away first
+      Write-Output "the kept build cannot be taken away: $($_.Exception.GetBaseException().Message)"
+      exit 1
+    }
+  }
+  Remove-Item -LiteralPath $aside -Recurse -Force -ErrorAction SilentlyContinue
 }
 $why = try { [void](New-Item -ItemType Directory -Path $Cache -Force); Get-Build } catch { $_.Exception.Message }
 if ($why) { Write-Output $why; exit 1 }
-# The builds of other versions, and a killed fetch's folder, by their exact names: anything else there is not ours.
-foreach ($old in @(Get-ChildItem -LiteralPath $Cache -Directory -Force)) {
-  if ($old.Name -ceq $build -or $old.Name -cnotmatch '^Microsoft\.WindowsTerminal_\d+(\.\d+){3}_(x64|x86|arm64)(\.fetch-[0-9a-f]{32})?\z') { continue }
-  if ($old.Name -cmatch 'fetch' -and $old.CreationTime -gt (Get-Date).AddHours(-1)) { continue }   # may be running
-  Remove-Item -LiteralPath $old.FullName -Recurse -Force -ErrorAction SilentlyContinue
-}
+Clear-Cache -Builds
 Write-Output "fetched $url"
 Write-Output $kept
 exit 0

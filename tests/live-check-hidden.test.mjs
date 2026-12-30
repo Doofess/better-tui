@@ -1,7 +1,7 @@
 // A capture on a hidden desktop (Doofess/better-tui#89): which kinds of capture take that way and what is left after
 // it. The captures here run for real, desktop, window, picture and stop, with a stand-in Terminal
 // (tests/fixtures/live-check/fake-terminal.cs), so no window shows and nothing is downloaded; one that falls back to
-// today's way opens stand-in.ps1's off-screen window, as in live-check-capture.test.mjs. The tests run side by side,
+// the user's desktop opens stand-in.ps1's off-screen window, as in live-check-capture.test.mjs. The tests run side by side,
 // each on a PC of its own (hiddenPc).
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
@@ -68,8 +68,9 @@ describe("capture.ps1 on a hidden desktop", { skip: SKIP, concurrency: true }, (
     };
     delete env.LEAD_MACHINE_LOCK_HELD; // as in live-check-capture.test.mjs: this suite's own lock is not the capture's
     const png = join(root, "pictures", "a.png");
-    const command = `. '${join(FIXTURES, "stand-in.ps1")}'; & '${join(skill, "capture.ps1")}' -Out '${png}' -Checkout '${ROOT}' `;
-    return { root, temp, out, settings, png, env, cache, args: (options) => ["-NoProfile", "-NonInteractive", "-Command", `${command}${options}; exit $LASTEXITCODE`] };
+    const line = `& '${join(skill, "capture.ps1")}' -Out '${png}' -Checkout '${ROOT}' `;
+    const session = (commands) => ["-NoProfile", "-NonInteractive", "-Command", `. '${join(FIXTURES, "stand-in.ps1")}'; ${commands}; exit $LASTEXITCODE`];
+    return { root, temp, out, settings, png, env, cache, line, session, args: (options) => session(line + options) };
   }
 
   /** Run a capture there; its exit code and output. */
@@ -78,7 +79,7 @@ describe("capture.ps1 on a hidden desktop", { skip: SKIP, concurrency: true }, (
     return { code: p.status, out: p.stdout + p.stderr };
   }
   const told = (at, name) => readFileSync(join(at.out, name), "utf8");
-  const own = (out) => /^started: /m.test(out); // whether the window opened as today, through Start-Process
+  const own = (out) => /^started: /m.test(out); // whether the window opened on the user's desktop, through Start-Process
   const leftFiles = (at) => readdirSync(at.temp).filter((f) => f.startsWith("livecheck-"));
   /** Whether nothing of a hidden capture is left: no Terminal, no file of its own in the temp folder, no entry in
    * Terminal's settings. Its desktop goes with its last process. */
@@ -113,6 +114,39 @@ describe("capture.ps1 on a hidden desktop", { skip: SKIP, concurrency: true }, (
     });
   });
 
+  test("a demo that fell back to the user's desktop is held past the boot canary too, when its capture is killed", async (t) => {
+    const at = hiddenPc(t, { kinds: ["-Prompt", "-Then"], terminal: false });
+    const claude = join(at.root, "claude.exe");
+    copyFileSync(join(SYSTEM32, "cmd.exe"), claude);
+    const input = join(at.root, "stop.json");
+    writeFileSync(input, "{}");
+    const child = spawn("powershell.exe", at.args("-Prompt 'hello there' -Then 'rem no hook runs' -Wait 60"), {
+      env: { ...at.env, FAKE_CLAUDE: claude, FAKE_STOP_INPUT: input, FAKE_SLEEP_MS: "2000" }, stdio: "ignore", windowsHide: true,
+    });
+    assert.ok(await until(async () => (await running(at)).length > 0, 60000), "the demo started");
+    const seen = Date.now();
+    assert.deepEqual(readdirSync(at.out), [], "in no Terminal of its own");
+    assert.equal(child.exitCode, null, "the capture still ran when it was killed");
+    spawnSync("taskkill.exe", ["/PID", String(child.pid), "/F"], { windowsHide: true });
+    assert.ok(await until(async () => (await running(at)).length === 0, 60000), "the demo is stopped");
+    const ran = (Date.now() - seen) / 1000;
+    assert.ok(ran > 10, `a launch killed within 10 s of its first frame is a strike, and this one ran ${ran} s`);
+    await until(() => nothingLeft(at));
+    await assertNothingLeft(at);
+  });
+
+  test("a hidden capture leaves its PowerShell session no desktop, and a shown one after it finds its window", async (t) => {
+    const at = hiddenPc(t);
+    const gone = "$name = [regex]::Match(\"$said\", 'livecheck-[0-9a-f]{32}').Value; \"left: $([LiveDesk]::Open($name))\"";
+    const p = await runShell("powershell.exe", at.session(`$said = ${at.line} -Window hidden; $said; ${gone}; ${at.line} -Window shown`), { env: at.env, timeout: 200000 });
+    const out = p.stdout + p.stderr;
+    assert.match(out, /closed its window, LIVECHK[0-9a-f]{8}, on its hidden desktop/);
+    assert.match(out, /^left: 0\r?$/m);
+    assert.ok(own(out), out);
+    assert.doesNotMatch(out, /window not found/);
+    assert.equal(p.status, 0, out);
+  });
+
   test("a hidden demo whose window never comes, or takes no close, leaves nothing", async (t) => {
     await each([["no window", 1, /window not found/], ["stays", 0, /saved /]], async ([how, code, said]) => {
       const at = hiddenPc(t);
@@ -140,7 +174,19 @@ describe("capture.ps1 on a hidden desktop", { skip: SKIP, concurrency: true }, (
     await assertNothingLeft(at);
   });
 
-  test("with no kind on the list, and with -Window shown, a capture opens as today and makes nothing ready", async (t) => {
+  test("a hidden picture of a kind not on the list is said to be no evidence, and one of a listed kind is not", async (t) => {
+    await each([
+      ["-Window hidden -NoColor -Links on", ["-NoColor, -Links"]],
+      ["-Window hidden", []],
+    ], async ([options, kinds]) => {
+      const { code, out } = await capture(hiddenPc(t, { kinds: ["still"] }), options);
+      assert.equal(code, 0, out);
+      const said = [...out.matchAll(/^not on the list of kinds that open hidden: (.+?)\. This picture is only for its pair, and no evidence for a live check\.\r?$/gm)];
+      assert.deepEqual(said.map((m) => m[1]), kinds, out);
+    });
+  });
+
+  test("with no kind on the list, and with -Window shown, a capture opens on the user's desktop and makes nothing ready", async (t) => {
     const at = hiddenPc(t);
     let { code, out } = await capture(at);
     assert.equal(code, 0, out);
@@ -168,7 +214,7 @@ describe("capture.ps1 on a hidden desktop", { skip: SKIP, concurrency: true }, (
     });
   });
 
-  test("with the skill's own list, a capture of proven kinds opens hidden, and one with an unproven kind as today", async (t) => {
+  test("with the skill's own list, a capture of proven kinds opens hidden, and one with an unproven kind on the user's desktop", async (t) => {
     await each([
       ["-NoStatusLine", false],
       ["-Links on -Prompt 'hello there'", false],
@@ -182,10 +228,10 @@ describe("capture.ps1 on a hidden desktop", { skip: SKIP, concurrency: true }, (
     });
   });
 
-  test("a hidden tab's temporary profile is in the user's settings and in the copy's, and goes as today", { skip: !existsSync(PC_LOCK) && "no installed lead plugin lock" }, async (t) => {
+  test("a hidden tab's temporary profile is in the user's settings and in the copy's, and goes as a shown tab's does", { skip: !existsSync(PC_LOCK) && "no installed lead plugin lock" }, async (t) => {
     const at = hiddenPc(t);
     const { code, out } = await capture(at, "-Window hidden -Background d0d0d0");
-    // The stand-in's window is no #D0D0D0, which fails such a capture as today.
+    // The stand-in's window is no #D0D0D0, which fails such a capture as it does a shown one.
     assert.match(out, /the picture's most common colour is #123456, not #D0D0D0/);
     assert.equal(code, 1, out);
     assert.match(out, /the demo tab is in Terminal profile \{[0-9a-f-]{36}\}, as asked/);
@@ -195,7 +241,7 @@ describe("capture.ps1 on a hidden desktop", { skip: SKIP, concurrency: true }, (
     await assertNothingLeft(at);
   });
 
-  test("a hidden tab in another profile gets one more window, in a copy of its own, then fails the capture as today", { skip: !existsSync(PC_LOCK) && "no installed lead plugin lock" }, async (t) => {
+  test("a hidden tab in another profile gets one more window, in a copy of its own, then fails the capture as a shown one does", { skip: !existsSync(PC_LOCK) && "no installed lead plugin lock" }, async (t) => {
     const at = hiddenPc(t);
     const { code, out } = await capture(at, "-Window hidden -Font Consolas", { FAKE_TERMINAL: "another profile" });
     assert.equal(code, 1, out);
@@ -205,7 +251,7 @@ describe("capture.ps1 on a hidden desktop", { skip: SKIP, concurrency: true }, (
     await assertNothingLeft(at);
   });
 
-  test("with no portable build, one that does not match or one that cannot start, a listed kind opens as today and says why", async (t) => {
+  test("with no portable build, one that does not match or one that cannot start, a listed kind opens on the user's desktop and says why", async (t) => {
     await each([
       [{ build: false }, "could not be downloaded"],
       [{ build: "changed" }, "could not be downloaded"], // the kept one is no match, so it is fetched again
