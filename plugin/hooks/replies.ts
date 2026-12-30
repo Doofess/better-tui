@@ -827,9 +827,30 @@ function placesIn({ at, text }: Run, kind: Kind, linking: Linking, definitions: 
       return false
     }
 
+    const [first, last] = [label.start + 1, label.end - 1]
+    /**
+     * How long the marks of emphasis are that one of those links has around it alone, 0 for none, and whether they stay
+     * around it: they go where, once the outer one's own brackets are gone, a letter or another mark stands beside them, as
+     * they would then show, or end others.
+     */
+    const emphasisAround = ({ label: { start }, end }: (typeof inner)[number]) => {
+      let length = 0
+
+      while (/[*_~]/.test(text[start - length - 1] ?? '') && text[start - length - 1] === text[end + length]) {
+        length++
+      }
+
+      const [from, to] = [start - length, end + length]
+      const isApart = (char = '') => NO_LETTER.test(char) && !/[*_~\\]/.test(char)
+      const isAlone = (from === first || isApart(text[from - 1])) && (to === last || isApart(text[to]))
+      const canStay = isApart(text[from === first ? label.start - 1 : from - 1]) && isApart(text[to === last ? target.end : to])
+      return isAlone ? { length, canStay } : { length: 0, canStay: true }
+    }
+    const emphasis = inner.map(emphasisAround)
+
     // The pieces of its label between those links.
-    const pieces = [label.start + 1, ...inner.map(({ end }) => end)].map((from, i) => {
-      const to = inner[i]?.label.start ?? label.end - 1
+    const pieces = [first, ...inner.map(({ end }, i) => end + (emphasis[i]?.length ?? 0))].map((from, i) => {
+      const to = (inner[i]?.label.start ?? last) - (emphasis[i]?.length ?? 0)
       const piece = text.slice(from, to)
       const start = from + piece.length - piece.trimStart().length
       return { start, end: Math.max(start, from + piece.trimEnd().length), said: piece.trim() }
@@ -867,6 +888,14 @@ function placesIn({ at, text }: Run, kind: Kind, linking: Linking, definitions: 
       const shown = withPaths(shownLabel(piece.said))
       const there = piece === named ? outer.running.map(path => ({ files: [path], changes: [highlight(start, end, shown, linking.file)] })) : []
       unlinked.push({ start, end, place: [...there, ...stays, ...outer.asWritten.map(reading => ({ ...reading, changes: marks })), { files: [], changes: [highlight(start, end, shown, '')] }] })
+    }
+
+    for (const [i, { label: own, end }] of inner.entries()) {
+      const { length, canStay } = emphasis[i] ?? { length: 0, canStay: true }
+
+      for (const start of canStay || length === 0 ? [] : [own.start - length, end]) {
+        unlinked.push({ start, end: start + length, place: [...stays, { files: [], changes: [change(start, start + length, '')] }] })
+      }
     }
 
     if (outer !== undefined) {

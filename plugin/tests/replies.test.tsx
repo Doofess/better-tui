@@ -625,6 +625,14 @@ test("of a link in another's label the one to a file that runs goes and the othe
     ['[<https://x.com/a>](setup.exe) [see [x](example.com)](setup.exe) [[x](vendor.js)](setup.exe)', `<https://x.com/a> ${FILE}\`see\` [x](example.com) [x](vendor.js)`],
     // A site or a folder by whose name no file runs stays, and with it all of the link.
     ['[a [x](example.com)](bar.ts) [[x](bar.ts) [y](docs/)](example.com)', '[a [x](example.com)](bar.ts) [[x](bar.ts) [y](docs/)](example.com)'],
+    // Emphasis around an inner one alone stays around it.
+    ['[**[x](setup.exe)**](bar.ts)', `**${FILE}\`x\`**`],
+    ['[**[x](bar.ts)**](setup.exe)', `**${linked('bar.ts', 'x')}**`],
+    ['[see _[x](setup.exe)_, or ~~<https://x.com/a>~~ now](gone.exe)', `\`see\` _${FILE}\`x\`_\`, or\` ~~<https://x.com/a>~~ \`now\``],
+    ['[***<run.py:3>*** a](https://x.com) [***[x](example.com)***](example.com)', `***${FILE}\`run.py:3\`*** [a](https://x.com) [***[x](example.com)***](example.com)`],
+    // But not where its marks would show, or end others: beside a letter, and in emphasis around the whole link.
+    ['foo[**[x](setup.exe)**](bar.ts) [**[x](setup.exe)** a](bar.ts)s [a **[x](setup.exe)**](bar.ts)s', `foo${FILE}\`x\` **${FILE}\`x\`** [a](bar.ts)s [a](bar.ts) ${FILE}\`x\`s`],
+    ['**[**[x](bar.ts)**](setup.exe)** [a**[x](setup.exe)**](bar.ts)', `**[x](bar.ts)** [a**${FILE}\`x\`**](bar.ts)`],
     // With emphasis from one part of its label into the next it cannot be parted: no link of it leads to what runs.
     ['[**a [x](setup.exe) b**](bar.ts) [**a [x](bar.ts) b**](setup.exe)', `[**a ${FILE}\`x\` b**](bar.ts) ${FILE}\`a x b\``],
   ], ['vendor.js/a.ts'])
