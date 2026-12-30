@@ -663,6 +663,57 @@ export function diffInk(background: string): DiffInk {
 }
 
 /**
+ * The colours of a name in a tool row and in a new file's heading (Doofess/better-tui#112): a link's text and underline
+ * (`link`) and the `fill` it stands on, and a file that runs (`runs`), which stands on none, each `#rrggbb`.
+ */
+export type NameInk = Readonly<{ link: string; fill: string; runs: string }>
+
+/** The background the owner picked the light ones on, from drawn samples: Windows Terminal's One Half Light. */
+const NAMES_LIGHT = '#fafafa'
+
+/** The owner's picks, on REFERENCE and on NAMES_LIGHT (Doofess/better-tui#108's comment and #112, 2026-12-30). */
+const NAMES: Readonly<Record<Kind, NameInk>> = {
+  dark: { link: '#6cb8d8', fill: '#092936', runs: '#ffb000' },
+  light: { link: '#2e5ec7', fill: '#dbe5fb', runs: '#00873c' },
+}
+
+const WHITE: Rgb = [255, 255, 255]
+const BLACK: Rgb = [0, 0, 0]
+
+/**
+ * A name's colours on `background`. The link's text and its fill each keep the contrast with it that they have where the
+ * owner picked them, so the fill stays in sight and the text as clear on it; the text then goes further from the
+ * background where it takes that to read on the fill at READABLE. Where no text could, as on a mid-grey, the fill stands
+ * on the background's other side instead. A file that runs is moved as a word on dark, and on light, where the owner's
+ * green is a little under READABLE, takes the lowest contrast at or above it, as a mark does.
+ */
+export function nameInk(background: string): NameInk {
+  const key = background.toLowerCase()
+  const kind = kindOf(key)
+  const on = rgbOf(key)
+  const { link, fill, runs } = NAMES[kind]
+  const contrastOf = (a: Rgb, b: Rgb) => ratio(luminance(a), luminance(b))
+  // `correct` starts from REFERENCE, so a colour picked on light is given the contrast it had there as its aim.
+  const moved = (colour: string): Rgb =>
+    rgbOf(kind === 'dark' ? correct(colour, key) : key === NAMES_LIGHT ? colour : correct(colour, key, contrastOf(rgbOf(colour), rgbOf(NAMES_LIGHT))))
+  let under = moved(fill)
+
+  if (contrastOf(kind === 'dark' ? WHITE : BLACK, under) < READABLE) {
+    const [, chroma, hue] = oklch(rgbOf(fill))
+    const wanted = contrastOf(rgbOf(fill), rgbOf(kind === 'dark' ? REFERENCE : NAMES_LIGHT))
+    const other = searchLightness(lightness(on), kind === 'dark' ? 0 : 1, l => contrastOf(colourAt(l, chroma, hue), on) >= wanted)
+    under = colourAt(other, chroma, hue)
+  }
+
+  return {
+    // `fillFrom` lightens or darkens a colour until another reads on it, and contrast is the same both ways.
+    link: hexOf(fillFrom(moved(link), under, kind === 'dark' ? 'light' : 'dark')),
+    fill: hexOf(under),
+    runs: kind === 'dark' ? correct(runs, key) : correct(runs, key, READABLE),
+  }
+}
+
+/**
  * A reference key's colour on `background`, as the generated themes draw it: an agent colour's key
  * (`<colour>_FOR_SUBAGENTS_ONLY`, the conversation's chip) as the mod's own chip of that colour, the same on every
  * background (#395); an orange family key (ORANGE_FAMILY) as `orangeFamilyOn` moves it at its aim; any other as the
