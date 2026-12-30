@@ -4,7 +4,7 @@ import { expect, test } from 'claude-code/testing'
 
 import { cellsOf } from '../hooks/bar'
 import { clickRuns, editorsIn, fileAt, looksLikePath, nameInk, palette, REFERENCE, shortAddress } from '../hooks/register'
-import { BAND, CWD, conversations, copy, engine, IN_VSCODE, LONG, laidOut, type On, type Raise, REPLY, start, themeSetting } from './engine'
+import { BAND, CWD, conversations, copy, engine, HOME, IN_VSCODE, LONG, laidOut, type On, type Raise, REPLY, start, themeSetting } from './engine'
 
 /** A finished call's row as the engine asks for it (d.ts 2.1.353 ToolUse at 15400). */
 const ROW = (tool: string, input: object, props: object = {}, columns = 120) =>
@@ -960,7 +960,8 @@ const wroteBeneath = (on: On) =>
   on('ui.render', { component: 'ToolResult' }, ($, e) => {
     const { Box, Link, Text } = $.ui.resolve(e)
     const { filePath, content } = e.props.output as { filePath: string; content: string }
-    const isWhole = /^(?:[A-Za-z]:)?[\\/]/.test(filePath)
+    // Nor is one no `Link` takes here (d.ts 2.1.358 LinkProps: 2048 characters, none a control one).
+    const isWhole = /^(?:[A-Za-z]:)?[\\/][^\n]{0,2000}$/.test(filePath)
 
     return (
       <Box flexDirection="column">
@@ -1205,7 +1206,13 @@ test("the result of any other Write, and of one that failed or has a shape not k
   const bat = 'C:/dev/a.bat'
 
   for (const [why, target] of [
-    ['a file to view', WROTE('C:/dev/a.md', TWO)],
+    // Under a plan's Claude Code says how to open it (`/plan to preview`, in the 2.1.358 binary at 109658493), by its path.
+    ['a plan', WROTE(`${HOME}/.claude/plans/quiet-otter.md`, TWO)],
+    ['a plan, as Windows writes its path', WROTE(`${HOME}/.claude/plans/quiet-otter.md`.replaceAll('/', '\\'), TWO)],
+    // What the plugin can give no address.
+    ['a path with a line end in it', WROTE('C:/dev/a\nb.md', TWO)],
+    ['a path too long for a link', WROTE(`C:/dev/${'a/'.repeat(1100)}b.md`, TWO)],
+    ['a hidden part of a file', WROTE('C:/dev/a.md:b', TWO)],
     // Claude Code draws no link for one (2.1.358, observed in this ticket's own runs).
     ['a network path', WROTE('\\\\srv\\share\\a.bat', TWO)],
     ['a file overwritten, with nothing changed', WROTE(bat, TWO, 130, { output: { type: 'update' } })],
@@ -1235,7 +1242,7 @@ for (const [why, env, columns] of [
   })
 }
 
-test("a script's heading is Claude Code's, link and all, once Windows says that an editor opens it", async ($, on) => {
+test("a script's heading links it, as any other file's, once Windows says that an editor opens it", async ($, on) => {
   wroteBeneath(on)
   const time = engine(on, { associations: () => ANSWER })
   await start($)
@@ -1243,8 +1250,97 @@ test("a script's heading is Claude Code's, link and all, once Windows says that 
   const ui = await $.ui.mount(WROTE('C:/dev/a.ps1', TWO))
   expect(await ui.find({ type: 'Link' })).toBeUndefined()
   await time.advance(1)
-  expect((await ui.find({ type: 'Link' }))?.props.href).toBe('file:///C:/dev/a.ps1')
+  const links = await ui.findAll({ type: 'Link' })
+  expect(links.map(({ text, props }) => [text, props.href])).toEqual([[FILE('C:/dev/a.ps1'), 'file:///C:/dev/a.ps1']])
   await ui.unmount()
+})
+
+/** A path as the heading shows it on Windows: from the project's folder with its slashes, else as given. */
+const pathOf = (path: string) => (path.startsWith(`${CWD}/`) ? path.slice(CWD.length + 1).replaceAll('/', '\\') : path)
+
+/** Every link of the result as drawn, row by row: its text and its address. */
+const linksIn = async ($: Raise, target: ReturnType<typeof WROTE>) => {
+  const ui = await $.ui.mount(target)
+  const links = (await ui.findAll({ type: 'Link' })).map(({ text, props }) => ({ text, href: props.href }))
+  await ui.unmount()
+  return links
+}
+
+for (const [name, env, look] of [
+  ['dark', { TERMINAL_BACKGROUND: '#0c0c0c' }, ['#6cb8d8', '#092936', true]],
+  ['light', { TERMINAL_BACKGROUND: '#fafafa' }, ['#2e5ec7', '#dbe5fb', true]],
+] as const) {
+  test(`the heading of any other new file links it with the look of a tool row's link, over its preview, on ${name}`, async ($, on) => {
+    wroteBeneath(on)
+    engine(on, { env })
+    await start($)
+    await laidOut($, 1)
+
+    // In the project's folder and outside it, there or not when it is drawn again, and with marks an address may not hold.
+    for (const [path, shown, href, beneath] of [
+      [`${CWD}/todo.txt`, 'todo.txt', 'file:///C:/dev/claude-setup/todo.txt', 'todo.txt'],
+      ['D:/other/my notes (1).md', 'D:/other/my notes (1).md', 'file:///D:/other/my%20notes%20%281%29.md', 'my_notes_(1).md'],
+    ] as const) {
+      const target = WROTE(path, TWO)
+      expect(await wrote($, target)).toEqual({
+        rows: across(130, [`  ⎿  Wrote 2 lines to ${FILE(shown)}`]),
+        beneath: [`Claude Code wrote ${beneath}`, `preview: ${TWO}`],
+        pulled: -1,
+        href,
+      })
+      const ui = await $.ui.mount(target)
+      expect(await lookOf(ui, FILE(shown))).toEqual(look)
+      await ui.unmount()
+      // One link alone, Claude Code's own heading having none.
+      expect(await linksIn($, target)).toEqual([{ text: FILE(shown), href }])
+    }
+  })
+}
+
+test("Claude Code's own heading beneath a link has the file's whole name, as it colours a preview by some names, not by their ending", async ($, on) => {
+  wroteBeneath(on)
+  engine(on)
+  await start($)
+  await laidOut($, 1)
+
+  // The names its highlighter knows are globs in the 2.1.358 binary, `CMakeLists.txt` at 71338993, `*Dockerfile*` at
+  // 71340529.
+  for (const [path, name] of [['C:/dev/x/CMakeLists.txt', 'CMakeLists.txt'], ['C:/dev/Dockerfile.dev', 'Dockerfile.dev'], ['C:/dev/Makefile', 'Makefile'], ['C:/dev/a b.md', 'a_b.md']] as const) {
+    expect((await wrote($, WROTE(path, TWO))).beneath[0]).toBe(`Claude Code wrote ${name}`)
+  }
+})
+
+test("at every width a linked heading breaks where a running file's does, each row's part of the name a link to the whole file, blank at the name's two ends alone", LONG, async ($, on) => {
+  wroteBeneath(on)
+  engine(on, { env: { BETTER_TUI_NERD_FONT: '0' }, platform: () => 'linux' })
+  await start($)
+  await laidOut($, 1)
+
+  for (const [path, runs] of [
+    [`${CWD}/a.txt`, `${CWD}/a.bat`],
+    [`${CWD}/my notes/setup file.txt`, `${CWD}/my notes/setup file.bat`],
+    [LONG_PATH.replace('.bat', '.txt'), LONG_PATH],
+    ['C:/dev/文档 資料/很长的文件夹名字 很长的文件夹名字/安装.txt', 'C:/dev/文档 資料/很长的文件夹名字 很长的文件夹名字/安装.bat'],
+  ] as const) {
+    for (let columns = 11; columns <= 140; columns++) {
+      const target = WROTE(path, FORTY, columns)
+      const { rows, pulled } = await wrote($, target)
+      const other = await wrote($, WROTE(runs, FORTY, columns))
+      const links = await linksIn($, target)
+      // Less the icon and the blanks, and with the letters of the two endings, which a row may part, as one.
+      const bare = (lines: string[]) => lines.map(line => line.replace('▤  ', '').replace(/\s+/g, ' ').trim().replace(/[abtx]/g, '-'))
+      const label = links.map(({ text }) => text).join('')
+      expect([
+        columns,
+        rows.filter(row => cellsOf(row) !== columns),
+        rows.length + (pulled as number) >= 0,
+        new Set(links.map(({ href }) => href)).size,
+        links.some(({ text }) => text === ''),
+      ]).toEqual([columns, [], true, 1, false])
+      expect([columns, bare(rows)]).toEqual([columns, bare(other.rows)])
+      expect([columns, label.startsWith(' ▤  '), label.endsWith('.txt '), label.slice(4, -1).replaceAll(' ', '')]).toEqual([columns, true, true, pathOf(path).replaceAll(' ', '')])
+    }
+  }
 })
 
 test("where the session's folder cannot be read the result is Claude Code's", async ($, on) => {

@@ -1195,11 +1195,15 @@ async function openingOf($: EngineInterface, sources: Sources, pending: Set<stri
   return { isMac: false, editors }
 }
 
-/** Whether no link may lead to `path`, as a tool gave it, there or not: a click would run it, or reach another PC or a device. */
-async function isBarred($: EngineInterface, sources: Sources, pending: Set<string>, path: string): Promise<boolean> {
+/**
+ * Where a link to `path`, as a tool gave it, may lead, there or not: `barred` where none may, as a click would run it, or
+ * reach another PC or a device, and undefined where it has no address.
+ */
+async function openAt($: EngineInterface, sources: Sources, pending: Set<string>, path: string): Promise<FileAt | 'barred' | undefined> {
   const place = placeAt(path, await $.session.root(), path.startsWith('~') ? (await folders($)).home : '')
+  const isBarred = place === 'never' || (place !== undefined && clickRuns(place.path, await openingOf($, sources, pending, isScript(place.path))))
 
-  return place === 'never' || (place !== undefined && clickRuns(place.path, await openingOf($, sources, pending, isScript(place.path))))
+  return isBarred ? 'barred' : place
 }
 
 /** Writes whether the terminal shows links and the scripts an editor opens, as last heard, each when it is news. */
@@ -2429,7 +2433,7 @@ export const register: Register = on => {
     if (e.surface === 'terminal' && isExpanded === true && e.viewport?.isFullscreen === true && !stillRunning && !isInterrupted && place !== 'inline') {
       const path = place === 'standalone' || tool !== 'Read' ? fileOfRow(tool, input) : undefined
 
-      if (path !== undefined && (await read($, linksAtom)) && (await isBarred($, sources, waiting, path))) {
+      if (path !== undefined && (await read($, linksAtom)) && (await openAt($, sources, waiting, path)) === 'barred') {
         const { successMark, errorMark } = await inkOf($, colouring)
         return fileRow($.ui.resolve(e), tool, path, isErrored, { success: successMark, error: errorMark })
       }
@@ -2571,10 +2575,10 @@ export const register: Register = on => {
 
   // A tool's result block under its row (d.ts 2.1.353 ToolResult, 15468), drawn by the mod in its own colours under any
   // theme: an Edit or Write diff (#416, `diffTree`), and (#419, hooks/results.tsx) a shell's, a whole file's read's and a
-  // search's block in the full view and a fetch's line in the folded view. Of a file a Write made that a click would run,
-  // the heading alone (Doofess/better-tui#100, `wroteTree`). Every other result, and one whose shape the
-  // mod does not know, stays the engine's, as do an error's text (the d.ts: an errored result "draws the error text and
-  // not `output`", a text no prop holds), the other surfaces and NO_COLOR, under which a diff's fills are its reading.
+  // search's block in the full view and a fetch's line in the folded view. Of a file a Write made, the heading alone
+  // (Doofess/better-tui#100 and #112, `wroteTree`). Every other result, and one whose shape the mod does not know, stays
+  // the engine's, as do an error's text (the d.ts: an errored result "draws the error text and not `output`", a text no
+  // prop holds), the other surfaces and NO_COLOR, under which a diff's fills are its reading.
   on('ui.render', { component: 'ToolResult' }, async ($, e, next) => {
     const { tool, output, isErrored, isExpanded } = e.props
     // The palette's dim grey, which NO_COLOR leaves undefined, as it does every colour.
@@ -2593,7 +2597,7 @@ export const register: Register = on => {
       return diffTree($.ui.resolve(e), hunks, { ...diff, gutter: dim, connector: dim }, columns)
     }
 
-    // A new file a click would run (`wroteHeading`, Doofess/better-tui#100): in every view, as each has the same heading.
+    // A new file (`wroteHeading`, Doofess/better-tui#100, #112): in every view, as each has the same heading.
     const made = madeFile(tool, output)
 
     if (made !== undefined && (await read($, linksAtom))) {
@@ -2603,11 +2607,17 @@ export const register: Register = on => {
       // A guard: whatever fails leaves Claude Code's result whole. So all that can fail stands here, before `next` is
       // handed the stand-in path: a hook that fails after it leaves what `next` answered on screen, `Wrote 2 lines to _.bat`.
       try {
-        if (await isBarred($, sources, waiting, made.filePath)) {
-          const shown = pathShown(made.filePath, await $.session.root(), (await folders($)).home)
+        const place = await openAt($, sources, waiting, made.filePath)
+        const { home, config } = await folders($)
+        // A guard: Claude Code tells a plan's file by its path and says under it how to open it (`/plan to preview`, in the
+        // 2.1.358 binary at 109658493), which a stand-in path would lose.
+        const isPlan = config !== '' && relative(made.filePath, `${config}/plans`).length < made.filePath.length
+
+        if (place === 'barred' || (place !== undefined && !isPlan)) {
+          const shown = pathShown(made.filePath, await $.session.root(), home)
           const icon = iconText(await drawnIcons($, glyphs, waiting), 'file')
-          const { permission } = await inkOf($, colouring)
-          heading = wroteHeading(el, made.content, shown, icon, columns, { dim, name: permission })
+          const names = await namesInk($, colouring)
+          heading = wroteHeading(el, made.content, shown, icon, columns, { ...names, dim }, place === 'barred' ? undefined : place.href)
         }
       } catch {
         // Claude Code's.
