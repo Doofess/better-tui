@@ -7,19 +7,22 @@ param([Parameter(Mandatory)][int]$CapturePid, [Parameter(Mandatory)][string]$Cap
 # Why: nobody sees a hidden desktop, so a Terminal left there would run unseen until the PC restarts.
 # Why PowerShell, not Node: stop-demo.ps1 and the settings' functions are PowerShell.
 $ErrorActionPreference = 'Stop'
+# Why refused: the name becomes the paths taken away below, so nothing but one capture's own name may make them.
 if ($Name -cnotmatch '^livecheck-[0-9a-f]{32}\z') { exit 1 }
 $capture = Get-Process -Id $CapturePid -ErrorAction SilentlyContinue
 # The start time, as a pid is used again.
 if ($capture -and "$($capture.StartTime.ToUniversalTime().Ticks)" -ceq $CaptureStart) { $capture.WaitForExit() }
 . (Join-Path $PSScriptRoot 'hidden-desktop.ps1')
-$copy = Get-HiddenCopy $Name
-if ((Test-Path -LiteralPath $copy) -or (Test-Path -LiteralPath (Join-Path ([IO.Path]::GetTempPath()) "$Name.json"))) {
+# When the demo's settings file and its Terminal's copy were made, those that are there: each just before its launch.
+$made = @(@(Get-Item -LiteralPath (Join-Path ([IO.Path]::GetTempPath()) "$Name.json") -ErrorAction SilentlyContinue |
+    ForEach-Object { $_.LastWriteTime }) +
+  @(Get-Item -LiteralPath (Get-HiddenCopy $Name) -ErrorAction SilentlyContinue | ForEach-Object { $_.CreationTime }))
+if ($made.Count) {
   # Why held: a launch killed within 10 s of its first frame is a strike, and two turn fullscreen off on this machine
-  # (capture.ps1's Wait-BootCanary). The copy is made just before the launch, so 20 s from then is past it.
-  if ((Get-HiddenProcesses $Name).Count) {
-    $hold = 20 - ((Get-Date) - (Get-Item -LiteralPath $copy).CreationTime).TotalSeconds
-    if ($hold -gt 0) { Start-Sleep -Milliseconds ([int]($hold * 1000)) }
-  }
+  # (capture.ps1's Wait-BootCanary); 20 s from the later of the two is past it. Why with no look for the demo first: one
+  # that fell back to the user's desktop runs from no copy, and one just launched may have no process yet.
+  $hold = 20 - ((Get-Date) - @($made | Sort-Object)[-1]).TotalSeconds
+  if ($hold -gt 0) { Start-Sleep -Milliseconds ([int]($hold * 1000)) }
   try { & (Join-Path $PSScriptRoot 'stop-demo.ps1') -Token $Name } catch { }
 }
 $token = $Name.Substring('livecheck-'.Length)   # wt-settings.ps1 names the lock's caller by it

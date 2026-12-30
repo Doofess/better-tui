@@ -106,7 +106,8 @@ $hiddenKinds = @('still', '-Font', '-Background', '-Theme', '-NoColor', '-Links'
 $plainOptions = 'Out', 'Columns', 'Rows', 'Wait', 'TurnWait', 'Checkout', 'NoStatusLine', 'Interval', 'Lead', 'Keep',
   'Window', 'ReducedMotion'
 # This capture's kinds: each other option it was given, by its name, and still where it runs no turn. Why every other
-# option, not a second list: one added later is then a kind of its own, unproven, and opens as today until its pair.
+# option, not a second list: one added later is then a kind of its own, unproven, and opens on the user's desktop until
+# its pair.
 $kinds = @($PSBoundParameters.GetEnumerator() | Where-Object { $plainOptions -notcontains $_.Key -and "$($_.Value)" -notin '', 'False' } |
   ForEach-Object { "-$($_.Key)" })
 if (-not $Prompt -and -not $Agent) { $kinds += 'still' }
@@ -120,9 +121,10 @@ if ($Window -ceq 'hidden' -and $Keep) {
   Write-Output 'refused: -Keep leaves the demo open to look at, and nobody sees a hidden desktop: pass one.'
   exit 1
 }
-# Why every one of its kinds: a pair proves the options it was made with, so one unproven option keeps today's way.
-$hidden = $Window -ceq 'hidden' -or ($Window -cne 'shown' -and -not $Keep -and
-  -not @($kinds | Where-Object { $hiddenKinds -cnotcontains $_ }).Count)
+# Why every one of its kinds: a pair proves the options it was made with, so one unproven option has the window open on
+# the user's desktop.
+$unproven = @($kinds | Where-Object { $hiddenKinds -cnotcontains $_ })
+$hidden = $Window -ceq 'hidden' -or ($Window -cne 'shown' -and -not $Keep -and -not $unproven.Count)
 # Why a size (Doofess/claude-setup#435 case C19): Windows caps a window's height (SM_CYMAXTRACK), so a taller capture fits more rows in that
 # height with a smaller font, in -Font's temporary profile. Whole points from 6 to 36: Terminal's docs give the size
 # as a whole number, and a smaller one reads as no text.
@@ -947,8 +949,9 @@ function Open-Demo {
   if ($hidden) {
     $why = Start-HiddenTerminal $wtLine
     if ($why) { Skip-Hidden $why 'capture failed'; if ($hiddenMissed) { return } }
-    [LiveW]::Desk = if ($hidden) { $desk } else { [IntPtr]::Zero }
   }
+  # Why for a shown window too: the type, and the desktop in it, outlive this script in the PowerShell that ran it.
+  [LiveW]::Desk = if ($hidden) { $desk } else { [IntPtr]::Zero }
   if (-not $hidden) { Start-Process $wtExe -ArgumentList $wtLine }
   for ($i = 0; $i -lt [Math]::Max(15, $Wait) -and $script:h -eq [IntPtr]::Zero; $i++) {
     Start-Sleep -Seconds 1; $script:h = [LiveW]::Find($title) }
@@ -1059,8 +1062,9 @@ function New-PictureFolder {
   }
 }
 $hiddenMissed = $false   # whether -Window hidden, by name, could not be done, so no demo was started
-# Says why the hidden way could not be taken, $why, and has the capture go on as today ($hidden off), or, where the way
-# was asked for by name, stop ($hiddenMissed), $stopped before the reason. Why only before the demo has started
+$desk = [IntPtr]::Zero   # the hidden desktop, once Start-HiddenTerminal has made it
+# Says why the hidden way could not be taken, $why, and has the capture go on on the user's desktop ($hidden off), or,
+# where the way was asked for by name, stop ($hiddenMissed), $stopped before the reason. Why only before the demo has started
 # (Doofess/better-tui#89): a second demo on the user's desktop would run beside the first. Why no other way for the
 # name: it is what a pair is made with, and what someone at the PC asks for so that no window opens.
 function Skip-Hidden([string]$why, [string]$stopped) {
@@ -1073,12 +1077,19 @@ function Skip-Hidden([string]$why, [string]$stopped) {
   }
 }
 # Why here, after every refusal of the options and before the first edit: it may take a download's time, and what it
-# makes is gone with this process (the desktop) or is kept for the next capture (the portable build).
+# makes, the portable build, is kept for the next capture.
 if ($hidden) {
   . (Join-Path $PSScriptRoot 'hidden-desktop.ps1')
   $why = Initialize-Hidden
   if ($why) { Skip-Hidden $why 'refused'; if ($hiddenMissed) { exit 1 } }
-  else { Write-Output "the demo's window opens on a hidden desktop, livecheck-$token, in a copy of $hiddenBuild" }
+  else {
+    Write-Output "the demo's window opens on a hidden desktop, livecheck-$token, in a copy of $hiddenBuild"
+    # Why said: only -Window hidden, by name, comes here with such a kind, and its picture looks like any other.
+    if ($unproven.Count) {
+      Write-Output ("not on the list of kinds that open hidden: $($unproven -join ', '). This picture is only for its " +
+        'pair, and no evidence for a live check.')
+    }
+  }
 }
 $tabProfile = $Profile
 $entries = @()   # the records of the temporary entries this capture adds (New-WtRecord)
@@ -1400,6 +1411,8 @@ try {
     # Why caught: the PNG is the result. A stop that goes wrong is reported, and the capture still counts.
     try { & $stopScript -Token "livecheck-$token" } catch { Write-Output "stop-demo.ps1 failed: $($_.Exception.Message)" }
   }
+  # Why closed here: a desktop stays while a handle to it is open, and the PowerShell that ran this script may run on.
+  if ($desk -ne [IntPtr]::Zero) { [LiveDesk]::Close($desk) }
   # After the stop, so the demo never draws without its entries; all of them in one write, under the lock again.
   $added = @($entries | Where-Object { $_.Added })
   if ($added.Count) {

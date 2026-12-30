@@ -1,4 +1,4 @@
-// Compare one demo's two pictures, its window opened as today and on a hidden desktop (Doofess/better-tui#89):
+// Compare one demo's two pictures, its window on the user's desktop and on a hidden one (Doofess/better-tui#89):
 //
 //     node compare.mjs <shown.png> <hidden.png> [--leave "<name>=<x>,<y>,<width>,<height>"]...
 //

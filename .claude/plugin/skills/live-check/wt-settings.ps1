@@ -222,7 +222,9 @@ function Get-LockWait { if ("$env:LIVECHECK_LOCK_WAIT" -match '^[1-9][0-9]{0,4}$
 # still running (that process, started then) from a leftover (none, or the pid used again). stop-demo.ps1 leaves it,
 # as the entries outlive the demo's stop. Why a second line, "left <kinds> made <kinds>" (PR Doofess/claude-setup#465 review): a removal that
 # could not run (the lock not free within its wait, the file unwritable) leaves the entries as the capture added them,
-# so the note stays, saying which, and the next capture takes them out rather than refusing every capture after it.
+# so the note stays, saying which, and the next capture takes them out rather than refusing every capture after it. A
+# hidden capture writes that line before its add (Doofess/better-tui#89), so should it be killed, hidden-clean.ps1 takes
+# them out, else the next capture; a shown one that is killed left no such line, and its entries are refused.
 function Get-OwnerNote([string]$name) { Join-Path ([IO.Path]::GetTempPath()) "$name.owner" }
 # The note's second line for $records, those of them whose list the add made among them.
 function Get-LeftLine([object[]]$records) {

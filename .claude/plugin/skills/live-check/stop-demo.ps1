@@ -67,9 +67,9 @@ if ($window -ne [IntPtr]::Zero) {
 # look above cannot see, then that Terminal and the copy. Why any process at all is stopped here: the Terminal is the
 # capture's own, started for this one demo, and closing its window ends it; one that stays is stopped by its pid, and
 # only when it runs from this token's copy, so never the user's Terminal.
-$copy = Join-Path ([IO.Path]::GetTempPath()) "$Token.terminal"
+. (Join-Path $PSScriptRoot 'hidden-desktop.ps1')
+$copy = Get-HiddenCopy $Token
 if (Test-Path -LiteralPath $copy) {
-  . (Join-Path $PSScriptRoot 'hidden-desktop.ps1')
   $desk = [LiveDesk]::Open($Token)
   $closed = $false
   if ($desk -ne [IntPtr]::Zero) {

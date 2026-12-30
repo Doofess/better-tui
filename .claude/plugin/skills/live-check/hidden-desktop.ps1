@@ -1,8 +1,10 @@
 # A demo window on a hidden desktop (Doofess/better-tui#89): a Windows desktop of the capture's own, livecheck-<token>,
 # which no screen shows and whose windows can never take the user's foreground, and on it a Windows Terminal of the
 # capture's own, a portable copy in the temp folder. capture.ps1 dot-sources it for a hidden capture, stop-demo.ps1 for
-# the stop of one, hidden-clean.ps1 for what a killed one leaves. The facts it rests on: the wiki's
-# shared/notes/claude-code/2026-12-28-live-check-windows-on-hidden-desktop.md.
+# the stop of one, hidden-clean.ps1 for what a killed one leaves. Initialize-Hidden and Start-HiddenTerminal, which only
+# capture.ps1 calls, use its $token, the capture's 32 hex, its Find-WtSettings, and ConvertFrom-Wt of wt-settings.ps1,
+# and set its $hiddenBuild, $hiddenSettings and $desk; the rest uses nothing of its caller's. The facts it rests on: the
+# wiki's shared/notes/claude-code/2026-12-28-live-check-windows-on-hidden-desktop.md.
 # Why a desktop, not a window started in the background: the installed Terminal's new window took the foreground
 # however it was started (that note, "Other candidates").
 if (-not ('LiveDesk' -as [type])) {
@@ -63,8 +65,8 @@ function Get-HiddenProcesses([string]$name) {
     ForEach-Object { Get-Process -Id $_.ProcessId -ErrorAction SilentlyContinue })
 }
 # Makes ready what a hidden capture needs before anything of it shows (capture.ps1 calls it): the checked portable
-# build of the Terminal wt starts ($hiddenBuild), its settings file ($hiddenSettings), the desktop ($desk) and the
-# process that cleans up after a killed capture. '' once all are there, else why not.
+# build of the Terminal wt starts ($hiddenBuild), its settings file ($hiddenSettings) and the process that cleans up
+# after a killed capture. '' once all are there, else why not.
 $hiddenBuild = ''; $hiddenSettings = ''; $desk = [IntPtr]::Zero
 $portableCache = Join-Path $env:LOCALAPPDATA 'better-tui-live-check\terminal'   # outside the repository, kept
 function Initialize-Hidden {
@@ -82,7 +84,6 @@ function Initialize-Hidden {
     $said = @(& (Join-Path $PSScriptRoot 'portable-terminal.ps1') -Installed $installed -Cache $portableCache)
     if ($LASTEXITCODE -ne 0) { return "$($said[-1])" }
     $script:hiddenBuild = "$($said[-1])"; $script:hiddenSettings = $terminal.File
-    $script:desk = [LiveDesk]::Create("livecheck-$token")
     # Why started through cmd, which ends at once: the engine ends a command with every process under it, and this one
     # has to outlive the capture, so its parent is gone. Why PSModulePath is emptied: Windows PowerShell started from
     # pwsh would find pwsh's modules and fail; empty, it fills in its own.
@@ -94,7 +95,8 @@ function Initialize-Hidden {
   } catch { return $_.Exception.GetBaseException().Message }
 }
 # Starts the demo's Terminal on the desktop with wt's command line $line, from a fresh copy of the build: '' once it is
-# started, else why not, with the copy taken away again.
+# started, else why not, with the copy taken away again. The desktop ($desk) is made at the first start, not before, as
+# the capture's end closes it and a capture refused before its demo has none to close.
 # Why a copy for each capture: two demos in one copy share one Terminal, and the second one failed (that wiki note).
 # Why the user's settings file is copied, just now: the picture depends on it, this capture's own entries among them,
 # and the portable build reads only the one beside it. Why nothing else of theirs: state.json can hold the windows
@@ -102,6 +104,8 @@ function Initialize-Hidden {
 function Start-HiddenTerminal([string]$line) {
   $copy = Get-HiddenCopy "livecheck-$token"
   try {
+    if ($desk -eq [IntPtr]::Zero) { $script:desk = [LiveDesk]::Create("livecheck-$token") }
+    # Why refused: Copy-Item would put the build inside a folder that is there, and the old Terminal in it may still run.
     if (Test-Path -LiteralPath $copy) { throw "$copy is still there" }
     Copy-Item -LiteralPath $hiddenBuild -Destination $copy -Recurse
     [void](New-Item -ItemType Directory -Path (Join-Path $copy 'settings') -Force)
