@@ -120,6 +120,26 @@ test("replies.mjs draw shows what a reply becomes: its links, where each leads, 
   );
 });
 
+test("a label with hundreds of links, each of which may stay for two reasons, is rewritten at once and hangs nothing", () => {
+  // Each link stays where README.md is there as a document, or as a folder. Read in each combination of these, 19 of them took
+  // 25 s and 200 all memory (Doofess/better-tui#113), so this is run in a process of its own, which is stopped after 60 s.
+  const [may, count] = ["README.md#x/setup.exe", 200];
+  const links = `[a](${may}) `.repeat(count);
+
+  for (const [reply, drawn] of [
+    [`[${links}b](${may})`, (text) => text],
+    [`[${links}b](a.ts)`, (text) => text],
+    // In emphasis over all of them the link is not parted from them.
+    [`[**${links}b**](${may})`, (text) => text],
+    // One that goes whatever is there, and all the others stay.
+    [`[${links}[y](//server/a.exe)](${may})`, () => `${links}\`y\``],
+  ]) {
+    const { status, out } = replies("draw", "--files", "folder", "--reply", reply);
+    assert.equal(status, 0);
+    assert.equal(out.split("is drawn from\n  ")[1]?.split("\n")[0], drawn(reply));
+  }
+});
+
 test("replies.mjs draw says of each path why it is no link, by the files that are there", () => {
   const why = (reply, ...rest) => replies("draw", "--reply", reply, ...rest).out.split("No link\n")[1]?.trimEnd().split("\n").map((line) => line.trim());
 

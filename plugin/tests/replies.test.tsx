@@ -591,13 +591,17 @@ const AT = 'file:///C:/dev/claude-setup'
 test('a link in the label of a link to a site, a folder or a place in a document loses its own link where its file runs', async ($, on) => {
   await expectDrawn($, on, [
     [`[[x](setup.exe)](example.com) [[x](${AT}/setup.exe)](docs/manual.md#install.sh)`, `${FILE}\`x\` ${FILE}\`x\``],
-    // What else its label says stays, and a name of Claude's own is a link too.
-    ['[get [it](setup.exe) now](example.com) [[x](gone.exe)](example.com)', `${FILE}\`get it now\` \`x\``],
+    // What else its label says leads on, and is text where the site is a file that runs or may be one.
+    ['[get [it](setup.exe) now](example.com) [[x](gone.exe)](example.com)', `[get](example.com) ${FILE}\`it\` [now](example.com) \`x\``],
+    ['[get [it](setup.exe) now](there.com) [get [it](docs/) now](there.com)', `${FILE}\`get\` ${FILE}\`it\` \`now\` ${FILE}\`get\` [it](docs/) \`now\``],
+    // With none that may stay it is one text.
+    ['[get [it](//server/a.exe) now](//server/b.exe)', '`get it now`'],
+    // A name of Claude's own is a link too.
     ['[see [docs]](example.com)\n\n[docs]: setup.exe', `${FILE}\`see [docs]\`\n\n[docs]: setup.exe`],
     ['[<run.py:3>](example.com)', `${FILE}\`run.py:3\``],
     // One to a file that opens, or an image, is no reason to take the site off.
     ['[[x](bar.ts)](example.com) [![x](a.png)](example.com)', '[[x](bar.ts)](example.com) [![x](a.png)](example.com)'],
-  ])
+  ], ['there.com'])
 })
 
 // A click on such a label follows the inner link, and the outer one beside it (2.1.358, observed: agent-wiki shared/notes/
