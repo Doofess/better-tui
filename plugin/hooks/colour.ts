@@ -160,7 +160,7 @@ const ROLES = {
   success: REFERENCE_COLOURS.success, // low effort, a turn's `done`
   error: REFERENCE_COLOURS.error, // high effort, max's bolt, a failure
   warning: REFERENCE_COLOURS.warning, // medium effort, max's letters, the PR mark
-  permission: REFERENCE_COLOURS.permission, // tool and agent verbs, command cards
+  permission: REFERENCE_COLOURS.permission, // a file that runs in a tool row, command cards, the bar's repo and session time
   planMode: REFERENCE_COLOURS.planMode, // Haiku
   autoAccept: REFERENCE_COLOURS.autoAccept, // xhigh
   ide: REFERENCE_COLOURS.ide, // Sonnet

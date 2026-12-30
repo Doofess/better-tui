@@ -119,7 +119,7 @@ One of the user's prompts, drawn as a coloured card headed with the time it was 
 A slash command's output, drawn as a violet card of its own.
 
 **Tool row**:
-A tool call shrunk to one short row: an icon and a few words.
+A tool call shrunk to one short row: an icon and a few words. The icon and the verb, in bold, are in the text colour, white on dark and near-black on light, so blue marks only what can be clicked and lavender a file that runs.
 
 **File link**:
 A file's path, or in one of Claude's replies the description Claude gave it, that opens the file when clicked, in the blue of Claude Code's own links, on a tool row or in a reply, where an icon stands before it. A label that reads as another path than the file's, or is another file's name, has the file's path beside it: `old.ts (▤ src/bar.ts)`. Only a file that exists gets one, and never one that runs: any where a tool row, backticks or a link names it, and in plain text one whose name reads as a path, as `LICENSE` or `notes` may be any word there.
@@ -169,7 +169,7 @@ _Avoid_: NF icons, glyphs
 A word with a joined arrow (`Branch →`, `Repo →`), the fallback where no icon can be drawn safely: on the status bar, where neither a Nerd Font icon nor a Symbol icon (`⚷`, `☍`) can be, `Repo →  owner/name │ Branch →  main`.
 
 **Agent row**:
-A subagent's row, drawn in the transcript and the task list: its head (its state in the transcript, the word `Subagent` in the task list), its agent chip, model and effort, what it is doing, how long it has run and the tokens it has used.
+A subagent's row, drawn in the transcript and the task list: its head (its state in the transcript, the word `Subagent` in the task list), its agent chip, model and effort, what it is doing, how long it has run and the tokens it has used. The transcript's icon and state are in the text colour, as a tool row's icon and verb are.
 
 **Agent chip**:
 An agent's name in black on a block of its colour, the colour the conversation's own chip for that agent takes.

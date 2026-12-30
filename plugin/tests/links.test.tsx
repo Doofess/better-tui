@@ -3,7 +3,7 @@
 import { expect, test } from 'claude-code/testing'
 
 import { cellsOf } from '../hooks/bar'
-import { clickRuns, editorsIn, fileAt, looksLikePath, shortAddress } from '../hooks/register'
+import { clickRuns, editorsIn, fileAt, looksLikePath, palette, REFERENCE, shortAddress } from '../hooks/register'
 import { BAND, CWD, conversations, copy, engine, HOME, LONG, laidOut, type On, type Raise, REPLY, start, themeSetting } from './engine'
 
 /** A finished call's row as the engine asks for it (d.ts 2.1.353 ToolUse at 15400). */
@@ -690,13 +690,14 @@ const partsOf = async ($: Raise, target: ReturnType<typeof ROW>) => {
   return { texts, href }
 }
 
-for (const [name, env, icon] of [
-  ['Nerd Font icons on dark', { TERMINAL_BACKGROUND: '#0c0c0c' }, '\u{F15C} '],
-  ['Nerd Font icons on light', { TERMINAL_BACKGROUND: '#f6f5f3' }, '\u{F15C} '],
-  ['Symbol icons', { BETTER_TUI_NERD_FONT: '0' }, '\u25A4 '],
-  ['no colour', { NO_COLOR: '1' }, '\u{F15C} '],
+for (const [name, env, icon, ink] of [
+  ['Nerd Font icons on dark', { TERMINAL_BACKGROUND: '#0c0c0c' }, '\u{F15C} ', palette('#0c0c0c')],
+  ['Nerd Font icons on light', { TERMINAL_BACKGROUND: '#f6f5f3' }, '\u{F15C} ', palette('#f6f5f3')],
+  ['Symbol icons', { BETTER_TUI_NERD_FONT: '0' }, '\u25A4 ', palette(REFERENCE)],
+  ['no colour', { NO_COLOR: '1' }, '\u{F15C} ', undefined],
 ] as const) {
-  test(`the row of a file that runs or installs shows it with the file icon in the verb's colour and no link, with ${name}`, async ($, on) => {
+  // The file keeps the lavender its verb gave up (Doofess/better-tui#108).
+  test(`the row of a file that runs or installs shows it with the file icon in lavender and no link, its verb in the text colour, with ${name}`, async ($, on) => {
     engine(on, { files: { [`${CWD}/setup.bat`]: 'x', [`${CWD}/notes.md`]: 'x' }, env })
     runsTools(on)
     await start($)
@@ -706,11 +707,13 @@ for (const [name, env, icon] of [
       return partsOf($, ROW('Edit', { file_path: `${CWD}/${file}` }))
     }
     const setup = await edited('setup.bat')
-    const verb = setup.texts.find(({ text }) => text === 'Edited')
-    expect(verb?.color === undefined).toBe(name === 'no colour')
-    expect(setup.texts.find(({ text }) => text.endsWith('setup.bat'))).toEqual({ text: `${icon}setup.bat`, color: verb?.color, bold: false })
+    const verb = { text: 'Edited', color: ink?.text, bold: true }
+    expect(setup.texts.find(({ text }) => text === 'Edited')).toEqual(verb)
+    expect(setup.texts.find(({ text }) => text.endsWith('setup.bat'))).toEqual({ text: `${icon}setup.bat`, color: ink?.permission, bold: false })
     expect(setup.href).toBeUndefined()
-    expect((await edited('notes.md')).href).toBe('file:///C:/dev/claude-setup/notes.md')
+    const notes = await edited('notes.md')
+    expect(notes.texts.find(({ text }) => text === 'Edited')).toEqual(verb)
+    expect(notes.href).toBe('file:///C:/dev/claude-setup/notes.md')
   })
 }
 

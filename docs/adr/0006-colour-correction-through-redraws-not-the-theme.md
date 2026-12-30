@@ -17,6 +17,12 @@ Doofess/better-tui#100). So the mod lays its own heading over Claude Code's, whi
 cost: Claude Code, and any other plugin that draws the result, is handed a stand-in path (`_.bat`) for the file's, and
 the mod breaks the heading's rows by a copy of Claude Code's rules, to be read again after each engine update.
 
+Update (2026-12-30): the icon and the verb of a tool row and of a transcript agent row are drawn in the palette's text
+colour, white on dark and near-black on light, no longer in the lavender (`permission`), which on dark stood too near the
+blue of the link beside it (the owner's Q202 of 2026-12-30, Doofess/better-tui#108). The blue stays for what can be
+clicked; the lavender stays for the name of a file that runs and for a command's card. A failed row's `✗` stays in the
+error colour.
+
 The reason (the owner, 2026-12-19): better-tui is built to be fit for Anthropic's official plugin directory. It never
 changes a setting silently and may only encourage a change, and it must look right out of the box with nothing
 changed. A plugin cannot set the theme: its `settings.json` drops `theme`, and `$.config.set` refuses custom themes

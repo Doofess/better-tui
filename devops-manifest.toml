@@ -234,8 +234,8 @@ decided = "Doofess/claude-setup#17, Doofess/claude-setup#27, Doofess/claude-setu
 name = "Session cards agent rows"
 status = "shipped"
 area = "mod-dev"
-does = "Draws each subagent as one row, in the conversation and in the task list, with its type, what it is doing now, how long it has run, its tokens and whether it was stopped."
-decided = "Doofess/claude-setup#17, Doofess/claude-setup#21, Doofess/claude-setup#231, Doofess/claude-setup#234, Doofess/claude-setup#235, Doofess/claude-setup#317, Doofess/claude-setup#322, Doofess/claude-setup#340, Doofess/claude-setup#348, Doofess/claude-setup#356, Doofess/claude-setup#363, Doofess/claude-setup#369, Doofess/claude-setup#389, Doofess/claude-setup#408, Doofess/claude-setup#424, Doofess/claude-setup#443"
+does = "Draws each subagent as one row, in the conversation and in the task list, with its type, what it is doing now, how long it has run, its tokens and whether it was stopped, its icon and its state in the text colour."
+decided = "Doofess/claude-setup#17, Doofess/claude-setup#21, Doofess/claude-setup#231, Doofess/claude-setup#234, Doofess/claude-setup#235, Doofess/claude-setup#317, Doofess/claude-setup#322, Doofess/claude-setup#340, Doofess/claude-setup#348, Doofess/claude-setup#356, Doofess/claude-setup#363, Doofess/claude-setup#369, Doofess/claude-setup#389, Doofess/claude-setup#408, Doofess/claude-setup#424, Doofess/claude-setup#443, Doofess/better-tui#108 (the transcript row's icon and state in the text colour, the owner's Q202, 2026-12-30)"
 
 [feature.session-cards-bar-branch]
 name = "Session cards status bar branch"
@@ -433,8 +433,8 @@ replaced_by = "the mod's own prompt card, which draws no grey bar under Claude C
 name = "Session cards tool rows"
 status = "shipped"
 area = "mod-dev"
-does = "Shrinks each tool call to one row with an icon for its kind of tool, whether or not a Nerd Font is recognised, a verb and a short detail, a link where it names a file or a page that opens and highlighted with the file icon where it names a file a click would run, marked when it failed or was stopped."
-decided = "Doofess/claude-setup#17, Doofess/claude-setup#231, Doofess/claude-setup#317, Doofess/claude-setup#321, Doofess/claude-setup#443, Doofess/better-tui#28, Doofess/better-tui#66, Doofess/better-tui#86"
+does = "Shrinks each tool call to one row with an icon for its kind of tool, whether or not a Nerd Font is recognised, a verb and a short detail, the icon and the verb in the text colour, the detail a link where it names a file or a page that opens and highlighted with the file icon where it names a file a click would run, marked when it failed or was stopped."
+decided = "Doofess/claude-setup#17, Doofess/claude-setup#231, Doofess/claude-setup#317, Doofess/claude-setup#321, Doofess/claude-setup#443, Doofess/better-tui#28, Doofess/better-tui#66, Doofess/better-tui#86, Doofess/better-tui#108 (the verb and its icon in the text colour, the owner's Q202, 2026-12-30)"
 
 [feature.session-cards-turn-line]
 name = "Session cards turn-end line"

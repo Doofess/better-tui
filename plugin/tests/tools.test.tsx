@@ -74,17 +74,19 @@ test('test_long_command_is_cut_to_the_row', () => {
   expect(rowText('nerd', d,'done', 40)).not.toContain('second')
 })
 
-test('a running row and a done row: the icon and the verb in the permission colour, the detail in text', async ($, on) => {
+// Doofess/better-tui#108 (the owner's Q202, 2026-12-30): the icon and the verb in the text's colour, not the lavender,
+// which stood too near the blue of the link beside them.
+test('a running row and a done row: the icon, the verb and the detail in the text colour, the verb bold', async ($, on) => {
   toolEngine(on)
 
   const running = await $.ui.mount(TOOL('Bash', BASH, { isRunning: true }))
   const box = await running.find({ type: 'Box' })
   expect(box?.props.flexDirection).toBe('row')
-  expect((await running.find({ type: 'Text', text: /^\uf120 $/ }))?.props.color).toBe(INK.permissionMark)
+  expect((await running.find({ type: 'Text', text: /^\uf120 $/ }))?.props.color).toBe(INK.text)
 
   const verb = await running.find({ type: 'Text', text: /^Running$/ })
   expect(verb?.props.bold).toBe(true)
-  expect(verb?.props.color).toBe(INK.permission)
+  expect(verb?.props.color).toBe(INK.text)
   expect((await running.find({ type: 'Text', text: /Show status/ }))?.props.color).toBe(INK.text)
   expect(await running.find({ type: 'Text', text: /✗|stopped/ })).toBeUndefined()
   await running.unmount()
@@ -92,7 +94,7 @@ test('a running row and a done row: the icon and the verb in the permission colo
   const done = await $.ui.mount(TOOL('Bash', BASH))
   const ran = await done.find({ type: 'Text', text: /^Ran$/ })
   expect(ran?.props.bold).toBe(true)
-  expect(ran?.props.color).toBe(INK.permission)
+  expect(ran?.props.color).toBe(INK.text)
   expect(await done.find({ type: 'Text', text: /^Running$/ })).toBeUndefined()
   await done.unmount()
 })
@@ -133,7 +135,7 @@ test('a call whose output is present reads in the past tense, though isRunning s
   }
 })
 
-test('rows that never fold into a count line: the icon and the verb in the permission colour', async ($, on) => {
+test('rows that never fold into a count line: the icon and the verb in the text colour', async ($, on) => {
   // Reads, searches and (in fullscreen) shell commands fold into the engine's ToolGroup line, which the mod redraws
   // only in Claude Code's words (#419); these rows stay the mod's, AskUserQuestion's among them.
   toolEngine(on)
@@ -150,8 +152,8 @@ test('rows that never fold into a count line: the icon and the verb in the permi
 
   for (const [tool, input, icon, verb] of rows) {
     const ui = await $.ui.mount(TOOL(tool, input))
-    expect([tool, (await ui.find({ type: 'Text', text: icon }))?.props.color]).toEqual([tool, INK.permissionMark])
-    expect([tool, (await ui.find({ type: 'Text', text: verb }))?.props.color]).toEqual([tool, INK.permission])
+    expect([tool, (await ui.find({ type: 'Text', text: icon }))?.props.color]).toEqual([tool, INK.text])
+    expect([tool, (await ui.find({ type: 'Text', text: verb }))?.props.color]).toEqual([tool, INK.text])
     await ui.unmount()
   }
 })
@@ -184,7 +186,7 @@ for (const [name, env, drawn, ink] of [
   ['with no Nerd Font on a light background', { BETTER_TUI_NERD_FONT: '0', TERMINAL_BACKGROUND: '#f6f5f3' }, 'symbol', palette('#f6f5f3')],
   ['with no Nerd Font under NO_COLOR', { BETTER_TUI_NERD_FONT: '0', NO_COLOR: '1' }, 'symbol', undefined],
 ] as const) {
-  test(`${name} each kind of tool row draws its icon and one cell before its verb, in the icon's colour`, async ($, on) => {
+  test(`${name} each kind of tool row draws its icon and one cell before its verb, both in the text colour`, async ($, on) => {
     engine(on, { env })
     await start($)
 
@@ -192,8 +194,9 @@ for (const [name, env, drawn, ink] of [
       const icon = drawn === 'nerd' ? nerd : symbol
       const ui = await $.ui.mount(TOOL(tool, input))
       expect([tool, (await ui.find({ type: 'Box' }))?.text]).toEqual([tool, `${icon} ${words}`])
-      const first = (await ui.findAll({ type: 'Text' }))[0]
-      expect([tool, first?.text, first?.props.color]).toEqual([tool, `${icon} `, ink?.permissionMark])
+      const [first, verb] = await ui.findAll({ type: 'Text' })
+      expect([tool, first?.text, first?.props.color]).toEqual([tool, `${icon} `, ink?.text])
+      expect([tool, words.startsWith(verb?.text ?? '-'), verb?.props.color, verb?.props.bold]).toEqual([tool, true, ink?.text, true])
       await ui.unmount()
     }
   })
@@ -230,7 +233,7 @@ test("in VS Code's terminal on Windows with no Nerd Font each kind of tool row d
     const ui = await $.ui.mount(TOOL(tool, input))
     rows.push((await ui.find({ type: 'Box' }))?.text)
     // The icon keeps the colour every tool row's icon has.
-    expect([tool, (await ui.findAll({ type: 'Text' }))[0]?.props.color]).toEqual([tool, INK.permissionMark])
+    expect([tool, (await ui.findAll({ type: 'Text' }))[0]?.props.color]).toEqual([tool, INK.text])
     await ui.unmount()
   }
 
@@ -277,7 +280,7 @@ test('with no Nerd Font on Linux each kind of tool row draws its Symbol icon, an
     const ui = await $.ui.mount(TOOL(tool, input))
     expect([tool, (await ui.find({ type: 'Box' }))?.text]).toEqual([tool, `${icon}  ${words}`])
     const first = (await ui.findAll({ type: 'Text' }))[0]
-    expect([tool, first?.text, first?.props.color]).toEqual([tool, `${icon}  `, INK.permissionMark])
+    expect([tool, first?.text, first?.props.color]).toEqual([tool, `${icon}  `, INK.text])
     await ui.unmount()
   }
 
@@ -316,7 +319,7 @@ test('test_failed_call_adds_a_mark', async ($, on) => {
   const mark = await failed.find({ type: 'Text', text: /✗/ })
   expect(mark?.text).toBe(' ✗')
   expect(mark?.props.color).toBe(INK.errorMark)
-  expect((await failed.find({ type: 'Text', text: /^Ran$/ }))?.props.color).toBe(INK.permission)
+  expect((await failed.find({ type: 'Text', text: /^Ran$/ }))?.props.color).toBe(INK.text)
   await failed.unmount()
 
   const stopped = await $.ui.mount(TOOL('Bash', BASH, { isInterrupted: true }))
