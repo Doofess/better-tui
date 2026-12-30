@@ -4,7 +4,7 @@
 // types; --pattern searches the binary (ripgrep where it is on PATH, else a regex over the binary read as Latin-1; 80
 // characters of context, 20 matches), --types prints the d.ts. Exit 2 for an argument it does not know or a search that
 // failed (a pattern rg or JavaScript refuses, its message on stderr; an rg that cannot start), 1 when no claude is on
-// PATH.
+// PATH or the output cannot be written. A reader that closes the pipe early (`| head -2`) is no failure.
 import { spawnSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -102,4 +102,10 @@ function main(args) {
   return 0;
 }
 
+// Why quiet on EPIPE alone (Doofess/better-tui#101): it means the reader closed the pipe once it had enough (`| head -2`),
+// which is no failure; any other error means the output is lost. Why no exit here: main has run by now, and a search
+// that failed keeps its exit code.
+process.stdout.on("error", (e) => {
+  if (e.code !== "EPIPE") throw e;
+});
 process.exitCode = main(process.argv.slice(2));
