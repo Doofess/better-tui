@@ -617,11 +617,13 @@ test("of a link in another's label the one to a file that runs goes and the othe
     // The inner one stays, with its icon.
     ['[[x](bar.ts)](setup.exe) [[x](https://x.com/a)](gone.exe) [[x](gone.ts)](setup.exe)', `${linked('bar.ts', 'x')} [${WEB}x](https://x.com/a) [x](gone.ts)`],
     ['[see [x](bar.ts), or [y](setup.exe) now](setup.exe)', `${FILE}\`see\` ${linked('bar.ts', 'x')}\`, or\` ${FILE}\`y\` \`now\``],
+    // So does an address in angle brackets, and a site or a folder.
+    ['[<https://x.com/a>](setup.exe) [see [x](example.com)](setup.exe) [[x](vendor.js)](setup.exe)', `<https://x.com/a> ${FILE}\`see\` [x](example.com) [x](vendor.js)`],
     // A site or a folder by whose name no file runs stays, and with it all of the link.
     ['[a [x](example.com)](bar.ts) [[x](bar.ts) [y](docs/)](example.com)', '[a [x](example.com)](bar.ts) [[x](bar.ts) [y](docs/)](example.com)'],
     // With emphasis from one part of its label into the next it cannot be parted: no link of it leads to what runs.
     ['[**a [x](setup.exe) b**](bar.ts) [**a [x](bar.ts) b**](setup.exe)', `[**a ${FILE}\`x\` b**](bar.ts) ${FILE}\`a x b\``],
-  ])
+  ], ['vendor.js/a.ts'])
 })
 
 test('on a Mac a link in the label of a link to a folder loses its own link where its file runs', ($, on) =>
@@ -751,6 +753,9 @@ test('a backslash before the address of a file that runs stays on screen, and co
     // One that is there has an icon before its code, and two backslashes are one on screen already.
     [`\\${RUNS_AT} \\\\file://server/share/a.exe`, `\\${SETUP} \\\\\`//server/share/a.exe\``],
   ]))
+
+test('a web address right before that of a file that runs in angle brackets ends where it did', ($, on) =>
+  expectDrawn($, on, [[`https://x.com/a<${RUNS_AT}> www.x.com/a<${AT}/gone.exe> https://x.com/a <run.py:3>`, `https://x.com/a ${SETUP} www.x.com/a \`C:/dev/claude-setup/gone.exe\` [${WEB}x.com/a](https://x.com/a) ${FILE}\`run.py:3\``]]))
 
 test('a web address as the text of a link to a file that runs keeps every mark of its own once that link is off', ($, on) =>
   expectDrawn($, on, [

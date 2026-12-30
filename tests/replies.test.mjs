@@ -147,8 +147,8 @@ test("replies.mjs draws a reply as the test prints it, from a file, or from the 
 
   // One of KNOWN of reply-rules.mjs, for the files of the draw.
   const broken = (reply) => replies("draw", "--files", "draw", `--reply=${reply}`).out.match(/^A link .+$/gm);
-  const [known, left] = ["[0][x](https://x.com/a)", "see <kbd>[x](setup.exe)</kbd>"];
-  assert.match(broken(known)[0], /^A link does not lead where it led: https:\/\/x\.com\/a is gone \(a known fault: .+\)$/);
+  const [known, left] = ["](https://x.com/a),[x](setup.exe)", "see <kbd>[x](setup.exe)</kbd>"];
+  assert.match(broken(known)[0], /^A link does not lead where it led: https:\/\/x\.com\/a\),\[x\]\(setup\.exe is gone \(a known fault: .+\)$/);
   assert.match(broken(left).join("\n"), /^A link leads to a file that runs: setup\.exe \(left so on purpose: HTML: .+\)$/);
   // Each by its own cause, whatever else the reply holds: the link that runs, the one that is gone, and the one in its place.
   const both = broken(`${known}\n\n${left}`);
