@@ -3,7 +3,7 @@
 // PATH, which is its own binary, and the d.ts lives in a temp folder of the test's own.
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { closeSync, existsSync, mkdirSync, openSync, writeFileSync } from "node:fs";
 import { delimiter, join } from "node:path";
 import { describe, test } from "node:test";
 import { LIVE_CHECK, runNode, SKIP, tempFolder } from "./live-check.mjs";
@@ -66,10 +66,27 @@ describe("engine.mjs, what the engine does", { skip: SKIP }, () => {
     child.stderr.on("data", (d) => {
       stderr += d;
     });
-    child.stdout.once("data", () => child.stdout.destroy()); // as `head -2` does
+    // Why not at the first line, as `head -1`: console.log drops the error of its own write, and no later write raises
+    // one, so the tool only failed where the pipe closed while the d.ts was being written.
+    let stdout = "";
+    child.stdout.on("data", (d) => {
+      stdout += d;
+      if (stdout.includes("export type RenderComponent")) child.stdout.destroy();
+    });
     const code = await new Promise((resolve) => child.on("close", resolve));
     assert.equal(stderr, "");
     assert.equal(code, 0);
+  });
+
+  test("an output that cannot be written fails, saying why", (t) => {
+    const { types, env } = engine(t);
+    const readOnly = openSync(join(types, "claude-code.d.ts"), "r");
+    t.after(() => closeSync(readOnly));
+    for (const args of [[], ["--types"]]) {
+      const p = spawnSync(process.execPath, [join(LIVE_CHECK, "engine.mjs"), ...args], { env, stdio: ["ignore", readOnly, "pipe"], encoding: "utf8" });
+      assert.equal(p.status, 1, JSON.stringify(args));
+      assert.match(p.stderr, /EBADF|EPERM/, JSON.stringify(args));
+    }
   });
 
   test("without ripgrep, a pattern that is no regex exits 2 with why", (t) => {

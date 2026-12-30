@@ -639,6 +639,13 @@ if ($ForegroundAgents) { Set-DemoEnv 'CLAUDE_CODE_FORK_SUBAGENT' '0' }
 # Why the demo's settings file (Doofess/claude-setup#357): a --settings file's theme wins over the user's for that session alone (2.1.348,
 # observed), so the demo draws a generated theme and the user's settings stay as they are.
 if ($Theme) { $cfg['theme'] = $Theme }
+# Why said (Doofess/better-tui#101): with no -Theme the demo keeps the user's own, so a light -Background alone gave a
+# picture of dark-theme colours, read as a light terminal's. A -Theme given is a choice, so the theme hint's own capture
+# (-Theme dark -Background f6f5f3) says nothing. Why a catch: no node costs this line, not the capture.
+if ($Background -and -not $Theme -and -not $NoColor) {
+  try { & node (Join-Path $PSScriptRoot 'theme-pair.mjs') $Background $configDir $dir }
+  catch { Write-Output "warning: whether the user's own theme goes with -Background $Background was not checked: $($_.Exception.Message)" }
+}
 # Why a switch of its own (Doofess/better-tui#89): the engine's snow falls at random over the whole screen, so no two
 # captures are alike with it; this setting draws none (2.1.358, observed: the hidden desktop note of the wiki). For a
 # pair, whose two pictures are compared to the pixel; any other picture shows what the user's own settings draw.
