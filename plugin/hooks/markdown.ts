@@ -95,8 +95,8 @@ function cellsIn(at: number, row: string): Run[] {
   return cells.filter(isCell)
 }
 
-/** A link's definition: its place, its name (`definitionName`) and where it leads. */
-type Definition = { at: number; name: string; address: string }
+/** A link's definition: its place and its own text, its name (`definitionName`) and where it leads. */
+type Definition = Run & { name: string; address: string }
 
 /** A reply's `runs`, its link `definitions`, and the lines that are surely `code`: in a fence, indented, or in HTML. */
 export type Blocks = { runs: Run[]; definitions: Definition[]; code: Run[] }
@@ -136,7 +136,8 @@ export function blocksOf(reply: string): Blocks {
       // Definitions stand at a paragraph's start alone, one after another.
       for (let found = DEFINITION.exec(text); found !== null; found = DEFINITION.exec(text)) {
         const [whole, label = '', wrapped, bare] = found
-        definitions.push({ at: at + whole.indexOf('['), name: definitionName(label), address: unescaped(wrapped ?? bare ?? '') })
+        const start = whole.indexOf('[')
+        definitions.push({ at: at + start, text: whole.slice(start), name: definitionName(label), address: unescaped(wrapped ?? bare ?? '') })
         at += whole.length
         text = text.slice(whole.length)
       }
@@ -457,7 +458,7 @@ export function definitionsIn(reply: string, { runs, definitions, code }: Blocks
       next++
     }
 
-    return known.has(at) || (read[next]?.at ?? reply.length) <= at ? [] : [{ at, name: definitionName(label), address: unescaped(wrapped ?? bare ?? '') }]
+    return known.has(at) || (read[next]?.at ?? reply.length) <= at ? [] : [{ at, text: whole.trimStart(), name: definitionName(label), address: unescaped(wrapped ?? bare ?? '') }]
   })
 
   const found = new Map<string, string[]>()
@@ -479,7 +480,7 @@ export function definitionsIn(reply: string, { runs, definitions, code }: Blocks
 /**
  * What a run holds that is more than text: `code` in backticks, an `address` in angle brackets, a `tag` with what it
  * holds, and `brackets`, whose `end` is past their `]`. `text` is what stands inside, and for a tag nothing, but for an
- * address of another scheme than the web's (`<file:///C:/a.ts>`) the address.
+ * address of another scheme than the web's (`<file:///C:/a.ts>`), and what only reads as one (`<run.py:3>`), the address.
  */
 export type Part = { kind: 'code' | 'address' | 'tag' | 'brackets'; start: number; end: number; text: string }
 

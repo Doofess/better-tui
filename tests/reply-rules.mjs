@@ -35,13 +35,19 @@ const APART = "\0";
  * shown, the `addresses` of files in its text and its inline code, and that `text` itself; a link and an address with the
  * tokens they stand `within`, an address with its place `at` in its own; and the reply's `tokens`. A code block, of its
  * `blocks`, is no text: an address in one is there to copy (Doofess/better-tui#99). A link's own label is none either, as a
- * terminal looks for no other link in it.
+ * terminal looks for no other link in it. But what Claude Code 2.1.358 writes out where `marked` shows nothing of it is text
+ * here, as Markdown (Doofess/better-tui#107): an image, `alt (address)`, in a link's label too, and a definition's line.
  */
 export function readBy(reply) {
   const [links, blocks] = [[], []];
   // The text as the screen has it, and the token each stretch of it is from.
   const stretches = [];
   let text = "";
+  const writeOut = (token, within) => {
+    text += APART;
+    stretches.push({ from: text.length, to: text.length + token.raw.length, within, token, shown: token.raw });
+    text += `${token.raw}${APART}`;
+  };
   const labelOf = (tokens) => {
     let label = "";
     walk(tokens, (token) => {
@@ -57,8 +63,14 @@ export function readBy(reply) {
       const label = labelOf(token.tokens);
       links.push({ href: token.href, label, within, token });
       text += `${APART}${label}${APART}`;
+      if (token.type === "image") writeOut(token, within);
+      else walk(token.tokens, (held, inside) => {
+        if (held.type === "image") writeOut(held, inside);
+        return held.type !== "image";
+      }, [...within, token]);
       return false;
     }
+    if (token.type === "def") writeOut(token, within);
     if (token.type === "code") blocks.push(token);
     if (isShown(token)) {
       stretches.push({ from: text.length, to: text.length + token.text.length, within, token });
@@ -71,7 +83,7 @@ export function readBy(reply) {
 
   const addresses = [...text.matchAll(FILE_ADDRESS)].flatMap(({ 0: found, index }) => {
     const stretch = stretches.find(({ from, to }) => from <= index && index < to);
-    return stretch === undefined ? [] : [{ href: found, within: stretch.within, token: stretch.token, at: index - stretch.from }];
+    return stretch === undefined ? [] : [{ href: found, within: stretch.within, token: stretch.token, shown: stretch.shown ?? stretch.token.text, at: index - stretch.from }];
   });
   return { links, addresses, blocks, text, tokens };
 }
@@ -108,7 +120,7 @@ export function leadsTo(href, { isMac, root, home, whatIsAt }) {
   if (href === "" || /^(?:#|mailto:)/i.test(href) || (!isFile && (/^[a-z][a-z\d+.-]+:(?!\d)/i.test(href) || SITE.test(href)))) return { to: href, runs: false };
 
   const written = decoded(href.replace(/^file:\/\/(?:\/(?=[a-z]:))?/i, "").replace(/[?#].*$/s, "")).replaceAll("\\", "/").replace(LINE, "");
-  if (written.startsWith("//") || (isFile && !/^(?:\/|[a-z]:)/i.test(written))) return { to: written, runs: true };
+  if (written.startsWith("//") || (isFile && !/^(?:\/|[a-z]:)/i.test(written))) return { to: `//${written.replace(/^\/+/, "")}`, runs: true };
 
   const [drive = ""] = /^[a-z]:/i.exec(root) ?? [];
   const whole = /^[a-z]:\//i.test(written) ? written : written.startsWith("/") ? `${drive}${written}` : written.startsWith("~/") ? `${home}${written.slice(1)}` : `${root}/${written}`;
@@ -186,8 +198,12 @@ export function beside(before, after, isMade = () => false, isOdd = () => false)
   return pairs;
 }
 
-/** Links with where each leads (`leadsTo`). An image is no link to click, so it runs nothing, but keeps its place. */
-export const placed = (links, world) => links.map((link) => ({ ...link, ...(link.token.type === "image" ? { to: `image ${link.href}`, runs: false } : leadsTo(link.href, world)) }));
+/** Links with where each leads (`leadsTo`). An image is no link to click, so it runs nothing, but keeps its place; the address in one is text. */
+export const placed = (links, world) =>
+  links.map((link) => {
+    const place = leadsTo(link.href, world);
+    return { ...link, ...(link.token.type === "image" && !isAddress(link) ? { to: `image ${place.to}`, runs: false } : place) };
+  });
 
 /**
  * Whether a link that leads where it led has another one's label now. No more is asked of a label, as the plugin writes many
@@ -205,18 +221,19 @@ const isLine = ({ type }) => ["paragraph", "heading", "text", "cell"].includes(t
 const lineOf = ({ within }) => within.findLast(isLine) ?? { raw: "", tokens: [] };
 
 /** The Markdown right `before` and right `after` a link or an address, as far as its line goes. */
-function around({ token, within, href, at }) {
+function around({ token, within, href, at, shown }) {
   let [before, after] = ["", ""];
 
   // An address is a part of its text or code, and may go on in the next one.
   if (at !== undefined) {
     // Code over two lines is one line's as text.
-    const start = Math.max(0, token.raw.replace(/\s/g, " ").indexOf(token.text.replace(/\s/g, " "))) + at;
+    const start = Math.max(0, token.raw.replace(/\s/g, " ").indexOf(shown.replace(/\s/g, " "))) + at;
     [before, after] = [token.raw.slice(0, start), token.raw.slice(start)];
   }
 
   let held = token;
-  for (const holder of within.slice(Math.max(0, within.findLastIndex(isLine))).reverse()) {
+  // A definition is a line by itself.
+  for (const holder of token.type === "def" ? [] : within.slice(Math.max(0, within.findLastIndex(isLine))).reverse()) {
     const raws = holder.tokens.map(({ raw }) => raw);
     const [inner, nth] = [raws.join(""), holder.tokens.indexOf(held)];
     const start = holder.raw.indexOf(inner);
@@ -224,7 +241,7 @@ function around({ token, within, href, at }) {
     after = `${after}${raws.slice(nth + 1).join("")}${holder.raw.slice(start + inner.length)}`;
     held = holder;
   }
-  return { before, after: at === undefined ? after : after.slice(Math.min(href.length, token.text.length - at)) };
+  return { before, after: at === undefined ? after : after.slice(Math.min(href.length, shown.length - at)) };
 }
 
 /**
@@ -321,36 +338,6 @@ const isMadeInside = (fault, isIt) => {
   return fault.rule === "leads" && (isWeb(fault.href) || (/\]\(\s/.test(fault.token.raw) && world.whatIsAt(leadsTo(fault.href, world).path) === "file")) && isIt(fault);
 };
 
-/**
- * The address of a file at the start of `text` as far as the plugin reads one, which a terminal ends sooner: to a blank, a
- * quote or a lone bracket, less what ends a sentence.
- */
-const readOn = (text) => {
-  let address = /^(?:[^\s<>"'`[\]\u2018-\u201F]|\[[^\s<>"'`[\]\u2018-\u201F]*\])*/u.exec(text)[0];
-  const count = (mark) => address.split(mark).length;
-  while (/[?!.,:;*_'"~]$/.test(address) || (address.endsWith(")") && count(")") > count("("))) address = address.slice(0, -1);
-  return address;
-};
-/** Whether brackets in a link's label have no other of their pair, so that the plugin sees no link there. */
-const hasLoneBracket = ({ token }) => /^!?\[(?:[^[\]]|\[[^[\]]*\])*\[[^\]]*\]\(/.test(token.raw);
-/** Such an address that a link or another address stands in, or one that goes on past a link the plugin does not see; undefined for none. */
-const addressOver = (fault) => {
-  const own = isAddress(fault) ? fault.href : fault.token.raw;
-  const [line, start] = [`${fault.before}${own}${fault.after}`, fault.before.length];
-  const found = [...line.matchAll(/file:\/\//gi)].map(({ index }) => ({ index, address: readOn(line.slice(index)) }));
-  return found.find(({ index, address }) => (index < start && index + address.length > start) || (!isAddress(fault) && hasLoneBracket(fault) && index + address.length > start + own.length))?.address;
-};
-/** Whether a link is part of the address of a file that runs, which is taken off whole. */
-const isTakenIn = (link, world) => {
-  const whole = isAddress(link) ? "" : (addressOver(link) ?? "");
-  // On Windows what comes after a line's `:` may be a part hidden in the file; and a script's name with a `/` after it is barred.
-  return [whole, whole.replace(/(:\d+).*$/s, "$1")].some((address) => leadsTo(address, world).runs) || /\.js\/$/i.test(whole);
-};
-/** Whether a new link or address is a piece of the address `link` stands in, or holds the link's own a second time. */
-const isPieceWith = ({ href }, link) => {
-  const [over, bare] = [addressOver(link), href.replace(/▤\u00A0|`/gu, "")];
-  return over !== undefined && bare !== "" && (over.includes(bare) || bare.includes(link.href));
-};
 /** Whether a new link has a path in code as its target, or a part of one: the address there was taken for one by itself. */
 const hasCodeInside = ({ isNew, href }) => isNew && /^(?:▤\u00A0)?`|`$/u.test(href);
 
@@ -429,6 +416,53 @@ export const LEFT = [
       return name !== undefined && reply.toLowerCase().split(`[${name.toLowerCase()}]:`).length > (label !== undefined || rule === "runs" ? 1 : 2);
     },
   },
+  {
+    what: `a link by a name with a file that runs in round brackets right after it: the name and the file are read as a link, and taken off; a fault ${BY_MARKED}`,
+    reply: "[x][a](setup.exe)\n\n[a]: a.ts",
+    isIn: ({ isNew, rule, href, token, after, read }) => !isNew && rule === "leads" && /\]\[[^\]]*\]$/.test(token.raw) && !staysByWhatIsThere(href, read.world) && leadsTo(/^\(\s*<?([^\s<>)]*)/.exec(after)?.[1] ?? "", read.world).runs,
+  },
+  {
+    what: `a link by a name alone, to a file that runs, with other brackets right after it: these are read as its name, one nothing is defined by; a fault ${BY_MARKED}`,
+    reply: "[a][[]]\n\n[a]: setup.exe",
+    // New where these were a link's to a file that runs: taken off, it leaves the name a link of its own.
+    isIn: ({ rule, isNew, token, after, read }) =>
+      rule === "runs" && /^\[[^\]]*\]$/.test(token.raw) && (isNew ? read.links.some(({ runs, before }) => runs && before.endsWith(token.raw)) : after.startsWith("[")),
+  },
+  {
+    what: `an image by a name, of a file that runs: the name is rewritten as a link's; a fault ${BY_MARKED}`,
+    reply: "![x][a]\n\n[a]: setup.exe",
+    isIn: (fault) => {
+      const isRewritten = ({ token, href }) => {
+        const [, label, name] = /^!\[([\s\S]*)\]\[([^[\]]+)\]$/.exec(token.raw) ?? [];
+        // Its label's own name leaves it an image all the same, and after an address the name is taken for a part of that one.
+        return token.type === "image" && name !== undefined && leadsTo(href, fault.read.world).runs && label !== name && !/(?:https?:\/\/|www\.)[^\s<]*$/i.test(label);
+      };
+      if (!fault.isNew) return fault.rule === "leads" && isRewritten(fault);
+      // Its label is text then, with the links and addresses in it.
+      return fault.read.links.some((link) => isRewritten(link) && (isAddress(fault) ? link.label.includes(fault.href) : link.token.raw.includes(fault.token.raw)));
+    },
+  },
+  {
+    what: `a citation or a footnote that is one code or link with blanks at its ends: with none left once rewritten, it reads as a definition; a fault ${BY_MARKED}`,
+    reply: "[1]\n\n[1]: `` a.ts ``",
+    isIn: ({ isNew, href, token }) => isNew && /^[`[➚▤]/u.test(href) && !token.raw.includes(href),
+  },
+  {
+    what: `what the plugin takes for a definition and marked does not, or the other way round: a \`)\` or more after a \`>\` as its address, or a fence; a fault ${BY_MARKED}`,
+    reply: "[a]: setup.exe\n[a]: )",
+    isIn: ({ rule, token, after }) => rule === "runs" && /^\[[^\]]*\]$/.test(token.raw) && ODD_DEFINITION.test(`${token.raw}${after}`),
+  },
+  {
+    // Drawn with the plugin on by Claude Code 2.1.358 (Doofess/better-tui#107): the whole address is linked, and without it cut.
+    what: "a page's address that an underscore before a path, or in the line before in a quote in a list, would cut as emphasis: taken into the path, or read apart, it leaves the address whole, which is where it was to lead",
+    reply: "_docs/../setup.exe https://x.com/Bar_(unit)",
+    isIn: (fault) => {
+      const { rule, href, before, after } = fault;
+      if (rule !== "leads" || !isWeb(href)) return false;
+      const isTaken = `${href}${after}`.includes("_") && /(?:^|[\s(`])_[\w.~/]/.test(before);
+      return isTaken || (isInListedQuote(fault) && /[_*~`[][^\n]*\n[^\n]*$/.test(before));
+    },
+  },
 ];
 
 /**
@@ -459,7 +493,7 @@ export const KNOWN = [
         const [, name] = (lessWhole(fault.before).includes("[") && /^[^[\]]*\]\[([^[\]]*)\]/.exec(fault.after)) || [];
         return freed.some((href) => href === outer || wasText(href)) || (outer !== undefined && leadsTo(outer, world).runs) || links.some(({ runs, token }) => runs && token.raw === `[${name}]`);
       }
-      return !isAddress(fault) && outer !== undefined && staysByWhatIsThere(outer, world);
+      return false;
     },
   },
   {
@@ -468,58 +502,11 @@ export const KNOWN = [
     isIn: (fault) => isMadeInside(fault, ({ before }) => /(?<!\\)\]$/.test(before)),
   },
   {
-    what: `a link by a name with a file that runs in round brackets right after it: the name and the file are read as a link, and taken off; ${BY_MARKED}`,
-    reply: "[x][a](setup.exe)\n\n[a]: a.ts",
-    isIn: ({ isNew, rule, href, token, after, read }) => !isNew && rule === "leads" && /\]\[[^\]]*\]$/.test(token.raw) && !staysByWhatIsThere(href, read.world) && leadsTo(/^\(\s*<?([^\s<>)]*)/.exec(after)?.[1] ?? "", read.world).runs,
-  },
-  {
-    what: `a link by a name alone, to a file that runs, with other brackets right after it: these are read as its name, one nothing is defined by; ${BY_MARKED}`,
-    reply: "[a][[]]\n\n[a]: setup.exe",
-    // New where these were a link's to a file that runs: taken off, it leaves the name a link of its own.
-    isIn: ({ rule, isNew, token, after, read }) =>
-      rule === "runs" && /^\[[^\]]*\]$/.test(token.raw) && (isNew ? read.links.some(({ runs, before }) => runs && before.endsWith(token.raw)) : after.startsWith("[")),
-  },
-  {
     what: "a link or code over two lines in a quote in a list: the first line is passed over and not the second, whose address becomes a link",
     reply: "- > [the\n  > page](https://x.com/a)",
     isIn: (fault) => {
       if ((fault.rule === "runs" && !fault.isNew) || !isInListedQuote(fault)) return false;
-      // Emphasis the first line opens ends in an address of the second, taken for one with none before it.
-      const isOpened = isWeb(fault.href) && /[_*~`[][^\n]*\n[^\n]*$/.test(fault.before);
-      return isMadeInside(fault, ({ token }) => token.raw.includes("\n")) || (hasCodeInside(fault) && fault.token.raw.includes("\n")) || isOpened;
-    },
-  },
-  {
-    what: "a file that runs with a line, in angle brackets: `run.py:` reads as the scheme of an address, and the link stays",
-    reply: "<run.py:3>",
-    isIn: ({ rule, token }) => rule === "runs" && /^<[\w./-]+:\d+>$/.test(token.raw),
-  },
-  {
-    what: "the address of a file that runs in emphasis by underscores: taken for the end of a longer word, it stays for a terminal to link",
-    reply: "_file:///C:/dev/app/setup.exe_",
-    // New where a link right after the emphasis is text now, which a terminal reads the address on into.
-    isIn: ({ rule, isNew, at, href, before, read }) =>
-      rule === "runs" && isAddress({ at }) && before.endsWith("_") && (!isNew || read.addresses.some((address) => address.before.endsWith("_") && href.startsWith(address.href))),
-  },
-  {
-    what: "the address of a file with more right after it: read on to the next blank, where a terminal ends it at a bracket or a \\, or to the end of its code, where a terminal reads on",
-    reply: "file:///C:/dev/app/setup.exe[x](a.ts)",
-    isIn: (fault, reply) => {
-      const { rule, isNew, token, at, href, before, after } = fault;
-      const { world, links, addresses } = fault.read;
-      const isReadOn = (address) => readOn(`${address.href}${address.after}`).length > address.href.length;
-
-      // Written as code, one that ends in a \ no longer escapes what comes after it.
-      if (rule === "leads" && !isNew) return isTakenIn(fault, world) || /file:[^\s`]*\\[^\s`]*$/i.test(before);
-      if (rule === "leads" && before.endsWith("\\`") && /file:[^\s`]*\\/i.test(reply)) return true;
-      // One that took a link in leaves a piece of it.
-      if (hasCodeInside(fault) && links.some((link) => isTakenIn(link, world) && isPieceWith(fault, link))) return true;
-      if (rule === "leads") return false;
-      // A link in it that is taken off too is written twice, and what one right after it is taken off for is a part of it then.
-      if (isNew) return links.some((link) => link.runs && isPieceWith(fault, link)) || (isAddress(fault) && addresses.some((address) => href.startsWith(address.href) && isReadOn(address)));
-      if (!isAddress(fault)) return false;
-      const inCode = token.text.slice(at);
-      return isReadOn(fault) || addressOver(fault) !== undefined || (token.type === "codespan" && href.length > inCode.length && !leadsTo(inCode, world).runs);
+      return isMadeInside(fault, ({ token }) => token.raw.includes("\n")) || (hasCodeInside(fault) && fault.token.raw.includes("\n"));
     },
   },
   {
@@ -539,45 +526,9 @@ export const KNOWN = [
     },
   },
   {
-    what: "a link to a file that runs, or its address, right after an address in a label or in code: taken for a part of that address",
-    reply: "[https://x.com/a](https://x.com/a)[x](setup.exe)",
-    isIn: (fault) => {
-      // For the address of a file code is no end of the one before it, and for a link it is. The target of a link with
-      // another in its label is that link's.
-      const isTarget = ({ token, before }) => token.type === "text" && before.endsWith("](") && TARGET.test(before);
-      const isAfterAddress = (link) => !isTarget(link) && /(?<!\]\()(?:https?:\/\/|www\.)[^\s<]*$/i.test(isAddress(link) ? link.before : link.before.split(/[`>]/).at(-1));
-      // Such a link stays, and an address with a blank before it in its target is rewritten there.
-      return fault.rule === "runs" ? isAfterAddress(fault) : hasCodeInside(fault) && fault.read.links.some((link) => link.runs && isAfterAddress(link));
-    },
-  },
-  {
-    what: "a path with an underscore right before it that an address's own ends as emphasis: taken into the path, it leaves the address whole",
-    reply: "_docs/../setup.exe https://x.com/Bar_(unit)",
-    isIn: ({ rule, href, before, after }) => rule === "leads" && isWeb(href) && `${href}${after}`.includes("_") && /(?:^|[\s(`])_[\w.~/]/.test(before),
-  },
-  {
     what: "a link to a file that runs whose label is an address, written as text beside a mark: the backslashes before its marks become the address's",
     reply: ")[https://x.com/b_c](gone.exe)",
     isIn: ({ isNew, href, read }) => isNew && href.includes("\\") && read.links.some(({ runs, label }) => runs && isWeb(label) && label === href.replaceAll("\\", "")),
-  },
-  {
-    what: `an image of a file that runs, by a name or with an image in its label: the name, or the address, is rewritten as a link's; by a name, ${BY_MARKED}`,
-    reply: "![x][a]\n\n[a]: setup.exe",
-    isIn: (fault) => {
-      const isRewritten = ({ token, href }) => {
-        if (token.type !== "image" || !leadsTo(href, fault.read.world).runs) return false;
-        const [, label, name] = /^!\[([\s\S]*)\]\[([^[\]]+)\]$/.exec(token.raw) ?? [];
-        // Its label's own name leaves it an image all the same, and after an address the name is taken for a part of that one.
-        if (name !== undefined) return label !== name && !/(?:https?:\/\/|www\.)[^\s<]*$/i.test(label);
-        return /^file:/i.test(href) && (hasLoneBracket({ token }) || /\]\(.*\]\(/s.test(token.raw));
-      };
-      if (!fault.isNew) return fault.rule === "leads" && isRewritten(fault);
-      // An image still, of the path written there now, which has no `file:` any more, or by its label's own name; else its
-      // label is text, with the links and addresses in it.
-      const isOfPath = fault.token.type === "image" && hasCodeInside(fault) && !/`file:/i.test(fault.href);
-      const isOf = ({ token, label }) => (isAddress(fault) ? label.includes(fault.href) : token.raw.includes(fault.token.raw) || isOfPath);
-      return fault.read.links.some((link) => isRewritten(link) && isOf(link));
-    },
   },
   {
     what: "a \\ right before the address of a file that is not there: it escapes the backtick put after it",
@@ -589,21 +540,5 @@ export const KNOWN = [
         : rule === "runs"
           ? /\\file:[^\s`]*$/i.test(before)
           : /\\file:/i.test(before) && (/`|file:/i.test(after) || read.links.some(({ runs, token }) => runs && after.includes(token.raw))),
-  },
-  {
-    what: `a citation or a footnote that is one code or link with blanks at its ends: with none left once rewritten, it reads as a definition, ${BY_MARKED}`,
-    reply: "[1]\n\n[1]: `` a.ts ``",
-    isIn: ({ isNew, href, token }) => isNew && /^[`[➚▤]/u.test(href) && !token.raw.includes(href),
-  },
-  {
-    what: `what the plugin takes for a definition and marked does not, or the other way round: a \`)\` or more after a \`>\` as its address, or a fence; ${BY_MARKED}`,
-    reply: "[a]: setup.exe\n[a]: )",
-    isIn: ({ rule, token, after }) => rule === "runs" && /^\[[^\]]*\]$/.test(token.raw) && ODD_DEFINITION.test(`${token.raw}${after}`),
-  },
-  {
-    // Text for marked by its lone bracket alone; Claude Code 2.1.358 reads no definition, so there each such line may be drawn.
-    what: "the address of a file that runs in what the plugin takes for a definition, where it is text: it stays for a terminal to link",
-    reply: "[a]:file:///C:/dev/app/setup.exe)",
-    isIn: (fault) => stays(fault) && isAddress(fault) && /^\s*\[[^\]]*\]:\s*(?:\(\n\s*|\n\)\s*)$/.test(`${fault.before}\n${fault.after}`),
   },
 ];

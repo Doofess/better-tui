@@ -586,6 +586,115 @@ test('a link to a place in a document is a link though the place ends as a scrip
 
 test('on a Mac a place in a document has no ending and its link stays', ($, on) => expectDrawn($, on, [['[the guide](docs/manual.md#setup/config)', linked('docs/manual.md', 'the guide')]], [], 'macos'))
 
+const AT = 'file:///C:/dev/claude-setup'
+
+test('a link in the label of a link to a site, a folder or a place in a document loses its own link where its file runs', async ($, on) => {
+  await expectDrawn($, on, [
+    [`[[x](setup.exe)](example.com) [[x](${AT}/setup.exe)](docs/manual.md#install.sh)`, `${FILE}\`x\` ${FILE}\`x\``],
+    // What else its label says stays, and a name of Claude's own is a link too.
+    ['[get [it](setup.exe) now](example.com) [[x](gone.exe)](example.com)', `${FILE}\`get it now\` \`x\``],
+    ['[see [docs]](example.com)\n\n[docs]: setup.exe', `${FILE}\`see [docs]\`\n\n[docs]: setup.exe`],
+    ['[<run.py:3>](example.com)', `${FILE}\`run.py:3\``],
+    // One to a file that opens, or an image, is no reason to take the site off.
+    ['[[x](bar.ts)](example.com) [![x](a.png)](example.com)', '[[x](bar.ts)](example.com) [![x](a.png)](example.com)'],
+  ])
+})
+
+test('on a Mac a link in the label of a link to a folder loses its own link where its file runs', ($, on) =>
+  expectDrawn(
+    $,
+    on,
+    [
+      ['[[x](setup.exe)](docs) [x](docs)', `${FILE}\`x\` [x](docs)`],
+      // Where both lead to folders, or to a site, both stay.
+      ['[[x](docs)](docs) [[x](example.org/x)](example.org/x)', '[[x](docs)](docs) [[x](example.org/x)](example.org/x)'],
+    ],
+    [],
+    'macos',
+  ))
+
+test('a file that runs with a line in angle brackets is no link, and an address of another kind stays one', ($, on) =>
+  expectDrawn($, on, [
+    ['See <run.py:3>, <gone.exe:3> and <setup.exe:3:7>.', `See ${FILE}\`run.py:3\`, \`gone.exe:3\` and ${FILE}\`setup.exe:3:7\`.`],
+    ['[see <run.py:3>](https://x.com)', `[${WEB}see ${FILE}\`run.py:3\`](https://x.com)`],
+    ...['<bar.ts:3> <example.com:8080> <me@setup.exe> <mailto:me@example.com> <tel:123> <vscode://file/setup.exe>'].map((kept): [string, string] => [kept, kept]),
+  ]))
+
+test('a link right after another whose label is an address is a link of its own', ($, on) =>
+  expectDrawn($, on, [
+    ['[https://x.com/a](https://x.com/a)[x](setup.exe)', `[${WEB}x.com/a](https://x.com/a)${FILE}\`x\``],
+    [`[see www.x.com](bar.ts)[x](setup.exe) [see https://x.com/a](bar.ts)${AT}/setup.exe`, `[see www.x.com](bar.ts)${FILE}\`x\` [see https://x.com/a](bar.ts)${FILE}\`C:/dev/claude-setup/setup.exe\``],
+    // A bare address goes on into the next one.
+    ['https://x.com/a[b](c)[x](setup.exe)', 'https://x.com/a[b](c)[x](setup.exe)'],
+  ]))
+
+const RUNS_AT = `${AT}/setup.exe`
+const SETUP = `${FILE}\`C:/dev/claude-setup/setup.exe\``
+
+test('the address of a file that runs reads as its path in emphasis by underscores too', ($, on) =>
+  expectDrawn($, on, [
+    [`_${RUNS_AT}_ __${RUNS_AT}__ (_${RUNS_AT}_), *__${RUNS_AT}__*`, `_${SETUP}_ __${SETUP}__ (_${SETUP}_), *__${SETUP}__*`],
+    // No emphasis, and for a terminal no address.
+    [`a_${RUNS_AT}`, `a_${RUNS_AT}`],
+  ]))
+
+test('the address of a file that runs ends where a terminal ends it, at a link, a bracket or a backslash', ($, on) => {
+  // Files whose names hold the brackets a terminal ends an address at.
+  const whole = `${AT}/src(1)/a.ts ${AT}/pages/[id].ts ${AT}/new.exe(1).txt`
+
+  return expectDrawn(
+    $,
+    on,
+    [
+      [`${RUNS_AT}[x](bar.ts) ${RUNS_AT}[x](setup.exe)`, `${SETUP}[x](bar.ts) ${SETUP}${FILE}\`x\``],
+      // Two in a row with no icon between them, whose backticks would join.
+      [`${AT}/gone.exe[x](gone.exe)`, '`C:/dev/claude-setup/gone.exe`x'],
+      [`${RUNS_AT}(x) ${RUNS_AT}\\[x](bar.ts) ${RUNS_AT}[0]`, `${SETUP}(x) ${SETUP}\\[x](bar.ts) ${SETUP}[0]`],
+      [`${AT}/run.py:3[](${RUNS_AT})`, `${FILE}\`C:/dev/claude-setup/run.py:3\`${SETUP}`],
+      [`${AT}/bar.ts(${RUNS_AT})`, `${AT}/bar.ts(${SETUP})`],
+      [`\`${RUNS_AT}[x](bar.ts)\` \`run ${RUNS_AT}(x)\``, '`C:/dev/claude-setup/setup.exe[x](bar.ts)` `run C:/dev/claude-setup/setup.exe(x)`'],
+      // One whose own name holds them goes whole.
+      [`${AT}/new(1).exe ${AT}/[id].exe`, '`C:/dev/claude-setup/new(1).exe` `C:/dev/claude-setup/[id].exe`'],
+      [whole, whole],
+      // But for one a terminal reads as another file that is there and runs.
+      [`${RUNS_AT}(1).txt`, `${SETUP}(1).txt`],
+    ],
+    ['new.exe(1).txt', 'setup.exe(1).txt'],
+  )
+})
+
+test('on a Mac the address of a file stays though what stands before a bracket in it has no ending', ($, on) => {
+  const whole = `${AT}/src(1)/a.ts \`${AT}/src(1)/a.ts\` ${AT}/pages/[id]/page.tsx`
+  return expectDrawn($, on, [[whole, whole]], ['src(1)/a.ts'], 'macos')
+})
+
+test('an address that goes on as that of a file that runs where its code or emphasis ends has no scheme', ($, on) =>
+  expectDrawn($, on, [
+    [`\`${AT}/setup.\`exe \`${AT}/a\`.exe`, '`C:/dev/claude-setup/setup.`exe `C:/dev/claude-setup/a`.exe'],
+    [`${AT}/\`setup.exe\` ${AT}/setup.[exe](https://x.com)`, 'C:/dev/claude-setup/`setup.exe` C:/dev/claude-setup/setup.[exe](https://x.com)'],
+    [`\`${AT}/bar.ts\`, ${AT}/**bar**.ts, \`${AT}/bar.ts\` setup.exe`, `\`${AT}/bar.ts\`, ${AT}/**bar**.ts, \`${AT}/bar.ts\` ${FILE}\`setup.exe\``],
+  ]))
+
+test('in an image the address of a file that runs has no scheme, as Claude Code writes it out', ($, on) =>
+  expectDrawn($, on, [
+    [`![x](${RUNS_AT}) ![${RUNS_AT}](a.png "t") ![x](${AT}/my%20notes/gone.exe 't')`, "![x](C:/dev/claude-setup/setup.exe) ![C:/dev/claude-setup/setup.exe](a.png \"t\") ![x](C:/dev/claude-setup/my%20notes/gone.exe 't')"],
+    [`[![i](${RUNS_AT})](bar.ts) [![i](${RUNS_AT})](https://x.com)`, '[![i](C:/dev/claude-setup/setup.exe)](bar.ts) [![i](C:/dev/claude-setup/setup.exe)](https://x.com)'],
+    [`[![i](${RUNS_AT})](example.com)`, `${FILE}\`i\``],
+    [`![x](${AT}/a.png) ![x](setup.exe)`, `![x](${AT}/a.png) ![x](setup.exe)`],
+    ['![x](file://server/share/setup.exe)', '![x](//server/share/setup.exe)'],
+  ]))
+
+test("a definition's address of a file that runs has no scheme, as Claude Code writes the line out, and its names are no links", ($, on) => {
+  const lines = ['[a]: @', '[a]:@', '[a]:@)', '- [a]: @', '> [a]: @', '[a]: <@>', '[a]:\n@', '[a]: bar.ts "@"', '[a]: @ "t"\n[b]: @']
+  const bare = 'C:/dev/claude-setup/setup.exe'
+
+  return expectDrawn($, on, [
+    ...lines.map((line): [string, string] => [line.replaceAll('@', RUNS_AT), line.replaceAll('@', bare)]),
+    [`[a]: ${RUNS_AT}\n\nSee [a].`, `[a]: ${bare}\n\nSee ${FILE}\`a\`.`],
+    [`[a]: ${AT}/bar.ts\n[b]: https://x.com/?u=${RUNS_AT}`, `[a]: ${AT}/bar.ts\n[b]: https://x.com/?u=${RUNS_AT}`],
+  ])
+})
+
 /** The folders a Mac opens as a program, a package or a disk. */
 const PACKAGES = ['app', 'pkg', 'mpkg', 'workflow', 'scptd', 'prefPane', 'saver', 'wdgt', 'sparsebundle']
 
