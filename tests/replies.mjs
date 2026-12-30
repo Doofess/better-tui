@@ -1,7 +1,7 @@
 // Replies rewritten in Node, outside Claude Code (Doofess/better-tui#103): the plugin's own `linkedReply`, loaded from this
 // checkout, another folder or any commit, with what is at each path said by name. `scripts/replies.mjs` draws and compares
 // replies with it, and the drawn replies (reply-draws.test.mjs) hold it to their rules.
-import { existsSync, statSync } from "node:fs";
+import { statSync } from "node:fs";
 import { homedir } from "node:os";
 import { resolve } from "node:path";
 import { hooksOf, isThere } from "./plugin-source.mjs";
@@ -15,6 +15,9 @@ export const SYSTEMS = {
   mac: { name: "mac", isMac: true, root: "/Users/me/app", home: "/Users/me" },
 };
 
+/** This PC's own system, by whose rules the plugin goes here: on Linux those that are no Mac's, with paths that have no drive. */
+const THIS_PC = { win32: SYSTEMS.windows, darwin: SYSTEMS.mac }[process.platform] ?? { name: process.platform, isMac: false };
+
 /** What the plugin's own lookup answers (`What` of links.tsx). */
 const ANSWERS = ["file", "folder", "none"];
 
@@ -23,10 +26,17 @@ const EVERY_SCRIPT = { includes: () => true };
 
 const slashed = (path) => path.replaceAll("\\", "/");
 
-/** What the disk has at a path, a Mac's package too, a folder that opens as a file does (`isBundle` of runs.ts). */
+/**
+ * What the disk has at a path, as the plugin's lookup answers it (`lookUp` of links.tsx): a Mac's package is a file, a
+ * folder that opens as one does (`isBundle` of runs.ts), and what cannot be told, or is neither, is nothing.
+ */
 function onDisk(path, { isBundle = () => false } = {}) {
-  const found = statSync(path, { throwIfNoEntry: false });
-  return found === undefined ? "none" : found.isDirectory() && !isBundle(path) ? "folder" : "file";
+  try {
+    const found = statSync(path);
+    return found.isFile() || (found.isDirectory() && isBundle(path)) ? "file" : found.isDirectory() ? "folder" : "none";
+  } catch {
+    return "none";
+  }
 }
 
 /** A file wherever the name has an ending: with one at every path, each word of a label or in backticks would be a file. */
@@ -47,20 +57,20 @@ export const LOOKUPS_SAID = {
 };
 
 /**
- * What is at each path and what a click there does, by name (`LOOKUPS_SAID`), or by a folder of this PC, which then is the
- * session's.
+ * A world: a system (SYSTEMS) with what is at each path and what a click there does, by a lookup's name (`LOOKUPS_SAID`),
+ * or by a folder of this PC, which then is the session's, and goes by this PC's rules alone: its paths are no other system's.
  */
-export function lookupOf(name, system = SYSTEMS.windows) {
-  const named = Object.hasOwn(LOOKUPS, name) ? LOOKUPS[name] : undefined;
-  if (named !== undefined) return { ...system, system: system.name, ...named };
-  if (!existsSync(name) || !statSync(name).isDirectory()) throw new Error(`no files "${name}": ${Object.keys(LOOKUPS).join(", ")}, or a folder that is there`);
-  return { ...system, system: system.name, root: slashed(resolve(name)), home: slashed(homedir()), whatIsAt: onDisk };
+export function worldOf(name, system) {
+  if (Object.hasOwn(LOOKUPS, name)) return { ...(system ?? SYSTEMS.windows), ...LOOKUPS[name] };
+  if (onDisk(name) !== "folder") throw new Error(`no files "${name}": ${Object.keys(LOOKUPS).join(", ")}, or a folder that is there`);
+  if (system !== undefined && system.name !== THIS_PC.name) throw new Error(`the files of a folder go by this PC's rules, ${THIS_PC.name}, and not by ${system.name}'s`);
+  return { ...THIS_PC, root: slashed(resolve(name)), home: slashed(homedir()), whatIsAt: onDisk };
 }
 
 /**
- * A version's `linkedReply`, given a reply and a lookup (`lookupOf`): the reply as Claude Code is to draw it, what was
- * answered of each path `asked` for, and the paths whose files `run`. An answer the plugin does not know is refused, as it would pass for a file that is not
- * there, or for one that is.
+ * A version's `linkedReply`, given a reply and a world (`worldOf`): the reply as Claude Code is to draw it, what was
+ * answered of each path `asked` for, and the paths whose files `run`. An answer the plugin does not know is refused, as it
+ * would pass for a file that is not there, or for one that is.
  */
 export async function repliesAt(at) {
   const hooks = hooksOf(at);

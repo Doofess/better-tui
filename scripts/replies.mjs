@@ -1,11 +1,11 @@
 // Draws and compares replies as the plugin rewrites them, outside Claude Code (Doofess/better-tui#103), so that no builder
 // writes a tool of their own for it. `--help` says how; the drawn replies are tests/reply-cases.mjs, the code under them and
-// its lookups tests/replies.mjs.
+// its worlds tests/replies.mjs.
 import { readFileSync } from "node:fs";
 import { parseArgs } from "node:util";
-import { LOOKUPS_SAID, lookupOf, repliesAt, SYSTEMS } from "../tests/replies.mjs";
+import { LOOKUPS_SAID, repliesAt, SYSTEMS, worldOf } from "../tests/replies.mjs";
 import { drawnReply, shorter, textOf, WORLDS } from "../tests/reply-cases.mjs";
-import { beside, KNOWN, placed, readBy } from "../tests/reply-rules.mjs";
+import { beside, KNOWN, placed, placeOf, readBy, RULES } from "../tests/reply-rules.mjs";
 import { faultsOf, shortestOf } from "../tests/reply-search.mjs";
 
 const HELP = `Replies as the plugin rewrites them, outside Claude Code.
@@ -26,7 +26,7 @@ The replies, each option as often as needed:
   --nth <n>          that reply of the draw alone
   --replies <n>      so many of the draw, from the first
 
-  --on <system>      ${Object.keys(SYSTEMS).join(", ")}: whose rules, whatever this PC is (draw: windows, compare: both)
+  --on <system>      ${Object.keys(SYSTEMS).join(", ")}: whose rules, whatever this PC is (draw: windows, compare: both; a folder's files: this PC's alone)
   --files <name>     what is at each path (the draw's own replies: draw, others: opens)
 ${Object.entries({ draw: "the files the test's draw names, a folder or two among them", ...LOOKUPS_SAID, "<folder>": "what this PC has, the folder being the session's; every script counts as run, as which open in an editor is not asked" })
   .map(([name, said]) => `      ${name.padEnd(12)} ${said}`)
@@ -66,30 +66,42 @@ const repliesIn = (path) => {
     .flatMap(({ message }) => message.content.filter(({ type }) => type === "text").map((part) => part.text));
 };
 
-/** The replies asked for, each a tree or a text and, where it is drawn, its number; `count` is how many of the draw with no word of it. */
+/** The replies an option gives, blank ones left out. With none it stops: the draw's own, in their place, would pass for them. */
+const given = (name, repliesOf) =>
+  options[name].flatMap((value) => {
+    const replies = repliesOf(value).filter((text) => text.trim() !== "");
+    if (replies.length === 0) throw new Error(`no reply in --${name} ${JSON.stringify(value)}`);
+    return replies;
+  });
+
+/**
+ * The replies asked for, each a tree or a text and, where it is drawn, its number; `count` is how many of the draw with no
+ * word of it.
+ */
 function repliesAsked(count) {
-  const given = [...options.reply, ...options.json.map(parsed), ...options.file.flatMap(repliesIn)];
-  if (given.length > 0) return given.map((tree) => ({ tree }));
+  const replies = [...given("reply", (text) => [text]), ...given("json", (text) => [parsed(text)]), ...given("file", repliesIn)];
+  if (replies.length > 0) return replies.map((tree) => ({ tree }));
   const [seed, first] = [numberOf("seed", 1), numberOf("nth", 0)];
   const indexes = Array.from({ length: options.nth === undefined ? numberOf("replies", count) : 1 }, (_, i) => first + i);
   return indexes.map((index) => ({ tree: drawnReply(seed, index), name: `reply ${index} of seed ${seed}` }));
 }
 
-/** The lookup asked for, on each system asked for. */
-function lookupsAsked(isDrawn, systems) {
+/** The worlds asked for: on each system asked for, or on this PC's own where the files are a folder's. */
+function worldsAsked(isDrawn, systems) {
   const files = options.files ?? (isDrawn ? "draw" : "opens");
-  return (options.on === undefined ? systems : [options.on]).map((system) => {
-    if (!Object.hasOwn(SYSTEMS, system)) throw new Error(`no system "${system}": ${Object.keys(SYSTEMS).join(", ")}`);
-    return { files, ...(files === "draw" ? WORLDS[system] : lookupOf(files, SYSTEMS[system])) };
-  });
+  if (options.on !== undefined && !Object.hasOwn(SYSTEMS, options.on)) throw new Error(`no system "${options.on}": ${Object.keys(SYSTEMS).join(", ")}`);
+  if (files !== "draw" && !Object.hasOwn(LOOKUPS_SAID, files)) return [{ files, ...worldOf(files, SYSTEMS[options.on]) }];
+  return (options.on === undefined ? systems : [options.on]).map((system) => ({ files, ...(files === "draw" ? WORLDS[system] : worldOf(files, SYSTEMS[system])) }));
 }
 
+/** `text` as a line starts with it. */
+const opened = (text) => `${text[0].toUpperCase()}${text.slice(1)}`;
 const indented = (text) => text.split(/\r?\n/).map((line) => `  ${line}`);
 const labelOf = ({ label, href }) => label.replace(/\s+/g, " ") || `(no label, ${href})`;
 
 /** Why the plugin makes no link of a path, by what it asked of it; one the reply has a link to is taken off by its name alone. */
-function whyNot(path, { isMac }, { asked, run }, isLink) {
-  const isIt = (other) => (isMac ? other === path : other.toLowerCase() === path.toLowerCase());
+function whyNot(path, { asked, run }, isLink) {
+  const isIt = (other) => placeOf(other) === placeOf(path);
   const what = [...asked].find(([other]) => isIt(other))?.[1];
   if ((isLink || what === "file") && [...run].some(isIt)) return "a click there would run it";
   if (what !== undefined) return { none: "nothing is there", folder: "a folder is there", file: "a file is there, and the plugin leaves it" }[what];
@@ -98,29 +110,29 @@ function whyNot(path, { isMac }, { asked, run }, isLink) {
 }
 
 /** What a reply becomes, in lines. */
-async function linesOf({ linkedReply }, tree, name, lookup) {
+async function linesOf({ linkedReply }, tree, name, world) {
   const reply = textOf(tree);
-  const drawing = await linkedReply(reply, lookup);
-  const [before, after] = [reply, drawing.text].map((text) => placed(readBy(text).links, lookup));
+  const drawing = await linkedReply(reply, world);
+  const [before, after] = [reply, drawing.text].map((text) => placed(readBy(text).links, world));
   const pairs = beside(before, after);
   const gone = pairs.filter(({ is }) => is === undefined).map(({ was }) => was);
-  const isMentioned = (path) => [...after, ...gone].some(({ to }) => to === (lookup.isMac ? path : path.toLowerCase()));
+  const isMentioned = (path) => [...after, ...gone].some(({ to }) => to === placeOf(path));
 
   const links = pairs.filter(({ is }) => is !== undefined).map(({ was, is }) => `${labelOf(is)}  ${is.token.type === "image" ? "an image from" : "leads to"} ${is.href}${was === undefined ? ", a link the plugin made" : ""}`);
   const none = [
-    ...gone.map((link) => `${labelOf(link)}  ${link.href}: ${whyNot(link.to, lookup, drawing, true)}`),
-    ...[...drawing.asked.keys()].filter((path) => !isMentioned(path)).map((path) => `${path}: ${whyNot(path, lookup, drawing, false)}`),
+    ...gone.map((link) => `${labelOf(link)}  ${link.href}: ${whyNot(link.to, drawing, true)}`),
+    ...[...drawing.asked.keys()].filter((path) => !isMentioned(path)).map((path) => `${path}: ${whyNot(path, drawing, false)}`),
     ...readBy(reply).blocks.map(() => "a code block: nothing in one is made a link"),
   ];
   // What runs is spelled for the draw's own files alone.
-  const faults = lookup.files !== "draw" ? [] : await Array.fromAsync(faultsOf(linkedReply, tree, lookup));
+  const faults = world.files !== "draw" ? [] : await Array.fromAsync(faultsOf(linkedReply, tree, world));
   const saidOf = ({ rule, what, excuse }) => {
     const said = excuse === undefined ? "" : ` (${KNOWN.includes(excuse) ? "a known fault" : "left so on purpose"}: ${excuse.what})`;
-    return `${rule === "runs" ? "A link leads to a file that runs" : "A link does not lead where it led"}: ${what}${said}`;
+    return `${opened(RULES[rule])}: ${what}${said}`;
   };
 
   return [
-    "", `${name[0].toUpperCase()}${name.slice(1)}, on ${lookup.name}, the files: ${lookup.files}`, ...indented(reply),
+    "", `${opened(name)}, on ${world.name}, the files: ${world.files}`, ...indented(reply),
     "is drawn from", ...indented(drawing.text),
     ...(links.length === 0 ? [] : ["Its links", ...links.map((line) => `  ${line}`)]),
     ...(none.length === 0 ? [] : ["No link", ...none.map((line) => `  ${line}`)]),
@@ -130,39 +142,38 @@ async function linesOf({ linkedReply }, tree, name, lookup) {
 
 async function draw() {
   const asked = repliesAsked(1);
-  const lookups = lookupsAsked(asked[0]?.name !== undefined, ["windows"]);
+  const worlds = worldsAsked(asked[0]?.name !== undefined, ["windows"]);
   const version = await repliesAt(options.at);
-  for (const { tree, name = "the reply" } of asked) for (const lookup of lookups) console.log((await linesOf(version, tree, name, lookup)).join("\n"));
+  for (const { tree, name = "the reply" } of asked) for (const world of worlds) console.log((await linesOf(version, tree, name, world)).join("\n"));
 }
 
 /** What changed between two drawings of a reply, in words: the links gone and new, by what they lead to. */
-function changes(was, is, lookup) {
+function changes(was, is, world) {
   const kindOf = ({ token, href }) => (token.type === "image" ? "an image" : /^https?:/i.test(href) ? "a link to a page" : /^(?:mailto:|#)/i.test(href) ? "a link to no file" : "a link to a file");
-  const [before, after] = [was, is].map((text) => placed(readBy(text).links, lookup));
+  const [before, after] = [was, is].map((text) => placed(readBy(text).links, world));
   const pairs = beside(before, after);
   const words = pairs.flatMap((pair) =>
     pair.is === undefined ? [`${kindOf(pair.was)} gone`] : pair.was === undefined ? [`${kindOf(pair.is)} new`] : pair.was.label === pair.is.label ? [] : [`${kindOf(pair.is)} with another label`],
   );
-  const said = words.length === 0 ? "the same links in another text" : [...new Set(words)].sort().join("; ");
-  return `${said[0].toUpperCase()}${said.slice(1)}`;
+  return opened(words.length === 0 ? "the same links in another text" : [...new Set(words)].sort().join("; "));
 }
 
 async function compare() {
   const asked = repliesAsked(4000);
-  const lookups = lookupsAsked(asked[0]?.name !== undefined, Object.keys(SYSTEMS));
+  const worlds = worldsAsked(asked[0]?.name !== undefined, Object.keys(SYSTEMS));
   const [before, after] = [await repliesAt(versions[0]), await repliesAt(versions[1])];
   const kinds = new Map();
   let differ = 0;
 
   /** How a reply differs from the one version to the other, undefined where it does not. */
-  const differing = async (tree, lookup) => {
+  const differing = async (tree, world) => {
     const reply = textOf(tree);
-    const [was, is] = [(await before.linkedReply(reply, lookup)).text, (await after.linkedReply(reply, lookup)).text];
-    return was === is ? undefined : { tree, reply, was, is, kind: changes(was, is, lookup) };
+    const [was, is] = [(await before.linkedReply(reply, world)).text, (await after.linkedReply(reply, world)).text];
+    return was === is ? undefined : { tree, reply, was, is, kind: changes(was, is, world) };
   };
 
   for (const { tree, name } of asked) {
-    const found = (await Promise.all(lookups.map(async (lookup) => ({ ...(await differing(tree, lookup)), name, lookup })))).filter(({ kind }) => kind !== undefined);
+    const found = (await Promise.all(worlds.map(async (world) => ({ ...(await differing(tree, world)), name, world })))).filter(({ kind }) => kind !== undefined);
     if (found.length > 0) differ++;
     for (const one of found) {
       const seen = kinds.get(one.kind);
@@ -171,18 +182,18 @@ async function compare() {
   }
 
   for (const [kind, { count, shortest }] of [...kinds].sort(([, a], [, b]) => b.count - a.count)) {
-    const { name, lookup } = shortest;
+    const { name, world } = shortest;
     const stillSo = async (tree) => {
-      const less = await differing(tree, lookup);
+      const less = await differing(tree, world);
       return less?.kind === kind ? less : undefined;
     };
     const { reply, was, is } = await shortestOf(shortest, (one) => shorter(one.tree), stillSo);
     const lined = (mark, text) => indented(text).map((line, i) => (i === 0 ? line.replace(" ", mark) : line));
-    console.log(["", kind, `${count}, the shortest on ${lookup.name}${name === undefined ? "" : `, ${name}`}`, ...indented(reply), ...lined("-", was), ...lined("+", is)].join("\n"));
+    console.log(["", kind, `${count}, the shortest on ${world.name}${name === undefined ? "" : `, ${name}`}`, ...indented(reply), ...lined("-", was), ...lined("+", is)].join("\n"));
   }
 
   const counted = (count) => `${count} ${count === 1 ? "reply" : "replies"}`;
-  console.log(`\n${differ === 0 ? "No reply differs" : `${counted(differ)} ${differ === 1 ? "differs" : "differ"}`}: ${counted(asked.length)} on ${lookups.map((lookup) => lookup.name).join(" and ")}.`);
+  console.log(`\n${differ === 0 ? "No reply differs" : `${counted(differ)} ${differ === 1 ? "differs" : "differ"}`}: ${counted(asked.length)} on ${worlds.map((world) => world.name).join(" and ")}.`);
   process.exitCode = differ === 0 ? 0 : 1;
 }
 

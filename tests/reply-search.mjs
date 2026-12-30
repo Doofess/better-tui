@@ -31,8 +31,37 @@ function* withoutWords(text) {
 /** A reply given as a text, as a tree of its lines, so that it too is first made shorter by whole parts. */
 const byLine = (text) => ({ parts: text.split(/(?<=\n)/), write: (lines) => lines.join("") });
 
+/** The ways double with every fault, and a plugin that gets many links wrong alike is to fail the test, not to hang it. */
+const MOST_WAYS = 100;
+
 /**
- * The faults of one reply, a tree or a text, in a version's `linkedReply` for a world, each as
+ * The shortest replies, by whole parts, that still have what `faulty` finds in `first`, `faults` alike in all but their
+ * place. While more than one is left, each part that takes some with it and not all is a way of its own to go on from,
+ * so that each fault is followed to its own cause. Past `MOST_WAYS` of them `first` is one of the causes, as it holds every
+ * fault, and each needs an exception of its own there: so none is lost that was not followed.
+ */
+async function causesOf(first, faulty) {
+  const [causes, pending, seen] = [[], [first], new Set()];
+
+  for (let next = pending.pop(); next !== undefined; next = pending.pop()) {
+    const fewer = [];
+    const asMany = await firstOf(shorter(next.tree), async (less) => {
+      const one = await faulty(less);
+      if (one !== undefined && one.faults.length < next.faults.length) fewer.push(one);
+      return one?.faults.length >= next.faults.length ? one : undefined;
+    });
+
+    const ways = asMany === undefined ? fewer : [asMany];
+    if (ways.length === 0) causes.push(next);
+    pending.push(...ways.filter(({ reply }) => !seen.has(reply)));
+    for (const { reply } of ways) seen.add(reply);
+    if (seen.size > MOST_WAYS && pending.length > 0) return [...causes, first];
+  }
+  return causes;
+}
+
+/**
+ * The faults of one reply, a tree or a text, in a version's `linkedReply` for a world, each cause of one as
  * `{ rule, what, excuse, reply, drawn }`: the shortest reply that still has it, and the exception that is its cause, if any.
  */
 export async function* faultsOf(linkedReply, tree, world) {
@@ -40,25 +69,35 @@ export async function* faultsOf(linkedReply, tree, world) {
     const { text: drawn } = await linkedReply(reply, world);
     return { reply, drawn, found: faultsIn(reply, drawn, world) };
   };
+  const { found } = await judged(textOf(tree));
+  const names = new Map(found.map(({ rule, what }) => [JSON.stringify([rule, what]), { rule, what }]));
 
-  for (const { rule, what } of (await judged(textOf(tree))).found) {
-    /** `less`, a tree or a text, with the same fault in it, undefined where it has none. */
+  for (const { rule, what } of names.values()) {
+    /** `less`, a tree or a text, with the same faults in it, undefined where it has none. */
     const faulty = async (less) => {
       const { reply, drawn, found } = await judged(textOf(less));
-      const fault = found.find((one) => one.rule === rule && one.what === what);
-      return fault === undefined ? undefined : { tree: less, reply, drawn, fault };
+      const faults = found.filter((one) => one.rule === rule && one.what === what);
+      return faults.length === 0 ? undefined : { tree: less, reply, drawn, faults };
     };
-    // By whole parts first: what is left then is the fault's cause, and an exception may be it.
-    const cause = await shortestOf(await faulty(typeof tree === "string" ? byLine(tree) : tree), (less) => shorter(less.tree), faulty);
-    const excuse = excuseOf(cause.fault, cause.reply);
-
-    // Then by its words, for whoever reads it, as long as that makes it no exception.
+    /** Whether an exception covers each of the faults in a reply, as one covers no other fault that stands by. */
+    const isExcused = ({ faults, reply }) => faults.every((fault) => excuseOf(fault, reply) !== undefined);
     const faultyStill = async (text) => {
       const less = await faulty(text);
-      return less === undefined || excuseOf(less.fault, text) !== undefined ? undefined : less;
+      return less === undefined || isExcused(less) ? undefined : less;
     };
-    const { reply, drawn, fault } = excuse === undefined ? await shortestOf(cause, (less) => withoutWords(less.reply), faultyStill) : cause;
-    yield { rule, what: fault.what, excuse, reply, drawn };
+
+    const told = new Set();
+    // By whole parts first: what is left then is the fault's cause, and an exception may be it.
+    for (const cause of await causesOf(await faulty(typeof tree === "string" ? byLine(tree) : tree), faulty)) {
+      // Then by its words, for whoever reads it, as long as that makes it no exception.
+      const { reply, drawn, faults } = isExcused(cause) ? cause : await shortestOf(cause, (less) => withoutWords(less.reply), faultyStill);
+      const excuses = isExcused(cause) ? new Set(faults.map((fault) => excuseOf(fault, reply))) : [undefined];
+      for (const excuse of excuses) {
+        const name = excuse?.what ?? reply;
+        if (!told.has(name)) yield { rule, what, excuse, reply, drawn };
+        told.add(name);
+      }
+    }
   }
 }
 

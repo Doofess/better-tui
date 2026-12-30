@@ -12,13 +12,13 @@ export const FILES = [
 export const FOLDERS = ["src", "bin", "docs", "vendor/next.js"];
 
 /** What each system has at a path, and which scripts open in an editor there: on Windows `.js`, on a Mac none is known to. */
-const worldOf = (system) => {
+const drawnOn = (system) => {
   const placed = (paths) => new Set(paths.map((path) => `${system.root}/${path}`));
   const [files, folders] = [placed(FILES), placed(FOLDERS)];
   return { ...system, editors: [".js"], whatIsAt: (path) => (files.has(path) ? "file" : folders.has(path) ? "folder" : "none") };
 };
 
-export const WORLDS = { windows: worldOf(SYSTEMS.windows), mac: worldOf(SYSTEMS.mac) };
+export const WORLDS = { windows: drawnOn(SYSTEMS.windows), mac: drawnOn(SYSTEMS.mac) };
 
 /** Files that open and files that run, as a reply writes them; the blank of `my notes` ends an address in a link. */
 const OPENS = ["a.ts", "src/a.ts", "x_y/b_c.ts", "docs/plan.md", "./src/a.ts", "src\\a.ts", "src/a.ts:12", "a.ts#L3-L9", "gone.ts", "~/notes.md", "C:/dev/app/src/a.ts", "file:///C:/dev/app/src/a.ts", "file:///Users/me/app/src/a.ts"];

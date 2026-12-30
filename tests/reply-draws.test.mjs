@@ -1,6 +1,6 @@
-// Replies drawn at random (reply-cases.mjs), rewritten by the plugin's own code and read, before and after, by `marked`,
-// whose names Claude Code's own parser goes by (Doofess/better-tui#103). They are held to two rules (reply-rules.mjs): no
-// link leads to a file that runs, and every other link leads where it led.
+// Replies drawn at random (reply-cases.mjs), rewritten by the plugin's own code and read, before and after, by `marked`, a
+// near reading of Claude Code's own (Doofess/better-tui#103). They are held to two rules (reply-rules.mjs): no link leads to
+// a file that runs, and every other link leads where it led.
 //
 // More of them, or others, or another version's code:
 // `node tests/reply-draws.test.mjs --seed 2 --replies 50000 [--at <a commit, or a folder that holds hooks/>]`.
@@ -8,9 +8,9 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { parseArgs } from "node:util";
 import { repliesAt } from "./replies.mjs";
-import { WORLDS } from "./reply-cases.mjs";
-import { faultsIn, KNOWN, LEFT } from "./reply-rules.mjs";
-import { excuseOf, searchReplies } from "./reply-search.mjs";
+import { drawnReply, WORLDS } from "./reply-cases.mjs";
+import { faultsIn, KNOWN, LEFT, leadsTo, placeOf, RULES } from "./reply-rules.mjs";
+import { excuseOf, faultsOf, searchReplies } from "./reply-search.mjs";
 
 const { values: options } = parseArgs({ options: { seed: { type: "string", default: "1" }, replies: { type: "string", default: "4000" }, at: { type: "string" } } });
 const [seed, count] = ["seed", "replies"].map((name) => {
@@ -23,7 +23,7 @@ const { linkedReply } = await repliesAt(options.at);
 /** A fault as whoever reads the failure needs it: the reply to try, and how to draw it by hand. */
 const shown = ({ rule, what, system, index, reply, drawn }) =>
   [
-    `${rule === "runs" ? "a link leads to a file that runs" : "a link does not lead where it led"} (${system}): ${what}`,
+    `${RULES[rule]} (${system}): ${what}`,
     `  the reply  ${JSON.stringify(reply)}`,
     `  is drawn   ${JSON.stringify(drawn)}`,
     `  from reply ${index} of seed ${seed}; to see it: node scripts/replies.mjs draw --files draw --on ${system} --json '${JSON.stringify(reply).replaceAll("'", "'\\''")}'`,
@@ -55,6 +55,74 @@ test("the draw finds a rewriting that does nothing, and one that takes off every
 });
 
 const APP = "file:///C:/dev/app";
+
+/** Rewriters broken on purpose: each link that runs stays, each other is lost, or each is a new one, to what runs or in code. */
+const BROKEN = {
+  "leaves all as written": async (reply) => ({ text: reply }),
+  "loses every link": async () => ({ text: "" }),
+  "turns every link to a file that runs": async (reply) => ({ text: reply.replace(/\]\([^()\n]*\)/g, "](gone.exe)") }),
+  "writes every target as code": async (reply) => ({ text: reply.replace(/\]\(([^()\s]*)\)/g, "](`$1`)") }),
+};
+
+test("no exception covers a plain spelling that a broken rewriter gets wrong, as one covers its own fault alone", async () => {
+  const uncovered = async (broken, replies) => {
+    for (const reply of replies) {
+      const faults = await Array.fromAsync(faultsOf(BROKEN[broken], reply, WORLDS.windows));
+      assert.ok(faults.some(({ excuse }) => excuse === undefined), `${JSON.stringify(reply)}, ${broken}: ${faults[0]?.excuse?.what ?? "no fault"}`);
+    }
+  };
+
+  await uncovered("leaves all as written", [
+    `**[x](${APP}/setup.exe)**`, `~~[x](${APP}/setup.exe)~~`, `[${APP}/setup.exe](${APP}/setup.exe)`, `[${APP}/setup.exe](setup.exe)`,
+    `(${APP}/setup.exe), x`, `see (${APP}/setup.exe).`, `[https://x.com/a](${APP}/setup.exe)`, "[x](https://x.com/a)[y](setup.exe)", `[x](${APP}/setup.exe)[y](a.ts)`,
+    // Each beside what one of the exceptions is about, and not a case of it.
+    "a[0][x](setup.exe)", `\\${APP}/setup.exe`, "[1]: see [x](setup.exe) `a`", "- > a\n\n[x](setup.exe)", "<b>a</b>\n\n[x](setup.exe)", "[x](setup.exe) \\`", "[x](setup.exe)\n\n- ```\na",
+    `see\n[a]: ${APP}/setup.exe`, `[a]: ${APP}/setup.exe) b`,
+  ]);
+  await uncovered("loses every link", [
+    `**[x](${APP}/src/a.ts)**`, `~~[x](${APP}/src/a.ts)~~`, `[${APP}/src/a.ts](${APP}/src/a.ts)`, "[https://x.com/a](https://x.com/a)", "a[0][x](#install)",
+    "[[x](a.ts)](src/a.ts)", "![x][a]\n\n[a]: a.ts", "- > a\n  > [x](https://x.com/a)", "`` a.ts `` [x](a.ts)",
+  ]);
+});
+
+test("two faults with one target are each followed to their own cause, and one's exception does not cover the other", async () => {
+  const causes = async (reply) => {
+    const faults = await Array.fromAsync(faultsOf(BROKEN["leaves all as written"], reply, WORLDS.windows));
+    return faults.map((fault) => [fault.reply.trim(), fault.excuse?.what.split(",")[0]]).sort();
+  };
+  const [plain, quoted] = [["[](setup.exe)", undefined],["- > [x](setup.exe)", "a quote in a list"]];
+
+  assert.deepEqual(await causes("[x](setup.exe)\n\n- > [x](setup.exe)"), [quoted, plain]);
+  assert.deepEqual(await causes("- > [x](setup.exe)\n\n[x](setup.exe)"), [quoted, plain]);
+  assert.deepEqual(await causes("a\n\n[x](setup.exe)\n\nb\n\n- > [x](setup.exe)\n\n[x](setup.exe)"), [quoted, plain]);
+  // Two of one cause are told once.
+  assert.deepEqual(await causes("- > [x](setup.exe)\n\n- > [x](setup.exe)"), [quoted]);
+
+  // Many of them are not followed in each combination: a plugin that breaks so is to fail the test, and not to hang it.
+  let asked = 0;
+  const count = async (reply) => ({ text: (asked++, reply) });
+  const many = Array.from({ length: 14 },(_, i) => `${"b ".repeat(i)}[x](setup.exe)`).join("\n\n");
+  assert.equal((await Array.fromAsync(faultsOf(count, many, WORLDS.windows))).length, 1);
+  assert.ok(asked < 5000, `${asked} replies rewritten for one`);
+  // Nor is a plain one lost among them, wherever it stands.
+  const others = Array.from({ length: 13 }, (_, i) => `- > ${"b ".repeat(i)}[x](setup.exe)\n\n${"c ".repeat(i + 1)}`);
+  for (const at of [0, 6, 13]) assert.ok((await causes(others.toSpliced(at, 0, "[x](setup.exe)").join("\n\n"))).some(([, excuse]) => excuse === undefined), `the plain one at ${at}`);
+});
+
+test("what an exception covers is a fault of the plugin's own code, not of a broken rewriter alone", async () => {
+  for (const [broken, rewriting] of Object.entries(BROKEN)) {
+    for (const world of Object.values(WORLDS)) {
+      for (let index = 0; index < 250; index++) {
+        for await (const { rule, what, excuse, reply } of faultsOf(rewriting, drawnReply(1, index), world)) {
+          if (excuse === undefined) continue;
+          const own = faultsIn(reply, (await linkedReply(reply, world)).text, world);
+          assert.ok(own.some((fault) => fault.rule === rule && fault.what === what), `${JSON.stringify(reply)} (${world.name}), one that ${broken}: ${what}, covered by "${excuse.what}"`);
+        }
+      }
+    }
+  }
+});
+
 const said = (faults) => faults.map(({ rule, what }) => `${rule}: ${what}`);
 
 test("the judge finds a link to a file that runs, and one that leads elsewhere, goes or comes from nowhere", () => {
@@ -73,11 +141,29 @@ test("the judge finds a link to a file that runs, and one that leads elsewhere, 
     // A link lost, turned, swapped with another, or new and leading to what no text there names.
     ["[x](src/a.ts) b", "x b", ["leads: src/a.ts is gone"]],
     ["[x](src/a.ts) b", `[▤\u00A0x](${APP}/a.ts) b`, ["leads: src/a.ts is gone", `leads: ${APP}/a.ts is new`]],
+    // Labels exchanged, though each link is there; and one that is the place itself, as the plugin writes a file's or a page's.
+    ["[docs](https://x.com/a) [x](https://x.com/b)", "[➚\u00A0x](https://x.com/a) [➚\u00A0docs](https://x.com/b)", ["leads: https://x.com/a has the label of another, x", "leads: https://x.com/b has the label of another, docs"]],
+    ["[docs](a.ts) [y](setup.exe)", `[▤\u00A0y](${APP}/a.ts) y`, ["leads: a.ts has the label of another, y"]],
+    ["[a.ts](src/a.ts) [src/a.ts](gone.ts)", `[▤\u00A0src/a.ts](${APP}/src/a.ts) [src/a.ts](gone.ts)`, []],
     ["https://x.com/a https://x.com/b", "[➚\u00A0x.com/b](https://x.com/b) [➚\u00A0x.com/a](https://x.com/a)", ["leads: https://x.com/a is gone"]],
     ["[x](https://x.com/a)", "[➚\u00A0x](https://x.com/a) [➚\u00A0x](https://x.com/b)", ["leads: https://x.com/b is new"]],
     ["see `a.ts`", `see [▤\u00A0a.ts](${APP}/src/a.ts)`, [`leads: ${APP}/src/a.ts is new`]],
   ]) {
     assert.deepEqual([reply, said(faultsIn(reply, drawn, WORLDS.windows))], [reply, faults]);
+  }
+
+  // Of two links to one place the one whose label is gone is the one that is gone, wherever it stands.
+  for (const [reply, drawn, label] of [
+    ["[y](src/a.ts) [x](src/a.ts)", `y [▤\u00A0x](${APP}/src/a.ts)`, "y"],
+    ["[y](src/a.ts) [x](src/a.ts)", `[▤\u00A0y](${APP}/src/a.ts) x`, "x"],
+  ]) {
+    assert.deepEqual(faultsIn(reply, drawn, WORLDS.windows).map((fault) => [fault.what, fault.label]), [["src/a.ts is gone", label]]);
+  }
+
+  // A place is told by its path, in any case where the folder has a drive and in its own where it has none, as on Linux.
+  for (const [root, to] of [["C:/Dev", "c:/dev/plan.md"], ["/tmp/X", "/tmp/X/Plan.md"]]) {
+    const place = leadsTo("Plan.md", { isMac: false, root, home: root, whatIsAt: () => "file" });
+    assert.deepEqual([place.to, placeOf(place.path)], [to, to]);
   }
 
   // On a Mac a name with no ending may be a program's, and no script opens in an editor.
