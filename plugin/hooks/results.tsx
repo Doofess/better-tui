@@ -9,7 +9,7 @@ import type { Elements, RenderElement } from 'claude-code'
 import { cellsOf, charactersOf } from './bar'
 import type { NameInk } from './colour'
 import { CONNECTOR } from './diff'
-import { isNetwork, linkTree } from './links'
+import { fileAt, isNetwork, linkTree } from './links'
 
 /**
  * The colours these draw in: the palette's dim grey, where Claude Code draws its theme's `inactive`. The words Claude
@@ -314,6 +314,21 @@ export function madeFile(tool: string, output: unknown): { filePath: string; con
   return isMade && !isNetwork(filePath) ? { ...(output as object), filePath, content } : undefined
 }
 
+/**
+ * Whether Claude Code shows the new file at `path` as a plan, `/plan to preview` alone (2.1.358, observed): its path begins
+ * with the plans folder's, letter for letter, so not where it has other slashes or its drive another case. The folder is
+ * the one the `plansDirectory` setting names from the session's folder `root`, where that is in `root`, `~` a name as any
+ * other; else `plans` in the config folder `config`.
+ */
+export function isPlan(path: string, setting: unknown, root: string, config: string): boolean {
+  const folder = (text: string) => fileAt(`${text}/plan.md`, root, '')?.path.slice(0, -'plan.md'.length)
+  const project = folder('.')
+  const named = typeof setting === 'string' && setting !== '' ? folder(/^(?:[A-Za-z]:)?[\\/]/.test(setting) ? setting : `./${setting}`) : undefined
+  const plans = project !== undefined && named?.startsWith(project) ? named : config === '' ? undefined : folder(`${config}/plans`)
+
+  return plans !== undefined && path.startsWith(/^[A-Za-z]:/.test(plans) ? plans.replace(/\//g, '\\') : plans)
+}
+
 /** The cells at a row's right end that Claude Code leaves blank past a heading's words (2.1.358, observed at 20 to 130 columns). */
 const HEADING_RIGHT = 5
 
@@ -448,7 +463,9 @@ export function wroteHeading(el: LinkEl, content: string, shown: string, icon: s
   const forms = href === undefined ? [drawn(icon, '')] : [drawn(icon, ' '), drawn(icon, ''), drawn('', '')]
   const form = forms.find(rows => rows.every(({ cells }) => cells <= columns)) ?? forms.at(-1) ?? []
   const rows: RenderElement[] = form.map(({ said, label, cells }, i) => (
-    <Text wrap="truncate-end">
+    // `dir`: without it Claude Code, which orders right-to-left letters itself on Windows Terminal, moves the blanks that
+    // fill a row that starts with a Hebrew or Arabic letter before its text (2.1.358, observed).
+    <Text wrap="truncate-end" dir="ltr">
       <Text color={ink.dim}>{i === 0 ? CONNECTOR : ' '.repeat(CONNECTOR.length)}</Text>
       {said.map(run => (run.bold ? <Text bold>{run.text}</Text> : run.text))}
       {label !== '' && (href === undefined ? <Text color={ink.runs}>{label}</Text> : linkTree(el, { text: label, href }, ink))}

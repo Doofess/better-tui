@@ -248,8 +248,8 @@ test("in VS Code's terminal on Windows a read row's detail is cut with ☰'s two
 
   // Each row is 20 cells wide: 19 characters with ☰ among them, 20 without.
   for (const [tool, input, props, row] of [
-    ['Read', { file_path: 'b'.repeat(300) }, {}, '☰ Read bbbbbbbbbbb…'],
-    ['Read', { file_path: 'b'.repeat(300) }, { isErrored: true }, '☰ Read bbbbbbbbb… ✗'],
+    ['Read', { file_path: 'b'.repeat(300) }, {}, '☰ Read ▤  bbbbbbbb…'],
+    ['Read', { file_path: 'b'.repeat(300) }, { isErrored: true }, '☰ Read ▤  bbbbbb… ✗'],
     ['Bash', { command: 'b'.repeat(300) }, {}, '❯  Ran bbbbbbbbbbbb…'],
   ] as const) {
     const ui = await $.ui.mount(TOOL(tool, input, props, { viewport: { columns: 20, rows: 20 } }))

@@ -24,10 +24,10 @@ import { type IconSet, iconAt, iconText, labelIcon, type SymbolSet, type ToolSit
 import { type AgentColour, chipFill, chipOf, conversions, correct, type DiffInk, diffInk, type Kind, kindOf, type NameInk, nameInk, PILL_COLOUR, palette, REFERENCE, REFERENCE_COLOURS, tracks, type Palette, type Role } from './colour'
 import { addPlugin, colourOf, type Definitions, definitions, keptColour, lookedUpBefore } from './definitions'
 import { diffTree, patchOf } from './diff'
-import { callRow, fetchTree, field, fileOfRow, fileRow, groupTree, madeFile, noticeTree, readTree, SHELL_TOOLS, searchTree, shellTree, wroteHeading, wroteTree } from './results'
+import { callRow, fetchTree, field, fileOfRow, fileRow, groupTree, isPlan, madeFile, noticeTree, readTree, SHELL_TOOLS, searchTree, shellTree, wroteHeading, wroteTree } from './results'
 import { CYCLE_HINT, DEFAULT_HINT, hintLine, type HintPiece } from './hint'
 import { folders, noColourIn } from './home'
-import { cutName, type FileAt, fileAt, type Files, type Linked, linkTree, nameIn, outdate, pathShown, placeAt, relative, webLink, whatIsAt } from './links'
+import { type FileAt, fileAt, fileIn, type Files, type Linked, linkTree, outdate, pageIn, pathShown, placeAt, relative, webLink, whatIsAt } from './links'
 import { badgeLinks, gitlabHost, remoteRepo } from './remotes'
 import { linkedReply } from './replies'
 import { separatorSpan } from './row'
@@ -2549,11 +2549,12 @@ export const register: Register = on => {
     // not, and a page's before its link alone (Doofess/better-tui#112).
     const found = state === 'running' ? undefined : await linkOf($, files, d, root, path => openingOf($, sources, waiting, isScript(path)))
     const icon = iconText(icons, d.site === 'webFetch' ? 'web' : 'file')
-    const highlight = found === 'runs' && cellsOf(icon) < room ? `${icon}${cutName(d.detail, room - cellsOf(icon))}` : undefined
-    const label = found === undefined || found === 'runs' ? undefined : nameIn(found.text, icon, room, true)
-    const link = found === undefined || found === 'runs' || label === undefined ? undefined : { text: label, href: found.href }
-    const isFile = FILE_SITES.has(d.site) && d.detail !== ''
-    const plain = isFile ? (nameIn(d.detail, icon, room, false) ?? cutName(d.detail, room)) : cut(d.detail, room)
+    const linked = found === 'runs' ? undefined : found
+    const file = FILE_SITES.has(d.site) && d.detail !== '' ? fileIn(d.detail, icon, room, linked !== undefined) : undefined
+    const label = linked === undefined ? undefined : file === undefined ? pageIn(linked.text, icon, room) : file.isWhole ? file.text : undefined
+    const link = linked === undefined || label === undefined ? undefined : { text: label, href: linked.href }
+    const plain = file?.text ?? cut(d.detail, room)
+    const highlight = found === 'runs' ? plain : undefined
     const names = await namesInk($, colouring)
 
     // The icon, the verb and a plain detail in the text colour: a verb in the lavender (`permission`) stood too near the
@@ -2597,7 +2598,7 @@ export const register: Register = on => {
       return diffTree($.ui.resolve(e), hunks, { ...diff, gutter: dim, connector: dim }, columns)
     }
 
-    // A new file (`wroteHeading`, Doofess/better-tui#100, #112): in every view, as each has the same heading.
+    // A new file (`wroteHeading`, Doofess/better-tui#100, #112): in every view, as each has one.
     const made = madeFile(tool, output)
 
     if (made !== undefined && (await read($, linksAtom))) {
@@ -2609,13 +2610,13 @@ export const register: Register = on => {
       try {
         const place = await openAt($, sources, waiting, made.filePath)
         const { home, config } = await folders($)
-        // A guard: Claude Code seems to have a result of its own for a new plan (`/plan to preview` stands among this
-        // result's words in the 2.1.358 binary, at 109658493; read, not observed), and a stand-in path would hide that it
-        // is one. A folder the `plansDirectory` setting names is not known here, as `$.config.list` has no row for it.
-        const isPlan = config !== '' && relative(made.filePath, `${config}/plans`).length < made.filePath.length
+        const root = await $.session.root()
 
-        if (place === 'barred' || (place !== undefined && !isPlan)) {
-          const shown = pathShown(made.filePath, await $.session.root(), home)
+        // A guard: Claude Code has a result of its own for a new plan (`isPlan`), and a stand-in path would hide that it is
+        // one. A file that runs is asked no setting, as one that cannot be read would give it Claude Code's link.
+        if (place === 'barred' || (place !== undefined && !isPlan(made.filePath, await $.settings.read({ key: 'plansDirectory' }), root, config))) {
+          // The full view's heading has the path whole, as given (2.1.358, observed), and this one breaks into its rows.
+          const shown = isExpanded === true ? made.filePath : pathShown(made.filePath, root, home)
           const icon = iconText(await drawnIcons($, glyphs, waiting), 'file')
           const names = await namesInk($, colouring)
           heading = wroteHeading(el, made.content, shown, icon, columns, { ...names, dim }, place === 'barred' ? undefined : place.href)

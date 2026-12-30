@@ -4,7 +4,7 @@ import { expect, test } from 'claude-code/testing'
 
 import { cellsOf } from '../hooks/bar'
 import { clickRuns, editorsIn, fileAt, looksLikePath, nameInk, palette, REFERENCE, shortAddress } from '../hooks/register'
-import { BAND, CWD, conversations, copy, engine, HOME, IN_VSCODE, LONG, laidOut, type On, type Raise, REPLY, start, themeSetting } from './engine'
+import { BAND, CWD, conversations, copy, engine, IN_VSCODE, LONG, laidOut, type On, type Raise, REPLY, start, themeSetting } from './engine'
 
 /** A finished call's row as the engine asks for it (d.ts 2.1.353 ToolUse at 15400). */
 const ROW = (tool: string, input: object, props: object = {}, columns = 120) =>
@@ -545,7 +545,7 @@ for (const [name, options, file, page] of [
   ["Linux's Symbol icons", { env: { BETTER_TUI_NERD_FONT: '0' }, platform: () => 'linux' }, '▤  ', '➚  '],
   ["the icons of VS Code's terminal", { env: IN_VSCODE }, '▤  ', '➚  '],
 ] as const) {
-  test(`as a row narrows its link loses the two blanks, then the icon, then the link, and stays one line, with ${name}`, LONG, async ($, on) => {
+  test(`as a row narrows its link loses the two blanks, then the link, a page the icon before that, a cut file name none, and stays one line, with ${name}`, LONG, async ($, on) => {
     const there = ['docs/plan.md', 'docs/文档 資料.md', 'setup.exe', '安装程序安装程序.exe']
     engine(on, { files: Object.fromEntries(there.map(path => [`${CWD}/${path}`, 'x'])), ...options })
     runsTools(on)
@@ -569,7 +569,7 @@ for (const [name, options, file, page] of [
         const whole = kind === 'link' ? ` ${icon}${shown} ` : `${icon}${shown}`
         expect(wide.endsWith(`${whole}${mark}`)).toBe(true)
         const lead = wide.slice(0, wide.length - whole.length - mark.length)
-        const forms = kind === 'link' ? [whole, `${icon}${shown}`, shown] : kind === 'plain' ? [whole, shown] : [whole]
+        const forms = tool === 'WebFetch' ? [whole, `${icon}${shown}`, shown] : [whole, `${icon}${shown}`]
 
         for (let columns = cellsOf(`${lead}${mark}`) + 6; columns <= cellsOf(wide) + 1; columns++) {
           const { row = '', link } = await drawn($, ROW(tool, input, props, columns))
@@ -580,14 +580,38 @@ for (const [name, options, file, page] of [
           if (form !== undefined) {
             expect([columns, held, link]).toEqual([columns, form, kind === 'link' ? form : undefined])
           } else {
-            // Cut as before the ticket: a file that runs keeps its icon.
-            expect([columns, link, held.startsWith(kind === 'runs' ? icon : (tool === 'WebFetch' ? 'https' : shown.slice(0, 4)))]).toEqual([columns, undefined, true])
+            // A page's whole address, cut as before the ticket; any file's name keeps its icon (#112, the owner's comment).
+            const start = tool === 'WebFetch' ? 'https' : `${icon}${[...shown][0]}`
+            expect([columns, link, held.startsWith(start), held.endsWith('…')]).toEqual([columns, undefined, true, true])
           }
         }
       }
     }
   })
 }
+
+test("a file's name goes without its icon only where a row has no room for the icon and a letter of the name", async ($, on) => {
+  engine(on, { files: { [`${CWD}/plan.md`]: 'x', [`${CWD}/a.c`]: 'x', [`${CWD}/setup.exe`]: 'x' } })
+  runsTools(on)
+  await start($)
+  await laidOut($, 1)
+  const lead = '\u{F040} Edited '
+
+  for (const [file, ...rows] of [
+    // The room for the name: 5 cells, then 4, 3, 2.
+    ['plan.md', '\u{F15C} pl…', '\u{F15C} p…', 'pl…', 'p…'],
+    ['gone.md', '\u{F15C} go…', '\u{F15C} g…', 'go…', 'g…'],
+    ['setup.exe', '\u{F15C} se…', '\u{F15C} s…', 'se…', 's…'],
+    ['a.c', '\u{F15C} a.c', '\u{F15C} a…', 'a.c', 'a…'],
+  ] as const) {
+    await $.tool.call({ tool: 'Edit', tool_use_id: 't1', file_path: `${CWD}/${file}` } as never)
+
+    for (const [i, name] of rows.entries()) {
+      const { row, href } = await drawn($, ROW('Edit', { file_path: `${CWD}/${file}` }, {}, lead.length + 5 - i))
+      expect([row, href]).toEqual([`${lead}${name}`, name.endsWith('a.c') ? 'file:///C:/dev/claude-setup/a.c' : undefined])
+    }
+  }
+})
 
 test('a running or searching call, and a page that is no web address, get no link; a failed fetch keeps its own', async ($, on) => {
   engine(on)
@@ -1083,6 +1107,48 @@ test("the heading has Claude Code's count, and the path as it shows it: from the
   }
 })
 
+test("in the full view the heading has the path as Claude Code's own has it there, whole and as given, so that it breaks into the same rows", async ($, on) => {
+  wroteBeneath(on)
+  engine(on)
+  await start($)
+  await laidOut($, 1)
+  const heading = async (path: string, columns = 130) =>
+    (await wrote($, WROTE(path, TWO, columns, { props: { isExpanded: true } }))).rows.map(row => row.trimEnd())
+
+  // Claude Code's own on 2.1.358 with ctrl+o and `--verbose`, observed for each kind of path (agent-wiki shared/notes/
+  // claude-code/2026-12-30-new-heading-of-every-write-2.1.358.md, 1A).
+  for (const path of ['C:\\dev\\claude-setup\\docs\\todo.txt', 'C:/dev/claude-setup/todo.txt', 'C:\\Users\\me\\todo.txt', 'D:\\other\\todo.txt']) {
+    expect(await heading(path)).toEqual([`  ⎿  Wrote 2 lines to ${FILE(path)}`.trimEnd()])
+    expect(await heading(path.replace('.txt', '.bat'))).toEqual([`  ⎿  Wrote 2 lines to \u{F15C} ${path.replace('.txt', '.bat')}`])
+  }
+
+  // The short path would take one row here (`docs\agent-…\notes.txt`), and the whole one takes two.
+  expect(await heading('C:\\dev\\claude-setup\\docs\\agent-abaf87e1e4aadd7fd\\notes.txt', 60)).toEqual([
+    '  ⎿  Wrote 2 lines to  \u{F15C} C:\\dev\\claude-setup\\docs\\agent-ab',
+    '     af87e1e4aadd7fd\\notes.txt',
+  ])
+})
+
+test('each row of the heading reads from the left, or one that starts with a Hebrew letter has the blanks that fill it moved before its text', async ($, on) => {
+  wroteBeneath(on)
+  engine(on)
+  await start($)
+  await laidOut($, 1)
+
+  // Claude Code orders right-to-left letters itself on Windows Terminal, and each row of a Text by the row's first strong
+  // letter unless the Text has a `dir` (d.ts 2.1.358 TextProps at 19945). Observed there on 2.1.358 at 60 and 130 columns:
+  // without it `החג.txt` stood at the right edge, with it at column 5, its end blank after it.
+  for (const name of ['רשימת קניות לשבת ולשבוע הבא אחרי החג', 'דוח 2026 report סופי גרסה final אחרון מאוד לשנה הבאה']) {
+    for (const [ending, isExpanded] of [['txt', false], ['txt', true], ['bat', false]] as const) {
+      const ui = await $.ui.mount(WROTE(`${CWD}/a folder of notes/${name}.${ending}`, TWO, 50, { props: { isExpanded } }))
+      const rows = (await ui.findAll({ type: 'Text' })).filter(({ props }) => props.wrap === 'truncate-end')
+      await ui.unmount()
+      expect(rows.some(({ text }) => /^ +[\u05d0-\u05ea]/.test(text))).toBe(true)
+      expect(rows.map(({ props }) => props.dir)).toEqual(rows.map(() => 'ltr'))
+    }
+  }
+})
+
 // The rows of both headings, Claude Code's own for `my notes\setup file.bat` and the one it draws for `_.bat`, as its
 // screen held them on 2.1.358 (this ticket's own runs).
 for (const [columns, rows, covered] of [
@@ -1207,9 +1273,6 @@ test("the result of any other Write, and of one that failed or has a shape not k
   const bat = 'C:/dev/a.bat'
 
   for (const [why, target] of [
-    // Claude Code seems to have a result of its own for one (`/plan to preview`, in the 2.1.358 binary at 109658493).
-    ['a plan', WROTE(`${HOME}/.claude/plans/quiet-otter.md`, TWO)],
-    ['a plan, as Windows writes its path', WROTE(`${HOME}/.claude/plans/quiet-otter.md`.replaceAll('/', '\\'), TWO)],
     // What the plugin can give no address.
     ['a path with a line end in it', WROTE('C:/dev/a\nb.md', TWO)],
     ['a path too long for a link', WROTE(`C:/dev/${'a/'.repeat(1100)}b.md`, TWO)],
@@ -1227,6 +1290,75 @@ test("the result of any other Write, and of one that failed or has a shape not k
     const { filePath } = target.props.output
     expect([why, rows, pulled, beneath[0]]).toEqual([why, [], undefined, `Claude Code wrote ${filePath}`])
   }
+})
+
+// Which new files Claude Code shows as a plan, `/plan to preview` alone, on 2.1.358 (observed in this ticket's own runs,
+// each file of `ANY` under each value of the setting, given by `--settings`): those whose path begins with the plans
+// folder's, letter for letter, whatever their ending.
+const PLANS = 'C:\\Users\\me\\.claude\\plans\\'
+const DOCS = 'C:\\dev\\claude-setup\\docs\\'
+const ANY = [
+  `${PLANS}a.md`,
+  `${PLANS}a.txt`,
+  `${PLANS}a.md`.replaceAll('\\', '/'),
+  `${PLANS}a.md`.replace('C:', 'c:'),
+  `${DOCS}a.md`,
+  `${DOCS}sub\\a.md`,
+  `${DOCS}a.txt`,
+  `${DOCS}a.md`.replaceAll('\\', '/'),
+  `${DOCS}a.md`.replace('C:', 'c:'),
+  'C:\\dev\\claude-setup\\DOCS\\a.md',
+  'C:\\dev\\claude-setup\\docs-other\\a.md',
+  'C:\\dev\\claude-setup\\~\\plans\\a.md',
+  'C:\\dev\\claude-setup\\a.md',
+  'C:\\dev\\probe-plans\\a.md',
+]
+const IN_DOCS = [`${DOCS}a.md`, `${DOCS}sub\\a.md`, `${DOCS}a.txt`]
+const DEFAULT = [`${PLANS}a.md`, `${PLANS}a.txt`]
+
+for (const [setting, plans] of [
+  [undefined, DEFAULT],
+  ['', DEFAULT],
+  ['docs', IN_DOCS],
+  ['./docs/', IN_DOCS],
+  ['C:/dev/claude-setup/docs', IN_DOCS],
+  ['~/plans', ['C:\\dev\\claude-setup\\~\\plans\\a.md']],
+  ['.', [...IN_DOCS, 'C:\\dev\\claude-setup\\DOCS\\a.md', 'C:\\dev\\claude-setup\\docs-other\\a.md', 'C:\\dev\\claude-setup\\~\\plans\\a.md', 'C:\\dev\\claude-setup\\a.md']],
+  // A folder outside the project's counts for nothing, nor does one whose drive has another case.
+  ['../probe-plans', DEFAULT],
+  ['C:\\dev\\probe-plans', DEFAULT],
+  ['c:\\dev\\claude-setup\\docs', DEFAULT],
+] as const) {
+  test(`a new plan keeps Claude Code's own result, and no other file does, with plansDirectory ${JSON.stringify(setting)}`, async ($, on) => {
+    wroteBeneath(on)
+    engine(on, { settings: () => ({ plansDirectory: setting }) })
+    await start($)
+    await laidOut($, 1)
+    const kept: string[] = []
+
+    for (const path of ANY) {
+      const { rows, beneath } = await wrote($, WROTE(path, TWO))
+
+      if (rows.length === 0) {
+        expect(beneath[0]).toBe(`Claude Code wrote ${path}`)
+        kept.push(path)
+      }
+    }
+
+    expect(kept).toEqual([...plans])
+  })
+}
+
+test("where the settings cannot be read a new file's result is Claude Code's, but one that runs has no link all the same", async ($, on) => {
+  wroteBeneath(on)
+  let isRefused = false
+  on('*', (_, e, next) => (isRefused && next.is('settings.read', e) ? ({ deny: 'refused by the test' } as never) : next(e as never)))
+  engine(on)
+  await start($)
+  await laidOut($, 1)
+  isRefused = true
+  expect((await wrote($, WROTE('C:/dev/a.md', TWO))).beneath[0]).toBe('Claude Code wrote C:/dev/a.md')
+  expect((await wrote($, WROTE('C:/dev/a.bat', TWO))).beneath[0]).toBe('Claude Code wrote _.bat')
 })
 
 for (const [why, env, columns] of [

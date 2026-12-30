@@ -236,16 +236,30 @@ export function linkTree(el: Pick<Elements['terminal'], 'Text' | 'Link'>, link: 
 }
 
 /**
- * A name after its `icon` as a row holds it whole in `room` cells: a link's with a blank at each end of its fill, then
- * without the two, then without the icon. Undefined where the name alone is wider.
+ * A page's link as a row holds it whole in `room` cells: its address after its `icon` with a blank at each end of the fill,
+ * then without the two, then without the icon. Undefined where the address alone is wider.
  */
-export function nameIn(name: string, icon: string, room: number, isLink: boolean): string | undefined {
-  const forms = [...(isLink ? [` ${icon}${name} `] : []), `${icon}${name}`, name]
-  return forms.find(text => cellsOf(text) <= room)
-}
+export const pageIn = (address: string, icon: string, room: number): string | undefined =>
+  [` ${icon}${address} `, `${icon}${address}`, address].find(text => cellsOf(text) <= room)
 
 /** A name cut to `room` cells, its end an ellipsis; none of it where there is no room. */
-export const cutName = (name: string, room: number): string => (room <= 0 ? '' : cutEnd(name, room, true))
+const cutName = (name: string, room: number): string => (room <= 0 ? '' : cutEnd(name, room, true))
+
+/**
+ * A file's name after its `icon` in `room` cells, a link's with a blank at each end of its fill where there is room for
+ * both, else cut. The icon stays on a cut name too, and goes only where there is no room for it and a letter of the name
+ * (Doofess/better-tui#112, the owner's comment). `isWhole` says whether all of the name is there, as a link's has to be.
+ */
+export function fileIn(name: string, icon: string, room: number, isLink: boolean): { text: string; isWhole: boolean } {
+  const whole = [...(isLink ? [` ${icon}${name} `] : []), `${icon}${name}`].find(text => cellsOf(text) <= room)
+
+  if (whole !== undefined) {
+    return { text: whole, isWhole: true }
+  }
+
+  const cut = cutName(name, room - cellsOf(icon))
+  return cut === '' || cut === '…' ? { text: cutName(name, room), isWhole: cellsOf(name) <= room } : { text: `${icon}${cut}`, isWhole: false }
+}
 
 /** Forward slashes, relative to `cwd` when under it, else as given. */
 export function relative(path: string, cwd: string): string {
@@ -262,9 +276,9 @@ export function relative(path: string, cwd: string): string {
 }
 
 /**
- * A file's path as Claude Code shows it in a result's heading (2.1.358, observed on Windows): from the project's folder
- * `root` with the system's own slashes, from the home folder `home` after a `~` where the path is written as `home` is,
- * else as given.
+ * A file's path as Claude Code shows it in the folded view's heading of a result (2.1.358, observed on Windows): from the
+ * project's folder `root` with the system's own slashes, from the home folder `home` after a `~` where the path is
+ * written as `home` is, else as given.
  */
 export function pathShown(path: string, root: string, home: string): string {
   const slash = /^[a-z]:/i.test(path) ? '\\' : '/'
