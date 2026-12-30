@@ -4,7 +4,6 @@ import type { EngineInterface, Register, SessionContextBreakdown, Timer } from '
 import type { BarData, PromptTimes, TurnRecord } from '../types'
 import {
   barInk,
-  BLOCKS,
   cellsOf,
   effortRole,
   familyOf,
@@ -15,17 +14,9 @@ import {
   layout,
   type Layout,
   MARGIN,
-  type Moved,
   type Overflow,
-  SEPARATOR,
-  type Span,
-  type Time,
-  toBlock,
-  type TopBlocks,
   widthOf,
-  withName,
   withoutBrackets,
-  withTime,
 } from './bar'
 import { envBackground, fragmentFolders, isSettingsText, readBackground, resolveBackground, terminalBackground, terminalSettings, themeBackground, themeFile, themeKind } from './background'
 import { nerdFont, terminalFont, vscodeFont, vscodeSettings } from './font'
@@ -33,11 +24,14 @@ import { type IconSet, iconAt, iconText, labelIcon, type SymbolSet, type ToolSit
 import { type AgentColour, chipFill, chipOf, conversions, correct, type DiffInk, diffInk, type Kind, kindOf, PILL_COLOUR, palette, REFERENCE, REFERENCE_COLOURS, tracks, type Palette, type Role } from './colour'
 import { addPlugin, colourOf, type Definitions, definitions, keptColour, lookedUpBefore } from './definitions'
 import { diffTree, patchOf } from './diff'
-import { callRow, fetchTree, field, groupTree, noticeTree, readTree, SHELL_TOOLS, searchTree, shellTree } from './results'
+import { callRow, fetchTree, field, fileOfRow, fileRow, groupTree, noticeTree, readTree, SHELL_TOOLS, searchTree, shellTree } from './results'
+import { CYCLE_HINT, DEFAULT_HINT, hintLine, type HintPiece } from './hint'
 import { folders, noColourIn } from './home'
-import { type FileAt, fileAt, type Files, isFileAt, LINK_BLUE, type Linked, linkTree, outdate, relative, webLink } from './links'
+import { type FileAt, fileAt, type Files, LINK_BLUE, type Linked, linkTree, outdate, placeAt, relative, webLink, whatIsAt } from './links'
 import { badgeLinks, gitlabHost, remoteRepo } from './remotes'
 import { linkedReply } from './replies'
+import { separatorSpan } from './row'
+import { clickRuns, isScript, namesScript, type Opening, scriptEditors } from './runs'
 import { type Found, themeFor, type Themed } from './theme'
 
 export type { BarData, Overflow, Palette, Role, TurnRecord }
@@ -47,6 +41,7 @@ export { remoteRepo } from './remotes'
 export { envBackground, resolveBackground, terminalBackground, terminalSettings, themeBackground, themeFile }
 export { LIGHT_REFERENCE } from './background'
 export { fileAt, looksLikePath, shortAddress } from './links'
+export { clickRuns, editorsIn } from './runs'
 
 /**
  * The terminal background the mod draws on (background.ts finds it): every draw reads it, so a new one draws every
@@ -804,27 +799,10 @@ const tell = ($: EngineInterface, seen: { columns: number; aside: boolean }): Pr
 
 /**
  * Cells of the mode label the engine draws before the hint, its ` · ` among them, by the live permission mode (measured
- * on 2.1.358, the note `rowEnd` names). The default mode's is `⏸ manual mode on · `, before `? for shortcuts` too
- * (observed on 2.1.358, the note `HINTS` names).
+ * on 2.1.358, the note row.ts's `rowEnd` names). The default mode's is `⏸ manual mode on · `, before `? for shortcuts` too
+ * (observed on 2.1.358, the note hint.ts's `HINTS` names).
  */
 const LABEL_CELLS: Record<string, number> = { default: 19, acceptEdits: 21, auto: 18, bypassPermissions: 27, dontAsk: 18, plan: 17 }
-
-/** Screen column where the engine starts the mode label, or the hint when there is none (measured on 2.1.310). */
-const HINT_X = 2
-
-/**
- * The hint line's right limit for a tree of the hook's own, in a window `columns` wide: the screen column after the last
- * cell, the status line's own last, so the two lines' right ends stand in one column. A cell past it is cut with an
- * ellipsis, and some four to eight wrap the mode label onto a second row (measured on 2.1.358 at 60 to 200 columns:
- * agent-wiki shared/notes/claude-code/2026-12-25-hint-line-right-limit-2.1.358.md).
- */
-const rowEnd = (columns: number) => HINT_X + columns - MARGIN
-
-/**
- * The same limit for the engine's own dim `tail`, a cell short of the bar's end: the engine keeps that cell for itself and
- * ends a longer tail in an ellipsis there (measured on 2.1.358, the same note).
- */
-const tailEnd = (columns: number) => rowEnd(columns) - 1
 
 /**
  * Cells of the mode label the engine draws in front of the hint on the same row, the widest one with its
@@ -834,848 +812,9 @@ const tailEnd = (columns: number) => rowEnd(columns) - 1
  */
 const MODE_LABEL = 27
 
-/** The default permission mode's hint, which no other mode has. */
-const DEFAULT_HINT = '? for shortcuts'
-/** The hint of every permission mode but the default one. */
-const CYCLE_HINT = '(shift+tab to cycle)'
-
-/**
- * The hints: parts of Claude Code's `hint` that only name a key. None stands on a row with a piece of the bar, whether or
- * not the pieces need the room (the owner, 2026-12-27, Doofess/better-tui#67), but beside a `$ 0.00` alone, which tells
- * nothing yet (2026-12-28, Doofess/better-tui#73). Observed on 2.1.358, in each mode, idle and while a turn runs:
- * agent-wiki shared/notes/claude-code/2026-12-27-hint-line-hint-strings-and-pills-2.1.358.md. Left out on purpose, so a
- * line with one stays Claude Code's: shell mode's `! for shell mode`, and `enter to view tasks`, there while the pill is
- * selected.
- */
-const HINTS: ReadonlySet<string> = new Set([
-  CYCLE_HINT,
-  DEFAULT_HINT,
-  'esc to interrupt',
-  '← for agents',
-  '↓ to manage',
-  'ctrl+t to hide tasks',
-  'ctrl+t to show tasks',
-])
-
-/**
- * What `hint` keeps on a row with a piece of the bar, the pill and the PR badge; null where another part is there too,
- * information the plugin does not know.
- */
-const withoutHints = (hint: string): string | null => {
-  const kept = hint.split(' · ').filter(part => part !== '' && !HINTS.has(part))
-  return kept.every(part => PILL.test(part) || PR_BADGE.test(part)) ? kept.join(' · ') : null
-}
-
-/**
- * The background-tasks pill as the engine labels it: shells and monitors, agents, workflows, teams, MCP tasks, a
- * count of tasks, cloud sessions and ultraplan behind a ◇ or ◆, or a lone task with no count (`dreaming`). Read from
- * 2.1.332's label switch on 2026-11-30; `local agents` is 2.1.310's.
- */
-const PILL = new RegExp(
-  '^(?:' +
-    [
-      String.raw`\d+ shells?(?:, \d+ monitors?)?`,
-      String.raw`\d+ (?:(?:Artifact comment )?monitors?|teams?|(?:local|background) agents?|background dynamic workflows?|MCP tasks?|(?:background|scheduled) tasks?)`,
-      String.raw`◇ \d+ cloud (?:sessions?|dynamic workflows?)`,
-      '◇ ultraplan(?: needs your input)?|◆ ultraplan ready',
-      'dreaming|auto-mode scan|saving memories',
-    ].join('|') +
-    ')$',
-  'u',
-)
-
-/** The PR badge as the hint line reads it: `PR #12`, or GitLab's `MR !12`. */
-const PR_BADGE = /^([PM]R) ([#!])(\d+)$/
-
 /** The PR badge's mark in the palette's yellow, its number in its text colour. */
 const BADGE_MARK: Role = 'warning'
 const BADGE_NUMBER: Role = 'text'
-
-/** One part of a hint the hook draws: dim text, the PR badge, or the background-tasks pill. */
-export type HintPiece =
-  | { kind: 'text'; text: string }
-  | { kind: 'badge'; word: string; mark: string; number: string }
-  | { kind: 'pill'; text: string }
-
-/** The hint's ` · `-separated parts as pieces, with the separators in the text pieces around them. */
-export function hintPieces(hint: string): HintPiece[] {
-  const pieces: HintPiece[] = []
-  const text = (more: string) => {
-    const last = pieces[pieces.length - 1]
-
-    if (last?.kind === 'text') {
-      last.text += more
-    } else if (more !== '') {
-      pieces.push({ kind: 'text', text: more })
-    }
-  }
-
-  hint.split(' · ').forEach((part, i) => {
-    text(i === 0 ? '' : ' · ')
-    const badge = PR_BADGE.exec(part)
-
-    if (PILL.test(part)) {
-      pieces.push({ kind: 'pill', text: part })
-    } else if (badge !== null) {
-      // The regex's three groups always match; the defaults only satisfy the index type.
-      const [, word = '', mark = '', number = ''] = badge
-      pieces.push({ kind: 'badge', word, mark, number })
-    } else {
-      text(part)
-    }
-  })
-
-  return pieces
-}
-
-/**
- * The separator `inRow` puts between two pieces. It has no colour of its own: a draw gives it the text colour of the background
- * it draws on.
- */
-const separatorSpan: Span = { text: SEPARATOR, colour: null, bold: false }
-
-/** Spans at a column of the hook's tree. */
-type Placed = { col: number; spans: Span[] }
-
-/** Spans, the cells they take, and those of the `icon` before their blocks or their text (`toBlock`). */
-type Counted = { spans: Span[]; cells: number; icon: number }
-const countedOf = (spans: Span[]): Counted => ({ spans, cells: widthOf(spans), icon: toBlock(spans) })
-
-/** A meter, among a row's pieces and their times. */
-const isMeter = (piece: Moved | Time): piece is Moved => 'stacked' in piece
-
-/**
- * Whether a piece lines up with the top row: the meters, the model and the effort. The cost, and a session time that has left
- * the top row, keep the row's right end (Doofess/better-tui#73).
- */
-const mayLineUp = (piece: Moved) => piece.role !== undefined || isMeter(piece)
-
-/** A `piece` as it is drawn, with its `time` or without, its cells counted. */
-type Loose = Counted & { piece: Moved; time: Time | undefined }
-
-/**
- * One at a column of the hook's tree, a stacked meter's blocks `under` some of the top row's: `isNamed`, its name drawn after
- * its icon; and `isLined`, its text under a text of the top row (`linedUp`).
- */
-type Standing = Loose & { col: number; under?: TopBlocks; isNamed?: boolean; isLined?: boolean }
-
-/** The column after a piece's last cell. */
-const endOf = (piece: Standing) => piece.col + piece.cells
-
-/** Blank cells at least after a piece, and after the row's own front. */
-const ROW_GAP = 2
-
-/**
- * Blank cells enough on either side of a piece that lines up with the top row, and between the cache meter's percentage there
- * and its time: the rows line up to the column, and one cell off reads as a mistake (the live checks of Doofess/better-tui#84
- * and Doofess/better-tui#85, 2026-12-29).
- */
-const LINED_GAP = 1
-
-/** The first column with `gap` blank cells after what ends before the column `end`; 0 where nothing stands before it. */
-const clearOf = (end: number, gap = ROW_GAP) => (end === 0 ? 0 : end + gap)
-
-/**
- * What the second row is laid out in, by the column of the hook's tree: its cells after its own `front` up to `end`, and the
- * top row's `blocks` above it, and its `texts` (Overflow), still by the screen column, of which the tree's first is `origin`.
- * `isOneWindow` is one plan window reported, its meter in the second row: the blocks above are the context meter's alone.
- */
-type Room = { front: number; end: number; blocks: TopBlocks[]; texts: number[]; origin: number; isOneWindow: boolean }
-
-/** Whether any of the `cells` from the column `col` on is under one of `blocks`, but for its `own`. */
-const isUnderAny = (blocks: TopBlocks[], col: number, cells: number, own?: TopBlocks) =>
-  blocks.some(above => above !== own && col < above.first + BLOCKS && col + cells > above.first)
-
-/**
- * The cells the piece at `at` in `row` may take, up to the column `to`: `gap` blank ones after what stands before it, and
- * LINED_GAP before the next piece.
- */
-const freeAt = (row: Standing[], at: number, gap: number, { front, end }: Room) => {
-  const [before, after] = [row[at - 1], row[at + 1]]
-  return { from: clearOf(before === undefined ? front : endOf(before), gap), to: after === undefined ? end : after.col - LINED_GAP }
-}
-
-/**
- * The pieces at a column of their own, left to right, or null where one has no place there: nothing but blocks stands under the
- * top row's blocks.
- */
-function standingIn({ front, end, blocks }: Room, standing: Standing[]): Standing[] | null {
-  const row = standing.toSorted((a, b) => a.col - b.col)
-  let before = front
-
-  for (const piece of row) {
-    if (piece.col < clearOf(before) || isUnderAny(blocks, piece.col, piece.cells, piece.under)) {
-      return null
-    }
-
-    before = endOf(piece)
-  }
-
-  return before > end ? null : row
-}
-
-/**
- * The one placement step: the second row, left to right, with the `loose` pieces beside those `standing` (`standingIn`), or
- * null where not all have a place. Nothing but blocks stands under the top row's blocks. In order from the right, each of the
- * loose stands as far right as it has a place, a separator's cells before the piece after it. The 5-hour meter stands left of
- * the 7-day one, wherever that stands, and the meter of a plan window reported alone left of the cache meter's blocks where it
- * has a place there (the owner, 2026-12-29, Doofess/better-tui#85).
- *
- * With `lined`, a loose piece may stand in line with the top row too, with LINED_GAP on either side: the places the row has once
- * its pieces are lined up, so that none is missing that fits there. `lined.beforeCost` is the cells before a cost at its own
- * column for a piece not in line.
- *
- * Written with plain loops: it runs up to some 25 times a draw, and a spread or a callback costs the plugin's runtime far more
- * than it does Node.
- */
-function inRow(standing: readonly Standing[], loose: Loose[], room: Room, lined?: { beforeCost: number }): Standing[] | null {
-  if (loose.length === 0) {
-    return [...standing]
-  }
-
-  const { front, end, blocks, texts, origin, isOneWindow } = room
-  const gap = lined === undefined ? ROW_GAP : LINED_GAP
-  const last = standing.at(-1)?.col ?? 0
-  let start = clearOf(front, gap)
-  let least = -gap
-
-  for (const { cells } of standing) {
-    least += cells + gap
-  }
-
-  for (const { cells } of loose) {
-    least += cells + gap
-  }
-
-  // Blocks above with none of these under them leave the row blank there: it starts after them, or has a gap as wide.
-  for (const above of blocks) {
-    const to = above.first + BLOCKS
-
-    if (to > start && to <= last && !standing.some(({ under }) => under === above)) {
-      if (above.first <= start) {
-        start = to
-      } else {
-        least += BLOCKS - gap
-      }
-    }
-  }
-
-  // The fewest cells they all take: a row too short for them is mostly so by far, and no place is looked for in it.
-  if (start + least > end) {
-    return null
-  }
-
-  const row = [...standing]
-
-  // The cells a loose piece may not reach into: under the blocks above, and the standing pieces with the cells around them.
-  const taken: { from: number; to: number }[] = []
-
-  for (const { first } of blocks) {
-    taken.push({ from: first, to: first + BLOCKS })
-  }
-
-  for (const { piece, col, cells } of row) {
-    taken.push({ from: col - (piece.col === undefined || lined === undefined ? SEPARATOR.length : lined.beforeCost), to: col + cells + ROW_GAP })
-  }
-
-  /** The column furthest right where `cells` have a place that ends at `limit` or before it, undefined where none is left. */
-  const lastBefore = (limit: number, cells: number) => {
-    let col = limit - cells
-
-    for (let i = 0; i < taken.length; i++) {
-      const { from, to } = taken[i] as (typeof taken)[number]
-
-      if (col < to && col + cells > from) {
-        col = from - cells
-        i = -1 // left of this one, any other may be in the way
-      }
-    }
-
-    return col < clearOf(front) ? undefined : col
-  }
-  /** The same for a piece in line, its `icon` before a text of the top row. */
-  const lastLined = (limit: number, { cells, icon }: Loose) => {
-    for (let i = texts.length - 1; i >= 0; i--) {
-      const col = (texts[i] as number) - origin - icon
-
-      if (
-        col + cells <= limit &&
-        col >= clearOf(front, LINED_GAP) &&
-        !isUnderAny(blocks, col, cells) &&
-        standing.every(piece => col >= endOf(piece) + LINED_GAP || col + cells + LINED_GAP <= piece.col)
-      ) {
-        return col
-      }
-    }
-
-    return undefined
-  }
-  const plan = standing.find(({ piece }) => isPlanMeter(piece))
-  const cache = isOneWindow ? standing.find(({ under }) => under !== undefined) : undefined
-
-  /**
-   * Stands the first `count` of the loose pieces, `after` the piece right of them, false where they have no place. The place
-   * further right leaves the pieces before it more room; but one in line needs fewer cells around it, so a piece with a place
-   * not in line further right may still have to stand in line.
-   */
-  const stand = (count: number, after: { col: number; isLined?: boolean } | undefined): boolean => {
-    const one = loose[count - 1]
-
-    if (one === undefined) {
-      return true
-    }
-
-    const { piece, cells } = one
-    const other = isPlanMeter(piece) ? plan : undefined
-    /** Whether the one and those left of it have places with the one at `col`. */
-    const standsAt = (col: number | undefined, isLined: boolean) => {
-      if (col === undefined || (other !== undefined && other.piece.rank < piece.rank && col < other.col)) {
-        return false
-      }
-
-      const placed = { ...one, col, isLined }
-      row.push(placed)
-
-      if (stand(count - 1, placed)) {
-        return true
-      }
-
-      row.pop()
-      return false
-    }
-    /** The same with the one at its place furthest right before the column `to` of a standing piece, if any, or at the next. */
-    const standsBefore = (to: number) => {
-      const edge = after === undefined ? end : after.col - (after.isLined ? LINED_GAP : SEPARATOR.length)
-      const col = lastBefore(Math.min(edge, to - SEPARATOR.length), cells)
-
-      if (lined === undefined || !mayLineUp(piece)) {
-        return standsAt(col, false)
-      }
-
-      const inLine = lastLined(Math.min(after === undefined ? end : after.col - LINED_GAP, to - LINED_GAP), one)
-
-      if (inLine !== undefined && (col === undefined || inLine >= col)) {
-        return standsAt(inLine, true)
-      }
-
-      return standsAt(col, false) || standsAt(inLine, true)
-    }
-
-    return (cache !== undefined && isPlanMeter(piece) && standsBefore(cache.col)) || standsBefore(other !== undefined && other.piece.rank > piece.rank ? other.col : Number.POSITIVE_INFINITY)
-  }
-
-  return stand(loose.length, undefined) ? row.sort((a, b) => a.col - b.col) : null
-}
-
-/**
- * The piece at `at` in a laid-out `row` with its name (the cache meter's) in the blank cells before it, its icon moved to their
- * start; undefined where it has none to say, or its cells are not blank or stand under the top row's blocks: the name costs no
- * piece its place, its time or its blocks (the owner, 2026-12-28, Doofess/better-tui#80).
- */
-function named(row: Standing[], at: number, room: Room): Standing | undefined {
-  const placed = row[at]
-
-  if (placed?.piece.name === undefined || placed.isNamed) {
-    return undefined
-  }
-
-  const { piece, under } = placed
-  const more = cellsOf(placed.piece.name.text)
-  const wider = { ...placed, col: placed.col - more, cells: placed.cells + more }
-
-  if (wider.col < freeAt(row, at, ROW_GAP, room).from || isUnderAny(room.blocks, wider.col, more)) {
-    return undefined
-  }
-
-  // Without blocks its icon and its name line up, not its percentage, so it is lined up anew.
-  return { ...wider, spans: withName(placed.spans, piece.name), isNamed: true, isLined: under !== undefined && placed.isLined }
-}
-
-/**
- * The piece at `at` in a laid-out `row` lined up with the top row (the owner, 2026-12-29, Doofess/better-tui#85), undefined
- * where it is, or has no place for it. The cache meter's percentage, behind blocks, moves right to stand under what the top
- * row says after its arrow. A piece without blocks has its text under the nearest text of the top row, its icon under the icon
- * or the arrow before that.
- */
-function linedUp(row: Standing[], at: number, room: Room): Standing | undefined {
-  const placed = row[at]
-
-  if (placed === undefined || placed.isLined) {
-    return undefined
-  }
-
-  const { blocks, texts, origin } = room
-  const { piece, under, time } = placed
-
-  if (under !== undefined) {
-    const [said, percent] = [under.said, piece.stacked?.at(-1)]
-
-    if (said === undefined || percent === undefined || isPlanMeter(piece)) {
-      return undefined
-    }
-
-    const past = under.first + BLOCKS
-    const text = `${' '.repeat(said - past)}${percent.text.trimStart()}`
-    const cells = placed.cells + text.length - percent.text.length + (time === undefined ? 0 : LINED_GAP - time.gap)
-
-    if (placed.col + cells > freeAt(row, at, LINED_GAP, room).to || isUnderAny(blocks, past, placed.col + cells - past)) {
-      return undefined
-    }
-
-    const whole = withTime([...(piece.stacked ?? []).slice(0, -1), { ...percent, text }], time === undefined ? undefined : { ...time, gap: LINED_GAP })
-    return { ...placed, spans: placed.isNamed ? withName(whole, piece.name) : whole, cells, isLined: true }
-  }
-
-  const { from, to } = freeAt(row, at, LINED_GAP, room)
-  let nearest: number | undefined
-
-  for (const text of texts) {
-    const col = text - origin - placed.icon
-
-    if (col >= from && col + placed.cells <= to && !isUnderAny(blocks, col, placed.cells)) {
-      nearest = nearest === undefined || Math.abs(col - placed.col) < Math.abs(nearest - placed.col) ? col : nearest
-    }
-  }
-
-  return nearest === undefined ? undefined : { ...placed, col: nearest, isLined: true }
-}
-
-/**
- * A laid-out `row` with its pieces lined up with the top row (`linedUp`), and the cache meter's name before that (`named`), as
- * lining up costs no piece anything: each takes only cells that are blank. The more important of two pieces goes first, and
- * each move may give another its place, so they are asked again until none moves. They keep their order.
- */
-function settled(row: Standing[], room: Room): Standing[] {
-  const now = [...row]
-  const byRank = [...now.keys()]
-    .filter(at => row[at] !== undefined && mayLineUp(row[at].piece))
-    .sort((a, b) => (row[a]?.piece.rank ?? 0) - (row[b]?.piece.rank ?? 0))
-  const withNames = byRank.filter(at => row[at]?.piece.name !== undefined)
-  /** Moves the first of the pieces `at` that `step` has a place for, false where it has none. */
-  const moveFirst = (pieces: number[], step: typeof named) => {
-    for (const at of pieces) {
-      const moved = step(now, at, room)
-
-      if (moved !== undefined) {
-        now[at] = moved
-        return true
-      }
-    }
-
-    return false
-  }
-
-  while (moveFirst(withNames, named) || moveFirst(byRank, linedUp)) {
-    // Each move is one of the few a piece has: its name, then its one place in line.
-  }
-
-  return now
-}
-
-/** A laid-out `row` with a separator between two pieces just its cells apart. */
-const withSeparators = (row: Standing[]): Placed[] =>
-  row.map((piece, i) => ({ col: piece.col, spans: row[i + 1]?.col === endOf(piece) + SEPARATOR.length ? [...piece.spans, separatorSpan] : piece.spans }))
-
-/**
- * The forms of a plan meter in the second row, in the order they are tried (Doofess/better-tui#82): whole, with its blocks
- * or its percentage, as every other meter always is; then its blocks without its icon; then its percentage without its time.
- */
-const FORMS = ['whole', 'noIcon', 'noTime'] as const
-type Forms = ReadonlyMap<Moved, (typeof FORMS)[number]>
-
-/** A meter with its blocks in the form `form`: none without its time, nor for a meter that has no such form. */
-const stackedIn = (meter: Moved, form: (typeof FORMS)[number]) => (form === 'noTime' ? undefined : form === 'noIcon' ? meter.noIcon : meter.stacked)
-
-/** One way to try a row: the plan meters `formed`, each meter in its one of `places`, and the cells `beforeCost` (`inRow`). */
-type Way = { formed: Forms; places: (TopBlocks | undefined)[]; beforeCost: number }
-
-/** Every way to give the plan meters `plans` a form each: the first keeps the earliest of its forms the longest. */
-const formings = ([first, ...rest]: Moved[]): Forms[] =>
-  first === undefined ? [new Map()] : FORMS.flatMap(form => formings(rest).map(others => new Map([[first, form], ...others])))
-
-/**
- * Every way to put `meters` each in one of its `placesOf`, no two under the same blocks: the first meter chooses first.
- */
-function stackings([meter, ...rest]: Moved[], placesOf: (meter: Moved) => (TopBlocks | undefined)[]): (TopBlocks | undefined)[][] {
-  if (meter === undefined) {
-    return [[]]
-  }
-
-  const others = stackings(rest, placesOf)
-  return placesOf(meter).flatMap(under => others.filter(places => under === undefined || !places.includes(under)).map(places => [under, ...places]))
-}
-
-/** Of the meters, only the plan meters have shorter forms (`FORMS`). */
-const isPlanMeter = (piece: Moved | Time) => 'noIcon' in piece
-
-/**
- * Whether `piece` waits for another that is not among the `drawn`. A time never stands without its meter, nor a meter
- * without the more important ones: the 7-day meter waits for the 5-hour one (the review of Doofess/better-tui#72), and the
- * cache meter for both (the owner, 2026-12-28, Doofess/better-tui#82). And nothing stands in for a missing model: the effort
- * and every meter wait for it (the owner, 2026-12-29, Doofess/better-tui#84). One on the top row, or a model not known yet,
- * is not among the `pieces`.
- */
-const isHeldBack = (piece: Moved | Time, pieces: Moved[], drawn: ReadonlySet<Moved | Time>) => {
-  const isOfModel = isMeter(piece) || ('role' in piece && piece.role === 'effort')
-  return pieces.some(
-    other =>
-      !drawn.has(other) &&
-      (other.time === piece || (isMeter(piece) && isMeter(other) && other.rank < piece.rank) || (isOfModel && other.role === 'model')),
-  )
-}
-
-/**
- * The second row (null where no piece has a place), as offsets inside the hook's tree, which starts after the mode label at
- * screen column `HINT_X + record.label` and opens with `front` cells of its own (the shield, the pill, the PR badge) and
- * ROW_GAP blank cells, or with the pieces where it has none.
- *
- * The owner's rules (2026-12-27, Doofess/better-tui#73): a meter's blocks here stand right under a meter's of the top row,
- * first block under first block; a time stands right after its own meter; the cost stands under the session time; and
- * nothing else stands under blocks. A meter with no place under blocks has its percentage for its own and stands with the other
- * pieces, as far right as they have a place (`inRow`).
- *
- * A plan meter stands under blocks wherever one fits there (the owner, 2026-12-29, Doofess/better-tui#85): of the ways that
- * fit, those with one under blocks come first (`isPlanUnder`), whichever blocks, so that the 7-day one keeps its icon under the
- * 5-hour one's where it has no place for it under the context meter's. The cache meter then takes the leftmost blocks that
- * leave a plan meter some: the context meter's where the 7-day one has a place under the 5-hour one's. It does not come in
- * where it would cost the plan meters their last, but for a plan window reported alone, whose meter leaves the context meter's
- * to it and stands to its left.
- *
- * A piece has a place where the row has one for it with a separator's cells between the pieces or, failing that, with the
- * pieces in line and LINED_GAP around them (`firstOf`): none is missing that the lined-up row has the cells for, and none
- * gives way to a less important one there (the review of pull request 78). Nor does a plan meter lack its icon or its
- * time there, but for the other one's (`saysMore`). The model, or a plan meter, that needs them
- * stands ROW_GAP before the cost too: that it is drawn counts for more than the gap (the lead, 2026-12-29, of the plan meters).
- *
- * The cost under the session time goes in before any other piece, as the two are a pair (the owner, 2026-12-28): only
- * `front` keeps it off. Then by rank, the lowest first (`TIME_RANK` in bar.ts), each piece is drawn that has a place beside
- * those already in. A meter coming in may move those before it, or cost one its blocks, as a meter without them still says
- * how full it is. No other piece costs a meter its place or its blocks: the effort (Doofess/better-tui#79), then the
- * cache's time, take only the room the meters leave, though a meter without blocks may stand further left for the effort.
- * Some pieces wait for another (`isHeldBack`): with no place for the model there is neither an effort nor a meter.
- *
- * Once all are in, the cache meter says its name, and each piece lines up with the top row, in cells they all leave blank
- * (`settled`).
- *
- * A plan meter gives up its icon or its time where it has no place whole (`FORMS`), and the 5-hour one its own where only
- * that leaves the 7-day one a place, as two percentages say more than one with its time, or the blocks above it. The cache
- * meter never costs a plan meter either, and is not drawn while one is on neither row (the owner, 2026-12-28,
- * Doofess/better-tui#82). A model with a long name takes a shorter form before it, or a plan meter, has no place (`inNames`).
- */
-export function placeRow(record: Overflow, front: number, columns: number): Placed[] | null {
-  const row = inNames(record.pieces, pieces => rowOf({ ...record, pieces }, front, columns), row => row?.map(({ piece }) => piece) ?? [])
-  return row === null ? null : withSeparators(row)
-}
-
-/**
- * What `lay` makes of a second row's `pieces`, with the model's name in the longest of its forms (`shorter`) that leaves
- * neither it nor a plan meter out, or the fewest of them: names shrink before information goes (the review of pull request
- * 78). `drawnIn` is the pieces a row has.
- */
-function inNames<Row>(pieces: Moved[], lay: (pieces: Moved[]) => Row, drawnIn: (row: Row) => (Moved | Time)[]): Row {
-  let row = lay(pieces)
-  const shorter = pieces.find(({ role }) => role === 'model')?.shorter
-
-  if (shorter === undefined) {
-    return row
-  }
-
-  const isKept = (piece: Moved | Time) => isPlanMeter(piece) || ('role' in piece && piece.role === 'model')
-  let most = drawnIn(row).filter(isKept).length
-
-  for (const spans of shorter) {
-    if (most === pieces.filter(isKept).length) {
-      break
-    }
-
-    const next = lay(pieces.map(piece => (piece.role === 'model' ? { ...piece, spans } : piece)))
-    const kept = drawnIn(next).filter(isKept).length
-
-    if (kept > most) {
-      ;[row, most] = [next, kept]
-    }
-  }
-
-  return row
-}
-
-/** The second row as `placeRow` says, its pieces `settled`, for one form of the model's name. */
-function rowOf(record: Overflow, front: number, columns: number): Standing[] | null {
-  const origin = HINT_X + (record.label ?? 0)
-  const room: Room = {
-    front,
-    end: rowEnd(columns) - origin,
-    blocks: (record.blocks ?? []).map(({ first, said }) => ({ first: first - origin, said: said === undefined ? undefined : said - origin })),
-    texts: record.texts ?? [],
-    origin,
-    isOneWindow: record.blocks?.length === 1 && record.pieces.filter(isPlanMeter).length === 1,
-  }
-  const { blocks } = room
-  // The meters first: one without blocks then has the cells before a model or effort that is loose too.
-  const pieces = [...record.pieces.filter(isMeter), ...record.pieces.filter(piece => !isMeter(piece))]
-
-  // A `piece` drawn as `spans`, its own or its stacked ones, with its time after them or not. Counted once for all the rows
-  // tried here, as a crowded row is tried in many forms, under many blocks.
-  const [bare, timed] = [new Map<Span[], Loose>(), new Map<Span[], Loose>()]
-  const counted = (piece: Moved, spans: Span[], time: Time | undefined): Loose => {
-    const counts = time === undefined ? bare : timed
-    const known = counts.get(spans)
-
-    if (known !== undefined) {
-      return known
-    }
-
-    const count = { piece, time, ...countedOf(withTime(spans, time)) }
-    counts.set(spans, count)
-    return count
-  }
-
-  const model = pieces.find(piece => piece.role === 'model')
-  const placesKnown = new Map<Span[], (TopBlocks | undefined)[]>()
-
-  /**
-   * The pieces `shown`, the meters first, with the times among the `drawn`: those with a column of their own, each meter in its
-   * one of the forms `formed` and under its one of `places`, and the loose ones.
-   */
-  const partsOf = (shown: Moved[], drawn: ReadonlySet<Moved | Time>, { formed, places }: Way) => {
-    const standing: Standing[] = []
-    const loose: Loose[] = []
-
-    for (const [i, piece] of shown.entries()) {
-      const form = formed.get(piece) ?? 'whole'
-      const time = form === 'noTime' || (piece.time?.mayDrop === true && !drawn.has(piece.time)) ? undefined : piece.time
-      const stacked = stackedIn(piece, form)
-      const above = places[i]
-
-      if (above !== undefined && stacked !== undefined) {
-        const count = counted(piece, stacked, time)
-        standing.push({ ...count, col: above.first - count.icon, under: above })
-      } else if (piece.col !== undefined) {
-        standing.push({ ...counted(piece, piece.spans, undefined), col: piece.col - origin })
-      } else {
-        loose.push(counted(piece, piece.spans, time))
-      }
-    }
-
-    return { standing, loose }
-  }
-
-  /**
-   * Where `meter` may stand in the form `form`: under each of the top row's blocks with the cells for it, the leftmost first,
-   * and last under none (undefined). Without its icon it has a place under blocks alone, and without its time under none.
-   */
-  const placesOf = (meter: Moved, form: (typeof FORMS)[number]) => {
-    const stacked = stackedIn(meter, form)
-
-    if (stacked === undefined) {
-      return [undefined]
-    }
-
-    const known = placesKnown.get(stacked)
-
-    if (known !== undefined) {
-      return known
-    }
-
-    const { cells, icon } = counted(meter, stacked, meter.time?.mayDrop === true ? undefined : meter.time)
-    const places: (TopBlocks | undefined)[] = blocks.filter(({ first }) => first - icon >= clearOf(front) && first - icon + cells <= room.end)
-
-    if (form === 'whole') {
-      places.push(undefined)
-    }
-
-    placesKnown.set(stacked, places)
-    return places
-  }
-
-  /** Whether a plan meter among `meters` stands under blocks. */
-  const isPlanUnder = (meters: Moved[], places: (TopBlocks | undefined)[]) =>
-    places.some((place, i) => place !== undefined && isPlanMeter(meters[i] as Moved))
-
-  // The cells the meters have between `front` and the cost, or the row's end, less the model's, and the fewest that `meters` take
-  // `formed` so, blank ones and all. A row too short for one more meter mostly is so by far: no row is tried for those.
-  const cost = pieces.find(({ col }) => col !== undefined)
-  const cellsForMeters =
-    (cost?.col === undefined ? room.end + LINED_GAP : cost.col - origin) - clearOf(front, LINED_GAP) - (model === undefined ? 0 : counted(model, model.spans, undefined).cells + LINED_GAP)
-  const cellsAtLeast = (meters: Moved[], formed: Forms) => {
-    let cells = 0
-
-    for (const meter of meters) {
-      const form = formed.get(meter)
-      const spans = (form === 'noIcon' ? stackedIn(meter, form) : undefined) ?? meter.spans
-      cells += counted(meter, spans, form === 'noTime' || meter.time?.mayDrop === true ? undefined : meter.time).cells + LINED_GAP
-    }
-
-    return cells
-  }
-
-  /** The ways to have all of `meters` with the plan meters `formed` so, but for that as they stand `now`. */
-  const waysOf = (meters: Moved[], formed: Forms, now: Way): Way[] =>
-    stackings(meters, meter => placesOf(meter, formed.get(meter) ?? 'whole')).map(places => ({ ...now, formed, places }))
-
-  /** The ways for a plan meter coming in, in each of `forms`, with one of the `meters` under blocks; the others go in `none`. */
-  const waysForPlan = function* (meters: Moved[], forms: Forms[], now: Way, none: Way[]): Iterable<Way> {
-    for (const formed of forms) {
-      for (const way of waysOf(meters, formed, now)) {
-        if (isPlanUnder(meters, way.places)) {
-          yield way
-        } else {
-          none.push(way)
-        }
-      }
-    }
-  }
-
-  /** Whether a meter says more one `way` than the `other`, with its icon, its time or blocks to stand under, and none says less. */
-  const saysMore = (way: Way, other: Way) => {
-    let isMore = false
-
-    for (const [meter, form] of other.formed) {
-      const own = way.formed.get(meter) ?? 'whole'
-
-      if (own !== form) {
-        if (own !== 'whole') {
-          return false
-        }
-
-        isMore = true
-      }
-    }
-
-    for (const [i, place] of other.places.entries()) {
-      if ((place === undefined) !== (way.places[i] === undefined)) {
-        if (place !== undefined) {
-          return false
-        }
-
-        isMore = true
-      }
-    }
-
-    return isMore
-  }
-
-  /** The ways for the cache meter, `piece`: the forms are settled before it comes in, so it takes only the room they leave. */
-  const waysForCache = (piece: Moved, meters: Moved[], now: Way): Way[] => {
-    const ways = waysOf(meters, now.formed, now)
-
-    if (!isPlanUnder(meters.filter(other => other !== piece), now.places)) {
-      return ways
-    }
-
-    // A plan meter keeps its blocks, but for the meter of a window reported alone, which leaves the context meter's to the cache
-    // meter. With the cache meter under blocks, a plan meter may have its icon back.
-    const isKept = ({ places }: Way) => isPlanUnder(meters, places)
-    const at = meters.indexOf(piece)
-    const isWhole = [...now.formed.values()].every(form => form === 'whole')
-    const whole = isWhole ? ways : waysOf(meters, new Map(), now)
-    return [...whole.filter(way => way.places[at] !== undefined && (room.isOneWindow || isKept(way))), ...ways.filter(isKept)]
-  }
-
-  /**
-   * The first of `ways` that has a place for all of `shown`, and its row: with a separator's cells between the pieces, or where
-   * none has, with the pieces in line (`inRow`). One before it in which a meter `saysMore` comes first with the pieces in line,
-   * so that no meter gives up its icon or its time for the gaps alone.
-   */
-  const firstOf = (ways: Iterable<Way>, shown: Moved[], drawn: ReadonlySet<Moved | Time>, beforeCost: number) => {
-    const tried: { way: Way; standing: Standing[]; loose: Loose[] }[] = []
-    const firstInLine = (than?: Way) => {
-      for (const { way, standing, loose } of tried) {
-        const row = than === undefined || saysMore(way, than) ? inRow(standing, loose, room, { beforeCost }) : null
-
-        if (row !== null) {
-          return { way: { ...way, beforeCost }, row }
-        }
-      }
-
-      return undefined
-    }
-
-    for (const way of ways) {
-      const { standing: own, loose } = partsOf(shown, drawn, way)
-      const standing = standingIn(room, own)
-
-      if (standing === null) {
-        continue
-      }
-
-      const row = inRow(standing, loose, room)
-
-      if (row !== null) {
-        return firstInLine(way) ?? { way, row }
-      }
-
-      tried.push({ way, standing, loose })
-    }
-
-    return firstInLine()
-  }
-
-  let drawn: ReadonlySet<Moved | Time> = new Set()
-  let now: Way = { formed: new Map(), places: [], beforeCost: SEPARATOR.length }
-  let row: Standing[] | null = null
-  const hasColumn = (piece: Moved | Time) => Number('col' in piece)
-  const byRank = pieces.flatMap(piece => (piece.time?.mayDrop === true ? [piece, piece.time] : [piece])).sort((a, b) => hasColumn(b) - hasColumn(a) || a.rank - b.rank)
-
-  for (const piece of byRank) {
-    if (isHeldBack(piece, pieces, drawn)) {
-      continue
-    }
-
-    const more = new Set([...drawn, piece])
-    const shown = pieces.filter(other => more.has(other))
-    const meters = isMeter(piece) ? shown.filter(isMeter) : []
-    let first: ReturnType<typeof firstOf>
-
-    if (isPlanMeter(piece)) {
-      const forms = formings(meters.filter(isPlanMeter)).filter(formed => cellsAtLeast(meters, formed) <= cellsForMeters)
-      const none: Way[] = []
-      first = firstOf(waysForPlan(meters, forms, now, none), shown, more, ROW_GAP) ?? firstOf(none, shown, more, ROW_GAP)
-    } else {
-      first = firstOf(isMeter(piece) ? waysForCache(piece, meters, now) : [now], shown, more, piece === model ? ROW_GAP : now.beforeCost)
-    }
-
-    if (first !== undefined) {
-      ;[drawn, now, row] = [more, first.way, first.row]
-    }
-  }
-
-  return row === null ? null : settled(row, room)
-}
-
-/**
- * The pieces that fit between the screen columns `start` and `end`, joined by the separator in the bar's order; '' where
- * none does. By rank, the lowest first, as on the row the mod draws (`placeRow`), each is kept that has room beside those
- * already kept, and a meter's time, here a piece of its own for a plan meter too, only right after its meter, the cache
- * meter only beside every plan meter, and the effort and every meter only beside a model that left the bar (`isHeldBack`).
- * The cache meter's name comes last, where the whole still fits with it. The engine squeezes the tail's spaces, so they are
- * squeezed before they are counted. A long name of the model is as short as `inNames` has it.
- */
-export function fitPieces(pieces: Moved[], start: number, end: number): string {
-  return inNames(pieces, pieces => tailOf(pieces, start, end), ({ kept }) => [...kept]).text
-}
-
-/** The tail as `fitPieces` says, for one form of the model's name, and what is `kept` in it. */
-function tailOf(pieces: Moved[], start: number, end: number): { text: string; kept: ReadonlySet<Moved | Time> } {
-  const text = (kept: ReadonlySet<Moved | Time>, isNamed = false) =>
-    pieces
-      .filter(piece => kept.has(piece))
-      .map(({ spans, name, time }) => withTime(withName(spans, isNamed ? name : undefined), time !== undefined && kept.has(time) ? time : undefined))
-      .map(spans => spans.map(span => span.text).join('').replace(/ {2,}/g, ' '))
-      .join(SEPARATOR)
-  let kept: ReadonlySet<Moved | Time> = new Set()
-
-  for (const piece of pieces.flatMap(piece => [piece, ...(piece.time === undefined ? [] : [piece.time])]).sort((a, b) => a.rank - b.rank)) {
-    const more = new Set([...kept, piece])
-
-    if (!isHeldBack(piece, pieces, kept) && start + cellsOf(text(more)) <= end) {
-      kept = more
-    }
-  }
-
-  const named = text(kept, true)
-  return { text: start + cellsOf(named) <= end ? named : text(kept), kept }
-}
 
 /**
  * Whether the font lacks the Nerd Font glyphs (font.ts): BETTER_TUI_NERD_FONT at 1 or 0 says so either way; else the
@@ -1808,9 +947,9 @@ async function inkOf($: EngineInterface, colouring: Colouring): Promise<Ink> {
  * What a gather does not ask the engine for each time: whether anything draws the session, the minute, the last gather
  * asked for (`queue`), which the next waits for, the live welcome logo's model line last heard (`logo`,
  * `heardWelcome`), whether the engine is swapping the conversation (`swapping`, inside `session.load`), and the bar,
- * the terminal background, the status line's width, whether the terminal shows links and the theme's kind as last found
- * (`bar`, `background`, `footer`, `links`, `theme`): the module's own copies, which outlive the session state where a
- * new conversation in the same process empties it (`carried`, `putBack`).
+ * the terminal background, the status line's width, whether the terminal shows links, the theme's kind and the scripts an
+ * editor opens, as last found (`bar`, `background`, `footer`, `links`, `theme`, `editors`): the module's own copies, which
+ * outlive the session state where a new conversation in the same process empties it (`carried`, `putBack`).
  */
 type Sources = {
   interactive?: boolean
@@ -1825,6 +964,9 @@ type Sources = {
   footer?: { columns: number; aside: boolean }
   links?: boolean
   theme?: Kind | null
+  /** The operating system Claude Code runs on, and on Windows the endings of the scripts that open in an editor there. */
+  platform?: string
+  editors?: string[]
 }
 
 /**
@@ -2019,8 +1161,53 @@ const TEST_LINK = 'links'
 /** The kind of the theme Claude Code draws, null where it is not known (`learnTheme`). */
 const themeKindAtom = atom({ plugin: 'better-tui', key: 'themeKind' } as const, null as Kind | null)
 
-/** Writes whether the terminal shows links and the kind of the theme, as last heard, each when it is news. */
-async function putLinksAndTheme($: EngineInterface, { links, theme }: Sources): Promise<void> {
+/**
+ * The endings of the scripts that open in an editor on this Windows PC (`scriptEditors`), null until it has said: read by
+ * the rows and replies that name a script alone, so the answer draws those again, once, and no other.
+ */
+const editorsAtom = atom({ plugin: 'better-tui', key: 'editors' } as const, null as string[] | null)
+
+/**
+ * How files open here (`clickRuns`), for a draw that names a script (`hasScript`) or none. As a draw starts no process, the
+ * first that names one on Windows has it asked once the draw is over, and until then no script opens in an editor; the
+ * answer, none among them, stands for as long as the module does, so one process is started, not one a conversation.
+ */
+async function openingOf($: EngineInterface, sources: Sources, pending: Set<string>, hasScript: boolean): Promise<Opening> {
+  sources.platform ??= (await $.session.info().catch(() => undefined))?.platform
+  const { platform } = sources
+
+  if (platform !== 'windows' || !hasScript) {
+    return { isMac: platform === 'macos', editors: null }
+  }
+
+  const editors = (await read($, editorsAtom)) ?? sources.editors ?? null
+
+  if (editors === null) {
+    afterDraw($, pending, 'editors', async () => {
+      sources.editors ??= await scriptEditors($)
+      await written($, () => putHeard($, sources))
+    })
+  }
+
+  return { isMac: false, editors }
+}
+
+/** Whether no link may lead to `path`, as a tool gave it, there or not: a click would run it, or reach another PC or a device. */
+async function isBarred($: EngineInterface, sources: Sources, pending: Set<string>, path: string): Promise<boolean> {
+  const place = placeAt(path, await $.session.root(), path.startsWith('~') ? (await folders($)).home : '')
+
+  return place === 'never' || (place !== undefined && clickRuns(place.path, await openingOf($, sources, pending, isScript(place.path))))
+}
+
+/**
+ * Writes whether the terminal shows links, the kind of the theme and the scripts an editor opens, as last heard, each when
+ * it is news.
+ */
+async function putHeard($: EngineInterface, { links, theme, editors }: Sources): Promise<void> {
+  if (editors !== undefined && (await read($, editorsAtom)) === null) {
+    await update($, editorsAtom, () => editors)
+  }
+
   if (links !== undefined && links !== (await read($, linksAtom))) {
     await update($, linksAtom, () => links)
   }
@@ -2053,11 +1240,12 @@ async function fileNamed($: EngineInterface, d: Described, root: string): Promis
 
 /**
  * The link of a tool row's detail (Doofess/better-tui#66): a fetch's page under its short address, or a file's path where
- * the file is there. Undefined where the terminal shows no links or there is none. As a draw reads no file, a row is
+ * the file is there; `runs` where that file is one a click would run, which `opening` says and which is highlighted alone
+ * (Doofess/better-tui#86). Undefined where the terminal shows no links or there is none. As a draw reads no file, a row is
  * drawn by the last answer, none being no file, and one from before a tool call finished, or none yet, as in a resumed
  * conversation, is asked once the draw is over (`lookUpAfter`).
  */
-async function linkOf($: EngineInterface, files: Files, d: Described, root: string): Promise<Linked | undefined> {
+async function linkOf($: EngineInterface, files: Files, d: Described, root: string, opening: (path: string) => Promise<Opening>): Promise<Linked | 'runs' | undefined> {
   if ((d.site !== 'webFetch' && !FILE_SITES.has(d.site)) || !(await read($, linksAtom))) {
     return undefined
   }
@@ -2069,7 +1257,7 @@ async function linkOf($: EngineInterface, files: Files, d: Described, root: stri
   }
 
   const known = files.known.get(file.path)
-  const isFile = known?.isFile === true
+  const isFile = known?.what === 'file'
 
   // Only a row that waits for an answer is drawn again with it: one changed file does not have every row ask anew.
   if (known?.round !== files.round) {
@@ -2077,7 +1265,11 @@ async function linkOf($: EngineInterface, files: Files, d: Described, root: stri
     lookUpAfter($, files, file.path, isFile)
   }
 
-  return isFile ? { text: d.detail, href: file.href } : undefined
+  if (!isFile) {
+    return undefined
+  }
+
+  return clickRuns(file.path, await opening(file.path)) ? 'runs' : { text: d.detail, href: file.href }
 }
 
 /**
@@ -2098,7 +1290,7 @@ function lookUpAfter($: EngineInterface, files: Files, path: string, isFile: boo
   const run = async () => {
     const drawn = [...wanted]
     wanted.clear()
-    const changed = await Promise.all(drawn.map(async ([each, was]) => (await isFileAt($, files, each)) !== was))
+    const changed = await Promise.all(drawn.map(async ([each, was]) => ((await whatIsAt($, files, each)) === 'file') !== was))
 
     if (changed.includes(true)) {
       await written($, async () => void (await update($, filesChanged, n => n + 1)))
@@ -2117,7 +1309,7 @@ async function learnTheme($: EngineInterface, sources: Sources, roots: ReadonlyM
   const { setting, file } = await readTheme($, roots)
   const kind = themeKind(setting, file)
   sources.theme = kind ?? null
-  await written($, () => putLinksAndTheme($, sources))
+  await written($, () => putHeard($, sources))
 
   return kind
 }
@@ -2134,8 +1326,8 @@ async function linkBlue($: EngineInterface, colouring: Colouring): Promise<strin
 
 /**
  * Puts back what is the terminal's where a new conversation emptied the session state, from the module's own copies:
- * what the status line's draw saw, unless one has drawn since, whether links work and the theme's kind, as the test link
- * posts its width once, then the background, last, as its lack is what tells.
+ * what the status line's draw saw, unless one has drawn since, whether links work, the theme's kind and the scripts an
+ * editor opens, as the test link posts its width once, then the background, last, as its lack is what tells.
  * A state that still stands (a `/compact`) is left, and so is one the session's start has yet to fill.
  */
 async function putBack($: EngineInterface, sources: Sources): Promise<void> {
@@ -2149,7 +1341,7 @@ async function putBack($: EngineInterface, sources: Sources): Promise<void> {
     await update($, footerAtom, now => now ?? footer)
   }
 
-  await putLinksAndTheme($, sources)
+  await putHeard($, sources)
 
   await useBackground($, sources, sources.background)
 }
@@ -2841,7 +2033,7 @@ export const register: Register = on => {
         const file = await fileNamed($, describeTool(e.tool, e, root), root)
 
         if (file !== undefined) {
-          await isFileAt($, files, file.path)
+          await whatIsAt($, files, file.path)
         }
       }
     } catch {
@@ -3258,6 +2450,21 @@ export const register: Register = on => {
     // colours (`callRow`, #419), for a row a folded group listed (`rowResults`). A row an expanded group listed draws
     // its result inline, and one no group the mod saw listed may: both stay the engine's, as do the main screen's
     // expanded rows, NO_COLOR's and the tasks'.
+    //
+    // First a row that names a file a click would run, or one on another PC, whose link Claude Code would draw
+    // (`fileRow`, Doofess/better-tui#86), under NO_COLOR too. A Write's or an Edit's is in no group, so its result is its
+    // own ToolResult (d.ts 2.1.358 ToolUse `output`), unless a group said otherwise.
+    const place = rowResults.get(e.props.tool_use_id)
+
+    if (e.surface === 'terminal' && isExpanded === true && e.viewport?.isFullscreen === true && !stillRunning && !isInterrupted && place !== 'inline') {
+      const path = place === 'standalone' || tool !== 'Read' ? fileOfRow(tool, input) : undefined
+
+      if (path !== undefined && (await read($, linksAtom)) && (await isBarred($, sources, waiting, path))) {
+        const { successMark, errorMark } = await inkOf($, colouring)
+        return fileRow($.ui.resolve(e), tool, path, isErrored, { success: successMark, error: errorMark })
+      }
+    }
+
     if (e.surface === 'terminal' && isExpanded === true && e.viewport?.isFullscreen === true && rowResults.get(e.props.tool_use_id) === 'standalone') {
       const { successMark, errorMark } = await inkOf($, colouring)
       const row =
@@ -3363,9 +2570,12 @@ export const register: Register = on => {
     const mark = MARK[state]
     const lead = iconText(icons, d.site)
     const room = (e.viewport?.columns ?? 120) - cellsOf(`${lead}${verb} `) - mark.length
-    // A finished call's file or page is a link (`linkOf`) where it fits whole; else the row says it as far as it fits.
-    const found = state === 'running' ? undefined : await linkOf($, files, d, root)
-    const link = found !== undefined && cellsOf(found.text) <= room ? found : undefined
+    // A finished call's file or page is a link (`linkOf`) where it fits whole; else the row says it as far as it fits. A
+    // file that runs has the file icon and the verb's colour, which inline code has in a reply too, and never a link.
+    const found = state === 'running' ? undefined : await linkOf($, files, d, root, path => openingOf($, sources, waiting, isScript(path)))
+    const icon = found === 'runs' ? iconText(icons, 'file') : ''
+    const highlight = icon !== '' && cellsOf(icon) < room ? `${icon}${cut(d.detail, room - cellsOf(icon))}` : undefined
+    const link = found !== undefined && found !== 'runs' && cellsOf(found.text) <= room ? found : undefined
 
     // The icon and the verb in the permission colour (lavender on the dark reference), the detail in text.
     return (
@@ -3374,8 +2584,9 @@ export const register: Register = on => {
         <Text color={ink.permission} bold>
           {verb}
         </Text>
-        <Text color={ink.text}>{link === undefined ? ` ${cut(d.detail, room)}` : ' '}</Text>
+        <Text color={ink.text}>{link === undefined && highlight === undefined ? ` ${cut(d.detail, room)}` : ' '}</Text>
         {link !== undefined && linkTree($.ui.resolve(e), link, await linkBlue($, colouring))}
+        {highlight !== undefined && <Text color={ink.permission}>{highlight}</Text>}
         {state === 'failed' && <Text color={ink.errorMark}>{mark}</Text>}
         {state === 'stopped' && <Text color={ink.text}>{mark}</Text>}
       </Box>
@@ -3571,7 +2782,8 @@ export const register: Register = on => {
   })
 
   // A reply's links and files (d.ts 2.1.358 AssistantMessage, 15315), each with its icon, in the Markdown Claude Code
-  // draws the reply from (`linkedReply`); the stored message and `/copy` keep the original. Only where the terminal
+  // draws the reply from (`linkedReply`), a file a click would run highlighted with no link, one Claude wrote to it taken
+  // off (Doofess/better-tui#86); the stored message and `/copy` keep the original. Only where the terminal
   // shows links, as Claude Code writes the address after every label where it does not. A rewrite that fails leaves the
   // reply as written.
   on('ui.render', { component: 'AssistantMessage' }, async ($, e, next) => {
@@ -3580,14 +2792,17 @@ export const register: Register = on => {
     if (e.surface === 'terminal' && (await read($, linksAtom))) {
       try {
         const icons = await drawnIcons($, glyphs, waiting)
+        const opening = await openingOf($, sources, waiting, namesScript(text))
         text = await linkedReply(text, {
+          runs: path => clickRuns(path, opening),
+          isMac: opening.isMac,
           web: labelIcon(icons, 'web'),
           file: labelIcon(icons, 'file'),
           ownGitlab: await read($, gitlabHostAtom),
           // The folder the session started in, as for a tool row's path: a shell's `cd` does not move it.
           root: await $.session.root(),
           home: text.includes('~') ? (await folders($)).home : '',
-          isFile: path => isFileAt($, files, path),
+          whatIsAt: path => whatIsAt($, files, path),
         })
       } catch {
         // As written.
@@ -3621,7 +2836,7 @@ export const register: Register = on => {
   // Claude Code may learn the terminal's name after the first draw; the rows that read it are drawn again.
   on('ui.message', { element: TEST_LINK }, async ($, e, next) => {
     sources.links = field(e.data, 'columns') === 1
-    await written($, () => putLinksAndTheme($, sources))
+    await written($, () => putHeard($, sources))
     return next(e)
   })
 
@@ -3710,7 +2925,8 @@ export const register: Register = on => {
     // is dim like the hint rather than in the mode's colour.
     const shield = label > 0 && hint.startsWith(CYCLE_HINT) ? iconAt(icons, 'shield') : { text: '', after: '' }
     const whole = `${shield.text}${shield.after}${hint}`
-    const engineLine = () => next(whole === hint ? e : { ...e, props: { ...e.props, hint: whole } })
+    // Claude Code's own line, the same string where no shield is put before it, as a pill in a changed one takes no click.
+    const engineLine = (tail = '') => next(whole === hint && tail === '' ? e : { ...e, props: { ...e.props, hint: whole, ...(tail === '' ? {} : { tail }) } })
 
     if (laidAt === null || footer?.aside === true) {
       return engineLine()
@@ -3720,47 +2936,13 @@ export const register: Register = on => {
     colouring.none ??= await noColourIn($)
     // The status line's own width, as its last draw found it; before that draw, the footer's as the engine keeps it.
     const record: Overflow = { ...laidAt(footer?.columns ?? columns - MARGIN, colouring.none, icons).overflow, label }
+    const drawn = hintLine(record, hint, shield, columns)
 
-    const overflow: Overflow = record // for the closures below
-    const withTail = () => {
-      // The engine squeezes the tail's spaces, so no blocks could line up under others: the flat list packs left.
-      // The tail is one dim grey, so the list has each meter's percentage for its blocks.
-      // The engine draws a ` · ` of its own between the hint and the tail; with an empty hint the tail comes right after
-      // the label's (2.1.358, on the screens recorded for the note `rowEnd` names).
-      const start = HINT_X + label + (whole === '' ? 0 : cellsOf(whole) + ' · '.length)
-      const tail = fitPieces(overflow.pieces, start, tailEnd(columns))
-      return next(tail === '' ? e : { ...e, props: { ...e.props, tail } })
+    if ('tail' in drawn) {
+      return engineLine(drawn.tail)
     }
 
-    // A row with a piece of the bar that tells something keeps the pill and the PR badge, and no hint (`HINTS`), idle and
-    // while a turn runs. Only a line with a part the plugin does not know, which may be live (a cloud session, the bridge),
-    // keeps its hints (`kept` null), with the pieces in the engine's tail; where it opens with the mode's own hint, which
-    // the engine draws as plain text, they are drawn here, after all of it.
-    const kept = withoutHints(hint)
-
-    if (kept === null && !hint.startsWith(DEFAULT_HINT) && !hint.startsWith(CYCLE_HINT)) {
-      return withTail()
-    }
-
-    const rowAfter = (after: string) => {
-      const front = after === '' ? shield.text : `${shield.text}${shield.after}${after}`
-      return { after, front, cells: cellsOf(front), placed: placeRow(record, cellsOf(front), columns) }
-    }
-    const withoutHint = rowAfter(kept ?? hint)
-    // A `$ 0.00` alone tells nothing yet, so the hints stay beside it, while the two fit (2026-12-28, Doofess/better-tui#73).
-    const zero = overflow.pieces.find(piece => piece.isZero)?.spans
-    const withHint = withoutHint.placed?.every(piece => piece.spans === zero) === true ? rowAfter(hint) : null
-    const { after, front, cells, placed } = withHint === null || withHint.placed === null ? withoutHint : withHint
-
-    if (placed === null) {
-      // With no hint on it the engine's line may still have a piece in its tail, which may stand under blocks.
-      return kept === hint ? withTail() : engineLine()
-    }
-
-    // The shield apart from the rest, as a PR badge is told by a part of its own.
-    const mark = front.slice(0, front.length - after.length)
-    const parts: HintPiece[] = [...(mark === '' ? [] : [{ kind: 'text' as const, text: mark }]), ...hintPieces(after)]
-
+    const { parts, cells, placed } = drawn
     const { Box, Text, Link, Button } = $.ui.resolve(e)
     const ink = await inkOf($, colouring)
     const colourless = ink === NO_INK
@@ -3793,7 +2975,7 @@ export const register: Register = on => {
         return <Text color={part.kind === 'pill' ? ink.pill : ink.dim}>{part.text}</Text>
       }
 
-      const before = overflow.badgeLinks?.[part.mark]
+      const before = record.badgeLinks?.[part.mark]
       const href = before === undefined ? undefined : `${before}${part.number}`
       const number = [
         <Text color={ink[markOf(BADGE_MARK)]}>{part.mark}</Text>,
@@ -3805,7 +2987,7 @@ export const register: Register = on => {
     }
 
     // While a turn runs the pill is text and no button: a press would only queue /tasks until the turn ends (the owner's
-    // Q149, 2026-12-27, Doofess/better-tui#67). ↓ then Enter opens the list then too (the note `HINTS` names).
+    // Q149, 2026-12-27, Doofess/better-tui#67). ↓ then Enter opens the list then too (the note hint.ts's `HINTS` names).
     if (e.props.isWorking || !parts.some(part => part.kind === 'pill')) {
       // One Text, so a row narrower than the estimate cuts its end instead of wrapping onto a second line.
       return (

@@ -55,8 +55,8 @@ declare module 'claude-code' {
   interface PluginState {
     /**
      * Claude Code empties every one of these as `/clear`, `/resume` or `/branch` begins a new conversation in the same
-     * process (2.1.358). `background`, `footer`, `links`, `themeKind`, `gitlabHost` and `bar` are written again then,
-     * the bar with the new conversation's figures; the rest start over.
+     * process (2.1.358). `background`, `footer`, `links`, `themeKind`, `editors`, `gitlabHost` and `bar` are written
+     * again then, the bar with the new conversation's figures; the rest start over.
      */
     'better-tui': {
       promptTimes: PromptTimes
@@ -97,6 +97,11 @@ declare module 'claude-code' {
        * start and after `/theme`; null where it is not known, `auto` among them, which follows the terminal's background.
        */
       themeKind: 'dark' | 'light' | null
+      /**
+       * The endings of the scripts (`.js`, `.ps1`) that open in an editor on this Windows PC, whose files are links, as
+       * Windows said when a row or a reply first named a script; null until then, and on any other system.
+       */
+      editors: string[] | null
       /**
        * The host of the session's own GitLab remote, whose issues and merge requests get a short address beside
        * gitlab.com's; null until the remote is read, and where it is no GitLab one.

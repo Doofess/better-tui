@@ -75,13 +75,12 @@ const segment = (spans: Span[], rest: Omit<Segment, 'spans' | 'cells'>): Segment
 //
 // The ranks are the second row's order alone. The model has the lowest (0), so it stays longest, and with no room for it
 // neither the effort nor a meter is drawn, though it would fit (the owner, 2026-12-29, Doofess/better-tui#84); the repo, the
-// branch and the context meter, never there, have it too. The cache meter's name has none, as it takes only cells that every
-// piece leaves blank (`Moved`). The cache's time drops first, then the effort, before any meter: a level is the person's
-// own choice, and a meter tells what they cannot know (the ruling of 2026-12-28, Doofess/better-tui#79). Then the cache
-// meter, which is never drawn while a plan meter is on neither row (the owner, 2026-12-28, Doofess/better-tui#82), or where it
-// would leave the plan meters no blocks to stand under (the owner, 2026-12-29, Doofess/better-tui#85). The cost
-// under a session time on the bar drops for none of them (`placeRow`): the two are a pair (the owner, 2026-12-28,
-// Doofess/better-tui#73). Its rank and the session time's, the first to drop, hold where the time is off the bar, and in the
+// branch and the context meter, never there, have it too. The cache's time drops first, then the effort, before any meter: a
+// level is the person's own choice, and a meter tells what they cannot know (the ruling of 2026-12-28,
+// Doofess/better-tui#79). Then the cache meter, its name and all (Doofess/better-tui#93), which is never drawn while a plan
+// meter is on neither row (the owner, 2026-12-28, Doofess/better-tui#82), or where it would leave the plan meters no blocks
+// to stand under (the owner, 2026-12-29, Doofess/better-tui#85). The cost under a session time on the bar drops for none of
+// them (`placeRow`): the two are a pair (the owner, 2026-12-28, Doofess/better-tui#73). Its rank and the session time's, the first to drop, hold where the time is off the bar, and in the
 // engine's grey tail (`fitPieces`), where alone a plan meter's time has a rank of its own.
 const TIME_RANK = 10
 const COST_RANK = 9
@@ -107,7 +106,10 @@ export const BLOCKS = 5
 /** The plan meters' names, after their icons. */
 const WINDOWS = { '5h': '5H', '7d': '7D' } as const
 
-/** The cache meter's, which it says only in cells that are blank without it (the owner, 2026-12-28, Doofess/better-tui#80). */
+/**
+ * The cache meter's, which it says wherever it is drawn: its icon alone does not tell what it is (the owner, 2026-12-29,
+ * Doofess/better-tui#93, in place of Doofess/better-tui#80's rule that the name gives way first).
+ */
 const CACHE_NAME = 'Cache'
 
 /**
@@ -317,7 +319,10 @@ const blocksOf = (filled: number, level: Level, ink: BarInk): Span[] => [
   ...(filled < BLOCKS ? [span(BLOCK.repeat(BLOCKS - filled), ink.tracks[level])] : []),
 ]
 
-/** The cache meter, for the second row alone, with its name and the time until the cache expires; no time once it has expired. */
+/**
+ * The cache meter, for the second row alone, with the time until the cache expires; no time once it has expired. Both its forms
+ * have its name, so that where its cells run short its time goes, then its blocks, then the whole meter (Doofess/better-tui#93).
+ */
 function cacheMeter(cache: PromptCache, now: number, ink: BarInk, set: IconSet): Moved {
   // It drains, and says its percentage, the one meter that does where there is colour (the owner's Q143,
   // Doofess/better-tui#30). The blocks and the colour come from that same whole percent, so the three agree; the blocks
@@ -325,14 +330,14 @@ function cacheMeter(cache: PromptCache, now: number, ink: BarInk, set: IconSet):
   const share = lifeLeft(cache, now)
   const level = drainedLevel(share)
   const fill = ink[FILLS[level]]
-  const icon = span(iconText(set, 'cache'), fill)
+  const front = [span(iconText(set, 'cache'), fill), span(`${CACHE_NAME} `, fill)]
   const filled = share > 0 ? Math.max(1, halfUp((share / 100) * BLOCKS)) : 0
-  const time: Time = { spans: [span(fmtReset(cache.expiresAt, now), ink.text)], gap: 2, rank: CACHE_TIME_RANK, mayDrop: true }
+  const time: Time = { role: 'until', spans: [span(fmtReset(cache.expiresAt, now), ink.text)], gap: 2, rank: CACHE_TIME_RANK, mayDrop: true }
 
   return {
-    spans: [icon, span(`${share}%`, fill)],
-    stacked: [icon, ...blocksOf(filled, level, ink), span(` ${share}%`, fill)],
-    name: span(`${CACHE_NAME} `, fill),
+    role: 'cache',
+    spans: [...front, span(`${share}%`, fill)],
+    stacked: [...front, ...blocksOf(filled, level, ink), span(` ${share}%`, fill)],
     rank: CACHE_RANK,
     ...(share > 0 ? { time } : {}),
   }
@@ -350,7 +355,7 @@ function costOf(cost: number | undefined, ink: BarInk, set: IconSet): Moved[] {
 
   const amount = cost.toFixed(2)
   const spans = [span('$'.padEnd(cellsOf(iconText(set, 'time'))), ink.success), span(amount, ink.text)]
-  return [{ spans, rank: COST_RANK, ...(amount === '0.00' ? { isZero: true } : {}) }]
+  return [{ role: 'cost', spans, rank: COST_RANK, ...(amount === '0.00' ? { isZero: true } : {}) }]
 }
 
 /**
@@ -534,9 +539,9 @@ function steady(data: BarData, ink: BarInk, set: IconSet): { model: Segment[]; c
     const past = plan.resetsAt !== undefined && plan.resetsAt <= data.now
     const { spans: stacked, noIcon, flat, gap, hasPercent } = meter(window, past ? 0 : plan.percent, '', WINDOWS[window])
     const until = plan.resetsAt === undefined || past ? undefined : fmtReset(plan.resetsAt, data.now)
-    const time = until === undefined ? undefined : { spans: [span(until, ink.text)], gap, rank: RESET_RANKS[window] }
+    const time: Time | undefined = until === undefined ? undefined : { role: 'until', spans: [span(until, ink.text)], gap, rank: RESET_RANKS[window] }
     const rank = PLAN_RANKS[window]
-    const moved = { spans: flat, stacked, noIcon, rank, ...(time === undefined ? {} : { time }) }
+    const moved: Moved = { role: window, spans: flat, stacked, noIcon, rank, ...(time === undefined ? {} : { time }) }
     const last = until === undefined ? undefined : cellsOf(until.replace(/^→ ?/, ''))
     plans.push(segment(withTime(stacked, time), { rank, group: PLAN_GROUPS[window], role: window, moved, icon: iconCells(window), last, hasPercent }))
   }
@@ -578,40 +583,37 @@ const gapBefore = ({ group, gap }: Segment, before: Segment | undefined): number
 const cellsJoined = (kept: Segment[]): number => kept.reduce((sum, piece, i) => sum + gapBefore(piece, kept[i - 1]) + piece.cells, 0)
 
 /**
- * A meter's time: `gap` blank cells after the meter, never apart from it. Where the row is short of room, one that `mayDrop`
- * goes and its meter stays; in the engine's grey tail (`fitPieces`) any may.
+ * A meter's time, until its window resets or the cache expires: `gap` blank cells after the meter, never apart from it. Where
+ * the row is short of room, one that `mayDrop` goes and its meter stays; in the engine's grey tail (`fitPieces`) any may.
  */
-export type Time = { spans: Span[]; gap: number; rank: number; mayDrop?: true }
+export type Time = { role: 'until'; spans: Span[]; gap: number; rank: number; mayDrop?: true }
+
+/** What a piece of the second row is: a meter, the plan windows' by their keys, or another. row.ts goes by it alone. */
+export type MovedRole = 'model' | 'effort' | 'cache' | Window | 'cost' | 'time'
 
 /**
- * A piece of the second row, a higher `rank` dropping sooner. One with a `col` stands at that screen column or not at all,
- * and has its cells before any other piece has a place: the cost, under the session time. `isZero` is a cost of 0.00, which
- * tells nothing yet. A meter has two forms: `stacked`, with its blocks, for a place right under a meter's of the top row,
- * and `spans`, its percentage in their stead, for anywhere else and for the engine's grey tail, where full and empty blocks
- * look the same. The two open with one span, its icon, and `name` is what may stand after that (`withName`), in
- * blank cells alone: no piece is placed or dropped by it. Only a plan meter has `noIcon`, `stacked` without the icon, for
- * a row that holds neither of the two with its time (`FORMS` in register.tsx). Every piece opens with its icon, and a meter, the
- * model or the effort lines up under the top row's `texts` (Overflow) where it can; the cache meter's percentage, the last of its
- * `stacked`, under what is `said` there (TopBlocks). The model and the effort say their `role`: the effort and every meter wait
- * for the model (Doofess/better-tui#84), which has `shorter` forms where its name is long, the longest first. The session time,
- * off the bar, has neither a `col` nor a `role`: like the cost, it waits for no piece and lines up under none.
+ * A piece of the second row, what it is said by its `role`, a higher `rank` dropping sooner. One with a `col` stands at that
+ * screen column or not at all, and has its cells before any other piece has a place: the cost, under the session time.
+ * `isZero` is a cost of 0.00, which tells nothing yet. A meter has two forms: `stacked`, with its blocks, for a place right
+ * under a meter's of the top row, and `spans`, its percentage in their stead, for anywhere else and for the engine's grey
+ * tail, where full and empty blocks look the same. The two open with one span, its icon, then its name. A plan meter has
+ * `noIcon` too, `stacked` without the icon, for a row that holds neither of the two with its time (`FORMS` in row.ts). Every
+ * piece opens with its icon, and a meter, the model or the effort lines up under the top row's `texts` (Overflow) where it can;
+ * the cache meter's percentage, the last of its `stacked`, under what is `said` there (TopBlocks). The effort and every meter
+ * wait for the model (Doofess/better-tui#84), which has `shorter` forms where its name is long, the longest first. The session time,
+ * off the bar, has no `col`: like the cost, it waits for no piece and lines up under none.
  */
 export type Moved = {
+  role: MovedRole
   spans: Span[]
   rank: number
-  role?: 'model' | 'effort'
   shorter?: Span[][]
   col?: number
   isZero?: boolean
   stacked?: Span[]
   noIcon?: Span[]
-  name?: Span
   time?: Time
 }
-
-/** A meter's `spans`, its name after its icon. */
-export const withName = ([icon, ...rest]: Span[], name: Span | undefined): Span[] =>
-  icon === undefined ? [] : name === undefined ? [icon, ...rest] : [icon, name, ...rest]
 
 /**
  * A meter's blocks on the top row, by screen column: the `first` of them, and what is `said` after the arrow behind them, the
@@ -744,7 +746,7 @@ export function layout(data: BarData, ink: BarInk, set: IconSet, room: number): 
     ...(data.cache === undefined ? [] : [cacheMeter(data.cache, data.now, ink, set)]),
     ...dropped.flatMap(s => s.moved ?? []),
     ...cost.map(piece => (isTimeOnBar ? { ...piece, col: STATUS_X + room - endCells } : piece)),
-    ...(time.length === 0 || isTimeOnBar ? [] : [{ spans: time, rank: TIME_RANK }]),
+    ...(time.length === 0 || isTimeOnBar ? [] : [{ role: 'time' as const, spans: time, rank: TIME_RANK }]),
   ]
   const blocks: TopBlocks[] = []
   const texts: number[] = []
