@@ -557,8 +557,9 @@ export const KNOWN = [
   {
     what: "emphasis that starts before a link with one in its label, and ends in that label: marked reads the emphasis first and no outer link, but an address in it by itself, and the plugin that link",
     reply: "**[**[x](setup.exe)**](https://x.com/b)",
-    isIn: ({ rule, isNew, token, before, read }) => {
-      const isCrossed = holds(read.tokens, ({ type, raw }) => ["strong", "em", "del"].includes(type) && /[[\]]/.test(lessWhole(raw)));
+    isIn: ({ rule, isNew, token, within, before, read }) => {
+      // A new link stands in no block of the reply's.
+      const isCrossed = holds(isNew ? read.tokens : [within[0] ?? token],({ type, raw }) => ["strong", "em", "del"].includes(type) && /[[\]]/.test(lessWhole(raw)));
       return rule === "leads" && isCrossed && (isNew ? /^!?\[[^\]]*[*_~]/.test(token.raw) : /\]\([^)]*$/.test(before));
     },
   },
