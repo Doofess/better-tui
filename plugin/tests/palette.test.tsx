@@ -113,7 +113,7 @@ const TODAY = {
   success: '#4eba65', // success: low effort, `done` on the turn-end line
   error: '#ff6b80', // error: high effort, max's bolt, a failed row
   warning: '#ffc107', // warning: medium effort, max's letters, the PR badge's mark
-  permission: '#b1b9f9', // permission: a file that runs in a tool row, the command cards, the bar's repo and session time
+  permission: '#b1b9f9', // permission: the command cards, the bar's repo and session time
   planMode: '#48968c', // planMode: Haiku
   autoAccept: '#af87ff', // autoAccept: xhigh
   ide: '#4c8ad1', // ide: Sonnet

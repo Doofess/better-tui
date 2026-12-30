@@ -1,9 +1,9 @@
 /**
- * The colour module: every colour the better-tui mod draws, worked out from the terminal background, but for the links'
- * blue, Claude Code's own and not corrected (`LINK_BLUE`, links.tsx).
+ * The colour module: every colour the better-tui mod draws, worked out from the terminal background. A link in a reply is
+ * Claude Code's to draw, in its own blue.
  *
  * Every colour starts as a reference colour (REFERENCE_COLOURS, Claude Code's dark theme, or one of the mod's own as
- * it is on REFERENCE) and is moved to the background by colour correction (`correct`, #355). The colour becomes an
+ * it is on REFERENCE; a tool row's names have one picked on a light background too, `nameInk`) and is moved to the background by colour correction (`correct`, #355). The colour becomes an
  * OKLCH offset from REFERENCE (Björn Ottosson's OKLab, in polar form): a lightness step away from it and a chroma and
  * hue held, but for the orange family on a light background (below). On the background, a dark one (`kindOf`: below
  * lightness 0.5, or where even black cannot read at READABLE) takes the step upwards, a light one downwards, each
@@ -160,7 +160,7 @@ const ROLES = {
   success: REFERENCE_COLOURS.success, // low effort, a turn's `done`
   error: REFERENCE_COLOURS.error, // high effort, max's bolt, a failure
   warning: REFERENCE_COLOURS.warning, // medium effort, max's letters, the PR mark
-  permission: REFERENCE_COLOURS.permission, // a file that runs in a tool row, command cards, the bar's repo and session time
+  permission: REFERENCE_COLOURS.permission, // command cards, the bar's repo and session time
   planMode: REFERENCE_COLOURS.planMode, // Haiku
   autoAccept: REFERENCE_COLOURS.autoAccept, // xhigh
   ide: REFERENCE_COLOURS.ide, // Sonnet

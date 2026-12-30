@@ -87,7 +87,7 @@ The Claude Code theme a session draws its own text in; built-in Auto follows the
 _Avoid_: colour scheme (that is the terminal's), palette (that is the mod's)
 
 **Reference colours**:
-The colours Claude Code's dark theme draws, as on the reference background #0C0C0C; every colour better-tui draws or writes starts from them, but for the links' blue, which is Claude Code's own.
+The colours Claude Code's dark theme draws, as on the reference background #0C0C0C; every colour better-tui draws or writes starts from them or from one of its own, but for the blue of the links in Claude's replies, which is Claude Code's own.
 _Avoid_: base colours (a theme's base is something else), default colours
 
 **Colour correction**:
@@ -119,18 +119,18 @@ One of the user's prompts, drawn as a coloured card headed with the time it was 
 A slash command's output, drawn as a violet card of its own.
 
 **Tool row**:
-A tool call shrunk to one short row: an icon and a few words. The icon and the verb, in bold, are in the text colour, white on dark and near-black on light, so blue marks only what can be clicked and lavender a file that runs.
+A tool call shrunk to one short row: an icon and a few words. The icon and the verb, in bold, are in the text colour, white on dark and black on light. The file icon stands before every file's name, linked or not. What can be clicked, a file link or a web link, stands with its icon on a soft blue fill with a blank at each end, over a solid line, all of it the link; a file that runs is amber on dark and green on light, with no fill and no line. In a narrow row the two blanks go first, then the icon. Under NO_COLOR the line alone marks a link.
 
 **File link**:
-A file's path, or in one of Claude's replies the description Claude gave it, that opens the file when clicked, in the blue of Claude Code's own links, on a tool row or in a reply, where an icon stands before it. A label that reads as another path than the file's, or is another file's name, has the file's path beside it: `old.ts (▤ src/bar.ts)`. Only a file that exists gets one, and never one that runs: any where a tool row, backticks or a link names it, and in plain text one whose name reads as a path, as `LICENSE` or `notes` may be any word there.
+A file's path, or in one of Claude's replies the description Claude gave it, that opens the file when clicked, an icon before it: in a reply in the blue of Claude Code's own links, on a tool row and in the heading over a new file's lines (`Wrote 2 lines to ▤ todo.txt`) on a soft fill over a solid line. A label that reads as another path than the file's, or is another file's name, has the file's path beside it: `old.ts (▤ src/bar.ts)`. Only a file that exists gets one, and never one that runs: any where a tool row, backticks or a link names it, and in plain text one whose name reads as a path, as `LICENSE` or `notes` may be any word there.
 _Avoid_: path link
 
 **File that runs**:
-A file that a click would run, install or mount and not show, such as `setup.exe`, `install.bat` or a disk image, told by its name's ending; a script such as `app.js` too, unless the PC is known to open it in an editor, and on a Mac a file whose name has no ending (`tool`, `python3.12`), which may be a program. One named in text is highlighted alone, and only where it exists: the file icon and its name in the colour of inline code, with no link. So is one that a Write made, in the heading over its lines: `Wrote 2 lines to ▤ install.bat`. A link Claude wrote to one, there or not, loses the link and keeps its text, and one's `file://` address reads as its path. So do a link and an address that lead to a network or device path (`\\server\share`, `COM1`), with no icon.
+A file that a click would run, install or mount and not show, such as `setup.exe`, `install.bat` or a disk image, told by its name's ending; a script such as `app.js` too, unless the PC is known to open it in an editor, and on a Mac a file whose name has no ending (`tool`, `python3.12`), which may be a program. One named in text is highlighted alone, and only where it exists: the file icon and its name with no link, in a reply in the colour of inline code, on a tool row in amber on a dark background and green on a light one. So is one that a Write made, in the heading over its lines, in the tool row's colour: `Wrote 2 lines to ▤ install.bat`. A link Claude wrote to one, there or not, loses the link and keeps its text, and one's `file://` address reads as its path. So do a link and an address that lead to a network or device path (`\\server\share`, `COM1`), with no icon.
 _Avoid_: executable (an installer or a shortcut is none), unsafe file
 
 **Web link**:
-A web page's address, or the label Claude gave it, that opens the page when clicked, in the same blue; in a reply an icon stands before it.
+A web page's address, or the label Claude gave it, that opens the page when clicked, an icon before it, with the look a file link has there: in a reply Claude Code's blue, on a tool row a soft fill over a solid line.
 _Avoid_: URL, external link
 
 **Short address**:

@@ -18,10 +18,19 @@ cost: Claude Code, and any other plugin that draws the result, is handed a stand
 the mod breaks the heading's rows by a copy of Claude Code's rules, to be read again after each engine update.
 
 Update (2026-12-30): the icon and the verb of a tool row and of a transcript agent row are drawn in the palette's text
-colour, white on dark and near-black on light, no longer in the lavender (`permission`), which on dark stood too near the
-blue of the link beside it (the owner's Q202 of 2026-12-30, Doofess/better-tui#108). The blue stays for what can be
-clicked; the lavender stays for the name of a file that runs and for a command's card. A failed row's `✗` stays in the
-error colour.
+colour, white on dark and black on light, no longer in the lavender (`permission`), which on dark stood too near the
+blue of the link beside it (the owner's Q202 of 2026-12-30, Doofess/better-tui#108). The lavender stays for a command's
+card. A failed row's `✗` stays in the error colour.
+
+Update (2026-12-30): a link on a tool row no longer has the blue of Claude Code's own (the owner's Q206 to Q208 of
+2026-12-30, Doofess/better-tui#112). It stands with its icon on a soft fill, over a solid line in place of the dots Windows
+Terminal draws under a link, and a file that runs is amber on dark and green on light. The owner picked the colours on
+two backgrounds, #0C0C0C and #FAFAFA, and on any other they are corrected as the rest, the text to 4.5:1 or more on its
+fill, whatever Claude Code's theme. The heading the mod lays over Claude Code's (the first update above) now stands over
+every new file, with a link to the file where a click opens it, as Claude Code's own white heading matched no tool row.
+Such a file's stand-in path is its whole name, by which Claude Code may colour the preview (`CMakeLists.txt`). A new plan
+keeps Claude Code's heading, as Claude Code tells a plan's file by its path. The links and the inline code in Claude's
+replies keep Claude Code's colours: no mod can give them others short of drawing the whole reply.
 
 The reason (the owner, 2026-12-19): better-tui is built to be fit for Anthropic's official plugin directory. It never
 changes a setting silently and may only encourage a change, and it must look right out of the box with nothing
