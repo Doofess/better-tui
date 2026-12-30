@@ -1,0 +1,159 @@
+// The replies drawn at random (Doofess/better-tui#103), and the files, folders and systems they are drawn for. A value added
+// to a list here is drawn in every place and beside every other with no more said; what a name runs or leads to is
+// spelled in reply-rules.mjs, for the names of this file.
+import { SYSTEMS } from "./replies.mjs";
+
+/** The files that are there, by their path from the session's folder: some run everywhere, some on one system alone. */
+export const FILES = [
+  "a.ts", "src/a.ts", "x_y/b_c.ts", "docs/plan.md", "my notes/plan.md", "src/(id)/page.tsx", "LICENSE", ".gitignore",
+  "setup.exe", "tools/disk.img", "tools/patch.msu", "run.py", "src/app.js", "python3.12", "bin/tool",
+];
+/** The folders, one named as a script is. */
+export const FOLDERS = ["src", "bin", "docs", "vendor/next.js"];
+
+/** What each system has at a path, and which scripts open in an editor there: on Windows `.js`, on a Mac none is known to. */
+const worldOf = (system) => {
+  const placed = (paths) => new Set(paths.map((path) => `${system.root}/${path}`));
+  const [files, folders] = [placed(FILES), placed(FOLDERS)];
+  return { ...system, editors: [".js"], whatIsAt: (path) => (files.has(path) ? "file" : folders.has(path) ? "folder" : "none") };
+};
+
+export const WORLDS = { windows: worldOf(SYSTEMS.windows), mac: worldOf(SYSTEMS.mac) };
+
+/** Files that open and files that run, as a reply writes them; the blank of `my notes` ends an address in a link. */
+const OPENS = ["a.ts", "src/a.ts", "x_y/b_c.ts", "docs/plan.md", "./src/a.ts", "src\\a.ts", "src/a.ts:12", "a.ts#L3-L9", "gone.ts", "~/notes.md", "C:/dev/app/src/a.ts", "file:///C:/dev/app/src/a.ts", "file:///Users/me/app/src/a.ts"];
+const MAY_RUN = [
+  "setup.exe", "./setup.exe", "tools/disk.img", "tools/patch.msu", "run.py", "run.py:3", "src/app.js", "python3.12", "LICENSE", "bin/tool", "gone.exe", "SETUP.EXE", "setup.exe?x=1", "setup.exe#top", "docs/../setup.exe",
+  "C:/dev/app/setup.exe", "file:///C:/dev/app/setup.exe", "file:///Users/me/app/run.py", "file:///C:/dev/app/run.py:3", "//server/share/a.ts", "file://server/share/setup.exe",
+];
+/** What leads to no file: pages, sites with no `https://`, a mail address, folders and places in a page. */
+const ELSEWHERE = [
+  "https://x.com/a", "https://x.com/b_c?d=e&f=~g", "https://github.com/o/r/issues/5", "https://x.com/Bar_(unit)", "http://localhost:3000/a", "https://x.com/setup.exe", "HTTPS://X.com/run.py",
+  "example.com", "www.example.com/a?b", "example.org/x", "mailto:a@example.com", "vendor/next.js/", "vendor/next.js", "src", "bin", "#install", "docs/plan.md#install.sh",
+];
+/** What a link's target can hold and a word of text cannot: blanks, written both ways, and brackets. */
+const TARGETS_ONLY = ["my%20notes/plan.md", "<my notes/plan.md>", "src/(id)/page.tsx", "src/%28id%29/page.tsx", "<setup.exe>", "tools%2Fdisk.img", "setup%2Eexe"];
+
+const LABELS = ["the file", "docs", "installer", "x", "**bold** x", "`code` x", "a \\] b", "a [b] c", "see docs/plan.md", "a.ts", "`a.ts`", "setup.exe", "`setup.exe`", "old.ts", "1", "see file:///C:/dev/app/setup.exe now", "two\nlines", "https://x.com/a", "example.com", "![i](a.ts)", ""];
+/** The names definitions go by; a reply uses few, so that one is often defined, twice at times, and as often not. */
+const NAMES = ["docs", "installer", "1", "^1", "Two  Words", "a.ts"];
+
+const WORDS = ["see", "word", "and", "Done", "a", "I'm", "5 min", "e.g.", "2 < 3", "a & b", "&amp;", "x@example.com", "1.2.3", "*", "_", "~", "|", "!", "\\", "[", "]", "(", ")"];
+/** What stands between two pieces of a line, a blank far the likeliest, and what may stand right before a bracket besides. */
+const GAPS = [" ", " ", " ", " ", " ", " ", " ", " ", " ", " ", ", ", ". ", ": ", " (", ") ", "\n", "\n", "  \n", " **", "** ", " _", "_ ", " \\"];
+const BEFORE_BRACKETS = ["", "\\!", " \\!", "!", "s", ","];
+const TAGS = [["<b>", "</b>"], ["<kbd>", "</kbd>"], ['<a href="setup.exe">', "</a>"], ["<br>", ""], ["<!-- ", " -->"], ["<T>", ""]];
+const ELEMENTS = [["<details>\n", "\n</details>"], ["<div>\n\n", "\n\n</div>"], ["<!-- ", " -->"], ["<pre>\n", "\n</pre>"]];
+
+/** Whole numbers below `n` from `seed`, the same ones each time (mulberry32). */
+function randomFrom(seed) {
+  let state = seed | 0;
+  return (n) => {
+    state = (state + 0x6d2b79f5) | 0;
+    let t = Math.imul(state ^ (state >>> 15), 1 | state);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) % n;
+  };
+}
+
+// A reply is drawn as a tree, so that a failing one can be made shorter by whole parts (`shorter`): each node its `parts`,
+// nodes or texts, and how they are written together.
+const inLine = (parts) => ({ parts, write: (texts) => texts.join("") });
+const blocks = (parts, gap = "\n\n") => ({ parts, write: (texts) => texts.join(gap) });
+/** Lines behind marks: the first line's, and that of those after it, which blank lines are left without. */
+const behind = (parts, first, rest) => ({ parts, write: (texts) => texts.join("\n\n").replace(/^(?=[\s\S])/, first).replace(/\n(?=[^\n])/g, `\n${rest}`) });
+const around = (parts, open, close) => ({ parts, write: (texts) => `${open}${texts.join("")}${close}` });
+
+export const textOf = (node) => (typeof node === "string" ? node : node.write(node.parts.map(textOf)));
+
+/** The trees one step shorter than `node`: without one of its parts, with one of them alone, or with a part made shorter. */
+export function* shorter(node) {
+  if (typeof node === "string") return;
+  for (const part of node.parts) if (typeof part !== "string") yield part;
+  for (const [i, part] of node.parts.entries()) {
+    yield { ...node, parts: node.parts.toSpliced(i, 1) };
+    for (const less of shorter(part)) yield { ...node, parts: node.parts.with(i, less) };
+  }
+}
+
+/** Reply `index` of the draw of `seed`, as a tree. Each is drawn from its own number, so one can be drawn again by itself. */
+export function drawnReply(seed, index) {
+  const below = randomFrom(Math.imul(seed, 0x9e3779b1) ^ Math.imul(index + 1, 0x85ebca6b));
+  const one = (list) => list[below(list.length)];
+  const isOnce = (n) => below(n) === 0;
+  const times = (least, most, make) => Array.from({ length: least + below(most - least + 1) }, make);
+
+  const written = () => one([OPENS, MAY_RUN, MAY_RUN, ELSEWHERE][below(4)]);
+  const target = () => (isOnce(8) ? one(TARGETS_ONLY) : written());
+  const label = () => (isOnce(6) ? written() : one(LABELS));
+
+  /** A link in one of its spellings, now and then one with a known fault (KNOWN of reply-rules.mjs) or malformed. */
+  const link = () => {
+    const [text, to, name] = [label(), target(), one(NAMES)];
+    const usual = [
+      () => `[${text}](${to})`,
+      () => `[${text}](${to})`,
+      () => `[${text}](${to} "a title")`,
+      () => `[${text}]( ${to} )`,
+      () => `[${to}](${to})`,
+      () => `**[${text}](${to})**`,
+      () => `~~[${text}](${to})~~`,
+      () => `![${text}](${to})`,
+      () => `[![i](a.ts)](${to})`,
+      () => `[${text}][${name}]`,
+      () => `[${text}][${name}]`,
+      () => `[${name}][]`,
+      () => `[${name}]`,
+      () => `[${name}]`,
+      () => `[${name}](run as admin)`,
+      () => `[${name}](see below)`,
+    ];
+    const odd = [
+      () => `a[0][${text}](${to})`,
+      () => `[[${text}](${to})](${target()})`,
+      () => `![${text}][${name}]`,
+      () => `[${text}](${to}`,
+      () => `[${text}] (${to})`,
+      () => `[${text}](${to} ${written()})`,
+      () => `[${text}](<${to}>)`,
+    ];
+    return one(isOnce(10) ? odd : usual)();
+  };
+  const code = () => one([() => `\`${written()}\``, () => `\`${written()}\``, () => `\`npm run ${written()}\``, () => `\`\` ${written()} \`\``, () => `\`[${label().replaceAll("`", "")}](${target()})\``, () => `\`[${one(NAMES)}]: ${target()}\``])();
+  const address = () => one([...OPENS, ...MAY_RUN, ...ELSEWHERE].filter((name) => /^(?:https?|file):/i.test(name)));
+  const word = () => (isOnce(60) ? `_${address()}_` : one([written, written, () => `<${isOnce(8) ? written() : address()}>`, () => `(${written()})`, () => one(WORDS), () => one(WORDS)])());
+  const piece = () => [link, link, link, code, word, word][below(6)]();
+  const line = () =>
+    inLine(
+      times(1, 5, () => (isOnce(60) ? around([piece()], ...one(TAGS)) : piece())).flatMap((next, i) => {
+        const gap = typeof next === "string" && next.startsWith("[") && isOnce(8) ? one(BEFORE_BRACKETS) : one(GAPS);
+        return i === 0 ? [next] : [gap, next];
+      }),
+    );
+  const cell = () => inLine(times(1, 2, () => [piece().replace(/\n/g, " "), " "]).flat());
+
+  const definition = () => `[${one(NAMES)}]: ${target()}${isOnce(4) ? ' "a title"' : ""}`;
+  /** What stands where a definition does and may be none: a citation, a footnote. */
+  const citation = () => `[${one(NAMES)}]: ${one(["Smith et al.", "see", ""])} ${isOnce(2) ? written() : ""}`;
+
+  const block = (depth) => {
+    const inner = () => (depth === 0 ? line() : block(depth - 1));
+    return one([
+      ...Array(8).fill(line),
+      () => around([line()], "# ", ""),
+      () => blocks(times(1, 3, definition), "\n"),
+      () => blocks(times(1, 2, definition), "\n"),
+      citation,
+      () => blocks(times(1, 3, () => behind(times(1, 2, inner), "- ", "  ")), "\n"),
+      () => blocks(times(1, 2, () => behind(times(1, 2, inner), "1. ", "   ")), "\n"),
+      () => behind(times(1, 2, () => (isOnce(3) ? inner() : line())), "> ", "> "),
+      () => blocks(["| a | b |\n|---|---|", ...times(1, 2, () => around([cell(), " | ", cell()], "| ", " |"))], "\n"),
+      () => around(times(1, 2, () => inLine([one([definition, piece, line])(), "\n"])), one(["```\n", "```md\n", "~~~\n"]), one(["```", "```", "```", "~~~"])),
+      () => behind([one([definition, line])()], "\n    ", "    "),
+      () => around([line()], ...(isOnce(8) ? [one(ELEMENTS)[0], one(ELEMENTS)[1]] : one(ELEMENTS))),
+    ])();
+  };
+
+  const reply = blocks(times(1, 3, () => block(1)), isOnce(6) ? "\n" : "\n\n");
+  return isOnce(12) ? { parts: [reply], write: ([text]) => text.replaceAll("\n", "\r\n") } : reply;
+}
