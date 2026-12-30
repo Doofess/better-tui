@@ -160,16 +160,17 @@ test('rows that never fold into a count line: the icon and the verb in the text 
 
 /**
  * One call of each kind of tool (d.ts 2.1.357 ToolUse at 15400), its input cut to the fields the row reads, with the
- * row's Nerd Font icon, its Symbol icon (Doofess/better-tui#33) and its words.
+ * row's Nerd Font icon, its Symbol icon (Doofess/better-tui#33) and its words, `%` where a file's icon stands before its
+ * name (Doofess/better-tui#112).
  */
 const KINDS: [string, unknown, string, string, string][] = [
   ['Bash', BASH, '\uf120', '❯', 'Ran Show status'],
   ['PowerShell', { command: 'ls' }, '\uf120', '❯', 'Ran ls'],
-  ['Edit', { file_path: `${CWD}/a.py` }, '\uf040', '✎', 'Edited a.py'],
+  ['Edit', { file_path: `${CWD}/a.py` }, '\uf040', '✎', 'Edited %a.py'],
   // The pencil Edit has, with a Nerd Font too, where the row drew Write's document.
-  ['NotebookEdit', { notebook_path: `${CWD}/n.ipynb` }, '\uf040', '✎', 'Edited n.ipynb'],
-  ['Write', { file_path: `${CWD}/n.md` }, '\uf15c', '↓', 'Wrote n.md'],
-  ['Read', { file_path: `${CWD}/y.ts` }, '\uf0f6', '⌸', 'Read y.ts'],
+  ['NotebookEdit', { notebook_path: `${CWD}/n.ipynb` }, '\uf040', '✎', 'Edited %n.ipynb'],
+  ['Write', { file_path: `${CWD}/n.md` }, '\uf15c', '↓', 'Wrote %n.md'],
+  ['Read', { file_path: `${CWD}/y.ts` }, '\uf0f6', '⌸', 'Read %y.ts'],
   ['Grep', { pattern: 'foo' }, '\uf002', '⌕', 'Searched foo'],
   ['Glob', { pattern: '**/*.ts' }, '\uf002', '⌕', 'Searched **/*.ts'],
   ['Skill', { skill: 'tdd' }, '\uf0e7', '★', 'Used skill tdd'],
@@ -190,8 +191,9 @@ for (const [name, env, drawn, ink] of [
     engine(on, { env })
     await start($)
 
-    for (const [tool, input, nerd, symbol, words] of KINDS) {
+    for (const [tool, input, nerd, symbol, said] of KINDS) {
       const icon = drawn === 'nerd' ? nerd : symbol
+      const words = said.replace('%', drawn === 'nerd' ? '\uf15c ' : '▤ ')
       const ui = await $.ui.mount(TOOL(tool, input))
       expect([tool, (await ui.find({ type: 'Box' }))?.text]).toEqual([tool, `${icon} ${words}`])
       const [first, verb] = await ui.findAll({ type: 'Text' })
@@ -210,10 +212,10 @@ for (const [name, env, drawn, ink] of [
 const VSCODE_ROWS = [
   '❯  Ran Show status',
   '❯  Ran ls',
-  '✎  Edited a.py',
-  '✎  Edited n.ipynb',
-  '↓  Wrote n.md',
-  '☰ Read y.ts',
+  '✎  Edited ▤  a.py',
+  '✎  Edited ▤  n.ipynb',
+  '↓  Wrote ▤  n.md',
+  '☰ Read ▤  y.ts',
   '⌕  Searched foo',
   '⌕  Searched **/*.ts',
   '★  Used skill tdd',
@@ -278,7 +280,7 @@ test('with no Nerd Font on Linux each kind of tool row draws its Symbol icon, an
   for (const [tool, input, , symbol, words] of KINDS) {
     const icon = tool.startsWith('mcp__') ? '⇄' : symbol
     const ui = await $.ui.mount(TOOL(tool, input))
-    expect([tool, (await ui.find({ type: 'Box' }))?.text]).toEqual([tool, `${icon}  ${words}`])
+    expect([tool, (await ui.find({ type: 'Box' }))?.text]).toEqual([tool, `${icon}  ${words.replace('%', '▤  ')}`])
     const first = (await ui.findAll({ type: 'Text' }))[0]
     expect([tool, first?.text, first?.props.color]).toEqual([tool, `${icon}  `, INK.text])
     await ui.unmount()
@@ -297,7 +299,7 @@ test('with a Nerd Font on Linux each kind of tool row draws its Nerd Font icon a
 
   for (const [tool, input, nerd, , words] of KINDS) {
     const ui = await $.ui.mount(TOOL(tool, input))
-    expect([tool, (await ui.find({ type: 'Box' }))?.text]).toEqual([tool, `${nerd} ${words}`])
+    expect([tool, (await ui.find({ type: 'Box' }))?.text]).toEqual([tool, `${nerd} ${words.replace('%', '\uf15c ')}`])
     await ui.unmount()
   }
 })

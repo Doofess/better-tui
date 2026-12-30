@@ -6,7 +6,7 @@
 import type { Elements, EngineInterface } from 'claude-code'
 
 import { cellsOf } from './bar'
-import type { Kind } from './colour'
+import type { NameInk } from './colour'
 import { isBundle, mayRun } from './runs'
 
 /** A mark at a word's ends that is its sentence's (a bracket, a quote, a full stop), so the word is no path as it stands. */
@@ -220,22 +220,28 @@ export function webLink(address: string, ownGitlab: string | null): Linked | und
 }
 
 /**
- * The blue of a link in Claude Code's own replies, by the kind of its theme: the terminal palette's bright blue under a
- * dark one, its blue under a light one (2.1.358, observed: agent-wiki shared/notes/claude-code/
- * 2026-12-27-link-colour-redraw-labels-streaming-2.1.358.md, Q1: an `ansi:` name drops the whole tree, `blue` and
- * `blueBright` are fixed colours of their own, and a `Link` alone has none).
+ * The one place a link is drawn, on a tool row and in a new file's heading (Doofess/better-tui#112): all of its text the
+ * link, on a soft fill, over a solid line, or over the line alone under NO_COLOR, where `ink` is empty. The line is the
+ * terminal's own underline, as a plain one alone takes the place of the dots Windows Terminal draws under each link
+ * (2.1.358, observed: agent-wiki shared/notes/claude-code/2026-12-30-look-of-a-link-what-can-be-done-2.1.358.md).
  */
-export const LINK_BLUE: Readonly<Record<Kind, string>> = { dark: 'ansi256(12)', light: 'ansi256(4)' }
-
-/** The one place a link is drawn, in `color`, or in none under NO_COLOR, where the link itself stays. */
-export function linkTree(el: Pick<Elements['terminal'], 'Text' | 'Link'>, link: Linked, color: string | undefined) {
+export function linkTree(el: Pick<Elements['terminal'], 'Text' | 'Link'>, link: Linked, ink: Partial<NameInk>) {
   const { Link, Text } = el
 
   return (
-    <Text color={color}>
+    <Text color={ink.link} backgroundColor={ink.fill} underline>
       <Link href={link.href} label={link.text} />
     </Text>
   )
+}
+
+/**
+ * A name after its `icon` as a row holds it whole in `room` cells: a link's with a blank at each end of its fill, then
+ * without the two, then without the icon. Undefined where the name alone is wider.
+ */
+export function nameIn(name: string, icon: string, room: number, isLink: boolean): string | undefined {
+  const forms = [...(isLink ? [` ${icon}${name} `] : []), `${icon}${name}`, name]
+  return forms.find(text => cellsOf(text) <= room)
 }
 
 /** Forward slashes, relative to `cwd` when under it, else as given. */

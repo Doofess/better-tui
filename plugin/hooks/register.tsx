@@ -27,7 +27,7 @@ import { diffTree, patchOf } from './diff'
 import { callRow, fetchTree, field, fileOfRow, fileRow, groupTree, madeFile, noticeTree, readTree, SHELL_TOOLS, searchTree, shellTree, wroteHeading, wroteTree } from './results'
 import { CYCLE_HINT, DEFAULT_HINT, hintLine, type HintPiece } from './hint'
 import { folders, noColourIn } from './home'
-import { type FileAt, fileAt, type Files, LINK_BLUE, type Linked, linkTree, outdate, pathShown, placeAt, relative, webLink, whatIsAt } from './links'
+import { type FileAt, fileAt, type Files, type Linked, linkTree, nameIn, outdate, pathShown, placeAt, relative, webLink, whatIsAt } from './links'
 import { badgeLinks, gitlabHost, remoteRepo } from './remotes'
 import { linkedReply } from './replies'
 import { separatorSpan } from './row'
@@ -51,17 +51,17 @@ export { clickRuns, editorsIn } from './runs'
 const backgroundAtom = atom({ plugin: 'better-tui', key: 'background' } as const, REFERENCE)
 
 /**
- * The colours of the last background asked for: the palette, the status bar's (the palette and the meter tracks), and
- * a diff's (colour.ts `diffInk`, #416), the one cache of all three. Built when the background is found, before the
- * draws that read it, so a draw only reads them (after a hot reload, which empties the module, the first draw builds
- * them again).
+ * The colours of the last background asked for: the palette, the status bar's (the palette and the meter tracks), a
+ * diff's (colour.ts `diffInk`, #416) and a tool row's names' (`nameInk`, Doofess/better-tui#112), the one cache of all
+ * four. Built when the background is found, before the draws that read it, so a draw only reads them (after a hot
+ * reload, which empties the module, the first draw builds them again).
  */
-let inks: { background: string; ink: Palette; bar: BarInk; diff: DiffInk } | undefined
+let inks: { background: string; ink: Palette; bar: BarInk; diff: DiffInk; names: NameInk } | undefined
 
-function inkFor(background: string): { ink: Palette; bar: BarInk; diff: DiffInk } {
+function inkFor(background: string): { ink: Palette; bar: BarInk; diff: DiffInk; names: NameInk } {
   if (inks?.background !== background) {
     const ink = palette(background)
-    inks = { background, ink, bar: barInk(ink, tracks(background)), diff: diffInk(background) }
+    inks = { background, ink, bar: barInk(ink, tracks(background)), diff: diffInk(background), names: nameInk(background) }
   }
 
   return inks
@@ -943,13 +943,20 @@ async function inkOf($: EngineInterface, colouring: Colouring): Promise<Ink> {
   return colouring.none ? NO_INK : inkFor(await read($, backgroundAtom)).ink
 }
 
+/** The colours of a link and of a file that runs in a tool row and a new file's heading, none under NO_COLOR. */
+async function namesInk($: EngineInterface, colouring: Colouring): Promise<Partial<NameInk>> {
+  colouring.none ??= await noColourIn($)
+
+  return colouring.none ? {} : inkFor(await read($, backgroundAtom)).names
+}
+
 /**
  * What a gather does not ask the engine for each time: whether anything draws the session, the minute, the last gather
  * asked for (`queue`), which the next waits for, the live welcome logo's model line last heard (`logo`,
  * `heardWelcome`), whether the engine is swapping the conversation (`swapping`, inside `session.load`), and the bar,
- * the terminal background, the status line's width, whether the terminal shows links, the theme's kind and the scripts an
- * editor opens, as last found (`bar`, `background`, `footer`, `links`, `theme`, `editors`): the module's own copies, which
- * outlive the session state where a new conversation in the same process empties it (`carried`, `putBack`).
+ * the terminal background, the status line's width, whether the terminal shows links and the scripts an editor opens, as
+ * last found (`bar`, `background`, `footer`, `links`, `editors`): the module's own copies, which outlive the session state
+ * where a new conversation in the same process empties it (`carried`, `putBack`).
  */
 type Sources = {
   interactive?: boolean
@@ -963,7 +970,6 @@ type Sources = {
   background?: string
   footer?: { columns: number; aside: boolean }
   links?: boolean
-  theme?: Kind | null
   /** The operating system Claude Code runs on, and on Windows the endings of the scripts that open in an editor there. */
   platform?: string
   editors?: string[]
@@ -1158,9 +1164,6 @@ const linksAtom = atom({ plugin: 'better-tui', key: 'links' } as const, false)
 /** The test link's address in the band above the prompt (testlink.tsx). */
 const TEST_LINK = 'links'
 
-/** The kind of the theme Claude Code draws, null where it is not known (`learnTheme`). */
-const themeKindAtom = atom({ plugin: 'better-tui', key: 'themeKind' } as const, null as Kind | null)
-
 /**
  * The endings of the scripts that open in an editor on this Windows PC (`scriptEditors`), null until it has said: read by
  * the rows and replies that name a script alone, so the answer draws those again, once, and no other.
@@ -1199,21 +1202,14 @@ async function isBarred($: EngineInterface, sources: Sources, pending: Set<strin
   return place === 'never' || (place !== undefined && clickRuns(place.path, await openingOf($, sources, pending, isScript(place.path))))
 }
 
-/**
- * Writes whether the terminal shows links, the kind of the theme and the scripts an editor opens, as last heard, each when
- * it is news.
- */
-async function putHeard($: EngineInterface, { links, theme, editors }: Sources): Promise<void> {
+/** Writes whether the terminal shows links and the scripts an editor opens, as last heard, each when it is news. */
+async function putHeard($: EngineInterface, { links, editors }: Sources): Promise<void> {
   if (editors !== undefined && (await read($, editorsAtom)) === null) {
     await update($, editorsAtom, () => editors)
   }
 
   if (links !== undefined && links !== (await read($, linksAtom))) {
     await update($, linksAtom, () => links)
-  }
-
-  if (theme !== undefined && theme !== (await read($, themeKindAtom))) {
-    await update($, themeKindAtom, () => theme)
   }
 }
 
@@ -1240,7 +1236,7 @@ async function fileNamed($: EngineInterface, d: Described, root: string): Promis
 
 /**
  * The link of a tool row's detail (Doofess/better-tui#66): a fetch's page under its short address, or a file's path where
- * the file is there; `runs` where that file is one a click would run, which `opening` says and which is highlighted alone
+ * the file is there; `runs` where that file is one a click would run, which `opening` says and which is coloured alone
  * (Doofess/better-tui#86). Undefined where the terminal shows no links or there is none. As a draw reads no file, a row is
  * drawn by the last answer, none being no file, and one from before a tool call finished, or none yet, as in a resumed
  * conversation, is asked once the draw is over (`lookUpAfter`).
@@ -1304,30 +1300,10 @@ function lookUpAfter($: EngineInterface, files: Files, path: string, isFile: boo
   }
 }
 
-/** Reads the kind of the theme Claude Code draws, which a link's blue goes by, and keeps it; undefined where it cannot say. */
-async function learnTheme($: EngineInterface, sources: Sources, roots: ReadonlyMap<string, string>): Promise<Kind | undefined> {
-  const { setting, file } = await readTheme($, roots)
-  const kind = themeKind(setting, file)
-  sources.theme = kind ?? null
-  await written($, () => putHeard($, sources))
-
-  return kind
-}
-
-/**
- * The blue of a link in Claude Code's own replies (`LINK_BLUE`): by its theme's kind, or, where that is not known, the
- * kind of the terminal's background, which `auto` follows. None under NO_COLOR.
- */
-async function linkBlue($: EngineInterface, colouring: Colouring): Promise<string | undefined> {
-  colouring.none ??= await noColourIn($)
-
-  return colouring.none ? undefined : LINK_BLUE[(await read($, themeKindAtom)) ?? kindOf(await read($, backgroundAtom))]
-}
-
 /**
  * Puts back what is the terminal's where a new conversation emptied the session state, from the module's own copies:
- * what the status line's draw saw, unless one has drawn since, whether links work, the theme's kind and the scripts an
- * editor opens, as the test link posts its width once, then the background, last, as its lack is what tells.
+ * what the status line's draw saw, unless one has drawn since, whether links work and the scripts an editor opens, as
+ * the test link posts its width once, then the background, last, as its lack is what tells.
  * A state that still stands (a `/compact`) is left, and so is one the session's start has yet to fill.
  */
 async function putBack($: EngineInterface, sources: Sources): Promise<void> {
@@ -1615,8 +1591,8 @@ export const register: Register = on => {
     themed.read = undefined
     await themeFor($, themed, found)
     // Not in a session no one sees (`claude -p`, the SDK), nor under NO_COLOR, where no theme draws.
-    const theme = e.isInteractive && !colouring.none ? await learnTheme($, sources, defs.roots) : undefined
-    await hintTheme($, found, theme)
+    const theme = e.isInteractive && !colouring.none ? await readTheme($, defs.roots) : undefined
+    await hintTheme($, found, themeKind(theme?.setting, theme?.file))
 
     // The bar's figures, and from now on each minute: its session time, its reset times and the prompt cache's share left
     // move with the clock.
@@ -1708,12 +1684,6 @@ export const register: Register = on => {
 
       if (effort !== undefined || /Set model to /.test(text)) {
         await gather($, sources, effort)
-      }
-
-      // `/theme` stores the same kind of row (this PC's transcripts, 2.1.340; the words, a custom theme's too, in the
-      // 2.1.358 binary at 116101119): the links take the blue of the theme picked.
-      if (/Theme set to |(?:Using|Saved) custom theme "/.test(text) && !colouring.none) {
-        await learnTheme($, sources, defs.roots)
       }
     }
 
@@ -2571,11 +2541,16 @@ export const register: Register = on => {
     const lead = iconText(icons, d.site)
     const room = (e.viewport?.columns ?? 120) - cellsOf(`${lead}${verb} `) - mark.length
     // A finished call's file or page is a link (`linkOf`) where it fits whole; else the row says it as far as it fits. A
-    // file that runs has the file icon and the lavender inline code has in a reply (`permission`), and never a link.
+    // file that runs has a colour of its own and never a link. The file icon stands before every file's name, linked or
+    // not, and a page's before its link alone (Doofess/better-tui#112).
     const found = state === 'running' ? undefined : await linkOf($, files, d, root, path => openingOf($, sources, waiting, isScript(path)))
-    const icon = found === 'runs' ? iconText(icons, 'file') : ''
-    const highlight = icon !== '' && cellsOf(icon) < room ? `${icon}${cut(d.detail, room - cellsOf(icon))}` : undefined
-    const link = found !== undefined && found !== 'runs' && cellsOf(found.text) <= room ? found : undefined
+    const icon = iconText(icons, d.site === 'webFetch' ? 'web' : 'file')
+    const highlight = found === 'runs' && cellsOf(icon) < room ? `${icon}${cut(d.detail, room - cellsOf(icon))}` : undefined
+    const label = found === undefined || found === 'runs' ? undefined : nameIn(found.text, icon, room, true)
+    const link = found === undefined || found === 'runs' || label === undefined ? undefined : { text: label, href: found.href }
+    const isFile = FILE_SITES.has(d.site) && d.detail !== ''
+    const plain = (isFile ? nameIn(d.detail, icon, room, false) : undefined) ?? cut(d.detail, room)
+    const names = await namesInk($, colouring)
 
     // The icon, the verb and a plain detail in the text colour: a verb in the lavender (`permission`) stood too near the
     // link's blue (Doofess/better-tui#108, the owner's Q202).
@@ -2585,9 +2560,9 @@ export const register: Register = on => {
         <Text color={ink.text} bold>
           {verb}
         </Text>
-        <Text color={ink.text}>{link === undefined && highlight === undefined ? ` ${cut(d.detail, room)}` : ' '}</Text>
-        {link !== undefined && linkTree($.ui.resolve(e), link, await linkBlue($, colouring))}
-        {highlight !== undefined && <Text color={ink.permission}>{highlight}</Text>}
+        <Text color={ink.text}>{link === undefined && highlight === undefined ? ` ${plain}` : ' '}</Text>
+        {link !== undefined && linkTree($.ui.resolve(e), link, names)}
+        {highlight !== undefined && <Text color={names.runs}>{highlight}</Text>}
         {state === 'failed' && <Text color={ink.errorMark}>{mark}</Text>}
         {state === 'stopped' && <Text color={ink.text}>{mark}</Text>}
       </Box>
