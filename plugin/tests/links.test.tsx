@@ -2,8 +2,9 @@
 // shortened, how the mod learns that the terminal shows links, and the tool rows that link what they name.
 import { expect, test } from 'claude-code/testing'
 
+import { cellsOf } from '../hooks/bar'
 import { clickRuns, editorsIn, fileAt, looksLikePath, shortAddress } from '../hooks/register'
-import { BAND, CWD, conversations, copy, engine, HOME, laidOut, type On, type Raise, REPLY, start, themeSetting } from './engine'
+import { BAND, CWD, conversations, copy, engine, HOME, LONG, laidOut, type On, type Raise, REPLY, start, themeSetting } from './engine'
 
 /** A finished call's row as the engine asks for it (d.ts 2.1.353 ToolUse at 15400). */
 const ROW = (tool: string, input: object, props: object = {}, columns = 120) =>
@@ -901,6 +902,291 @@ test("where the terminal shows no links, a full view row of a file that runs is 
   const ui = await $.ui.mount(FULL('Write', { file_path: 'C:/dev/setup.exe', content: 'x' }))
   expect((await ui.find({ type: 'Text' }))?.text).toBe('engine')
   await ui.unmount()
+})
+
+/**
+ * Claude Code's result of a `Write` that made a file, beneath the plugin: its heading, whose path is a link where it is
+ * whole and none where it is relative, then its preview, here the content it was given (2.1.358, observed on a screen read
+ * cell by cell: `_.bat` had no link, `C:/dev/better-tui/plugin/x.ps1` and `C:/dev/a.bat` one).
+ */
+const wroteBeneath = (on: On) =>
+  on('ui.render', { component: 'ToolResult' }, ($, e) => {
+    const { Box, Link, Text } = $.ui.resolve(e)
+    const { filePath, content } = e.props.output as { filePath: string; content: string }
+    const isWhole = /^(?:[A-Za-z]:)?[\\/]/.test(filePath)
+
+    return (
+      <Box flexDirection="column">
+        <Text>Claude Code wrote {isWhole ? <Link href={`file:///${filePath}`} label={filePath} /> : filePath}</Text>
+        <Text>{`preview: ${content}`}</Text>
+      </Box>
+    )
+  })
+
+/**
+ * The result of a `Write` that made `filePath`, in the shape a probe logged it on 2.1.358 (agent-wiki shared/notes/
+ * claude-code/2026-12-30-wrote-row-without-its-link-probes-2.1.358.md; d.ts 2.1.358 Write output at 32517).
+ */
+const WROTE = (filePath: string, content: string, columns = 130, { output = {}, props = {}, viewport = {} }: { output?: object; props?: object; viewport?: object } = {}) =>
+  ({
+    plugin: 'better-tui',
+    surface: 'terminal',
+    component: 'ToolResult',
+    requestId: 'w1',
+    props: {
+      tool_use_id: 'w1',
+      tool: 'Write',
+      output: { type: 'create', filePath, content, structuredPatch: [], originalFile: null, userModified: false, ...output },
+      isErrored: false,
+      isExpanded: false,
+      ...props,
+    },
+    viewport: { columns, rows: 30, isFullscreen: true, ...viewport },
+  }) as const
+
+/** The result as drawn: the plugin's heading row by row, what lies beneath it, how far that is pulled up, and its link. */
+const wrote = async ($: Raise, target: ReturnType<typeof WROTE>) => {
+  const ui = await $.ui.mount(target)
+  const texts = await ui.findAll({ type: 'Text' })
+  const rows = texts.filter(({ props }) => props.wrap === 'truncate-end').map(({ text }) => text)
+  const beneath = texts.filter(({ text }) => /^(?:Claude Code wrote|preview:) /.test(text)).map(({ text }) => text)
+  const pulled = (await ui.findAll({ type: 'Box' })).map(({ props }) => props.marginTop).find(margin => margin !== undefined)
+  const link = await ui.find({ type: 'Link' })
+  await ui.unmount()
+  return { rows, beneath, pulled, href: link?.props.href }
+}
+
+/** `lines` as a row `columns` wide holds each, blank to its end. */
+const across = (columns: number, lines: string[]) => lines.map(line => `${line}${' '.repeat(columns - [...line].length)}`)
+/** The folder of the scout's recorded Writes, and a file's content of 40 lines. */
+const PROBED = 'C:/Users/Home Office/AppData/Local/Temp/claude/s/198288045300/scratchpad/wrote-probe/w'
+const FORTY = 'x\n'.repeat(40)
+
+test("the result of a Write that made a file that runs has Claude Code's words over its preview, with the file icon and no link", async ($, on) => {
+  wroteBeneath(on)
+  engine(on)
+  await start($)
+  await laidOut($, 1)
+
+  expect(await wrote($, WROTE(`${PROBED}/new.bat`, FORTY))).toEqual({
+    rows: across(130, [`  ⎿  Wrote 40 lines to \u{F15C} ${PROBED}/new.bat`]),
+    beneath: ['Claude Code wrote _.bat', `preview: ${FORTY}`],
+    pulled: -1,
+    href: undefined,
+  })
+})
+
+/** Two lines of a file, and the longest path of the recorded Writes. */
+const TWO = 'x\nx\n'
+const LONG_PATH = `${PROBED}/a-rather-long-folder-name-for-wrapping/another-long-folder-name-to-push-it-further/the-very-long-file-name-of-an-installer.bat`
+
+// Claude Code's own headings on 2.1.358, each row as its screen held it (the note above, its baseline runs, and this
+// ticket's own at 50, 34 and 20 columns, with wide characters among them), less the icon.
+for (const [columns, path, content, rows] of [
+  [50, `${PROBED}/new.bat`, FORTY, ['Wrote 40 lines to >C:/Users/Home ', 'Office/AppData/Local/Temp/claude/s/19828', '8045300/scratchpad/wrote-probe/w/new.bat']],
+  [50, `${PROBED}/short.ps1`, TWO, ['Wrote 2 lines to >C:/Users/Home Office/Ap', 'pData/Local/Temp/claude/s/198288045300/s', 'cratchpad/wrote-probe/w/short.ps1']],
+  [36, `${PROBED}/new.bat`, FORTY, ['Wrote 40 lines to ', '>C:/Users/Home Office/AppDa', 'ta/Local/Temp/claude/s/198', '288045300/scratchpad/wrote', '-probe/w/new.bat']],
+  [130, LONG_PATH, TWO, [`Wrote 2 lines to >${PROBED}/a-rather-long-fo`, 'lder-name-for-wrapping/another-long-folder-name-to-push-it-further/the-very-long-file-name-of-an-installer.bat']],
+  [50, LONG_PATH, TWO, ['Wrote 2 lines to >C:/Users/Home ', 'Office/AppData/Local/Temp/claude/s/19828', '8045300/scratchpad/wrote-probe/w/a-rathe', 'r-long-folder-name-for-wrapping/another-', 'long-folder-name-to-push-it-further/the-', 'very-long-file-name-of-an-installer.bat']],
+  [50, 'C:/dev/x/文档 資料/很长的文件夹名字很长的文件夹名字很长的文件夹名字/a.bat', 'x\n'.repeat(1500), ['Wrote 1500 lines to >C:/dev/x/文档 ', '資料/很长的文件夹名字很长的文件夹名字很', '长的文件夹名字/a.bat']],
+  // After a row filled to its last cell one blank is gone, but took its cell where the next row was filled: words of 23
+  // and 60, a second blank, and two words as long as a row, each after an empty one.
+  [50, `C:/${'a'.repeat(20)}  bbb/c.ps1`, TWO, [`Wrote 2 lines to >C:/${'a'.repeat(20)}`, ' bbb/c.ps1']],
+  [50, `C:/${'a'.repeat(20)} ${'a'.repeat(60)}/c d.bat`, TWO, [`Wrote 2 lines to >C:/${'a'.repeat(20)}`, 'a'.repeat(39), `${'a'.repeat(21)}/c d.bat`]],
+  [50, `C:/${'a'.repeat(20)} ${'a'.repeat(40)} ${'a'.repeat(40)} d.bat`, TWO, [`Wrote 2 lines to >C:/${'a'.repeat(20)}`, '', 'a'.repeat(40), '', 'a'.repeat(40), 'd.bat']],
+] as const) {
+  test(`at ${columns} columns the heading of ${path.slice(-30)} breaks where Claude Code's does, so the preview stays in its row`, async ($, on) => {
+    wroteBeneath(on)
+    engine(on)
+    await start($)
+    await laidOut($, 1)
+    const drawn = await wrote($, WROTE(path, content, columns))
+    expect(drawn.rows.map(row => row.trimEnd())).toEqual(rows.map((row, i) => `${i === 0 ? '  ⎿  ' : '     '}${row.replace('>', '\u{F15C} ')}`.trimEnd()))
+    expect([drawn.pulled, drawn.href]).toEqual([-1, undefined])
+  })
+}
+
+test("the heading has Claude Code's count, and the path as it shows it: from the project's folder, from the home folder as Windows writes it, else as given", async ($, on) => {
+  wroteBeneath(on)
+  engine(on)
+  await start($)
+  await laidOut($, 1)
+  const words = async (path: string, content: string) => (await wrote($, WROTE(path, content))).rows.map(row => row.trimEnd())
+
+  // Each path's form and each count observed on 2.1.358, there with this repository's folder and home folder (the note
+  // above, "Things the builder must keep", and this ticket's own runs).
+  for (const [path, shown] of [
+    ['C:\\dev\\claude-setup\\plugin\\hooks\\x.bat', 'plugin\\hooks\\x.bat'],
+    ['C:/dev/claude-setup/plugin/x.bat', 'plugin\\x.bat'],
+    ['c:\\DEV\\Claude-setup\\a.bat', 'a.bat'],
+    ['C:\\dev\\claude-setup-other\\a.bat', 'C:\\dev\\claude-setup-other\\a.bat'],
+    ['C:/dev/a.bat', 'C:/dev/a.bat'],
+    ['C:\\Users\\me\\x.bat', '~\\x.bat'],
+    ['C:/Users/me/x.bat', 'C:/Users/me/x.bat'],
+  ] as const) {
+    expect(await words(path, TWO)).toEqual([`  ⎿  Wrote 2 lines to \u{F15C} ${shown}`])
+  }
+
+  for (const [content, count] of [['', '0 lines'], ['a', '1 line'], ['a\n', '1 line'], ['\n', '1 line'], ['a\n\n', '2 lines'], ['a\r\nb\r\n', '2 lines'], ['a\rb', '1 line']] as const) {
+    expect([content, await words('C:/dev/a.bat', content)]).toEqual([content, [`  ⎿  Wrote ${count} to \u{F15C} C:/dev/a.bat`]])
+  }
+})
+
+// The rows of both headings, Claude Code's own for `my notes\setup file.bat` and the one it draws for `_.bat`, as its
+// screen held them on 2.1.358 (this ticket's own runs).
+for (const [columns, rows, covered] of [
+  [34, ['Wrote 40 lines to >my', 'notes\\setup file.bat'], 1],
+  [30, ['Wrote 40 lines to >my', 'notes\\setup', 'file.bat'], 2],
+  [24, ['Wrote 40 lines', 'to >my', 'notes\\setup', 'file.bat'], 2],
+  [20, ['Wrote 40', 'lines to', '>my notes\\s', 'etup', 'file.bat'], 3],
+] as const) {
+  test(`in a window of ${columns} columns the heading covers all ${covered} of the rows Claude Code's own then takes`, async ($, on) => {
+    wroteBeneath(on)
+    engine(on)
+    await start($)
+    await laidOut($, 1)
+    const drawn = await wrote($, WROTE(`${CWD}/my notes/setup file.bat`, FORTY, columns))
+    expect(drawn.rows.map(row => row.trimEnd())).toEqual(rows.map((row, i) => `${i === 0 ? '  ⎿  ' : '     '}${row.replace('>', '\u{F15C} ')}`))
+    expect(drawn.pulled).toBe(-covered)
+    // Each of its rows is blank to the end, so nothing shows through.
+    expect(drawn.rows.map(row => [...row].length)).toEqual(drawn.rows.map(() => columns))
+  })
+}
+
+test("at every width the heading is at least as tall as Claude Code's own beneath it, and each of its rows is blank to the end", LONG, async ($, on) => {
+  wroteBeneath(on)
+  engine(on)
+  await start($)
+  await laidOut($, 1)
+
+  for (const [path, content] of [
+    [`${CWD}/a.bat`, 'x\n'.repeat(12_345)],
+    [`${CWD}/x.settingcontent-ms`, FORTY],
+    ['C:/.bat', TWO],
+    ['C:/a b/c d.command', ''],
+    [LONG_PATH, FORTY],
+    ['C:/dev/文档 資料/很长的文件夹名字 很长的文件夹名字/安装.bat', TWO],
+  ] as const) {
+    for (let columns = 11; columns <= 140; columns++) {
+      const { rows, pulled } = await wrote($, WROTE(path, content, columns))
+      expect([path, columns, rows.length + (pulled as number) >= 0, rows.filter(row => cellsOf(row) !== columns)]).toEqual([path, columns, true, []])
+    }
+  }
+})
+
+for (const [name, env, icon] of [
+  ['Nerd Font icons on dark', { TERMINAL_BACKGROUND: '#0c0c0c' }, '\u{F15C} '],
+  ['Nerd Font icons on light', { TERMINAL_BACKGROUND: '#f6f5f3' }, '\u{F15C} '],
+  ['Symbol icons', { BETTER_TUI_NERD_FONT: '0' }, '\u25A4 '],
+] as const) {
+  test(`the heading's icon and path have the colour of a tool row's file that runs, the count alone is bold, with ${name}`, async ($, on) => {
+    wroteBeneath(on)
+    engine(on, { files: { 'C:/dev/a.bat': 'x' }, env })
+    runsTools(on)
+    await start($)
+    await laidOut($, 1)
+    await $.tool.call({ tool: 'Write', tool_use_id: 't1', file_path: 'C:/dev/a.bat' } as never)
+    const highlight = (await partsOf($, ROW('Write', { file_path: 'C:/dev/a.bat' }))).texts.find(({ text }) => text === `${icon}C:/dev/a.bat`)
+    expect(highlight?.color).toBeDefined()
+
+    const ui = await $.ui.mount(WROTE('C:/dev/a.bat', TWO))
+    const texts = (await ui.findAll({ type: 'Text' })).filter(({ props }) => props.wrap === undefined).map(({ text, props }) => ({ text, color: props.color, bold: props.bold === true }))
+    await ui.unmount()
+    expect(texts.find(({ text }) => text.endsWith('a.bat') && text.startsWith(icon))).toEqual(highlight)
+    expect(texts.filter(({ bold }) => bold)).toEqual([{ text: '2 ', color: undefined, bold: true }])
+  })
+}
+
+test("Claude Code's own heading beneath names the file by its ending alone, or by a name with none, in every view", async ($, on) => {
+  wroteBeneath(on)
+  engine(on, { platform: () => 'macos', vcs: () => null })
+  await start($)
+  await laidOut($, 1)
+
+  for (const [path, name] of [
+    ['C:/dev/setup.tar.gz.exe', '_.exe'],
+    ['C:/dev/.bat', '.bat'],
+    ['C:/dev/a.b/Makefile', 'Makefile'],
+  ] as const) {
+    for (const [isExpanded, isFullscreen] of [[false, true], [true, true], [false, false], [true, false]]) {
+      const { beneath, rows, href } = await wrote($, WROTE(path, TWO, 130, { props: { isExpanded }, viewport: { isFullscreen } }))
+      expect([beneath, rows.map(row => row.trimEnd()), href]).toEqual([[`Claude Code wrote ${name}`, `preview: ${TWO}`], [`  ⎿  Wrote 2 lines to \u{F15C} ${path}`], undefined])
+    }
+  }
+})
+
+test("the result of any other Write, and of one that failed or has a shape not known, is Claude Code's", async ($, on) => {
+  wroteBeneath(on)
+  engine(on)
+  await start($)
+  await laidOut($, 1)
+  const bat = 'C:/dev/a.bat'
+
+  for (const [why, target] of [
+    ['a file to view', WROTE('C:/dev/a.md', TWO)],
+    // Claude Code draws no link for one (2.1.358, observed in this ticket's own runs).
+    ['a network path', WROTE('\\\\srv\\share\\a.bat', TWO)],
+    ['a file overwritten, with nothing changed', WROTE(bat, TWO, 130, { output: { type: 'update' } })],
+    ['a write held for review', WROTE(bat, TWO, 130, { output: { staged: true } })],
+    ['a write that failed', WROTE(bat, TWO, 130, { props: { isErrored: true } })],
+    ['no content', WROTE(bat, TWO, 130, { output: { content: undefined } })],
+    ["another tool's", WROTE(bat, TWO, 130, { props: { tool: 'mcp__files__Write' } })],
+    ['the desktop app', { ...WROTE(bat, TWO), surface: 'desktop' as const }],
+  ] as const) {
+    const { rows, pulled, beneath } = await wrote($, target as ReturnType<typeof WROTE>)
+    const { filePath } = target.props.output
+    expect([why, rows, pulled, beneath[0]]).toEqual([why, [], undefined, `Claude Code wrote ${filePath}`])
+  }
+})
+
+for (const [why, env, columns] of [
+  ['under NO_COLOR', { NO_COLOR: '1' }, 1],
+  ['where the terminal shows no links', {}, 44],
+] as const) {
+  test(`the result of a Write of a file that runs is Claude Code's ${why}`, async ($, on) => {
+    wroteBeneath(on)
+    engine(on, { env })
+    await start($)
+    await laidOut($, columns)
+    const { rows, beneath } = await wrote($, WROTE('C:/dev/a.bat', TWO))
+    expect([rows, beneath[0]]).toEqual([[], 'Claude Code wrote C:/dev/a.bat'])
+  })
+}
+
+test("a script's heading is Claude Code's, link and all, once Windows says that an editor opens it", async ($, on) => {
+  wroteBeneath(on)
+  const time = engine(on, { associations: () => ANSWER })
+  await start($)
+  await laidOut($, 1)
+  const ui = await $.ui.mount(WROTE('C:/dev/a.ps1', TWO))
+  expect(await ui.find({ type: 'Link' })).toBeUndefined()
+  await time.advance(1)
+  expect((await ui.find({ type: 'Link' }))?.props.href).toBe('file:///C:/dev/a.ps1')
+  await ui.unmount()
+})
+
+test("where the session's folder cannot be read the result is Claude Code's", async ($, on) => {
+  wroteBeneath(on)
+  let isRefused = false
+  on('*', (_, e, next) => (isRefused && next.is('session.root', e) ? ({ deny: 'refused by the test' } as never) : next(e as never)))
+  engine(on)
+  await start($)
+  await laidOut($, 1)
+  isRefused = true
+  const { rows, beneath } = await wrote($, WROTE('C:/dev/a.bat', TWO))
+  expect([rows, beneath[0]]).toEqual([[], 'Claude Code wrote C:/dev/a.bat'])
+})
+
+test('on Linux the heading shows a path from the project or the home folder with its own slashes', async ($, on) => {
+  wroteBeneath(on)
+  on('*', (_, e, next) => (next.is('session.root', e) ? ({ value: '/home/u/p' } as never) : next(e as never)))
+  engine(on, { platform: () => 'linux', env: { USERPROFILE: '', HOME: '/home/u' }, vcs: () => null })
+  await start($)
+  await laidOut($, 1)
+
+  for (const [path, shown] of [['/home/u/p/bin/x.sh', 'bin/x.sh'], ['/home/u/x.sh', '~/x.sh'], ['/opt/x.sh', '/opt/x.sh']] as const) {
+    expect((await wrote($, WROTE(path, TWO))).rows.map(row => row.trimEnd())).toEqual([`  ⎿  Wrote 2 lines to \u{F15C} ${shown}`])
+  }
 })
 
 test('fileAt gives no address to a folder, a device, or what names a hidden part of a file', () => {

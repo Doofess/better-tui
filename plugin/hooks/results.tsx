@@ -4,9 +4,11 @@
  * the theme's (unreadable on a theme of the wrong kind) or the terminal's foreground drawn faint (#666666 on Campbell,
  * 3.41:1). Each function answers undefined for a shape it does not know, which Claude Code then draws.
  */
-import type { Elements } from 'claude-code'
+import type { Elements, RenderElement } from 'claude-code'
 
+import { cellsOf, charactersOf } from './bar'
 import { CONNECTOR } from './diff'
+import { isNetwork } from './links'
 
 /**
  * The colours these draw in: the palette's dim grey, where Claude Code draws its theme's `inactive`. The words Claude
@@ -294,6 +296,147 @@ export function fileRow(el: El, tool: string, path: string, isErrored: boolean, 
       <Text bold>{FILE_ROWS[tool]?.name}</Text>
       {`(${path})`}
     </Text>
+  )
+}
+
+/**
+ * A `Write`'s output (d.ts 2.1.358 BuiltinToolResults Write at 32517) where Claude Code draws it under a heading that links
+ * the file: one that made a file, not held for review. A file on another PC has no link there (2.1.358, observed).
+ */
+export function madeFile(tool: string, output: unknown): { filePath: string; content: string } | undefined {
+  const { type, filePath, content, staged } = (output ?? {}) as Record<string, unknown>
+  const isMade = tool === 'Write' && type === 'create' && staged !== true && typeof filePath === 'string' && typeof content === 'string'
+
+  return isMade && !isNetwork(filePath) ? { ...(output as object), filePath, content } : undefined
+}
+
+/** The cells at a row's right end that Claude Code leaves blank past a heading's words (2.1.358, observed at 20 to 130 columns). */
+const HEADING_RIGHT = 5
+
+/** What Claude Code says of a new file, in a heading `wroteTree` draws, before the file's path. */
+function wroteWords(content: string): Run[] {
+  // A line end closes a line and begins none, and an empty file has no line (2.1.358, observed).
+  const count = content === '' ? 0 : content.split('\n').length - (content.endsWith('\n') ? 1 : 0)
+
+  return [{ text: 'Wrote ' }, { text: `${count} `, bold: true }, { text: `${count === 1 ? 'line' : 'lines'} to ` }]
+}
+
+/**
+ * `text` in the rows Claude Code breaks it into where a row holds `width` cells (2.1.358, observed on its own headings at
+ * 20 to 130 columns): between words, whose blank stays at its row's end; a word longer than a row is cut anywhere, and
+ * begins on a row of its own only where that takes no more rows. After a full row the blank begins the next one, and
+ * takes a cell there, though it is not drawn. The rows together are `text`.
+ */
+function wrapped(text: string, width: number): string[] {
+  const rows: string[] = []
+  let row = ''
+  const end = () => {
+    rows.push(row)
+    row = ''
+  }
+
+  text.split(' ').forEach((word, i) => {
+    if (i > 0) {
+      if (cellsOf(row) >= width) {
+        end()
+      }
+
+      row += ' '
+    }
+
+    const cells = cellsOf(word)
+    const room = width - cellsOf(row)
+
+    if (cells <= width) {
+      if (cells > room) {
+        end()
+      }
+
+      row += word
+      return
+    }
+
+    if (Math.floor((cells - 1) / width) <= Math.floor((cells - room - 1) / width)) {
+      end()
+    }
+
+    for (const character of charactersOf(word)) {
+      if (cellsOf(row + character) > width) {
+        end()
+      }
+
+      row += character
+    }
+  })
+
+  return [...rows, row]
+}
+
+/**
+ * The path Claude Code is handed in place of `path`, for a heading that `wroteTree` lays its own over: a relative one,
+ * which it draws as it is and with no link (2.1.358, observed; a whole path is a link, whatever the file), and as short as
+ * can be, so that it takes no more rows than the file's own. Its ending is the file's, by which Claude Code colours the
+ * preview; a name with none is handed on as it is.
+ */
+export function standIn(path: string): string {
+  const name = path.slice(Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\')) + 1)
+  const dot = name.lastIndexOf('.')
+
+  return dot > 0 ? `_${name.slice(dot)}` : name
+}
+
+/**
+ * The result of a `Write` that made a file a click would run (Doofess/better-tui#100): Claude Code's own block, `beneath`,
+ * drawn for the `standIn` of the file, with its heading covered by one that has Claude Code's words, `icon` and the path as
+ * `shown`, and no link. No tree can take the link off Claude Code's heading, and it alone draws the preview.
+ *
+ * The heading covers the other as it stands later in the tree and each of its rows is blank to the end; `beneath` is pulled
+ * up under it, by layout. An absolute Box would cover it too, but paints over the preview once its top has scrolled away
+ * (2.1.358, observed: agent-wiki shared/notes/claude-code/2026-12-30-wrote-row-without-its-link-probes-2.1.358.md).
+ *
+ * The rows break where Claude Code's own heading breaks, so that nothing under them moves; the icon breaks none, as it
+ * stands in the blank cells at its row's end.
+ */
+export function wroteTree(el: El, beneath: RenderElement, content: string, shown: string, icon: string, columns: number, ink: DimInk & { name: string | undefined }) {
+  const { Box, Text } = el
+  const words = wroteWords(content)
+  const before = words.map(run => run.text).join('')
+  const rowsFor = (path: string) => wrapped(`${before}${path}`, Math.max(1, columns - CONNECTOR.length - HEADING_RIGHT))
+  let at = 0
+
+  return (
+    <Box flexDirection="column-reverse">
+      <Box flexDirection="column" marginTop={-rowsFor(standIn(shown)).length}>
+        {beneath}
+      </Box>
+      <Box flexDirection="column">
+        {rowsFor(shown).map((row, i) => {
+          // The heading's part this row draws, without the blank a full row left it (`wrapped`).
+          const from = i > 0 && row.startsWith(' ') ? at + 1 : at
+          const to = at + row.length
+          at = to
+          let start = 0
+          const said = words.map(run => {
+            const text = run.text.slice(Math.max(0, from - start), Math.max(0, to - start))
+            start += run.text.length
+            return { ...run, text }
+          })
+          // `start` is the path's own now.
+          const mark = from <= start && start < to ? icon : ''
+          const name = `${mark}${shown.slice(Math.max(0, from - start), Math.max(0, to - start))}`
+          const cells = cellsOf(`${CONNECTOR}${said.map(run => run.text).join('')}${name}`)
+
+          return (
+            <Text wrap="truncate-end">
+              <Text color={ink.dim}>{i === 0 ? CONNECTOR : ' '.repeat(CONNECTOR.length)}</Text>
+              {said.map(run => (run.bold ? <Text bold>{run.text}</Text> : run.text))}
+              <Text color={ink.name}>{name}</Text>
+              {' '.repeat(Math.max(0, columns - cells))}
+            </Text>
+          )
+        })}
+      </Box>
+    </Box>
   )
 }
 

@@ -179,7 +179,8 @@ const NO_CELL = /^[\p{Mn}\p{Me}\p{Cf}\u1160-\u11FF]/u
 const TWO_CELLS =
   /[\p{EPres}\p{EBase}\u1100-\u115F\u2329\u232A\u2630-\u2637\u268A-\u268F\u2E80-\u303E\u3041-\uA4C6\uA960-\uA97C\uAC00-\uD7A3\uF900-\uFAFF\uFE10-\uFE19\uFE30-\uFE6B\uFF01-\uFF60\uFFE0-\uFFE6\u{16FE0}-\u{18DF2}\u{1AFF0}-\u{1B2FB}\u{1D300}-\u{1D376}\u{1F200}-\u{1F265}\u{20000}-\u{3FFFD}]|\p{ExtPict}\uFE0F|\u20E3/u
 
-const charactersOf = (text: string): string[] => text.match(CHARACTERS) ?? []
+/** A text's characters, none of them cut in two (`CHARACTERS`). */
+export const charactersOf = (text: string): string[] => text.match(CHARACTERS) ?? []
 
 /** A text of printable ASCII and the bar's own separator, blocks, arrow and ellipsis: a cell for each, none of them a mark. */
 const PLAIN = /^[ -~│█→…]*$/
