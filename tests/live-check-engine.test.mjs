@@ -2,11 +2,11 @@
 // claude-code.d.ts, a pattern searched in the binary, or the d.ts printed. Here the engine is a stand-in claude.cmd on
 // PATH, which is its own binary, and the d.ts lives in a temp folder of the test's own.
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { delimiter, join } from "node:path";
 import { describe, test } from "node:test";
-import { runNode, SKIP, tempFolder } from "./live-check.mjs";
+import { LIVE_CHECK, runNode, SKIP, tempFolder } from "./live-check.mjs";
 
 /** A PATH whose claude is a stand-in of version `version`, and a temp folder holding that version's d.ts. */
 function engine(t, version = "2.1.999") {
@@ -56,6 +56,20 @@ describe("engine.mjs, what the engine does", { skip: SKIP }, () => {
     assert.match(p.stdout, /rem RenderComponent StatusLine marker/);
     p = runNode("engine.mjs", ["--types"], { env });
     assert.match(p.stdout, /export type RenderComponent = 'StatusLine'/);
+  });
+
+  test("a reader that closes the pipe early ends it quietly, with exit 0", async (t) => {
+    const { types, env } = engine(t);
+    writeFileSync(join(types, "claude-code.d.ts"), "export type RenderComponent = 'StatusLine'\n".repeat(100000));
+    const child = spawn(process.execPath, [join(LIVE_CHECK, "engine.mjs"), "--types"], { env, stdio: ["ignore", "pipe", "pipe"] });
+    let stderr = "";
+    child.stderr.on("data", (d) => {
+      stderr += d;
+    });
+    child.stdout.once("data", () => child.stdout.destroy()); // as `head -2` does
+    const code = await new Promise((resolve) => child.on("close", resolve));
+    assert.equal(stderr, "");
+    assert.equal(code, 0);
   });
 
   test("without ripgrep, a pattern that is no regex exits 2 with why", (t) => {
