@@ -126,7 +126,7 @@ A file's path, or in one of Claude's replies the description Claude gave it, tha
 _Avoid_: path link
 
 **File that runs**:
-A file that a click would run, install or mount and not show, such as `setup.exe`, `install.bat` or a disk image, told by its name's ending; a script such as `app.js` too, unless the PC is known to open it in an editor. It is highlighted alone: the file icon and its name in the colour of inline code, with no link. A link Claude wrote to one loses the link and keeps its text, and one's bare `file://` address reads as its path.
+A file that a click would run, install or mount and not show, such as `setup.exe`, `install.bat` or a disk image, told by its name's ending; a script such as `app.js` too, unless the PC is known to open it in an editor, and on a Mac a file whose name has no ending (`tool`, `python3.12`), which may be a program. One named in text is highlighted alone, and only where it exists: the file icon and its name in the colour of inline code, with no link. A link Claude wrote to one, there or not, loses the link and keeps its text, and one's `file://` address reads as its path. So do a link and an address that lead to a network or device path (`\\server\share`, `COM1`), with no icon.
 _Avoid_: executable (an installer or a shortcut is none), unsafe file
 
 **Web link**:

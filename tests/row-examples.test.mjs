@@ -163,7 +163,7 @@ for (const [name, mode, hint, row] of [
   });
 }
 
-// The number of waiting sessions (the owner, 2026-12-29, his Q181, of Doofess/better-tui#92): only where there is room to
+// The waiting count (the owner, 2026-12-29, his Q181, of Doofess/better-tui#92): only where there is room to
 // spare, and the first to go. Each with the row's front, the hint, and the two rows drawn, dots for the mode label.
 const ALL_ON_TOP = "⚷ better-tui │ ☍ main │ ✻ Opus 5.6 ↯ high │ ≡ █████ → 35k/367k │ ◷ 5H █████ → 2h10m │ ▦ 7D █████ → 2d6h       ◴ 10m";
 const ALL_BUT_SEVEN = "⚷ better-tui │ ☍ main │ ✻ Opus 5.6 ↯ high │ ≡ █████ → 35k/367k │ ◷ 5H █████ → 2h10m     ◴ 10m";
@@ -178,19 +178,19 @@ for (const [name, columns, mode, hint, bar, row] of [
   ["stands behind it in a wider window", 160, "dontAsk", "(shift+tab to cycle) · PR #55 · ← 2 agents", `⚷ Doofess/better-tui │ ☍ main │ ✻ Opus 5.6 ↯ high │ ≡ █████ → 35k/367k │ ◷ 5H █████ → 2h10m │ ▦ 7D █████ → 2d6h${" ".repeat(39)}◴ 10m`, `⛊ PR #55 · ← 2 agents       ↻ Cache █████   100% → 59m${" ".repeat(78)}$ 0.42`],
   ["stays in Claude Code's own line, where no piece has a place", 42, "bypassPermissions", "1 shell · ← 2 agents · ↓ to manage", "Git │ ☍ main │ ≡ █████ → 35k    ◴ 10m", "1 shell · ← 2 agents · ↓ to manage"],
 ]) {
-  test(`at ${columns} columns in ${mode} mode the number of waiting sessions ${name}`, () => {
+  test(`at ${columns} columns in ${mode} mode the waiting count ${name}`, () => {
     const { bar: drawn, overflow } = barOf(EARLY, { set: "symbols" }, columns);
     assert.deepEqual([drawn, lineOf(overflow, { label: LABELS[mode], hint, set: "symbols" }, columns).row], [bar, row]);
   });
 }
 
 // Beside a `$ 0.00` alone, which tells nothing yet (Doofess/better-tui#73), all of the hint stays or none of the hints; the
-// number then stands as beside any piece, not where one is on neither row.
+// waiting count then stands as beside any piece, not where one is on neither row.
 const LONG_HINT = "(shift+tab to cycle) · /tasks to see subagents · esc to interrupt · ← 1 agent";
 for (const [name, columns, mode, hint, row] of [
   ["leaves the hint whole", 120, "dontAsk", LONG_HINT, `⛊ ${LONG_HINT}${" ".repeat(92 - 79)}$ 0.00`],
-  ["leaves the number of waiting sessions where the hints have no room", 98, "dontAsk", LONG_HINT, `⛊ ← 1 agent${" ".repeat(70 - 11)}$ 0.00`],
-  ["leaves no number of waiting sessions where the model is on neither row", 42, "default", "← 1 agent", "             $ 0.00"],
+  ["leaves the waiting count where the hints have no room", 98, "dontAsk", LONG_HINT, `⛊ ← 1 agent${" ".repeat(70 - 11)}$ 0.00`],
+  ["leaves no waiting count where the model is on neither row", 42, "default", "← 1 agent", "             $ 0.00"],
 ]) {
   test(`at ${columns} columns in ${mode} mode a $ 0.00 alone ${name}`, () => {
     const { overflow } = barOf({ ...EARLY, cost: 0, cache: undefined, plans: {} }, { set: "symbols" }, columns);

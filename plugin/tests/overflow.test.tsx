@@ -802,7 +802,7 @@ for (const [mode, label] of [['bypassPermissions', 27], ['default', 19]] as cons
   }
 }
 
-// The number of waiting sessions (Doofess/better-tui#92, the owner's Q181, 2026-12-29), beside the shield and beside a pill, in
+// The waiting count (Doofess/better-tui#92, the owner's Q181, 2026-12-29), beside the shield and beside a pill, in
 // the hints 2.1.358 hands (the note of 2026-12-29 cited at `CYCLE_HINTS`): in the cells the row leaves blank, so the meter
 // stands where it does without it, 49 cells after the line's start, and dim as Claude Code's hint. The bypass label leaves the
 // row 22 cells before the meter, just those of `1 shell · ← 2 agents` and the two blank ones after it.

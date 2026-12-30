@@ -16,9 +16,9 @@ export const CYCLE_HINT = '(shift+tab to cycle)'
 const BETWEEN = ' · '
 
 /**
- * The hints: parts of Claude Code's `hint` that only name a key. None stands on a row with a piece of the bar, whether or
- * not the pieces need the room (the owner, 2026-12-27, Doofess/better-tui#67), but beside a `$ 0.00` alone, which tells
- * nothing yet (2026-12-28, Doofess/better-tui#73). Observed on 2.1.358, in each mode, idle and while a turn runs:
+ * The hints: parts of Claude Code's `hint` that only name a key or a command. None stands on a row with a piece of the bar,
+ * whether or not the pieces need the room (the owner, 2026-12-27, Doofess/better-tui#67), but beside a `$ 0.00` alone, which
+ * tells nothing yet (2026-12-28, Doofess/better-tui#73). Observed on 2.1.358, in each mode, idle and while a turn runs:
  * agent-wiki shared/notes/claude-code/2026-12-27-hint-line-hint-strings-and-pills-2.1.358.md, and 2026-12-29-hint-line-agent-count-2.1.358.md
  * for the two that come and go (Doofess/better-tui#92): `/tasks to see subagents`, for half a minute after a subagent ends, and
  * the sessions just finished (`isHint`).
@@ -38,8 +38,8 @@ const HINTS: ReadonlySet<string> = new Set([
 const isHint = (part: string) => HINTS.has(part) || /^← \d+\+? done$/.test(part)
 
 /**
- * Whether a part of the hint is the waiting count, the number of waiting sessions: `← 2 agents`, the background sessions, of any folder, that wait
- * for the person (the note of 2026-12-29 `HINTS` names; `← 99+ agents` by Claude Code's docs). It is news, so it goes with no
+ * Whether a part of the hint is the waiting count: `← 2 agents`, the background sessions, of any folder, that wait for the
+ * person (the note of 2026-12-29 `HINTS` names; `← 99+ agents` by Claude Code's docs). It is news, so it goes with no
  * hint, but the first of all: it stands only where the row has cells to spare (the owner's Q181, 2026-12-29,
  * Doofess/better-tui#92).
  */
@@ -151,7 +151,7 @@ export function hintLine(record: Overflow, hint: string, shield: { text: string;
   // The pieces have their places by now, whatever else is on the line: more of the hint takes only cells they leave blank, and
   // two stay blank after it, so nothing of a piece goes for it, and none moves when it changes.
   const zero = record.pieces.find(piece => piece.isZero)?.spans
-  // One on neither row has gone for want of room, and the number of waiting sessions goes before any.
+  // One on neither row has gone for want of room, and the waiting count goes before any.
   const isAll = placed.length === record.pieces.length
   const more: (readonly string[])[] = [
     // A `$ 0.00` alone tells nothing yet, so the hints stay beside it, while the two fit (2026-12-28, Doofess/better-tui#73).

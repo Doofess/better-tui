@@ -107,7 +107,7 @@ function changes(before, after) {
 
 /** What sets a hint apart, for a kind of `compare`: a part the plugin has not always known, or none. */
 const GROUPS = [
-  ["a number of waiting sessions", /← \d+\+? agents?/],
+  ["a waiting count", /← \d+\+? agents?/],
   ["/tasks to see subagents", /\/tasks to see subagents/],
   ["← … done", /← \d+\+? done/],
   ["a part the plugin does not know", /◉ cloud/],

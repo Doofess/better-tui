@@ -638,7 +638,7 @@ const HINT_WORDS = /shift\+tab|for shortcuts|esc to interrupt|ctrl\+t|\/tasks to
 /**
  * Doofess/better-tui#92 (the owner, 2026-12-29: the hints "are the lowest priority in my eyes", and his Q181): the hint line
  * for a hint whole (`form`, a line of row-cases.mjs's `hintForms`), `line`, beside the row the same pieces make with neither
- * hint nor number of waiting sessions, `r`. No hint stands beside a piece that tells something; the number stands whole after
+ * hint nor waiting count, `r`. No hint stands beside a piece that tells something; the count stands whole after
  * what the row keeps, where every piece is on either row and two cells stay blank after it, and nowhere else; and
  * whatever it says, no piece is anywhere but where `r` has it.
  */
@@ -662,7 +662,7 @@ export function hintsLast({ reader, bar, r, line, form, fault, met }) {
   const hasRoom = (front) => cellsIn(front) + 2 <= r.pieces[0].col;
   const withFront = (front) => `${front}${cells.slice([...front].length).join("")}`;
 
-  // Beside a `$ 0.00` alone the hints stay, all of them or none (Doofess/better-tui#73), the number of sessions among them.
+  // Beside a `$ 0.00` alone the hints stay, all of them or none (Doofess/better-tui#73), the waiting count among them.
   const isZeroAlone = r.pieces.every(({ role, text }) => role === "cost" && / 0\.00$/.test(text));
   const hints = whole(isAll ? hint : hint.split(" · ").filter((part) => part !== count).join(" · "));
   if (isZeroAlone && hasRoom(hints)) {
@@ -675,8 +675,8 @@ export function hintsLast({ reader, bar, r, line, form, fault, met }) {
   if (form.keeps.includes(UNKNOWN)) met("a part the plugin does not know");
   const counted = front === "" ? count : front === shield.trimEnd() ? `${shield}${count}` : `${front} · ${count}`;
   const hasCount = count !== undefined && isAll && hasRoom(counted);
-  if (count !== undefined) met(hasCount ? "the number of waiting sessions" : hasRoom(counted) ? "no number of waiting sessions, for a piece on neither row" : "no number of waiting sessions, for want of room");
-  if (line.row !== withFront(hasCount ? counted : front)) fault(`not the row the pieces make${hasCount ? ", with the number of waiting sessions in its blank cells" : " alone"}`, line.row, withFront(hasCount ? counted : front));
+  if (count !== undefined) met(hasCount ? "the waiting count" : hasRoom(counted) ? "no waiting count, for a piece on neither row" : "no waiting count, for want of room");
+  if (line.row !== withFront(hasCount ? counted : front)) fault(`not the row the pieces make${hasCount ? ", with the waiting count in its blank cells" : " alone"}`, line.row, withFront(hasCount ? counted : front));
 }
 
 /**

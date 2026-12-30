@@ -61,10 +61,10 @@ test("rows.mjs draws the hint line for a hint of Claude Code's whole", () => {
 });
 
 test("rows.mjs compare lists a hint line that differs by what its hint says", (t) => {
-  // Two blank cells more after the number of waiting sessions, so that it goes where it stood with two.
+  // Two blank cells more after the waiting count, so that it goes where it stood with two.
   const { status, out, err } = rows("compare", join(ROOT, "plugin"), changed(t, "hint.ts", "cellsBefore(after) + ROW_GAP", "cellsBefore(after) + 2 * ROW_GAP"), "--icons", "symbols", "--columns", "100-140");
   assert.deepEqual([status, err], [1, ""]);
-  assert.match(out, /^The hint line, its hint with a number of waiting sessions: the count gone; the same pieces\n\d+ at 1\d\d/m);
+  assert.match(out, /^The hint line, its hint with a waiting count: the count gone; the same pieces\n\d+ at 1\d\d/m);
   assert.doesNotMatch(out, /^The (?:top row|second row|grey tail)/m);
 });
 
