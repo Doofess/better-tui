@@ -168,7 +168,7 @@ const SEEN_ADDRESS = /^file:\/\/[-\w+&@#/%?=~|$!:,.;]*[\w+&@#/%=~|$]/i
 /** What ends in a web address a terminal reads on, by the same pattern. */
 const IN_SEEN_ADDRESS = /\b(?:https?|ftp):\/\/[-\w+&@#/%?=~|$!:,.;]*$/i
 
-/** The end of the address at the start of `text`: what ends a sentence or wraps the address is no part of it. */
+/** The end of the address at the start of `text`: what ends a sentence, wraps the address or writes the mark after it is no part of it. */
 function addressEnd(text: string): number {
   let end = text.search(/[\s<]|$/)
   const count = (mark: string) => text.slice(0, end).split(mark).length
@@ -176,7 +176,7 @@ function addressEnd(text: string): number {
   for (;;) {
     const last = text[end - 1] ?? ''
 
-    if (/[?!.,:;*_'"~]/.test(last) || (last === ')' && count(')') > count('(')) || (last === ']' && count(']') > count('['))) {
+    if (/[?!.,:;*_'"~\\]/.test(last) || (last === ')' && count(')') > count('(')) || (last === ']' && count(']') > count('['))) {
       end--
     } else {
       return end
@@ -674,11 +674,22 @@ function placesIn({ at, text }: Run, kind: Kind, linking: Linking, definitions: 
 
   /**
    * Whether what starts at `start` is part of a web address that began `from` there or later. One ends at a `(` with no `)`
-   * after it (2.1.358, observed: the note in `images`' link above, 2026-12-30-known-link-faults, section 4).
+   * after it, and with the emphasis it stands in (2.1.358, observed: agent-wiki shared/notes/claude-code/
+   * 2026-12-30-known-link-faults-in-claude-code-2.1.358.md, section 4, and the note of `images`, section 1).
    */
   const isInAddress = (start: number, from: number) => {
-    const [address] = IN_ADDRESS.exec(text.slice(Math.max(from, start - WORD_MAX), start)) ?? []
-    return address !== undefined && (!/\([^)]*$/.test(address) || (matchAt(/[^\s<]*/y, text, start)?.[0] ?? '').includes(')'))
+    const before = text.slice(Math.max(from, start - WORD_MAX), start)
+    const { 0: address, index = 0 } = IN_ADDRESS.exec(before) ?? {}
+
+    if (address === undefined) {
+      return false
+    }
+
+    const [mark] = /[*_~]$/.exec(before.slice(0, index)) ?? []
+    const isEmphasis = mark !== undefined && new RegExp(`[${mark}](?![\\p{L}\\p{N}])`, 'u').test(address)
+    const isOpen = /(?<!\])\([^)]*$/.test(address) && !(matchAt(/[^\s<]*/y, text, start)?.[0] ?? '').includes(')')
+
+    return !isEmphasis && !isOpen
   }
   const lastEnd = (start: number) => ends.findLast(end => end <= start) ?? 0
 
@@ -774,7 +785,9 @@ function placesIn({ at, text }: Run, kind: Kind, linking: Linking, definitions: 
 
   for (const { index } of text.matchAll(FILE_SCHEME)) {
     const holder = parts.find(({ kind, start, end }) => kind !== 'brackets' && start <= index && index < end)
-    const next = holder === undefined ? starts.find(start => start > index) : undefined
+    // Another address ends it too.
+    const after = text.slice(index + 1, index + WORD_MAX).search(/(?:https?|file):\/\//i)
+    const next = Math.min(after < 0 ? text.length : index + 1 + after, (holder === undefined ? starts.find(start => start > index) : undefined) ?? text.length)
     const found = matchAt(FILE_ADDRESS, text.slice(0, next), index)?.[0] ?? ''
     const isAlone = holder !== undefined && holder.text.trim() === found
     const image = images.findLast(({ start, end }) => start <= index && index < end)
@@ -795,12 +808,13 @@ function placesIn({ at, text }: Run, kind: Kind, linking: Linking, definitions: 
     const address = isAlone ? found : found.slice(0, addressEnd(found))
     const bar = barOf(address)
     // Where a terminal ends the address, and what it reads where the marks of code, emphasis or a link do not show.
-    const cut = bar === undefined ? (SEEN_ADDRESS.exec(found)?.[0] ?? '') : address
+    const short = SEEN_ADDRESS.exec(found)?.[0] ?? ''
+    const cut = bar === undefined ? short.slice(0, addressEnd(short)) : address
     const cutBar = bar ?? barOf(cut)
     const seen = text
       .slice(index, index + WORD_MAX)
       .split(/[\s<]/, 1)[0]
-      ?.replace(/\[([^[\]]*)\]\([^()]*\)/g, '$1')
+      ?.replace(/\[([^[\]]*)\](?:\([^()]*\)|\[[^[\]]*\])/g, '$1')
       .replace(/[`*\\]|~~/g, '')
     const seenBar = cutBar ?? barOf(SEEN_ADDRESS.exec(seen ?? '')?.[0] ?? '')
 
@@ -922,10 +936,13 @@ function placesIn({ at, text }: Run, kind: Kind, linking: Linking, definitions: 
 export async function linkedReply(reply: string, linking: Linking): Promise<string> {
   const blocks = blocksOf(reply)
   const definitions = definitionsIn(reply, blocks)
-  const startOf = (place: Place) => Math.min(...place.flatMap(({ changes }) => changes.map(({ start }) => start)))
-  const places = [...blocks.runs.flatMap(run => placesIn(run, 'text', linking, definitions)), ...blocks.definitions.flatMap(definition => placesIn(definition, 'definition', linking, definitions))].sort(
-    (a, b) => startOf(a) - startOf(b),
-  )
+  const placesOf = (runs: Run[], kind: Kind) => runs.flatMap(run => placesIn(run, kind, linking, definitions))
+  const changesOf = (place: Place) => place.flatMap(({ changes }) => changes)
+  const startOf = (place: Place) => Math.min(...changesOf(place).map(({ start }) => start))
+  // What may not stay in a stretch read as a whole counts before what its lines hold read by themselves.
+  const guarded = placesOf(blocks.guarded, 'guarded')
+  const isFree = (place: Place) => !changesOf(place).some(({ start, end }) => guarded.some(other => changesOf(other).some(held => start < held.end && end > held.start)))
+  const places = [...placesOf(blocks.runs, 'text').filter(isFree), ...placesOf(blocks.definitions, 'definition').filter(isFree), ...guarded].sort((a, b) => startOf(a) - startOf(b))
   const readings = places.flat()
   const inTurn = [...readings.filter(({ isWord }) => !isWord), ...readings.filter(({ isWord }) => isWord)]
   const asked = [...new Set(inTurn.flatMap(({ files, folders = [], without = [] }) => [...files, ...folders, ...without]))].slice(0, FILES_ASKED)

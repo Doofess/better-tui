@@ -98,12 +98,18 @@ function cellsIn(at: number, row: string): Run[] {
 /** A link's definition: its place and its own text, its name (`definitionName`) and where it leads. */
 type Definition = Run & { name: string; address: string }
 
-/** A reply's `runs`, its link `definitions`, and the lines that are surely `code`: in a fence, indented, or in HTML. */
-export type Blocks = { runs: Run[]; definitions: Definition[]; code: Run[] }
+/**
+ * A reply's `runs`, its link `definitions`, the lines that are surely `code`: in a fence, indented, or in HTML, and what is
+ * `guarded`: text that may end elsewhere for some, a quote in a list, as one run whose lines may be `runs` too.
+ */
+export type Blocks = { runs: Run[]; definitions: Definition[]; code: Run[]; guarded: Run[] }
+
+/** What a line of a quote in a list opens with, before its text: its own marks, and those of a list or a heading in it. */
+const LISTED_MARKS = /^(?:>[ \t]?|(?:[*+-]|\d{1,9}[.)])[ \t]{1,4}(?=\S)|#{1,6}[ \t]+(?=\S)| {1,3}(?=\S))+/
 
 /**
  * The blocks of `reply`. Its runs are its text, without fenced and indented code, HTML, link definitions and quotes in
- * lists. A paragraph's run holds blanks for the quote marks and the indent its later lines start with. They end early
+ * lists (`guarded`). A paragraph's run holds blanks for the quote marks and the indent its later lines start with. They end early
  * where a fence may be open for Claude Code and closed here, or the other way round: from there code and text could be
  * swapped.
  */
@@ -111,7 +117,8 @@ export function blocksOf(reply: string): Blocks {
   const runs: Run[] = []
   const definitions: Definition[] = []
   const code: Run[] = []
-  const blocks = { runs, definitions, code }
+  const guarded: Run[] = []
+  const blocks = { runs, definitions, code, guarded }
   // The quotes a line stands in, and the column each list item around it starts its text at.
   let quotes = 0
   let items: number[] = []
@@ -125,12 +132,16 @@ export function blocksOf(reply: string): Blocks {
   let isHtml = false
   let paragraph: { line: Line; from: number }[] = []
   let isTable = false
+  // The paragraph of a quote in a list, while its lines go on.
+  let listed: Run | undefined
+
+  const joined = (lines: typeof paragraph) => lines.map(({ line, from }, i) => `${i === 0 ? '' : ' '.repeat(from)}${line.text.slice(from)}${line.eol}`).join('')
 
   const flush = () => {
     const [first] = paragraph
 
     if (first !== undefined) {
-      let text = paragraph.map(({ line, from }, i) => `${i === 0 ? '' : ' '.repeat(from)}${line.text.slice(from)}${line.eol}`).join('')
+      let text = joined(paragraph)
       let at = first.line.at + first.from
 
       // Definitions stand at a paragraph's start alone, one after another.
@@ -155,6 +166,16 @@ export function blocksOf(reply: string): Blocks {
     const { text } = line
     let pos = 0
     let depth = 0
+
+    if (listed !== undefined) {
+      const from = /^[ \t]*(?:>[ \t]*)*/.exec(text)?.[0].length ?? 0
+
+      if (from === text.length || startsBlock(text.slice(from))) {
+        listed = undefined
+      } else {
+        listed.text += `${' '.repeat(from)}${text.slice(from)}${line.eol}`
+      }
+    }
 
     // Inside a fence or HTML a `>` past its own quotes is part of it.
     while ((fence === undefined && skipTo === undefined) || depth < quotes) {
@@ -287,7 +308,15 @@ export function blocksOf(reply: string): Blocks {
 
       // Indented code, a quote in a list, or in a paragraph what would start a block further left.
       if ((isFarIn && (paragraph.length === 0 || isBlock)) || rest.startsWith('>')) {
+        const isListed = rest.startsWith('>') && items.length > 0 && !isFarIn
+
         if (paragraph.length > 0) {
+          const [first] = paragraph
+
+          if (isListed && first !== undefined) {
+            guarded.push({ at: first.line.at + first.from, text: joined(paragraph) })
+          }
+
           paragraph = []
           skipTo = BLANK_LINE
         }
@@ -296,6 +325,14 @@ export function blocksOf(reply: string): Blocks {
 
         if (FENCE_LIKE.test(rest)) {
           return blocks
+        }
+
+        const from = at + (LISTED_MARKS.exec(rest)?.[0].length ?? 0)
+
+        // Past its marks, blanks are indented code.
+        if (isListed && listed === undefined && !/^[ \t]|^$/.test(text.slice(from)) && !HTML.test(text.slice(from))) {
+          listed = { at: line.at + from, text: `${text.slice(from)}${line.eol}` }
+          guarded.push(listed)
         }
 
         // How far in a list code starts is not sure.

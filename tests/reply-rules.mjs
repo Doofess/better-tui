@@ -369,15 +369,6 @@ const isUnsure = (reply) => hasOpenFence(reply) || TAG_FIRST.test(reply) || /^\s
  */
 export const LEFT = [
   {
-    what: "a quote in a list, which ends elsewhere for some",
-    reply: "- > [x](setup.exe)",
-    isIn: (fault) => {
-      const { tokens = [] } = fault.within.findLast(({ type }) => type === "list_item") ?? {};
-      const before = tokens.slice(0, Math.max(0, tokens.findIndex((token) => fault.within.includes(token))));
-      return stays(fault) && (isInListedQuote(fault) || before.some(({ type }) => type === "blockquote"));
-    },
-  },
-  {
     what: "HTML: a tag or a comment beside the link, or at the start of a line, as where what it holds ends is not sure",
     reply: "see <kbd>[x](setup.exe)</kbd>",
     isIn: (fault) => stays(fault) && (holds(lineOf(fault).tokens, ({ type }) => type === "html") || /(?<!\\)<[!?]/.test(lineOf(fault).raw) || TAG_FIRST.test(upTo(fault))),
@@ -450,7 +441,8 @@ export const LEFT = [
   {
     what: `what the plugin takes for a definition and marked does not, or the other way round: a \`)\` or more after a \`>\` as its address, or a fence; a fault ${BY_MARKED}`,
     reply: "[a]: setup.exe\n[a]: )",
-    isIn: ({ rule, token, after }) => rule === "runs" && /^\[[^\]]*\]$/.test(token.raw) && ODD_DEFINITION.test(`${token.raw}${after}`),
+    // One in round brackets leads by them to no file, and another one once the address in them has no scheme.
+    isIn: ({ rule, isNew, href, token, after }) => (rule === "runs" ? /^\[[^\]]*\]$/.test(token.raw) && ODD_DEFINITION.test(`${token.raw}${after}`) : (isNew ? /^\(\// : /^\(file:/i).test(href)),
   },
   {
     // Drawn with the plugin on by Claude Code 2.1.358 (Doofess/better-tui#107): the whole address is linked, and without it cut.

@@ -695,6 +695,23 @@ test("a definition's address of a file that runs has no scheme, as Claude Code w
   ])
 })
 
+test('in a quote in a list a file that runs is no link, over two lines too, and all else stays as written', ($, on) =>
+  expectDrawn($, on, [
+    ['- > <run.py:3>', `- > ${FILE}\`run.py:3\``],
+    ['- a\n- > [x](setup.exe) bar.ts\n- b', `- a\n- > ${FILE}\`x\` bar.ts\n- b`],
+    ['- > [the\n  > page](setup.exe) b', `- > ${FILE}\`the page\` b`],
+    // A line may leave the mark out.
+    ['1. > [the\npage](setup.exe)', `1. > ${FILE}\`the page\``],
+    [`- > a ${RUNS_AT}\n  > \`a\n  > ${RUNS_AT}\``, `- > a ${SETUP}\n  > \`a\n  > C:/dev/claude-setup/setup.exe\``],
+    ['1.  see [x](setup.exe)\n    > [y](setup.exe)', `1.  see ${FILE}\`x\`\n    > ${FILE}\`y\``],
+    ['- > - # [x](setup.exe)\n  >\n  > [y](setup.exe)', `- > - # ${FILE}\`x\`\n  >\n  > ${FILE}\`y\``],
+    // What opens there stays, and the lines after its first are read as a quote's of their own, as before.
+    ['- > see bar.ts [x](bar.ts) https://x.com\n  > bar.ts', `- > see bar.ts [x](bar.ts) https://x.com\n  > ${linked('bar.ts')}`],
+    // Code there stays as written.
+    ['- >     [x](setup.exe)', '- >     [x](setup.exe)'],
+    ['- > ```\n  > [x](setup.exe)\n  > ```', '- > ```\n  > [x](setup.exe)\n  > ```'],
+  ]))
+
 /** The folders a Mac opens as a program, a package or a disk. */
 const PACKAGES = ['app', 'pkg', 'mpkg', 'workflow', 'scptd', 'prefPane', 'saver', 'wdgt', 'sparsebundle']
 
