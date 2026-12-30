@@ -319,6 +319,47 @@ describe("capture.ps1, a demo window's screenshot", { skip: SKIP, concurrency: t
     assert.equal(cfg.env.CLAUDE_CODE_FORK_SUBAGENT, "0");
   });
 
+  test("a background of the other kind than the theme the demo's settings give says so in one line, and a chosen theme is left alone", async (t) => {
+    const user = tempFolder(t, "capture user ");
+    mkdirSync(join(user, "themes"));
+    writeFileSync(join(user, "themes", "mine.json"), '{"name":"mine","base":"light"}');
+    writeFileSync(join(user, "themes", "broken.json"), "{");
+    const project = checkout(t);
+    mkdirSync(join(project, ".claude"));
+    const said = async (args, theme, projectTheme) => {
+      writeFileSync(join(user, "settings.json"), JSON.stringify(theme ? { theme } : {}));
+      writeFileSync(join(project, ".claude", "settings.local.json"), JSON.stringify(projectTheme ? { theme: projectTheme } : {}));
+      const { out } = await kept(t, ["-Checkout", project, ...args], { env: { CLAUDE_CONFIG_DIR: user } });
+      return out.split(/\r?\n/).filter((line) => /theme its settings give/.test(line));
+    };
+    const light = ["-Background", "f6f5f3"];
+    const dark = ["-Background", "0C0C0C"];
+    const onLight = (theme) => [
+      `warning: the demo draws dark, by the theme its settings give (${theme}), on a light background: for the picture of a light terminal, pass -Theme custom:better-tui-light too.`,
+    ];
+    const onDark = (theme) => [
+      `warning: the demo draws light, by the theme its settings give (${theme}), on a dark background: for the picture of a dark terminal, pass -Theme custom:better-tui-dark too.`,
+    ];
+    for (const [args, theme, projectTheme, lines] of [
+      [light, "dark", "", onLight("dark")],
+      [light, "", "", onLight("dark")], // no theme set: the engine draws dark
+      [dark, "custom:mine", "", onDark("custom:mine")], // its file's base says light
+      [light, "light", "dark-ansi", onLight("dark-ansi")], // the project's settings win over the user's
+      [light, "custom:mine", "", []],
+      [dark, "dark", "", []],
+      [light, "auto", "", []], // follows the terminal
+      [light, "custom:gone", "", onLight("custom:gone")], // no such file: the engine draws dark
+      [light, "custom:better-tui-light", "", []], // no such file yet: the demo's better-tui writes it at its start
+      [light, "custom:broken", "", []], // no telling what it draws
+      [light, "custom:some-plugin:dusk", "", []], // a plugin's theme: its file is not looked for
+      [["-Theme", "dark", ...light], "dark", "", []], // the theme hint's own capture
+      [["-NoColor", ...light], "dark", "", []],
+      [[], "dark", "", []],
+    ]) {
+      assert.deepEqual(await said(args, theme, projectTheme), lines, JSON.stringify([args, theme, projectTheme]));
+    }
+  });
+
   test("a pair's demo draws no motion, and any other what the user's settings say", async (t) => {
     assert.equal((await kept(t, ["-ReducedMotion"])).cfg.prefersReducedMotion, true);
     assert.equal((await kept(t, [])).cfg.prefersReducedMotion, undefined);
