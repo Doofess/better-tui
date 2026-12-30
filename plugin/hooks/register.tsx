@@ -21,13 +21,13 @@ import {
 import { envBackground, fragmentFolders, isSettingsText, readBackground, resolveBackground, terminalBackground, terminalSettings, themeBackground, themeFile, themeKind } from './background'
 import { nerdFont, terminalFont, vscodeFont, vscodeSettings } from './font'
 import { type IconSet, iconAt, iconText, labelIcon, type SymbolSet, type ToolSite } from './icons'
-import { type AgentColour, chipFill, chipOf, conversions, correct, type DiffInk, diffInk, type Kind, kindOf, PILL_COLOUR, palette, REFERENCE, REFERENCE_COLOURS, tracks, type Palette, type Role } from './colour'
+import { type AgentColour, chipFill, chipOf, conversions, correct, type DiffInk, diffInk, type Kind, kindOf, type NameInk, nameInk, PILL_COLOUR, palette, REFERENCE, REFERENCE_COLOURS, tracks, type Palette, type Role } from './colour'
 import { addPlugin, colourOf, type Definitions, definitions, keptColour, lookedUpBefore } from './definitions'
 import { diffTree, patchOf } from './diff'
-import { callRow, fetchTree, field, fileOfRow, fileRow, groupTree, madeFile, noticeTree, readTree, SHELL_TOOLS, searchTree, shellTree, wroteHeading, wroteTree } from './results'
+import { callRow, fetchTree, field, fileOfRow, fileRow, groupTree, isPlan, madeFile, noticeTree, readTree, SHELL_TOOLS, searchTree, shellTree, wroteHeading, wroteTree } from './results'
 import { CYCLE_HINT, DEFAULT_HINT, hintLine, type HintPiece } from './hint'
 import { folders, noColourIn } from './home'
-import { type FileAt, fileAt, type Files, LINK_BLUE, type Linked, linkTree, outdate, pathShown, placeAt, relative, webLink, whatIsAt } from './links'
+import { cutName, cutTo, type FileAt, fileAt, type Files, type Linked, linkTree, nameIn, outdate, pathShown, placeAt, relative, webLink, whatIsAt } from './links'
 import { badgeLinks, gitlabHost, remoteRepo } from './remotes'
 import { linkedReply } from './replies'
 import { separatorSpan } from './row'
@@ -35,7 +35,7 @@ import { clickRuns, isScript, namesScript, type Opening, scriptEditors } from '.
 import { type Found, themeFor, type Themed } from './theme'
 
 export type { BarData, Overflow, Palette, Role, TurnRecord }
-export { chipFill, conversions, correct, kindOf, PILL_COLOUR, palette, REFERENCE, REFERENCE_COLOURS, tracks }
+export { chipFill, conversions, correct, kindOf, nameInk, PILL_COLOUR, palette, REFERENCE, REFERENCE_COLOURS, tracks }
 export { barInk, fmtReset, fmtSession, layout } from './bar'
 export { remoteRepo } from './remotes'
 export { envBackground, resolveBackground, terminalBackground, terminalSettings, themeBackground, themeFile }
@@ -51,17 +51,17 @@ export { clickRuns, editorsIn } from './runs'
 const backgroundAtom = atom({ plugin: 'better-tui', key: 'background' } as const, REFERENCE)
 
 /**
- * The colours of the last background asked for: the palette, the status bar's (the palette and the meter tracks), and
- * a diff's (colour.ts `diffInk`, #416), the one cache of all three. Built when the background is found, before the
- * draws that read it, so a draw only reads them (after a hot reload, which empties the module, the first draw builds
- * them again).
+ * The colours of the last background asked for: the palette, the status bar's (the palette and the meter tracks), a
+ * diff's (colour.ts `diffInk`, #416) and a tool row's names' (`nameInk`, Doofess/better-tui#112), the one cache of all
+ * four. Built when the background is found, before the draws that read it, so a draw only reads them (after a hot
+ * reload, which empties the module, the first draw builds them again).
  */
-let inks: { background: string; ink: Palette; bar: BarInk; diff: DiffInk } | undefined
+let inks: { background: string; ink: Palette; bar: BarInk; diff: DiffInk; names: NameInk } | undefined
 
-function inkFor(background: string): { ink: Palette; bar: BarInk; diff: DiffInk } {
+function inkFor(background: string): { ink: Palette; bar: BarInk; diff: DiffInk; names: NameInk } {
   if (inks?.background !== background) {
     const ink = palette(background)
-    inks = { background, ink, bar: barInk(ink, tracks(background)), diff: diffInk(background) }
+    inks = { background, ink, bar: barInk(ink, tracks(background)), diff: diffInk(background), names: nameInk(background) }
   }
 
   return inks
@@ -190,11 +190,11 @@ async function fitAgentRow(parts: AgentRowParts): Promise<{ head: Run[]; activit
 type AgentPlace = 'transcript' | 'taskList'
 
 /**
- * The head of an agent row, the transcript's or the task list's by `place` (#356): the state word bold in the
- * permission colour, the agent's name (`agentName`), then the model after its icon in its family's colour (Fable's in
- * the bar's still gold gradient, bold, running or finished, #467) and the effort level after its icon in the level's,
- * both icons the status bar's own, of the set `icons`. In the task list the state word is `Subagent` alone, running or
- * finished, in the text colour as the arrow after it (#369, #408, the owner's).
+ * The head of an agent row, the transcript's or the task list's by `place` (#356): the state word bold in the text
+ * colour, as the arrow after it (#369, Doofess/better-tui#108, the owner's), the agent's name (`agentName`), then the
+ * model after its icon in its family's colour (Fable's in the bar's still gold gradient, bold, running or finished,
+ * #467) and the effort level after its icon in the level's, both icons the status bar's own, of the set `icons`. In the
+ * task list the state word is `Subagent` alone, running or finished (#408, the owner's).
  */
 function agentHead(ink: Ink, colour: AgentColour | undefined, row: ReturnType<typeof agentRow>, icons: IconSet, place: AgentPlace, nameCut = 0): Run[] {
   const modelRole = (row.model === undefined ? undefined : modelColour(row.model)) ?? 'text'
@@ -208,7 +208,7 @@ function agentHead(ink: Ink, colour: AgentColour | undefined, row: ReturnType<ty
   const effortIcon: Run = { text: ` ${iconText(icons, 'effort')}`, color: ink[markOf(effortRole)] }
 
   return [
-    place === 'taskList' ? { text: 'Subagent', color: ink.text, bold: true } : { text: row.verb, color: ink.permission, bold: true },
+    { text: place === 'taskList' ? 'Subagent' : row.verb, color: ink.text, bold: true },
     ...agentName(ink, colour, row.type, nameCut),
     ...(row.model === undefined
       ? []
@@ -264,7 +264,8 @@ export function clock(ms: number): string {
   return `${two(at.getHours())}:${two(at.getMinutes())}`
 }
 
-type Described = { site: ToolSite; verb: [string, string]; detail: string }
+/** `isSentence`: the detail is a sentence in Claude's own words, and no name, address or command. */
+type Described = { site: ToolSite; verb: [string, string]; detail: string; isSentence?: true }
 type RowState = 'running' | 'done' | 'failed' | 'stopped'
 
 const asString = (value: unknown): string => (typeof value === 'string' ? value : '')
@@ -309,8 +310,9 @@ export function describeTool(tool: string, input: unknown, cwd: string): Describ
     case 'Bash':
     case 'PowerShell': {
       const description = firstLine(asString(field(input, 'description')))
+      const said = { site: 'shell', verb: ['Running', 'Ran'] } satisfies Partial<Described>
 
-      return { site: 'shell', verb: ['Running', 'Ran'], detail: description !== '' ? description : firstLine(asString(field(input, 'command'))) }
+      return description !== '' ? { ...said, detail: description, isSentence: true } : { ...said, detail: firstLine(asString(field(input, 'command'))) }
     }
     case 'Edit':
     case 'MultiEdit':
@@ -332,12 +334,12 @@ export function describeTool(tool: string, input: unknown, cwd: string): Describ
     case 'AskUserQuestion': {
       const questions = field(input, 'questions')
 
-      return { site: 'question', verb: ['Asking you', 'Asked you'], detail: Array.isArray(questions) ? asString(field(questions[0], 'question')) : '' }
+      return { site: 'question', verb: ['Asking you', 'Asked you'], detail: Array.isArray(questions) ? asString(field(questions[0], 'question')) : '', isSentence: true }
     }
     case 'WebFetch':
       return { site: 'webFetch', verb: ['Fetching', 'Fetched'], detail: asString(field(input, 'url')) }
     case 'WebSearch':
-      return { site: 'webSearch', verb: ['Searching', 'Searched'], detail: asString(field(input, 'query')) }
+      return { site: 'webSearch', verb: ['Searching', 'Searched'], detail: asString(field(input, 'query')), isSentence: true }
   }
 
   if (tool.startsWith('mcp__')) {
@@ -943,13 +945,20 @@ async function inkOf($: EngineInterface, colouring: Colouring): Promise<Ink> {
   return colouring.none ? NO_INK : inkFor(await read($, backgroundAtom)).ink
 }
 
+/** The colours of a link and of a file that runs in a tool row and a new file's heading, none under NO_COLOR. */
+async function namesInk($: EngineInterface, colouring: Colouring): Promise<Partial<NameInk>> {
+  colouring.none ??= await noColourIn($)
+
+  return colouring.none ? {} : inkFor(await read($, backgroundAtom)).names
+}
+
 /**
  * What a gather does not ask the engine for each time: whether anything draws the session, the minute, the last gather
  * asked for (`queue`), which the next waits for, the live welcome logo's model line last heard (`logo`,
  * `heardWelcome`), whether the engine is swapping the conversation (`swapping`, inside `session.load`), and the bar,
- * the terminal background, the status line's width, whether the terminal shows links, the theme's kind and the scripts an
- * editor opens, as last found (`bar`, `background`, `footer`, `links`, `theme`, `editors`): the module's own copies, which
- * outlive the session state where a new conversation in the same process empties it (`carried`, `putBack`).
+ * the terminal background, the status line's width, whether the terminal shows links and the scripts an editor opens, as
+ * last found (`bar`, `background`, `footer`, `links`, `editors`): the module's own copies, which outlive the session state
+ * where a new conversation in the same process empties it (`carried`, `putBack`).
  */
 type Sources = {
   interactive?: boolean
@@ -963,7 +972,6 @@ type Sources = {
   background?: string
   footer?: { columns: number; aside: boolean }
   links?: boolean
-  theme?: Kind | null
   /** The operating system Claude Code runs on, and on Windows the endings of the scripts that open in an editor there. */
   platform?: string
   editors?: string[]
@@ -1158,9 +1166,6 @@ const linksAtom = atom({ plugin: 'better-tui', key: 'links' } as const, false)
 /** The test link's address in the band above the prompt (testlink.tsx). */
 const TEST_LINK = 'links'
 
-/** The kind of the theme Claude Code draws, null where it is not known (`learnTheme`). */
-const themeKindAtom = atom({ plugin: 'better-tui', key: 'themeKind' } as const, null as Kind | null)
-
 /**
  * The endings of the scripts that open in an editor on this Windows PC (`scriptEditors`), null until it has said: read by
  * the rows and replies that name a script alone, so the answer draws those again, once, and no other.
@@ -1192,28 +1197,25 @@ async function openingOf($: EngineInterface, sources: Sources, pending: Set<stri
   return { isMac: false, editors }
 }
 
-/** Whether no link may lead to `path`, as a tool gave it, there or not: a click would run it, or reach another PC or a device. */
-async function isBarred($: EngineInterface, sources: Sources, pending: Set<string>, path: string): Promise<boolean> {
+/**
+ * Where a link to `path`, as a tool gave it, may lead, there or not: `barred` where none may, as a click would run it, or
+ * reach another PC or a device, and undefined where it has no address.
+ */
+async function linkTarget($: EngineInterface, sources: Sources, pending: Set<string>, path: string): Promise<FileAt | 'barred' | undefined> {
   const place = placeAt(path, await $.session.root(), path.startsWith('~') ? (await folders($)).home : '')
+  const isBarred = place === 'never' || (place !== undefined && clickRuns(place.path, await openingOf($, sources, pending, isScript(place.path))))
 
-  return place === 'never' || (place !== undefined && clickRuns(place.path, await openingOf($, sources, pending, isScript(place.path))))
+  return isBarred ? 'barred' : place
 }
 
-/**
- * Writes whether the terminal shows links, the kind of the theme and the scripts an editor opens, as last heard, each when
- * it is news.
- */
-async function putHeard($: EngineInterface, { links, theme, editors }: Sources): Promise<void> {
+/** Writes whether the terminal shows links and the scripts an editor opens, as last heard, each when it is news. */
+async function putHeard($: EngineInterface, { links, editors }: Sources): Promise<void> {
   if (editors !== undefined && (await read($, editorsAtom)) === null) {
     await update($, editorsAtom, () => editors)
   }
 
   if (links !== undefined && links !== (await read($, linksAtom))) {
     await update($, linksAtom, () => links)
-  }
-
-  if (theme !== undefined && theme !== (await read($, themeKindAtom))) {
-    await update($, themeKindAtom, () => theme)
   }
 }
 
@@ -1240,7 +1242,7 @@ async function fileNamed($: EngineInterface, d: Described, root: string): Promis
 
 /**
  * The link of a tool row's detail (Doofess/better-tui#66): a fetch's page under its short address, or a file's path where
- * the file is there; `runs` where that file is one a click would run, which `opening` says and which is highlighted alone
+ * the file is there; `runs` where that file is one a click would run, which `opening` says and which is coloured alone
  * (Doofess/better-tui#86). Undefined where the terminal shows no links or there is none. As a draw reads no file, a row is
  * drawn by the last answer, none being no file, and one from before a tool call finished, or none yet, as in a resumed
  * conversation, is asked once the draw is over (`lookUpAfter`).
@@ -1304,30 +1306,10 @@ function lookUpAfter($: EngineInterface, files: Files, path: string, isFile: boo
   }
 }
 
-/** Reads the kind of the theme Claude Code draws, which a link's blue goes by, and keeps it; undefined where it cannot say. */
-async function learnTheme($: EngineInterface, sources: Sources, roots: ReadonlyMap<string, string>): Promise<Kind | undefined> {
-  const { setting, file } = await readTheme($, roots)
-  const kind = themeKind(setting, file)
-  sources.theme = kind ?? null
-  await written($, () => putHeard($, sources))
-
-  return kind
-}
-
-/**
- * The blue of a link in Claude Code's own replies (`LINK_BLUE`): by its theme's kind, or, where that is not known, the
- * kind of the terminal's background, which `auto` follows. None under NO_COLOR.
- */
-async function linkBlue($: EngineInterface, colouring: Colouring): Promise<string | undefined> {
-  colouring.none ??= await noColourIn($)
-
-  return colouring.none ? undefined : LINK_BLUE[(await read($, themeKindAtom)) ?? kindOf(await read($, backgroundAtom))]
-}
-
 /**
  * Puts back what is the terminal's where a new conversation emptied the session state, from the module's own copies:
- * what the status line's draw saw, unless one has drawn since, whether links work, the theme's kind and the scripts an
- * editor opens, as the test link posts its width once, then the background, last, as its lack is what tells.
+ * what the status line's draw saw, unless one has drawn since, whether links work and the scripts an editor opens, as
+ * the test link posts its width once, then the background, last, as its lack is what tells.
  * A state that still stands (a `/compact`) is left, and so is one the session's start has yet to fill.
  */
 async function putBack($: EngineInterface, sources: Sources): Promise<void> {
@@ -1615,8 +1597,8 @@ export const register: Register = on => {
     themed.read = undefined
     await themeFor($, themed, found)
     // Not in a session no one sees (`claude -p`, the SDK), nor under NO_COLOR, where no theme draws.
-    const theme = e.isInteractive && !colouring.none ? await learnTheme($, sources, defs.roots) : undefined
-    await hintTheme($, found, theme)
+    const theme = e.isInteractive && !colouring.none ? await readTheme($, defs.roots) : undefined
+    await hintTheme($, found, themeKind(theme?.setting, theme?.file))
 
     // The bar's figures, and from now on each minute: its session time, its reset times and the prompt cache's share left
     // move with the clock.
@@ -1708,12 +1690,6 @@ export const register: Register = on => {
 
       if (effort !== undefined || /Set model to /.test(text)) {
         await gather($, sources, effort)
-      }
-
-      // `/theme` stores the same kind of row (this PC's transcripts, 2.1.340; the words, a custom theme's too, in the
-      // 2.1.358 binary at 116101119): the links take the blue of the theme picked.
-      if (/Theme set to |(?:Using|Saved) custom theme "/.test(text) && !colouring.none) {
-        await learnTheme($, sources, defs.roots)
       }
     }
 
@@ -2459,7 +2435,7 @@ export const register: Register = on => {
     if (e.surface === 'terminal' && isExpanded === true && e.viewport?.isFullscreen === true && !stillRunning && !isInterrupted && place !== 'inline') {
       const path = place === 'standalone' || tool !== 'Read' ? fileOfRow(tool, input) : undefined
 
-      if (path !== undefined && (await read($, linksAtom)) && (await isBarred($, sources, waiting, path))) {
+      if (path !== undefined && (await read($, linksAtom)) && (await linkTarget($, sources, waiting, path)) === 'barred') {
         const { successMark, errorMark } = await inkOf($, colouring)
         return fileRow($.ui.resolve(e), tool, path, isErrored, { success: successMark, error: errorMark })
       }
@@ -2483,7 +2459,7 @@ export const register: Register = on => {
     const ink = await inkOf($, colouring)
     const icons = await drawnIcons($, glyphs, waiting)
 
-    // Every row the mod draws here puts its icon and verb in the permission colour, an Agent row's too. Reads, searches
+    // Every row the mod draws here puts its icon and verb in the text colour, an Agent row's too. Reads, searches
     // and (in fullscreen) shell commands fold into the engine's ToolGroup count line, which the ToolGroup hook below
     // redraws in Claude Code's words or leaves to the engine.
     if (tool === 'Agent') {
@@ -2513,8 +2489,8 @@ export const register: Register = on => {
 
         return (
           <Box flexDirection="row">
-            <Text color={ink.permissionMark}>{agentIcon}</Text>
-            <Text color={ink.permission} bold>
+            <Text color={ink.text}>{agentIcon}</Text>
+            <Text color={ink.text} bold>
               {verb}
             </Text>
             {name.map(run => <Text color={run.color} backgroundColor={run.backgroundColor}>{run.text}</Text>)}
@@ -2551,7 +2527,7 @@ export const register: Register = on => {
 
       return (
         <Box flexDirection="row">
-          <Text color={ink.permissionMark}>{agentIcon}</Text>
+          <Text color={ink.text}>{agentIcon}</Text>
           {fit.head.map(run => <Text color={run.color} backgroundColor={run.backgroundColor} bold={run.bold}>{run.text}</Text>)}
           {fit.activity !== '' && <Text color={ink.text}>{fit.activity}</Text>}
           {mark === ' ✗' && <Text color={ink.errorMark}>{mark}</Text>}
@@ -2571,22 +2547,34 @@ export const register: Register = on => {
     const lead = iconText(icons, d.site)
     const room = (e.viewport?.columns ?? 120) - cellsOf(`${lead}${verb} `) - mark.length
     // A finished call's file or page is a link (`linkOf`) where it fits whole; else the row says it as far as it fits. A
-    // file that runs has the file icon and the verb's colour, which inline code has in a reply too, and never a link.
+    // file that runs has a colour of its own and never a link. The file icon stands before every file's name, linked or
+    // not, and a page's before its link alone (Doofess/better-tui#112).
     const found = state === 'running' ? undefined : await linkOf($, files, d, root, path => openingOf($, sources, waiting, isScript(path)))
-    const icon = found === 'runs' ? iconText(icons, 'file') : ''
-    const highlight = icon !== '' && cellsOf(icon) < room ? `${icon}${cut(d.detail, room - cellsOf(icon))}` : undefined
-    const link = found !== undefined && found !== 'runs' && cellsOf(found.text) <= room ? found : undefined
+    const icon = iconText(icons, d.site === 'webFetch' ? 'web' : 'file')
+    const linked = found === 'runs' ? undefined : found
+    const whole = nameIn(linked?.text ?? d.detail, icon, room, found === 'runs' ? 'runs' : linked === undefined ? 'plain' : 'link')
+    const link = linked === undefined || whole === undefined ? undefined : { text: whole, href: linked.href }
+    const plain = FILE_SITES.has(d.site) && d.detail !== '' ? (whole ?? cutName(d.detail, icon, room)) : cutTo(d.detail, room)
+    const names = await namesInk($, colouring)
 
-    // The icon and the verb in the permission colour (lavender on the dark reference), the detail in text.
+    // The icon, the verb and a plain detail in the text colour: a verb in the lavender (`permission`) stood too near the
+    // link's blue (Doofess/better-tui#108, the owner's Q202). A name, an address or a command is drawn from the left, as a
+    // link is (`linkTree`), one of a tool the plugin does not know too, as its name stands first; a sentence from the end
+    // its first strong letter gives it, or its pieces stand in the wrong order (Doofess/better-tui#112). The blank before
+    // it is a Text of its own, as one in a Text that reads from the right goes to its other end.
     return (
       <Box flexDirection="row">
-        <Text color={ink.permissionMark}>{lead}</Text>
-        <Text color={ink.permission} bold>
+        <Text color={ink.text}>{lead}</Text>
+        <Text color={ink.text} bold>
           {verb}
         </Text>
-        <Text color={ink.text}>{link === undefined && highlight === undefined ? ` ${cut(d.detail, room)}` : ' '}</Text>
-        {link !== undefined && linkTree($.ui.resolve(e), link, await linkBlue($, colouring))}
-        {highlight !== undefined && <Text color={ink.permission}>{highlight}</Text>}
+        <Text color={ink.text}> </Text>
+        {link !== undefined && linkTree($.ui.resolve(e), link, names)}
+        {link === undefined && plain !== '' && (
+          <Text color={found === 'runs' ? names.runs : ink.text} dir={d.isSentence ? undefined : 'ltr'}>
+            {plain}
+          </Text>
+        )}
         {state === 'failed' && <Text color={ink.errorMark}>{mark}</Text>}
         {state === 'stopped' && <Text color={ink.text}>{mark}</Text>}
       </Box>
@@ -2595,10 +2583,10 @@ export const register: Register = on => {
 
   // A tool's result block under its row (d.ts 2.1.353 ToolResult, 15468), drawn by the mod in its own colours under any
   // theme: an Edit or Write diff (#416, `diffTree`), and (#419, hooks/results.tsx) a shell's, a whole file's read's and a
-  // search's block in the full view and a fetch's line in the folded view. Of a file a Write made that a click would run,
-  // the heading alone (Doofess/better-tui#100, `wroteTree`). Every other result, and one whose shape the
-  // mod does not know, stays the engine's, as do an error's text (the d.ts: an errored result "draws the error text and
-  // not `output`", a text no prop holds), the other surfaces and NO_COLOR, under which a diff's fills are its reading.
+  // search's block in the full view and a fetch's line in the folded view. Of a file a Write made, the heading alone
+  // (Doofess/better-tui#100 and #112, `wroteTree`). Every other result, and one whose shape the mod does not know, stays
+  // the engine's, as do an error's text (the d.ts: an errored result "draws the error text and not `output`", a text no
+  // prop holds), the other surfaces and NO_COLOR, under which a diff's fills are its reading.
   on('ui.render', { component: 'ToolResult' }, async ($, e, next) => {
     const { tool, output, isErrored, isExpanded } = e.props
     // The palette's dim grey, which NO_COLOR leaves undefined, as it does every colour.
@@ -2617,7 +2605,7 @@ export const register: Register = on => {
       return diffTree($.ui.resolve(e), hunks, { ...diff, gutter: dim, connector: dim }, columns)
     }
 
-    // A new file a click would run (`wroteHeading`, Doofess/better-tui#100): in every view, as each has the same heading.
+    // A new file (`wroteHeading`, Doofess/better-tui#100, #112): in every view, as each has one.
     const made = madeFile(tool, output)
 
     if (made !== undefined && (await read($, linksAtom))) {
@@ -2627,11 +2615,18 @@ export const register: Register = on => {
       // A guard: whatever fails leaves Claude Code's result whole. So all that can fail stands here, before `next` is
       // handed the stand-in path: a hook that fails after it leaves what `next` answered on screen, `Wrote 2 lines to _.bat`.
       try {
-        if (await isBarred($, sources, waiting, made.filePath)) {
-          const shown = pathShown(made.filePath, await $.session.root(), (await folders($)).home)
+        const place = await linkTarget($, sources, waiting, made.filePath)
+        const { home, config } = await folders($)
+        const root = await $.session.root()
+
+        // A guard: Claude Code has a result of its own for a new plan (`isPlan`), and a stand-in path would hide that it is
+        // one. A file that runs is asked no setting, as one that cannot be read would give it Claude Code's link.
+        if (place === 'barred' || (place !== undefined && !isPlan(made.filePath, await $.settings.read({ key: 'plansDirectory' }), root, config))) {
+          // The full view's heading has the path whole, as given (2.1.358, observed), and this one breaks into its rows.
+          const shown = isExpanded === true ? made.filePath : pathShown(made.filePath, root, home)
           const icon = iconText(await drawnIcons($, glyphs, waiting), 'file')
-          const { permission } = await inkOf($, colouring)
-          heading = wroteHeading(el, made.content, shown, icon, columns, { dim, name: permission })
+          const names = await namesInk($, colouring)
+          heading = wroteHeading(el, made.content, shown, icon, columns, { ...names, dim }, place === 'barred' ? undefined : place.href)
         }
       } catch {
         // Claude Code's.

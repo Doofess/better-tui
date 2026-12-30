@@ -1,6 +1,6 @@
 import { expect, mock, test, type TestBody } from 'claude-code/testing'
 
-import { chipFill, conversions, correct, kindOf, palette, REFERENCE, REFERENCE_COLOURS, tracks } from '../hooks/register'
+import { chipFill, conversions, correct, kindOf, nameInk, palette, REFERENCE, REFERENCE_COLOURS, tracks } from '../hooks/register'
 import { ANTHROPIC_ORANGE, chromaOf, contrast, distance, hasAnthropicChroma, hueGap, hueOf, isGrey, isPlaced, luminance, oklab, rgb, standsOnDark } from './colours'
 import { engine, faked, ICONS, LONG, start, themeHint, themeSetting } from './engine'
 
@@ -113,7 +113,7 @@ const TODAY = {
   success: '#4eba65', // success: low effort, `done` on the turn-end line
   error: '#ff6b80', // error: high effort, max's bolt, a failed row
   warning: '#ffc107', // warning: medium effort, max's letters, the PR badge's mark
-  permission: '#b1b9f9', // permission: tool and agent verbs, the command cards
+  permission: '#b1b9f9', // permission: the command cards, the bar's repo and session time
   planMode: '#48968c', // planMode: Haiku
   autoAccept: '#af87ff', // autoAccept: xhigh
   ide: '#4c8ad1', // ide: Sonnet
@@ -310,16 +310,17 @@ const APART_ON = (background: string) => (background === '#808080' ? 0.02 : APAR
 /**
  * Opus, Sonnet, Haiku, Mythos. Fable's name is the bar's gold gradient (#467, the owner's of 2026-12-20, reversing
  * #407's red held apart), which no rule keeps from an effort's colour: its second stop, #ffc400, is all but medium's
- * `warning`, #ffc107, as on the bar. It is held apart from the verb colour alone.
+ * `warning`, #ffc107, as on the bar. It is held apart from the text colour and the lavender alone.
  */
 const MODEL_ROLES = ['claude', 'ide', 'planMode', 'text'] as const
 const EFFORT_ROLES = ['success', 'warning', 'error', 'autoAccept'] as const // low, medium, high and max's bolt, xhigh
 
-test("no model but Fable is drawn near an effort colour or another model, and Fable's gold is apart from the verb colour", () => {
+test("no model but Fable is drawn near an effort colour or another model, and Fable's gold is apart from the text colour and the lavender", () => {
   for (const background of [REFERENCE, '#242424', ...OTHERS]) {
     const p = palette(background)
     const apart = APART_ON(background)
-    const pairs: [string, string][] = GOLD.map(stop => [stop, 'permission'])
+    // The text colour a tool row's verb has, and the lavender the bar's repo and session time have beside the model's name.
+    const pairs: [string, string][] = GOLD.flatMap(stop => [[stop, 'text'], [stop, 'permission']] as [string, string][])
 
     for (const [i, model] of MODEL_ROLES.entries()) {
       pairs.push(...EFFORT_ROLES.map(effort => [model, effort] as [string, string]))
@@ -725,6 +726,40 @@ test("the background-tasks pill is the engine's cyan on #0C0C0C and reads at 4.5
     expect([background, c >= 4.5 ? 'reads' : c]).toEqual([background, 'reads'])
   }
 })
+
+// The colours the owner picked for a name in a tool row, from samples drawn on #0C0C0C and on #FAFAFA (Doofess/
+// better-tui#112): a link's text and its fill, and a file that runs.
+const PICKED = {
+  dark: { link: '#6cb8d8', fill: '#092936', runs: '#ffb000' },
+  light: { link: '#2e5ec7', fill: '#dbe5fb', runs: '#00873c' },
+} as const
+
+test("a link's text and fill are the owner's on #0C0C0C and #FAFAFA, and so is a file that runs, but that its green is darkened to 4.5:1", () => {
+  expect(nameInk('#0C0C0C')).toEqual(PICKED.dark)
+  const { runs, ...link } = nameInk('#FAFAFA')
+  expect(link).toEqual({ link: PICKED.light.link, fill: PICKED.light.fill })
+  // #00873c reads there at 4.44:1.
+  expect(contrast(PICKED.light.runs, '#fafafa')).toBeLessThan(4.5)
+  expect([contrast(runs, '#fafafa') >= 4.5, distance(runs, PICKED.light.runs) < 0.01]).toEqual([true, true])
+})
+
+for (const background of [...new Set([...NAMED, ...OTHERS, ...MID_GREYS, '#464646', '#505050', '#d5ccba', '#c0c0c0', '#909090'])]) {
+  test(`on ${background} a link reads at 4.5:1 on its fill, the fill stands out as it did for the owner, and a file that runs reads at 4.5:1`, () => {
+    const picked = PICKED[kindOf(background)]
+    const on = kindOf(background) === 'dark' ? '#0c0c0c' : '#fafafa'
+    const { link, fill, runs } = nameInk(background)
+    const reads = (c: number) => (c >= 4.5 ? 'reads' : c)
+    expect([reads(contrast(link, fill)), reads(contrast(runs, background))]).toEqual(['reads', 'reads'])
+    const [stands, wanted] = [contrast(fill, background), contrast(picked.fill, on)]
+    // One step of an 8-bit channel moves a dark fill's contrast by up to about 1.5%.
+    expect(Math.abs(stands / wanted - 1) < 0.02 ? 'stands out' : [fill, stands, wanted]).toBe('stands out')
+
+    for (const [colour, from] of [[link, picked.link], [runs, picked.runs], [fill, picked.fill]] as const) {
+      // A pale or a very dark colour's hue is its rounding's.
+      expect(chromaOf(colour) < 0.03 || hueGap(hueOf(colour), hueOf(from)) < 6 ? 'its hue' : [colour, hueGap(hueOf(colour), hueOf(from))]).toBe('its hue')
+    }
+  })
+}
 
 test("on #0C0C0C the palette gives the dark theme's colours exactly, and the mod's own", () => {
   const p = palette('#0C0C0C')

@@ -3,10 +3,33 @@
 // matches no release of it and reads no definitions (agent-wiki shared/notes/claude-code/
 // 2026-12-30-marked-version-and-images-in-replies-2.1.358.md). Where a link leads and what runs is spelled here anew, for
 // the names of reply-cases.mjs, and never asked of the plugin, whose answers are what is judged.
-import { Marked } from "marked";
+import { Marked, Tokenizer } from "marked";
 import { ICONS } from "./replies.mjs";
 
-const marked = new Marked();
+/**
+ * `marked`, but for a link in another's label, which it reads as the inner one alone, the rest text: both are links for Claude
+ * Code 2.1.358, the outer one over what the inner leaves of the label, and none in it is one by a name (agent-wiki shared/
+ * notes/claude-code/2026-12-30-known-link-faults-in-claude-code-2.1.358.md, section 3).
+ */
+const marked = new Marked({
+  tokenizer: {
+    link(src) {
+      const label = src.startsWith("[") ? this.rules.inline.link.exec(src)?.[1] : undefined;
+      if (!label?.includes("[")) return false;
+      const outer = Tokenizer.prototype.link.call(this, `[x${src.slice(1 + label.length)}`);
+      if (outer === undefined) return false;
+      const { state } = this.lexer;
+      const { inLink, isInLabel } = state;
+      Object.assign(state, { inLink: true, isInLabel: true });
+      const tokens = this.lexer.inlineTokens(label);
+      Object.assign(state, { inLink, isInLabel });
+      return { ...outer, raw: `[${label}${outer.raw.slice(2)}`, text: label, tokens };
+    },
+    reflink() {
+      return this.lexer.state.isInLabel ? undefined : false;
+    },
+  },
+});
 
 /** Each token of a reply, the outer before what it holds, a table's cell one too; `visit` answers false to pass over what a token holds. */
 function walk(tokens, visit, within = []) {
@@ -35,13 +58,19 @@ const APART = "\0";
  * shown, the `addresses` of files in its text and its inline code, and that `text` itself; a link and an address with the
  * tokens they stand `within`, an address with its place `at` in its own; and the reply's `tokens`. A code block, of its
  * `blocks`, is no text: an address in one is there to copy (Doofess/better-tui#99). A link's own label is none either, as a
- * terminal looks for no other link in it.
+ * terminal looks for no other link in it. But what Claude Code 2.1.358 writes out where `marked` shows nothing of it is text
+ * here, as Markdown (Doofess/better-tui#107): an image, `alt (address)`, in a link's label too, and a definition's line.
  */
 export function readBy(reply) {
   const [links, blocks] = [[], []];
   // The text as the screen has it, and the token each stretch of it is from.
   const stretches = [];
   let text = "";
+  const writeOut = (token, within) => {
+    text += APART;
+    stretches.push({ from: text.length, to: text.length + token.raw.length, within, token, shown: token.raw });
+    text += `${token.raw}${APART}`;
+  };
   const labelOf = (tokens) => {
     let label = "";
     walk(tokens, (token) => {
@@ -51,14 +80,39 @@ export function readBy(reply) {
     return label;
   };
 
+  /** A link or an image; one with links in its label once for each piece of it between them, and each of those by itself. */
+  const addLink = (token, within) => {
+    const pieces = [[]];
+    const images = [];
+    walk(token.type === "image" ? [] : token.tokens, (held, inside) => {
+      if (held.type === "link") pieces.push({ held, inside }, []);
+      else if (held.type === "image") images.push({ held, inside });
+      if (held.type === "image" || held.type === "br" || isShown(held)) pieces.at(-1).push(held);
+      return held.type !== "link" && held.type !== "image";
+    }, [...within, token]);
+
+    for (const piece of token.type === "image" ? [token.tokens] : pieces) {
+      if (!Array.isArray(piece)) {
+        addLink(piece.held, piece.inside);
+        continue;
+      }
+      const label = labelOf(piece);
+      if (pieces.length > 1 && label.trim() === "" && !piece.some(({ type }) => type === "image")) continue;
+      links.push({ href: token.href, label, within, token });
+      text += `${APART}${label}${APART}`;
+    }
+
+    if (token.type === "image") writeOut(token, within);
+    for (const { held, inside } of images) writeOut(held, inside);
+  };
+
   const tokens = marked.lexer(reply);
   walk(tokens, (token, within) => {
     if (token.type === "link" || token.type === "image") {
-      const label = labelOf(token.tokens);
-      links.push({ href: token.href, label, within, token });
-      text += `${APART}${label}${APART}`;
+      addLink(token, within);
       return false;
     }
+    if (token.type === "def") writeOut(token, within);
     if (token.type === "code") blocks.push(token);
     if (isShown(token)) {
       stretches.push({ from: text.length, to: text.length + token.text.length, within, token });
@@ -71,7 +125,9 @@ export function readBy(reply) {
 
   const addresses = [...text.matchAll(FILE_ADDRESS)].flatMap(({ 0: found, index }) => {
     const stretch = stretches.find(({ from, to }) => from <= index && index < to);
-    return stretch === undefined ? [] : [{ href: found, within: stretch.within, token: stretch.token, at: index - stretch.from }];
+    // A page's address in a definition's line is a link there, and what stands in it a part of that one.
+    const isInLink = stretch?.token.type === "def" && /https?:\/\/[^\s<]*$/i.test(text.slice(stretch.from, index));
+    return stretch === undefined || isInLink ? [] : [{ href: found, within: stretch.within, token: stretch.token, shown: stretch.shown ?? stretch.token.text, at: index - stretch.from }];
   });
   return { links, addresses, blocks, text, tokens };
 }
@@ -108,7 +164,7 @@ export function leadsTo(href, { isMac, root, home, whatIsAt }) {
   if (href === "" || /^(?:#|mailto:)/i.test(href) || (!isFile && (/^[a-z][a-z\d+.-]+:(?!\d)/i.test(href) || SITE.test(href)))) return { to: href, runs: false };
 
   const written = decoded(href.replace(/^file:\/\/(?:\/(?=[a-z]:))?/i, "").replace(/[?#].*$/s, "")).replaceAll("\\", "/").replace(LINE, "");
-  if (written.startsWith("//") || (isFile && !/^(?:\/|[a-z]:)/i.test(written))) return { to: written, runs: true };
+  if (written.startsWith("//") || (isFile && !/^(?:\/|[a-z]:)/i.test(written))) return { to: `//${written.replace(/^\/+/, "")}`, runs: true };
 
   const [drive = ""] = /^[a-z]:/i.exec(root) ?? [];
   const whole = /^[a-z]:\//i.test(written) ? written : written.startsWith("/") ? `${drive}${written}` : written.startsWith("~/") ? `${home}${written.slice(1)}` : `${root}/${written}`;
@@ -129,7 +185,12 @@ export function leadsTo(href, { isMac, root, home, whatIsAt }) {
   return { to, path, runs: mayRun };
 }
 
-/** The two rules, each as a fault of it reads. */
+/**
+ * The two rules, each as a fault of it reads. None looks at text that turns into code (a citation mark, `[1]`): the plugin
+ * takes `[1]` for a link where `[1]:` is defined, as `marked` does and Claude Code does not, and writes it as code on purpose
+ * where that leads to a file that runs, so no reading here tells one from the other. plugin/tests/replies.test.tsx spells out
+ * which marks stay.
+ */
 export const RULES = { runs: "a link leads to a file that runs", leads: "a link does not lead where it led" };
 
 /**
@@ -186,8 +247,12 @@ export function beside(before, after, isMade = () => false, isOdd = () => false)
   return pairs;
 }
 
-/** Links with where each leads (`leadsTo`). An image is no link to click, so it runs nothing, but keeps its place. */
-export const placed = (links, world) => links.map((link) => ({ ...link, ...(link.token.type === "image" ? { to: `image ${link.href}`, runs: false } : leadsTo(link.href, world)) }));
+/** Links with where each leads (`leadsTo`). An image is no link to click, so it runs nothing, but keeps its place; the address in one is text. */
+export const placed = (links, world) =>
+  links.map((link) => {
+    const place = leadsTo(link.href, world);
+    return { ...link, ...(link.token.type === "image" && !isAddress(link) ? { to: `image ${place.to}`, runs: false } : place) };
+  });
 
 /**
  * Whether a link that leads where it led has another one's label now. No more is asked of a label, as the plugin writes many
@@ -205,18 +270,19 @@ const isLine = ({ type }) => ["paragraph", "heading", "text", "cell"].includes(t
 const lineOf = ({ within }) => within.findLast(isLine) ?? { raw: "", tokens: [] };
 
 /** The Markdown right `before` and right `after` a link or an address, as far as its line goes. */
-function around({ token, within, href, at }) {
+function around({ token, within, href, at, shown }) {
   let [before, after] = ["", ""];
 
   // An address is a part of its text or code, and may go on in the next one.
   if (at !== undefined) {
     // Code over two lines is one line's as text.
-    const start = Math.max(0, token.raw.replace(/\s/g, " ").indexOf(token.text.replace(/\s/g, " "))) + at;
+    const start = Math.max(0, token.raw.replace(/\s/g, " ").indexOf(shown.replace(/\s/g, " "))) + at;
     [before, after] = [token.raw.slice(0, start), token.raw.slice(start)];
   }
 
   let held = token;
-  for (const holder of within.slice(Math.max(0, within.findLastIndex(isLine))).reverse()) {
+  // A definition is a line by itself.
+  for (const holder of token.type === "def" ? [] : within.slice(Math.max(0, within.findLastIndex(isLine))).reverse()) {
     const raws = holder.tokens.map(({ raw }) => raw);
     const [inner, nth] = [raws.join(""), holder.tokens.indexOf(held)];
     const start = holder.raw.indexOf(inner);
@@ -224,7 +290,7 @@ function around({ token, within, href, at }) {
     after = `${after}${raws.slice(nth + 1).join("")}${holder.raw.slice(start + inner.length)}`;
     held = holder;
   }
-  return { before, after: at === undefined ? after : after.slice(Math.min(href.length, token.text.length - at)) };
+  return { before, after: at === undefined ? after : after.slice(Math.min(href.length, shown.length - at)) };
 }
 
 /**
@@ -279,6 +345,13 @@ const stays = ({ rule, isNew }) => rule === "runs" && !isNew;
 /** The reply up to a fault, the whole block it stands in with it: what comes after it is no cause. */
 const upTo = ({ token, within, read }) => read.tokens.slice(0, read.tokens.indexOf(within[0] ?? token) + 1).map(({ raw }) => raw).join("");
 
+const isLink = ({ type }) => type === "link";
+/** How deep links stand in one another's labels in a token, one for each innermost: `[[x](a)](b)` is 2 deep. */
+const depthsIn = ({ type, tokens }) => {
+  const held = (tokens ?? []).flatMap(depthsIn);
+  return (held.length === 0 ? [0] : held).map((depth) => depth + (type === "link" ? 1 : 0));
+};
+
 /** Whether a fault is an address in text or in code, and no link. */
 const isAddress = ({ at }) => at !== undefined;
 const isWeb = (href) => /^https?:/i.test(href);
@@ -289,70 +362,12 @@ const lessWhole = (text) => {
   for (let before = ""; before !== less; ) [before, less] = [less, less.replace(/\[[^[\]]*\](?:\([^()]*\))?/g, "")];
   return less;
 };
-/** The end of a link's label and its target, whole. */
-const TARGET = /\]\(\s*(?:<([^<>\n]*)>|((?:[^\s<>()]|\([^()]*\))*))(?:\s+"[^"]*")?\s*\)/;
-/** Where the first link leads whose label ends in `text`, undefined for none. */
-const targetIn = (text) => {
-  const [, wrapped, bare] = TARGET.exec(text) ?? [];
-  return wrapped ?? bare;
-};
-/** Where the link leads in whose label a link stands, by the text around the inner one; undefined where it stands in none. */
-const outerOf = ({ before, after }) => {
-  const rest = lessWhole(after);
-  return lessWhole(before).includes("[") && /^[^[\]]*\]\(/.test(rest) ? targetIn(rest) : undefined;
-};
 /** Whether the plugin keeps a link to a name that runs by what is there: a folder, a site, or a document with such a place in it. */
 const staysByWhatIsThere = (href, world) => {
   const isPath = !/^(?:[a-z][a-z\d+.-]+:|#)/i.test(href);
   const name = /^(?:[a-z]:|[/~])/i.test(href) ? href : `./${href}`;
   return isPath && !leadsTo(href, world).runs && leadsTo(name.replace("#", "/"), { ...world, whatIsAt: () => "none" }).runs;
 };
-
-/** What a link leads to where the plugin's own link was put in the target's place: `[x]([➚ x.com](https://x.com))`. */
-const madeInside = (href) => /^\[[➚▤]\u00A0(?:\\.|[^\]\\])*\]\((.*)\)$/su.exec(href)?.[1];
-/**
- * Whether a fault is that a link, one as `isIt` says, has its address made a link in its own place: it is gone, and that is
- * new. A page's address is found there, and a path with a blank before it where a file is there.
- */
-const isMadeInside = (fault, isIt) => {
-  const { links, world } = fault.read;
-  const made = madeInside(fault.href);
-  if (fault.isNew) return made !== undefined && links.some((link) => leadsTo(link.href, world).to === leadsTo(made, world).to && isIt(link));
-  return fault.rule === "leads" && (isWeb(fault.href) || (/\]\(\s/.test(fault.token.raw) && world.whatIsAt(leadsTo(fault.href, world).path) === "file")) && isIt(fault);
-};
-
-/**
- * The address of a file at the start of `text` as far as the plugin reads one, which a terminal ends sooner: to a blank, a
- * quote or a lone bracket, less what ends a sentence.
- */
-const readOn = (text) => {
-  let address = /^(?:[^\s<>"'`[\]\u2018-\u201F]|\[[^\s<>"'`[\]\u2018-\u201F]*\])*/u.exec(text)[0];
-  const count = (mark) => address.split(mark).length;
-  while (/[?!.,:;*_'"~]$/.test(address) || (address.endsWith(")") && count(")") > count("("))) address = address.slice(0, -1);
-  return address;
-};
-/** Whether brackets in a link's label have no other of their pair, so that the plugin sees no link there. */
-const hasLoneBracket = ({ token }) => /^!?\[(?:[^[\]]|\[[^[\]]*\])*\[[^\]]*\]\(/.test(token.raw);
-/** Such an address that a link or another address stands in, or one that goes on past a link the plugin does not see; undefined for none. */
-const addressOver = (fault) => {
-  const own = isAddress(fault) ? fault.href : fault.token.raw;
-  const [line, start] = [`${fault.before}${own}${fault.after}`, fault.before.length];
-  const found = [...line.matchAll(/file:\/\//gi)].map(({ index }) => ({ index, address: readOn(line.slice(index)) }));
-  return found.find(({ index, address }) => (index < start && index + address.length > start) || (!isAddress(fault) && hasLoneBracket(fault) && index + address.length > start + own.length))?.address;
-};
-/** Whether a link is part of the address of a file that runs, which is taken off whole. */
-const isTakenIn = (link, world) => {
-  const whole = isAddress(link) ? "" : (addressOver(link) ?? "");
-  // On Windows what comes after a line's `:` may be a part hidden in the file; and a script's name with a `/` after it is barred.
-  return [whole, whole.replace(/(:\d+).*$/s, "$1")].some((address) => leadsTo(address, world).runs) || /\.js\/$/i.test(whole);
-};
-/** Whether a new link or address is a piece of the address `link` stands in, or holds the link's own a second time. */
-const isPieceWith = ({ href }, link) => {
-  const [over, bare] = [addressOver(link), href.replace(/▤\u00A0|`/gu, "")];
-  return over !== undefined && bare !== "" && (over.includes(bare) || bare.includes(link.href));
-};
-/** Whether a new link has a path in code as its target, or a part of one: the address there was taken for one by itself. */
-const hasCodeInside = ({ isNew, href }) => isNew && /^(?:▤\u00A0)?`|`$/u.test(href);
 
 /** The start of a definition the plugin takes for one and `marked` does not, or the other way round. */
 const ODD_DEFINITION = /^\[[^\]]*\]:\s*(?:\)|<[^>\n]*>\S|`{3}|~{3})/;
@@ -377,19 +392,11 @@ const isUnsure = (reply) => hasOpenFence(reply) || TAG_FIRST.test(reply) || /^\s
 /**
  * What the plugin leaves as Claude Code draws it, on purpose, though a link there leads to a file that runs, or takes no
  * chance with: text it cannot write back exactly, as where it ends or whether it is code is read otherwise by some (pull
- * request #97, and blocksOf and partsOf of markdown.ts). Each is looked for around the fault, in a reply made as short as
+ * request #97, and blocksOf and partsOf of markdown.ts), and what is a fault by `marked` and none as Claude Code 2.1.358
+ * draws it (Doofess/better-tui#107). Each is looked for around the fault, in a reply made as short as
  * still has it, so that what only stands by excuses nothing; `reply` is one such, which shows that the plugin still leaves it.
  */
 export const LEFT = [
-  {
-    what: "a quote in a list, which ends elsewhere for some",
-    reply: "- > [x](setup.exe)",
-    isIn: (fault) => {
-      const { tokens = [] } = fault.within.findLast(({ type }) => type === "list_item") ?? {};
-      const before = tokens.slice(0, Math.max(0, tokens.findIndex((token) => fault.within.includes(token))));
-      return stays(fault) && (isInListedQuote(fault) || before.some(({ type }) => type === "blockquote"));
-    },
-  },
   {
     what: "HTML: a tag or a comment beside the link, or at the start of a line, as where what it holds ends is not sure",
     reply: "see <kbd>[x](setup.exe)</kbd>",
@@ -412,7 +419,7 @@ export const LEFT = [
       const item = fault.within.findLast(({ type }) => type === "list_item")?.raw ?? "";
       const [mark = ""] = /^\s*(?:[-*+]|\d+[.)])[ \t]*/.exec(item) ?? [];
       const isLeftOfItem = [...item.matchAll(/\n( *)</g)].some(([, blanks]) => blanks.length < mark.length);
-      return stays(fault) && (isLeftOfItem || /^\s*<[^\n]*\n\s*(?:-+|=+)\s*$/.test(lineOf(fault).raw) || /^\s*(?:(?:[-*+]|\d+[.)])[ \t]*)+\n+ {4,}/m.test(upTo(fault)));
+      return stays(fault) && (isLeftOfItem || /^\s*<[^\n]*\n\s*(?:-+|=+)\s*$/.test(lineOf(fault).raw) || /^\s*(?:(?:[-*+]|\d+[.)])[ \t]*)+(?:>[ \t]*)?\n+(?:[ \t]*>[ \t]*\n+)* {4,}/m.test(upTo(fault)));
     },
   },
   {
@@ -429,181 +436,142 @@ export const LEFT = [
       return name !== undefined && reply.toLowerCase().split(`[${name.toLowerCase()}]:`).length > (label !== undefined || rule === "runs" ? 1 : 2);
     },
   },
-];
-
-/**
- * Faults in today's code that the first draws found, left for a ticket of their own (Doofess/better-tui#107), as
- * Doofess/better-tui#103 changes nothing of the plugin: why each happens, and about the shortest `reply` that has it, which
- * is to have it until the fault is mended and leaves the list. Each `isIn` asks of the fault's own rule, token and place,
- * never of the reply alone: one that looks anywhere in it covers a plain link that a broken plugin gets wrong too, and
- * reply-draws.test.mjs holds that it covers no fault but the plugin's own. Draws of other seeds find more now and then,
- * what is written for one of these falling together with something else.
- */
-export const KNOWN = [
   {
-    what: "a link in another's label: the inner is taken off or not looked at, and the label then leads where the outer did not",
-    reply: "[[x](setup.exe)](a.ts)",
-    isIn: (fault) => {
-      const { world, links } = fault.read;
-      const outer = outerOf(fault);
-      // The outer links whose inner one is taken off: each is a link then, and what its label holds besides, or its address
-      // as text, is none.
-      const freed = links.filter(({ runs }) => runs).map(outerOf).filter((href) => href !== undefined);
-      // That address as text may have gone on into the next link.
-      const isFreed = ({ before, token }) => before.endsWith("](") && token.raw.includes(`[${lessIcon(fault)}](`) && freed.some((href) => href !== "" && token.raw.startsWith(href));
-      if (fault.isNew) return fault.rule === "leads" && (freed.includes(fault.href) || links.some(isFreed));
-      if (fault.rule === "leads") {
-        const { raw } = fault.token;
-        const wasText = (href) => fault.before.endsWith("](") && href !== "" && (fault.newLabel !== undefined ? fault.href === href : fault.href !== href && (raw.startsWith(href) || href.startsWith(raw)));
-        // The outer one by a name: marked reads that name as a link by itself.
-        const [, name] = (lessWhole(fault.before).includes("[") && /^[^[\]]*\]\[([^[\]]*)\]/.exec(fault.after)) || [];
-        return freed.some((href) => href === outer || wasText(href)) || (outer !== undefined && leadsTo(outer, world).runs) || links.some(({ runs, token }) => runs && token.raw === `[${name}]`);
-      }
-      return !isAddress(fault) && outer !== undefined && staysByWhatIsThere(outer, world);
-    },
-  },
-  {
-    what: "a link with brackets right before it: read as two brackets of one link, its address becomes a link in its own place",
-    reply: "[0][x](https://x.com/a)",
-    isIn: (fault) => isMadeInside(fault, ({ before }) => /(?<!\\)\]$/.test(before)),
-  },
-  {
-    what: `a link by a name with a file that runs in round brackets right after it: the name and the file are read as a link, and taken off; ${BY_MARKED}`,
+    what: `a link by a name with a file that runs in round brackets right after it: the name and the file are read as a link, and taken off; a fault ${BY_MARKED}`,
     reply: "[x][a](setup.exe)\n\n[a]: a.ts",
     isIn: ({ isNew, rule, href, token, after, read }) => !isNew && rule === "leads" && /\]\[[^\]]*\]$/.test(token.raw) && !staysByWhatIsThere(href, read.world) && leadsTo(/^\(\s*<?([^\s<>)]*)/.exec(after)?.[1] ?? "", read.world).runs,
   },
   {
-    what: `a link by a name alone, to a file that runs, with other brackets right after it: these are read as its name, one nothing is defined by; ${BY_MARKED}`,
+    what: `a link by a name alone, to a file that runs, with other brackets right after it: these are read as its name, one nothing is defined by; a fault ${BY_MARKED}`,
     reply: "[a][[]]\n\n[a]: setup.exe",
     // New where these were a link's to a file that runs: taken off, it leaves the name a link of its own.
     isIn: ({ rule, isNew, token, after, read }) =>
       rule === "runs" && /^\[[^\]]*\]$/.test(token.raw) && (isNew ? read.links.some(({ runs, before }) => runs && before.endsWith(token.raw)) : after.startsWith("[")),
   },
   {
-    what: "a link or code over two lines in a quote in a list: the first line is passed over and not the second, whose address becomes a link",
-    reply: "- > [the\n  > page](https://x.com/a)",
-    isIn: (fault) => {
-      if ((fault.rule === "runs" && !fault.isNew) || !isInListedQuote(fault)) return false;
-      // Emphasis the first line opens ends in an address of the second, taken for one with none before it.
-      const isOpened = isWeb(fault.href) && /[_*~`[][^\n]*\n[^\n]*$/.test(fault.before);
-      return isMadeInside(fault, ({ token }) => token.raw.includes("\n")) || (hasCodeInside(fault) && fault.token.raw.includes("\n")) || isOpened;
-    },
-  },
-  {
-    what: "a file that runs with a line, in angle brackets: `run.py:` reads as the scheme of an address, and the link stays",
-    reply: "<run.py:3>",
-    isIn: ({ rule, token }) => rule === "runs" && /^<[\w./-]+:\d+>$/.test(token.raw),
-  },
-  {
-    what: "the address of a file that runs in emphasis by underscores: taken for the end of a longer word, it stays for a terminal to link",
-    reply: "_file:///C:/dev/app/setup.exe_",
-    // New where a link right after the emphasis is text now, which a terminal reads the address on into.
-    isIn: ({ rule, isNew, at, href, before, read }) =>
-      rule === "runs" && isAddress({ at }) && before.endsWith("_") && (!isNew || read.addresses.some((address) => address.before.endsWith("_") && href.startsWith(address.href))),
-  },
-  {
-    what: "the address of a file with more right after it: read on to the next blank, where a terminal ends it at a bracket or a \\, or to the end of its code, where a terminal reads on",
-    reply: "file:///C:/dev/app/setup.exe[x](a.ts)",
-    isIn: (fault, reply) => {
-      const { rule, isNew, token, at, href, before, after } = fault;
-      const { world, links, addresses } = fault.read;
-      const isReadOn = (address) => readOn(`${address.href}${address.after}`).length > address.href.length;
-
-      // Written as code, one that ends in a \ no longer escapes what comes after it.
-      if (rule === "leads" && !isNew) return isTakenIn(fault, world) || /file:[^\s`]*\\[^\s`]*$/i.test(before);
-      if (rule === "leads" && before.endsWith("\\`") && /file:[^\s`]*\\/i.test(reply)) return true;
-      // One that took a link in leaves a piece of it.
-      if (hasCodeInside(fault) && links.some((link) => isTakenIn(link, world) && isPieceWith(fault, link))) return true;
-      if (rule === "leads") return false;
-      // A link in it that is taken off too is written twice, and what one right after it is taken off for is a part of it then.
-      if (isNew) return links.some((link) => link.runs && isPieceWith(fault, link)) || (isAddress(fault) && addresses.some((address) => href.startsWith(address.href) && isReadOn(address)));
-      if (!isAddress(fault)) return false;
-      const inCode = token.text.slice(at);
-      return isReadOn(fault) || addressOver(fault) !== undefined || (token.type === "codespan" && href.length > inCode.length && !leadsTo(inCode, world).runs);
-    },
-  },
-  {
-    what: "a web address in brackets that marked reads on into a link after it: the link is rewritten all the same, right after a second pair of brackets or where it leads to a file that runs, and the address is another then",
-    reply: "[https://x.com/a][1],[x](a.ts)",
-    isIn: (fault) => {
-      const { world, links } = fault.read;
-      const goesInto = ({ token, before, after }) => {
-        const [bracket] = isWeb(token.raw) && token.raw.includes("[") ? [`${token.raw}${after}`.slice(token.raw.indexOf("["))] : [];
-        // The address of a file in angle brackets right after it is no link of the reply's, and rewritten too.
-        if (isWeb(token.raw) && /\]\(?$/.test(token.raw) && /^<file:/i.test(after)) return leadsTo(after.slice(1).split(">", 1)[0], world).runs;
-        const targets = [...(bracket ?? "").matchAll(/(?=\]\()/g)].map(({ index }) => targetIn(bracket.slice(index))).filter((target) => target !== undefined);
-        return targets.length > 0 && (before.endsWith("[") ? /\]\[[^\]]*\]/.test(token.raw) : before.endsWith("](") && targets.some((target) => leadsTo(target, world).runs));
-      };
-      if (fault.rule !== "leads") return false;
-      return fault.isNew ? links.some((link) => goesInto(link) && fault.token.raw.startsWith(link.token.raw.split("[", 1)[0])) : goesInto(fault);
-    },
-  },
-  {
-    what: "a link to a file that runs, or its address, right after an address in a label or in code: taken for a part of that address",
-    reply: "[https://x.com/a](https://x.com/a)[x](setup.exe)",
-    isIn: (fault) => {
-      // For the address of a file code is no end of the one before it, and for a link it is. The target of a link with
-      // another in its label is that link's.
-      const isTarget = ({ token, before }) => token.type === "text" && before.endsWith("](") && TARGET.test(before);
-      const isAfterAddress = (link) => !isTarget(link) && /(?<!\]\()(?:https?:\/\/|www\.)[^\s<]*$/i.test(isAddress(link) ? link.before : link.before.split(/[`>]/).at(-1));
-      // Such a link stays, and an address with a blank before it in its target is rewritten there.
-      return fault.rule === "runs" ? isAfterAddress(fault) : hasCodeInside(fault) && fault.read.links.some((link) => link.runs && isAfterAddress(link));
-    },
-  },
-  {
-    what: "a path with an underscore right before it that an address's own ends as emphasis: taken into the path, it leaves the address whole",
-    reply: "_docs/../setup.exe https://x.com/Bar_(unit)",
-    isIn: ({ rule, href, before, after }) => rule === "leads" && isWeb(href) && `${href}${after}`.includes("_") && /(?:^|[\s(`])_[\w.~/]/.test(before),
-  },
-  {
-    what: "a link to a file that runs whose label is an address, written as text beside a mark: the backslashes before its marks become the address's",
-    reply: ")[https://x.com/b_c](gone.exe)",
-    isIn: ({ isNew, href, read }) => isNew && href.includes("\\") && read.links.some(({ runs, label }) => runs && isWeb(label) && label === href.replaceAll("\\", "")),
-  },
-  {
-    what: `an image of a file that runs, by a name or with an image in its label: the name, or the address, is rewritten as a link's; by a name, ${BY_MARKED}`,
+    what: `an image by a name, of a file that runs: the name is rewritten as a link's; a fault ${BY_MARKED}`,
     reply: "![x][a]\n\n[a]: setup.exe",
     isIn: (fault) => {
       const isRewritten = ({ token, href }) => {
-        if (token.type !== "image" || !leadsTo(href, fault.read.world).runs) return false;
         const [, label, name] = /^!\[([\s\S]*)\]\[([^[\]]+)\]$/.exec(token.raw) ?? [];
         // Its label's own name leaves it an image all the same, and after an address the name is taken for a part of that one.
-        if (name !== undefined) return label !== name && !/(?:https?:\/\/|www\.)[^\s<]*$/i.test(label);
-        return /^file:/i.test(href) && (hasLoneBracket({ token }) || /\]\(.*\]\(/s.test(token.raw));
+        return token.type === "image" && name !== undefined && leadsTo(href, fault.read.world).runs && label !== name && !/(?:https?:\/\/|www\.)[^\s<]*$/i.test(label);
       };
       if (!fault.isNew) return fault.rule === "leads" && isRewritten(fault);
-      // An image still, of the path written there now, which has no `file:` any more, or by its label's own name; else its
-      // label is text, with the links and addresses in it.
-      const isOfPath = fault.token.type === "image" && hasCodeInside(fault) && !/`file:/i.test(fault.href);
-      const isOf = ({ token, label }) => (isAddress(fault) ? label.includes(fault.href) : token.raw.includes(fault.token.raw) || isOfPath);
-      return fault.read.links.some((link) => isRewritten(link) && isOf(link));
+      // Its label is text then, with the links and addresses in it.
+      return fault.read.links.some((link) => isRewritten(link) && (isAddress(fault) ? link.label.includes(fault.href) : link.token.raw.includes(fault.token.raw)));
     },
   },
   {
-    what: "a \\ right before the address of a file that is not there: it escapes the backtick put after it",
-    reply: "\\file://server/share/setup.exe `[x](a.ts)`",
-    // Code and text are swapped from there on, up to the last backtick, the reply's or one written for a link taken off.
-    isIn: ({ isNew, rule, before, after, read }, reply) =>
-      isNew
-        ? /\\file:/i.test(reply) && before.includes("\\`")
-        : rule === "runs"
-          ? /\\file:[^\s`]*$/i.test(before)
-          : /\\file:/i.test(before) && (/`|file:/i.test(after) || read.links.some(({ runs, token }) => runs && after.includes(token.raw))),
-  },
-  {
-    what: `a citation or a footnote that is one code or link with blanks at its ends: with none left once rewritten, it reads as a definition, ${BY_MARKED}`,
+    what: `a citation or a footnote that is one code or link: with no blanks left in it once rewritten, or none before, it reads as a definition, by whose name another link led; a fault ${BY_MARKED}`,
     reply: "[1]\n\n[1]: `` a.ts ``",
-    isIn: ({ isNew, href, token }) => isNew && /^[`[➚▤]/u.test(href) && !token.raw.includes(href),
+    isIn: ({ rule, isNew, href, token, read }) => {
+      if (isNew) return /^[`[➚▤]/u.test(href) && !token.raw.includes(href);
+      // One that led to a link as it is written, to a file that runs, which is taken off.
+      const isLink = rule === "leads" && /^\[.*\]\(.*\)$/s.test(href) && /^!?\[.*\]$/s.test(token.raw);
+      return isLink && [...href.matchAll(/\]\(\s*<?([^\s<>)]*)/g)].some(([, target]) => leadsTo(target, read.world).runs);
+    },
   },
   {
-    what: `what the plugin takes for a definition and marked does not, or the other way round: a \`)\` or more after a \`>\` as its address, or a fence; ${BY_MARKED}`,
+    what: `what the plugin takes for a definition and marked does not, or the other way round: a \`)\` or more after a \`>\` as its address, or a fence; a fault ${BY_MARKED}`,
     reply: "[a]: setup.exe\n[a]: )",
-    isIn: ({ rule, token, after }) => rule === "runs" && /^\[[^\]]*\]$/.test(token.raw) && ODD_DEFINITION.test(`${token.raw}${after}`),
+    // One in round brackets leads by them to no file, and another one once the address in them has no scheme.
+    // After a fence the plugin reads on in code, where marked reads text.
+    isIn: (fault) => {
+      const { rule, isNew, href, token, after } = fault;
+      if (rule === "leads") return (isNew ? /^\(\// : /^\(file:/i).test(href);
+      return (/^\[[^\]]*\]$/.test(token.raw) && ODD_DEFINITION.test(`${token.raw}${after}`)) || (stays(fault) && /^\[[^\]]*\]:[ \t]*\n[ \t]*(?:`{3}|~{3})/m.test(upTo(fault)));
+    },
   },
   {
-    // Text for marked by its lone bracket alone; Claude Code 2.1.358 reads no definition, so there each such line may be drawn.
-    what: "the address of a file that runs in what the plugin takes for a definition, where it is text: it stays for a terminal to link",
-    reply: "[a]:file:///C:/dev/app/setup.exe)",
-    isIn: (fault) => stays(fault) && isAddress(fault) && /^\s*\[[^\]]*\]:\s*(?:\(\n\s*|\n\)\s*)$/.test(`${fault.before}\n${fault.after}`),
+    // Drawn with the plugin on by Claude Code 2.1.358 (Doofess/better-tui#107): the whole address is linked, and without it cut.
+    what: "a page's address that an underscore before a path or a link, or in the line before in a quote in a list, would cut as emphasis: taken into the path, or read apart, it leaves the address whole, which is where it was to lead",
+    reply: "_docs/../setup.exe https://x.com/Bar_(unit)",
+    isIn: (fault) => {
+      const { rule, href, before, after } = fault;
+      if (rule !== "leads" || !isWeb(href)) return false;
+      const isTaken = `${href}${after}`.includes("_") && /(?:^|[\s(`])_[\w.~/[(]/.test(before);
+      return isTaken || (isInListedQuote(fault) && /[_*~`[][^\n]*\n[^\n]*$/.test(before));
+    },
+  },
+];
+
+/**
+ * Faults in today's code, good links lost or wrong, that are rare and that nobody can mend safely yet: those the first draws
+ * found are mended (Doofess/better-tui#107, Doofess/better-tui#111). Why each happens, and about the shortest `reply` that
+ * has it, which is to have it until the fault is mended and leaves the list. Each `isIn` asks of the fault's own rule, token
+ * and place, never of the reply alone: one that looks anywhere in it covers a plain link that a broken plugin gets wrong
+ * too, and reply-draws.test.mjs holds that it covers no fault but the plugin's own. Draws of other seeds find more now and
+ * then, what is written for one of these falling together with something else.
+ */
+export const KNOWN = [
+  {
+    // Nobody has drawn one in Claude Code: were the address to end sooner there, a link left as written would run a file.
+    what: "a web address after a `](` that is no link's, as where its `)` is missing, which marked reads on into a link to a file that runs: that link is taken off all the same, and the address is another then",
+    reply: "](https://x.com/a),[x](setup.exe)",
+    isIn: ({ rule, isNew, href, token, before, read }) => {
+      const goesOn = (link) => /^(?:https?:|www\.).*(?:\[|file:)/i.test(link.token.raw) && link.before.endsWith("](");
+      if (rule !== "leads" || !isWeb(href)) return false;
+      return isNew ? before.endsWith("](") && read.links.some((link) => goesOn(link) && token.raw.startsWith(link.token.raw.split(/\[|file:/i, 1)[0])) : goesOn({ token, before });
+    },
+  },
+  // Links in links' labels (Doofess/better-tui#113), which Claude is not known to write; none has been drawn in Claude Code.
+  {
+    what: "a link in the label of a link in another's label: only one label deep are they parted, so the good ones go with what runs, or the outer one leads on from its text",
+    reply: "[[<a.ts:3> x](src/a.ts)](setup.exe)",
+    isIn: ({ rule, isNew, newLabel, href, token, within, read }) => {
+      const isDeep = (own, around) => [...around.filter(isLink), own].flatMap(depthsIn).some((depth) => depth > 2);
+      const isRunning = (own) => isLink(own) && leadsTo(own.href, read.world).runs;
+      if (rule !== "leads") return false;
+      // The outer one is no link of the reply's where its label is the inner one alone, but a token.
+      if (isNew) return holds(read.tokens, (own, around) => isLink(own) && own.href === href && isDeep(own, around) && holds(own.tokens, isRunning));
+      const mayRun = (own) => isRunning(own) || (isLink(own) && staysByWhatIsThere(own.href, read.world));
+      return isDeep(token, within) && (within.some(mayRun) || (newLabel !== undefined && holds(token.tokens, isRunning)));
+    },
+  },
+  {
+    what: "a link in emphasis that holds more of the label it stands in, where the outer one runs: parting them would take new marks",
+    reply: "[**a [x](a.ts) b**](setup.exe)",
+    isIn: ({ rule, isNew, within, read }) => {
+      const outer = within.findLastIndex(isLink);
+      const holdsMore = within.slice(outer + 1).some(({ type, tokens }) => ["strong", "em", "del"].includes(type) && tokens.length > 1);
+      return rule === "leads" && !isNew && outer >= 0 && holdsMore && leadsTo(within[outer].href, read.world).runs;
+    },
+  },
+  {
+    what: "a link in the label of a link by a name: it goes with that one where the name leads to a file that runs, though Claude Code reads no definition, and once it is off the outer one leads on from its text",
+    reply: "[<a.ts:3>][a]\n\n[a]: setup.exe",
+    isIn: ({ rule, isNew, href, token, within, before, after, read }) => {
+      const isByName = ({ type, raw, tokens }) => type === "link" && /\]\[[^\]]*\]$/.test(raw) && holds(tokens, isLink);
+      if (rule !== "leads") return false;
+      // With brackets in its label marked reads the link there and the name as two links beside each other.
+      const [, last] = /\](\[[^[\]]*\])$/.exec(token.raw) ?? [];
+      if (isNew) return holds(read.tokens, (own) => own.href === href && isByName(own)) || read.links.some((link) => link.token.raw === last && /\]\([^()]*\)[^[\]]*\]$/.test(link.before));
+      const [, name] = (lessWhole(before).includes("[") && /^[^[\]]*\](\[[^[\]]+\])/.exec(after)) || [];
+      const [, target = ""] = (/^\[[^[\]]*\]$/.test(token.raw) && /\]\(\s*<?([^\s<>)]*)[^()]*\)[^[\]]*\]$/.exec(before)) || [];
+      const runs = (to) => leadsTo(to, read.world).runs;
+      // The good one is that in the label, and the name's runs, or the other way round.
+      return read.links.some((link) => link.runs && link.token.raw === name) || runs(target) || (isByName(token) && holds(token.tokens, (own) => isLink(own) && runs(own.href))) || within.some((own) => isByName(own) && runs(own.href));
+    },
+  },
+  {
+    what: "emphasis that starts before a link with one in its label, and ends in that label: marked reads the emphasis first and no outer link, but an address in it by itself, and the plugin that link",
+    reply: "**[**[x](setup.exe)**](https://x.com/b)",
+    isIn: ({ rule, isNew, token, within, before, read }) => {
+      // A new link stands in no block of the reply's.
+      const isCrossed = holds(isNew ? read.tokens : [within[0] ?? token],({ type, raw }) => ["strong", "em", "del"].includes(type) && /[[\]]/.test(lessWhole(raw)));
+      return rule === "leads" && isCrossed && (isNew ? /^!?\[[^\]]*[*_~]/.test(token.raw) : /\]\([^)]*$/.test(before));
+    },
+  },
+  {
+    what: "brackets before a link, by whose name a site is defined, where a file it leads to runs: they are read as one, and its target, taken for text, as code",
+    reply: "-     [x]: example.com\n[0][x](file:///C:/dev/app/setup.exe)",
+    isIn: ({ rule, isNew, href, token, before, read }) => {
+      const [, path] = /`([^`]+)`$/.exec(href) ?? [];
+      const [, name] = /^\[([^[\]]+)\]/.exec(token.raw) ?? [];
+      // As far in as code marked reads no definition, and the plugin does.
+      const isDefined = read.tokens.some(({ raw }) => raw.includes(`[${name}]:`));
+      return rule === "leads" && isNew && path !== undefined && leadsTo(path, read.world).runs && isDefined && /\]$/.test(before);
+    },
   },
 ];

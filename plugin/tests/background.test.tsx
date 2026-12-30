@@ -309,7 +309,7 @@ test("a Terminal scheme change redraws the mod in the new colours with no restar
   const ui = await $.ui.mount(STATUS(200))
   const colour = async () => (await ui.findAll({ type: 'Text' })).find(t => t.text === ' │ ')?.props.color
   expect(await colour()).toBe(palette('#0c0c0c').text)
-  // A card too: a command's output card (d.ts CommandOutput's props, 15488), its border in the verb colour's mark.
+  // A card too: a command's output card (d.ts CommandOutput's props, 15488), its border in the lavender's mark.
   const card = await $.ui.mount({
     plugin: 'better-tui',
     surface: 'terminal',

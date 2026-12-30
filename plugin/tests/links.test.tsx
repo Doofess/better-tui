@@ -3,8 +3,8 @@
 import { expect, test } from 'claude-code/testing'
 
 import { cellsOf } from '../hooks/bar'
-import { clickRuns, editorsIn, fileAt, looksLikePath, shortAddress } from '../hooks/register'
-import { BAND, CWD, conversations, copy, engine, HOME, LONG, laidOut, type On, type Raise, REPLY, start, themeSetting } from './engine'
+import { clickRuns, editorsIn, fileAt, looksLikePath, nameInk, palette, REFERENCE, shortAddress } from '../hooks/register'
+import { BAND, CWD, conversations, copy, engine, IN_VSCODE, LONG, laidOut, type On, type Raise, REPLY, start, themeSetting } from './engine'
 
 /** A finished call's row as the engine asks for it (d.ts 2.1.353 ToolUse at 15400). */
 const ROW = (tool: string, input: object, props: object = {}, columns = 120) =>
@@ -26,6 +26,10 @@ const drawn = async ($: Raise, target: ReturnType<typeof ROW>) => {
   return link === undefined ? { row } : { row, link: link.text, href: link.props.href }
 }
 
+/** A link in a tool row as it reads, all of it the link: a blank, the icon of a file or of a page, the name, a blank. */
+const FILE = (name: string) => ` \u{F15C} ${name} `
+const PAGE = (name: string) => ` \u{F08E} ${name} `
+
 /** A reply as the plugin hands it to Claude Code. */
 const replied = async ($: Raise, text: string) => {
   const ui = await $.ui.mount(REPLY(text))
@@ -42,8 +46,8 @@ test('where the terminal shows links, a fetch links its whole address under a sh
   await laidOut($, 1)
 
   expect(await drawn($, ROW('WebFetch', { url: HOOKS_PAGE, prompt: 'x' }))).toEqual({
-    row: '\u{F0AC} Fetched code.claude.com/…/hooks.md',
-    link: 'code.claude.com/…/hooks.md',
+    row: `\u{F0AC} Fetched ${PAGE('code.claude.com/…/hooks.md')}`,
+    link: PAGE('code.claude.com/…/hooks.md'),
     href: HOOKS_PAGE,
   })
 })
@@ -60,7 +64,7 @@ test("a fetch of a GitLab issue or merge request reads GitLab's own short form, 
     ['https://gitlab.example.org/a/b/-/merge_requests/1#note_345', 'b!1'],
     ['https://gitlab.example.com/a/b/-/merge_requests/1', 'gitlab.example.com/…/1'],
   ] as const) {
-    expect(await drawn($, ROW('WebFetch', { url, prompt: 'x' }))).toEqual({ row: `\u{F0AC} Fetched ${short}`, link: short, href: url })
+    expect(await drawn($, ROW('WebFetch', { url, prompt: 'x' }))).toEqual({ row: `\u{F0AC} Fetched ${PAGE(short)}`, link: PAGE(short), href: url })
   }
 })
 
@@ -113,73 +117,51 @@ test("the band above the prompt keeps what was there, over a test link of no hei
   await print.unmount()
 })
 
-// The palette's slots a reply's link is drawn in (2.1.358, observed: agent-wiki shared/notes/claude-code/
-// 2026-12-27-link-colour-redraw-labels-streaming-2.1.358.md, Q1), by the kind of the theme, or of the terminal's
-// background where the theme follows it.
-for (const [theme, background, blue, more] of [
-  ['dark', '#0c0c0c', 'ansi256(12)', {}],
-  ['light', '#0c0c0c', 'ansi256(4)', {}],
-  ['dark-daltonized', '#f6f5f3', 'ansi256(12)', {}],
-  ['custom:dusk', '#0c0c0c', 'ansi256(4)', {}],
-  ['auto', '#0c0c0c', 'ansi256(12)', {}],
-  ['auto', '#f6f5f3', 'ansi256(4)', {}],
-  // The link itself stays.
-  ['dark', '#0c0c0c', undefined, { NO_COLOR: '1' }],
+/** The look of the text a link in a row stands in: its colour, its fill and whether it is underlined. */
+const lookOf = async (row: { findAll: (q: { type: 'Text' }) => Promise<{ text: string; props: Record<string, unknown> }[]> }, text: string) => {
+  const props = (await row.findAll({ type: 'Text' })).find(each => each.text === text)?.props
+  return [props?.color, props?.backgroundColor, props?.underline === true]
+}
+
+// The terminal's background decides, whatever Claude Code's theme (Doofess/better-tui#112).
+for (const [theme, background, look, more] of [
+  ['dark', '#0c0c0c', ['#6cb8d8', '#092936', true], {}],
+  ['light', '#0c0c0c', ['#6cb8d8', '#092936', true], {}],
+  ['light', '#fafafa', ['#2e5ec7', '#dbe5fb', true], {}],
+  ['dark', '#fafafa', ['#2e5ec7', '#dbe5fb', true], {}],
+  ['auto', '#f6f5f3', [nameInk('#f6f5f3').link, nameInk('#f6f5f3').fill, true], {}],
+  // The line and the link itself stay.
+  ['dark', '#0c0c0c', [undefined, undefined, true], { NO_COLOR: '1' }],
 ] as const) {
-  test(`under the theme ${theme} on ${background}${'NO_COLOR' in more ? ' with NO_COLOR' : ''} a link has the colour of a reply's links, ${blue ?? 'none'}`, async ($, on) => {
+  test(`under the theme ${theme} on ${background}${'NO_COLOR' in more ? ' with NO_COLOR' : ''} a link stands on ${look[1] ?? 'no'} fill, in ${look[0] ?? 'no colour'}, over a solid line`, async ($, on) => {
     themeSetting(on, () => theme)
-    engine(on, { files: { [`${HOME}/.claude/themes/dusk.json`]: { name: 'Dusk', base: 'light' } }, env: { TERMINAL_BACKGROUND: background, ...more } })
+    engine(on, { files: { [`${CWD}/a.md`]: 'x' }, env: { TERMINAL_BACKGROUND: background, ...more } })
+    runsTools(on)
     await start($)
     await laidOut($, 1)
-    const row = await $.ui.mount(ROW('WebFetch', { url: HOOKS_PAGE, prompt: 'x' }))
-    const around = (await row.findAll({ type: 'Text' })).find(text => text.text === 'code.claude.com/…/hooks.md')
-    expect([around?.props.color, (await row.find({ type: 'Link' }))?.props.href]).toEqual([blue, HOOKS_PAGE])
-    await row.unmount()
+    await $.tool.call({ tool: 'Read', tool_use_id: 't1', file_path: `${CWD}/a.md` } as never)
+
+    for (const [target, text, href] of [
+      [ROW('WebFetch', { url: HOOKS_PAGE, prompt: 'x' }), PAGE('code.claude.com/…/hooks.md'), HOOKS_PAGE],
+      [ROW('Read', { file_path: `${CWD}/a.md` }), FILE('a.md'), 'file:///C:/dev/claude-setup/a.md'],
+    ] as const) {
+      const row = await $.ui.mount(target)
+      expect([await lookOf(row, text), (await row.find({ type: 'Link' }))?.props.href]).toEqual([look, href])
+      await row.unmount()
+    }
   })
 }
 
-/**
- * `/theme`'s output row as session.append raises it: the shape `/effort`'s and `/model`'s was observed in (bar.test.tsx's
- * `commandRow`), as /theme's is stored as the same user row (this PC's transcripts, 2.1.337 and 2.1.340: `"type":"user"`,
- * `<local-command-stdout>Theme set to light</local-command-stdout>`), its words still in the 2.1.358 binary at 116101119,
- * with a custom theme's right after them: `Using custom theme "` and, for one made or edited there, `Saved custom theme "`.
- */
-const themePicked = ($: Raise, said: string) =>
-  $.session.append({
-    message: { type: 'user', role: 'user', content: [{ type: 'text', text: `<local-command-stdout>${said}</local-command-stdout>` }] },
-    door: 'command',
-    origin: { kind: 'unclassified' },
-    uuid: 'theme-1',
-  } as never)
-
-for (const [picked, said] of [
-  ['light', 'Theme set to light'],
-  ['custom:dusk', 'Using custom theme "Dusk"'],
-  ['custom:dusk', 'Saved custom theme "Dusk"'],
-] as const) {
-  test(`a theme picked with /theme (${said}) gives the links on screen its blue, and a new conversation keeps it and the links`, async ($, on) => {
-    const talk = conversations(on)
-    let theme = 'dark'
-    themeSetting(on, () => theme)
-    engine(on, { files: { [`${HOME}/.claude/themes/dusk.json`]: { name: 'Dusk', base: 'light' } } })
-    await start($)
-    await laidOut($, 1)
-    const blue = async (row: { findAll: (q: { type: 'Text' }) => Promise<{ text: string; props: Record<string, unknown> }[]> }) =>
-      (await row.findAll({ type: 'Text' })).find(text => text.text === 'code.claude.com/…/hooks.md')?.props.color
-    const row = await $.ui.mount(ROW('WebFetch', { url: HOOKS_PAGE, prompt: 'x' }))
-    expect(await blue(row)).toBe('ansi256(12)')
-
-    theme = picked
-    await themePicked($, said)
-    expect(await blue(row)).toBe('ansi256(4)')
-    await row.unmount()
-
-    await talk.next($, 'clear')
-    const after = await $.ui.mount(ROW('WebFetch', { url: HOOKS_PAGE, prompt: 'x' }))
-    expect(await blue(after)).toBe('ansi256(4)')
-    await after.unmount()
-  })
-}
+test('a new conversation in the same process keeps the links and their look', async ($, on) => {
+  const talk = conversations(on)
+  engine(on, { env: { TERMINAL_BACKGROUND: '#fafafa' } })
+  await start($)
+  await laidOut($, 1)
+  await talk.next($, 'clear')
+  const row = await $.ui.mount(ROW('WebFetch', { url: HOOKS_PAGE, prompt: 'x' }))
+  expect(await lookOf(row, PAGE('code.claude.com/…/hooks.md'))).toEqual(['#2e5ec7', '#dbe5fb', true])
+  await row.unmount()
+})
 
 test('looksLikePath takes a word of plain text that reads as a path, and no word that is more likely something else', () => {
   for (const path of ['src/main.rs', 'src\\main.rs', './b/c.md', '../d.txt', '/home/u/a.py', '~/x/y.json', 'C:\\dev\\x\\a.ts', 'C:/dev/a.ts', 'main.rs', 'a.test.ts', '.env.local', 'docs/LICENSE', 'app/[id]/page.tsx']) {
@@ -239,10 +221,11 @@ test('the finished row of a call that names a file links it by its path alone, w
     ] as const) {
       const input = { [field]: path }
       // Running, the row is plain, and nothing is looked up for it.
-      expect(await drawn($, ROW(tool, input, { isRunning: true }))).toEqual({ row: expect.stringContaining(` ${shown}`) })
+      const { row: running = '', ...link } = await drawn($, ROW(tool, input, { isRunning: true }))
+      expect([running.replace(/^\S \w+ing /u, ''), link]).toEqual([`\u{F15C} ${shown}`, {}])
       await $.tool.call({ tool, tool_use_id: 't1', ...input } as never)
       calls.length = 0
-      expect(await drawn($, ROW(tool, input))).toEqual({ row: `${words} ${shown}`, link: shown, href })
+      expect(await drawn($, ROW(tool, input))).toEqual({ row: `${words} ${FILE(shown)}`, link: FILE(shown), href })
       expect(calls).toEqual([])
     }
   }
@@ -257,12 +240,12 @@ test("a file's row keeps its path and its link, from the folder the session star
   runsTools(on)
   await start($)
   await laidOut($, 1)
-  const row = { row: '\u{F0F6} Read plugin/a.ts', link: 'plugin/a.ts', href: 'file:///C:/dev/claude-setup/plugin/a.ts' }
+  const row = { row: `\u{F0F6} Read ${FILE('plugin/a.ts')}`, link: FILE('plugin/a.ts'), href: 'file:///C:/dev/claude-setup/plugin/a.ts' }
 
   for (const moved of [CWD, `${CWD}/plugin`, 'D:/other']) {
     cwd = moved
-    // Drawn again, and then a call that ran there.
-    expect([moved, (await drawn($, ROW('Read', { file_path: file }))).row]).toEqual([moved, row.row])
+    // Drawn again, before the file is looked up and after, and then a call that ran there.
+    expect([moved, (await drawn($, ROW('Read', { file_path: file }))).row]).toEqual([moved, expect.stringMatching(/^\u{F0F6} Read +\u{F15C} plugin\/a\.ts ?$/u)])
     await $.tool.call({ tool: 'Read', tool_use_id: 't1', file_path: file } as never)
     expect([moved, await drawn($, ROW('Read', { file_path: file }))]).toEqual([moved, row])
   }
@@ -297,9 +280,12 @@ test("a resumed conversation's rows are drawn plain,their files looked up once a
 
   await time.advance(1)
   expect(await links()).toEqual([...['a.ts', 'docs/b.md', 'LICENSE', 'my%20notes/c.md'].map(path => `file:///C:/dev/claude-setup/${path}`), ...rows.slice(4).map(() => undefined)])
-  // The words stay: a file's link shows its path, and nothing else moves.
-  expect(await texts()).toEqual(plain)
-  expect(plain[1]).toBe('\u{F0F6} Read docs/b.md ✗')
+  // The words and the icon stay: a file's link shows its path, with the blank at each end of its fill, and nothing else
+  // changes.
+  expect(await texts()).toEqual(plain.map((text, i) => (i < 4 ? text?.replace(/\u{F15C} .*?(?= ✗|$)/u, ' $& ') : text)))
+  expect(plain[1]).toBe('\u{F0F6} Read \u{F15C} docs/b.md ✗')
+  expect((await texts())[1]).toBe(`\u{F0F6} Read ${FILE('docs/b.md')} ✗`)
+  expect([4, 5, 7].map(i => plain[i])).toEqual(['\u{F0F6} Read \u{F15C} gone.ts ✗', '\u{F0F6} Read \u{F15C} docs/api', '\u{F0F6} Read \u{F15C} //server/share/a.ts'])
   // The cut one too, as a wider window shows it whole.
   expect(calls.sort()).toEqual(['LICENSE', 'a.ts', `${'d'.repeat(120)}.ts`, 'docs/api', 'docs/b.md', 'gone.ts', 'my notes/c.md'].map(path => `fs.stat ${CWD}/${path}`))
   await time.advance(1)
@@ -327,7 +313,7 @@ test('a row on screen whose file a tool call deleted keeps its link as it is dra
   expect(await href()).toBe('file:///C:/dev/claude-setup/a.ts')
   await time.advance(1)
   expect(await href()).toBeUndefined()
-  expect((await row.find({ type: 'Box' }))?.text).toBe('\u{F0F6} Read a.ts')
+  expect((await row.find({ type: 'Box' }))?.text).toBe('\u{F0F6} Read \u{F15C} a.ts')
   await row.unmount()
 
   // Made again by its own name.
@@ -513,7 +499,7 @@ test('a lookup slower than the next one does not take its answer back', async ($
   expect((await drawn($, ROW('Write', { file_path: `${CWD}/late.ts` }))).href).toBe('file:///C:/dev/claude-setup/late.ts')
 })
 
-test('where the terminal shows no links every row is as before and no file is looked up', async ($, on) => {
+test("where the terminal shows no links every row is plain, a file's with its icon, and no file is looked up", async ($, on) => {
   const calls: string[] = []
   const names = ['a.ts', 'LICENSE', 'my notes/plan.md']
   const time = engine(on, { calls, files: Object.fromEntries(names.map(name => [`${CWD}/${name}`, 'x'])) })
@@ -525,7 +511,9 @@ test('where the terminal shows no links every row is as before and no file is lo
   for (const [tool, field, words] of FILE_TOOLS) {
     for (const name of names) {
       await $.tool.call({ tool, tool_use_id: 't1', [field]: `${CWD}/${name}` } as never)
-      expect(await drawn($, ROW(tool, { [field]: `${CWD}/${name}` }))).toEqual({ row: `${words} ${name}` })
+      expect(await drawn($, ROW(tool, { [field]: `${CWD}/${name}` }))).toEqual({ row: `${words} \u{F15C} ${name}` })
+      const { texts } = await partsOf($, ROW(tool, { [field]: `${CWD}/${name}` }))
+      expect(texts.at(-1)).toEqual({ text: `\u{F15C} ${name}`, color: palette(REFERENCE).text, bold: false })
     }
   }
 
@@ -540,12 +528,121 @@ test('a page whose short address does not fit the row, or whose address is longe
 
   // The row's 10 cells before the address, then its 26.
   expect((await drawn($, ROW('WebFetch', { url: HOOKS_PAGE }, {}, 36))).link).toBe('code.claude.com/…/hooks.md')
+  // The icon and its blank take two more, the fill's blanks two again, which go first.
+  expect((await drawn($, ROW('WebFetch', { url: HOOKS_PAGE }, {}, 38))).link).toBe('\u{F08E} code.claude.com/…/hooks.md')
+  expect((await drawn($, ROW('WebFetch', { url: HOOKS_PAGE }, {}, 40))).link).toBe(PAGE('code.claude.com/…/hooks.md'))
   expect(await drawn($, ROW('WebFetch', { url: HOOKS_PAGE }, {}, 35))).toEqual({ row: '\u{F0AC} Fetched https://code.claude.com/…' })
 
   // At most 2048 characters (d.ts 2.1.353 LinkProps.href): past that the terminal draws the text alone, the page hidden.
   const long = (length: number) => HOOKS_PAGE.padEnd(length, 'x')
   expect((await drawn($, ROW('WebFetch', { url: long(2048) }, {}, 2400))).href).toBe(long(2048))
   expect(await drawn($, ROW('WebFetch', { url: long(2049) }, {}, 2400))).toEqual({ row: `\u{F0AC} Fetched ${long(2049)}` })
+})
+
+// Each row's cells before its name, and what it holds of the name from the widest form that fits down.
+for (const [name, options, file, page] of [
+  ['Nerd Font icons', {}, '\u{F15C} ', '\u{F08E} '],
+  ['Symbol icons', { env: { BETTER_TUI_NERD_FONT: '0' } }, '▤ ', '➚ '],
+  ["Linux's Symbol icons", { env: { BETTER_TUI_NERD_FONT: '0' }, platform: () => 'linux' }, '▤  ', '➚  '],
+  ["the icons of VS Code's terminal", { env: IN_VSCODE }, '▤  ', '➚  '],
+] as const) {
+  test(`as a row narrows its link loses the two blanks, then the icon, then the link, a cut file name has its icon, and it stays one line, with ${name}`, LONG, async ($, on) => {
+    const there = ['docs/plan.md', 'docs/文档 資料.md', 'setup.exe', '安装程序安装程序.exe']
+    engine(on, { files: Object.fromEntries(there.map(path => [`${CWD}/${path}`, 'x'])), ...options })
+    runsTools(on)
+    await start($)
+    await laidOut($, 1)
+
+    for (const path of [...there, 'gone.md']) {
+      await $.tool.call({ tool: 'Edit', tool_use_id: 't1', file_path: `${CWD}/${path}` } as never)
+    }
+
+    for (const [tool, input, shown, icon, kind] of [
+      ['Edit', { file_path: `${CWD}/docs/plan.md` }, 'docs/plan.md', file, 'link'],
+      ['Edit', { file_path: `${CWD}/docs/文档 資料.md` }, 'docs/文档 資料.md', file, 'link'],
+      ['WebFetch', { url: 'https://example.com/a' }, 'example.com/a', page, 'link'],
+      ['Edit', { file_path: `${CWD}/gone.md` }, 'gone.md', file, 'plain'],
+      ['Edit', { file_path: `${CWD}/setup.exe` }, 'setup.exe', file, 'runs'],
+      ['Edit', { file_path: `${CWD}/安装程序安装程序.exe` }, '安装程序安装程序.exe', file, 'runs'],
+    ] as const) {
+      for (const [props, mark] of [[{}, ''], [{ isErrored: true }, ' ✗'], [{ isInterrupted: true }, ' (stopped)']] as const) {
+        const wide = (await drawn($, ROW(tool, input, props))).row ?? ''
+        const whole = kind === 'link' ? ` ${icon}${shown} ` : `${icon}${shown}`
+        expect(wide.endsWith(`${whole}${mark}`)).toBe(true)
+        const lead = wide.slice(0, wide.length - whole.length - mark.length)
+        // A whole name comes before its icon, but for a file that runs, which no click opens.
+        const forms = kind === 'runs' ? [whole] : [whole, `${icon}${shown}`, shown]
+
+        for (let columns = cellsOf(`${lead}${mark}`) + 6; columns <= cellsOf(wide) + 1; columns++) {
+          const { row = '', link } = await drawn($, ROW(tool, input, props, columns))
+          const form = forms.find(text => cellsOf(`${lead}${text}${mark}`) <= columns)
+          const held = row.slice(lead.length, row.length - mark.length)
+          expect([columns, row.startsWith(lead), row.endsWith(mark), cellsOf(row) <= columns ? 'one line' : row]).toEqual([columns, true, true, 'one line'])
+
+          if (form !== undefined) {
+            expect([columns, held, link]).toEqual([columns, form, kind === 'link' ? form : undefined])
+          } else {
+            // A page's whole address, cut as before the ticket; any file's name keeps its icon (#112, the owner's comment).
+            const start = tool === 'WebFetch' ? 'https' : `${icon}${[...shown][0]}`
+            expect([columns, link, held.startsWith(start), held.endsWith('…')]).toEqual([columns, undefined, true, true])
+          }
+        }
+      }
+    }
+  })
+}
+
+/** The Text that holds a row's Hebrew name, and the direction it is drawn in. */
+const HEBREW = /[\u05d0-\u05ea]/
+
+for (const [name, env] of [['Nerd Font icons', {}], ['Symbol icons', { BETTER_TUI_NERD_FONT: '0' }]] as const) {
+  test(`a tool row's Hebrew name is drawn from the left, so its ending stays at the right end, linked or not, whole or cut, with ${name}`, async ($, on) => {
+    // Observed on 2.1.358 without `dir`: `▤ ` counts for no direction, so the row of `רשימה.txt` had `.txt` at the left
+    // end of the name and the icon at the right, as had one without its icon in a narrow window, whatever the icon.
+    const there = ['רשימת קניות לשבת.txt', 'דוח 2026 report סופי.txt', 'התקנה של התוכנה.bat']
+    engine(on, { files: Object.fromEntries(there.map(file => [`${CWD}/${file}`, 'x'])), env })
+    runsTools(on)
+    await start($)
+    await laidOut($, 1)
+
+    for (const file of [...there, 'אין קובץ כזה.txt']) {
+      const input = { file_path: `${CWD}/${file}` }
+      await $.tool.call({ tool: 'Write', tool_use_id: 't1', ...input } as never)
+
+      for (const props of [{}, { isErrored: true }, { isInterrupted: true }, { isRunning: true }]) {
+        // From the narrowest row that shows a letter of the name before ` (stopped)`.
+        for (let columns = 21; columns <= 60; columns++) {
+          const ui = await $.ui.mount(ROW('Write', input, props, columns))
+          const texts = (await ui.findAll({ type: 'Text' })).filter(({ text }) => HEBREW.test(text))
+          await ui.unmount()
+          expect([file, columns, texts.length > 0, texts.map(text => text.props.dir)]).toEqual([file, columns, true, texts.map(() => 'ltr')])
+        }
+      }
+    }
+  })
+}
+
+test("a cut file name goes without its icon only where a row has no room for the icon and a letter, and a name that fits whole is never cut for its icon", async ($, on) => {
+  engine(on, { files: { [`${CWD}/plan.md`]: 'x', [`${CWD}/a.c`]: 'x', [`${CWD}/setup.exe`]: 'x' } })
+  runsTools(on)
+  await start($)
+  await laidOut($, 1)
+  const lead = '\u{F040} Edited '
+
+  for (const [file, ...rows] of [
+    // The room for the name: 5 cells, then 4, 3, 2.
+    ['plan.md', '\u{F15C} pl…', '\u{F15C} p…', 'pl…', 'p…'],
+    ['gone.md', '\u{F15C} go…', '\u{F15C} g…', 'go…', 'g…'],
+    ['setup.exe', '\u{F15C} se…', '\u{F15C} s…', 'se…', 's…'],
+    ['a.c', '\u{F15C} a.c', 'a.c', 'a.c', 'a…'],
+  ] as const) {
+    await $.tool.call({ tool: 'Edit', tool_use_id: 't1', file_path: `${CWD}/${file}` } as never)
+
+    for (const [i, name] of rows.entries()) {
+      const { row, href } = await drawn($, ROW('Edit', { file_path: `${CWD}/${file}` }, {}, lead.length + 5 - i))
+      expect([row, href]).toEqual([`${lead}${name}`, name.endsWith('a.c') ? 'file:///C:/dev/claude-setup/a.c' : undefined])
+    }
+  }
 })
 
 test('a running or searching call, and a page that is no web address, get no link; a failed fetch keeps its own', async ($, on) => {
@@ -557,8 +654,8 @@ test('a running or searching call, and a page that is no web address, get no lin
   expect(await drawn($, ROW('WebFetch', { url: 'about:blank' }))).toEqual({ row: '\u{F0AC} Fetched about:blank' })
   expect(await drawn($, ROW('WebSearch', { query: HOOKS_PAGE }))).toEqual({ row: `\u{F0AC} Searched ${HOOKS_PAGE}` })
   expect(await drawn($, ROW('WebFetch', { url: HOOKS_PAGE }, { isErrored: true }))).toEqual({
-    row: '\u{F0AC} Fetched code.claude.com/…/hooks.md ✗',
-    link: 'code.claude.com/…/hooks.md',
+    row: `\u{F0AC} Fetched ${PAGE('code.claude.com/…/hooks.md')} ✗`,
+    link: PAGE('code.claude.com/…/hooks.md'),
     href: HOOKS_PAGE,
   })
 })
@@ -690,13 +787,13 @@ const partsOf = async ($: Raise, target: ReturnType<typeof ROW>) => {
   return { texts, href }
 }
 
-for (const [name, env, icon] of [
-  ['Nerd Font icons on dark', { TERMINAL_BACKGROUND: '#0c0c0c' }, '\u{F15C} '],
-  ['Nerd Font icons on light', { TERMINAL_BACKGROUND: '#f6f5f3' }, '\u{F15C} '],
-  ['Symbol icons', { BETTER_TUI_NERD_FONT: '0' }, '\u25A4 '],
-  ['no colour', { NO_COLOR: '1' }, '\u{F15C} '],
+for (const [name, env, icon, ink] of [
+  ['Nerd Font icons on dark', { TERMINAL_BACKGROUND: '#0c0c0c' }, '\u{F15C} ', { text: palette('#0c0c0c').text, runs: '#ffb000' }],
+  ['Nerd Font icons on light', { TERMINAL_BACKGROUND: '#f6f5f3' }, '\u{F15C} ', { text: palette('#f6f5f3').text, runs: nameInk('#f6f5f3').runs }],
+  ['Symbol icons', { BETTER_TUI_NERD_FONT: '0' }, '\u25A4 ', { text: palette(REFERENCE).text, runs: '#ffb000' }],
+  ['no colour', { NO_COLOR: '1' }, '\u{F15C} ', undefined],
 ] as const) {
-  test(`the row of a file that runs or installs shows it with the file icon in the verb's colour and no link, with ${name}`, async ($, on) => {
+  test(`the row of a file that runs or installs shows it with the file icon in a colour of its own, amber on dark and green on light, and no link, its verb in the text colour, with ${name}`, async ($, on) => {
     engine(on, { files: { [`${CWD}/setup.bat`]: 'x', [`${CWD}/notes.md`]: 'x' }, env })
     runsTools(on)
     await start($)
@@ -706,11 +803,17 @@ for (const [name, env, icon] of [
       return partsOf($, ROW('Edit', { file_path: `${CWD}/${file}` }))
     }
     const setup = await edited('setup.bat')
-    const verb = setup.texts.find(({ text }) => text === 'Edited')
-    expect(verb?.color === undefined).toBe(name === 'no colour')
-    expect(setup.texts.find(({ text }) => text.endsWith('setup.bat'))).toEqual({ text: `${icon}setup.bat`, color: verb?.color, bold: false })
+    const verb = { text: 'Edited', color: ink?.text, bold: true }
+    expect(setup.texts.find(({ text }) => text === 'Edited')).toEqual(verb)
+    expect(setup.texts.find(({ text }) => text.endsWith('setup.bat'))).toEqual({ text: `${icon}setup.bat`, color: ink?.runs, bold: false })
     expect(setup.href).toBeUndefined()
-    expect((await edited('notes.md')).href).toBe('file:///C:/dev/claude-setup/notes.md')
+    // No fill and no line.
+    const row = await $.ui.mount(ROW('Edit', { file_path: `${CWD}/setup.bat` }))
+    expect(await lookOf(row, `${icon}setup.bat`)).toEqual([ink?.runs, undefined, false])
+    await row.unmount()
+    const notes = await edited('notes.md')
+    expect(notes.texts.find(({ text }) => text === 'Edited')).toEqual(verb)
+    expect(notes.href).toBe('file:///C:/dev/claude-setup/notes.md')
   })
 }
 
@@ -738,8 +841,8 @@ test('a row too narrow for the name of a file that runs cuts it and stays one li
     expect([row.endsWith(`d…${mark}`), row.startsWith('\u{F040} Edited \u{F15C} dd'), [...row].length, link]).toEqual([true, true, 40, {}])
   }
 
-  expect(await drawn($, ROW('Edit', { file_path: `${CWD}/gone.exe` }))).toEqual({ row: '\u{F040} Edited gone.exe' })
-  expect(await drawn($, ROW('Edit', { file_path: `${CWD}/${'d'.repeat(60)}.exe` }, { isRunning: true }))).toEqual({ row: `\u{F040} Editing ${'d'.repeat(60)}.exe` })
+  expect(await drawn($, ROW('Edit', { file_path: `${CWD}/gone.exe` }))).toEqual({ row: '\u{F040} Edited \u{F15C} gone.exe' })
+  expect(await drawn($, ROW('Edit', { file_path: `${CWD}/${'d'.repeat(60)}.exe` }, { isRunning: true }))).toEqual({ row: `\u{F040} Editing \u{F15C} ${'d'.repeat(60)}.exe` })
 })
 
 /** The rows of `files`, mounted, and each one's address. */
@@ -829,7 +932,8 @@ test('where the terminal shows no links, a file that runs is plain and Windows i
 
   for (const name of ['a.js', 'setup.exe']) {
     await $.tool.call({ tool: 'Edit', tool_use_id: 't1', file_path: `${CWD}/${name}` } as never)
-    expect(await drawn($, ROW('Edit', { file_path: `${CWD}/${name}` }))).toEqual({ row: `\u{F040} Edited ${name}` })
+    expect(await drawn($, ROW('Edit', { file_path: `${CWD}/${name}` }))).toEqual({ row: `\u{F040} Edited \u{F15C} ${name}` })
+    expect((await partsOf($, ROW('Edit', { file_path: `${CWD}/${name}` }))).texts.at(-1)?.color).toBe(palette(REFERENCE).text)
   }
 
   await time.advance(1)
@@ -913,7 +1017,8 @@ const wroteBeneath = (on: On) =>
   on('ui.render', { component: 'ToolResult' }, ($, e) => {
     const { Box, Link, Text } = $.ui.resolve(e)
     const { filePath, content } = e.props.output as { filePath: string; content: string }
-    const isWhole = /^(?:[A-Za-z]:)?[\\/]/.test(filePath)
+    // Nor is one no `Link` takes here (d.ts 2.1.358 LinkProps: 2048 characters, none a control one).
+    const isWhole = /^(?:[A-Za-z]:)?[\\/][^\n]{0,2000}$/.test(filePath)
 
     return (
       <Box flexDirection="column">
@@ -1031,6 +1136,48 @@ test("the heading has Claude Code's count, and the path as it shows it: from the
 
   for (const [content, count] of [['', '0 lines'], ['a', '1 line'], ['a\n', '1 line'], ['\n', '1 line'], ['a\n\n', '2 lines'], ['a\r\nb\r\n', '2 lines'], ['a\rb', '1 line']] as const) {
     expect([content, await words('C:/dev/a.bat', content)]).toEqual([content, [`  ⎿  Wrote ${count} to \u{F15C} C:/dev/a.bat`]])
+  }
+})
+
+test("in the full view the heading has the path as Claude Code's own has it there, whole and as given, so that it breaks into the same rows", async ($, on) => {
+  wroteBeneath(on)
+  engine(on)
+  await start($)
+  await laidOut($, 1)
+  const heading = async (path: string, columns = 130) =>
+    (await wrote($, WROTE(path, TWO, columns, { props: { isExpanded: true } }))).rows.map(row => row.trimEnd())
+
+  // Claude Code's own on 2.1.358 with ctrl+o and `--verbose`, observed for each kind of path (agent-wiki shared/notes/
+  // claude-code/2026-12-30-new-heading-of-every-write-2.1.358.md, 1A).
+  for (const path of ['C:\\dev\\claude-setup\\docs\\todo.txt', 'C:/dev/claude-setup/todo.txt', 'C:\\Users\\me\\todo.txt', 'D:\\other\\todo.txt']) {
+    expect(await heading(path)).toEqual([`  ⎿  Wrote 2 lines to ${FILE(path)}`.trimEnd()])
+    expect(await heading(path.replace('.txt', '.bat'))).toEqual([`  ⎿  Wrote 2 lines to \u{F15C} ${path.replace('.txt', '.bat')}`])
+  }
+
+  // The short path would take one row here (`docs\agent-…\notes.txt`), and the whole one takes two.
+  expect(await heading('C:\\dev\\claude-setup\\docs\\agent-abaf87e1e4aadd7fd\\notes.txt', 60)).toEqual([
+    '  ⎿  Wrote 2 lines to  \u{F15C} C:\\dev\\claude-setup\\docs\\agent-ab',
+    '     af87e1e4aadd7fd\\notes.txt',
+  ])
+})
+
+test('each row of the heading reads from the left, or one that starts with a Hebrew letter has the blanks that fill it moved before its text', async ($, on) => {
+  wroteBeneath(on)
+  engine(on)
+  await start($)
+  await laidOut($, 1)
+
+  // Claude Code orders right-to-left letters itself on Windows Terminal, and each row of a Text by the row's first strong
+  // letter unless the Text has a `dir` (d.ts 2.1.358 TextProps at 19945). Observed there on 2.1.358 at 60 and 130 columns:
+  // without it `החג.txt` stood at the right edge, with it at column 5, its end blank after it.
+  for (const name of ['רשימת קניות לשבת ולשבוע הבא אחרי החג', 'דוח 2026 report סופי גרסה final אחרון מאוד לשנה הבאה']) {
+    for (const [ending, isExpanded] of [['txt', false], ['txt', true], ['bat', false]] as const) {
+      const ui = await $.ui.mount(WROTE(`${CWD}/a folder of notes/${name}.${ending}`, TWO, 50, { props: { isExpanded } }))
+      const rows = (await ui.findAll({ type: 'Text' })).filter(({ props }) => props.wrap === 'truncate-end')
+      await ui.unmount()
+      expect(rows.some(({ text }) => /^ +[\u05d0-\u05ea]/.test(text))).toBe(true)
+      expect(rows.map(({ props }) => props.dir)).toEqual(rows.map(() => 'ltr'))
+    }
   }
 })
 
@@ -1158,7 +1305,10 @@ test("the result of any other Write, and of one that failed or has a shape not k
   const bat = 'C:/dev/a.bat'
 
   for (const [why, target] of [
-    ['a file to view', WROTE('C:/dev/a.md', TWO)],
+    // What the plugin can give no address.
+    ['a path with a line end in it', WROTE('C:/dev/a\nb.md', TWO)],
+    ['a path too long for a link', WROTE(`C:/dev/${'a/'.repeat(1100)}b.md`, TWO)],
+    ['a hidden part of a file', WROTE('C:/dev/a.md:b', TWO)],
     // Claude Code draws no link for one (2.1.358, observed in this ticket's own runs).
     ['a network path', WROTE('\\\\srv\\share\\a.bat', TWO)],
     ['a file overwritten, with nothing changed', WROTE(bat, TWO, 130, { output: { type: 'update' } })],
@@ -1172,6 +1322,75 @@ test("the result of any other Write, and of one that failed or has a shape not k
     const { filePath } = target.props.output
     expect([why, rows, pulled, beneath[0]]).toEqual([why, [], undefined, `Claude Code wrote ${filePath}`])
   }
+})
+
+// Which new files Claude Code shows as a plan, `/plan to preview` alone, on 2.1.358 (observed in this ticket's own runs,
+// each file of `ANY` under each value of the setting, given by `--settings`): those whose path begins with the plans
+// folder's, letter for letter, whatever their ending.
+const PLANS = 'C:\\Users\\me\\.claude\\plans\\'
+const DOCS = 'C:\\dev\\claude-setup\\docs\\'
+const ANY = [
+  `${PLANS}a.md`,
+  `${PLANS}a.txt`,
+  `${PLANS}a.md`.replaceAll('\\', '/'),
+  `${PLANS}a.md`.replace('C:', 'c:'),
+  `${DOCS}a.md`,
+  `${DOCS}sub\\a.md`,
+  `${DOCS}a.txt`,
+  `${DOCS}a.md`.replaceAll('\\', '/'),
+  `${DOCS}a.md`.replace('C:', 'c:'),
+  'C:\\dev\\claude-setup\\DOCS\\a.md',
+  'C:\\dev\\claude-setup\\docs-other\\a.md',
+  'C:\\dev\\claude-setup\\~\\plans\\a.md',
+  'C:\\dev\\claude-setup\\a.md',
+  'C:\\dev\\probe-plans\\a.md',
+]
+const IN_DOCS = [`${DOCS}a.md`, `${DOCS}sub\\a.md`, `${DOCS}a.txt`]
+const DEFAULT = [`${PLANS}a.md`, `${PLANS}a.txt`]
+
+for (const [setting, plans] of [
+  [undefined, DEFAULT],
+  ['', DEFAULT],
+  ['docs', IN_DOCS],
+  ['./docs/', IN_DOCS],
+  ['C:/dev/claude-setup/docs', IN_DOCS],
+  ['~/plans', ['C:\\dev\\claude-setup\\~\\plans\\a.md']],
+  ['.', [...IN_DOCS, 'C:\\dev\\claude-setup\\DOCS\\a.md', 'C:\\dev\\claude-setup\\docs-other\\a.md', 'C:\\dev\\claude-setup\\~\\plans\\a.md', 'C:\\dev\\claude-setup\\a.md']],
+  // A folder outside the project's counts for nothing, nor does one whose drive has another case.
+  ['../probe-plans', DEFAULT],
+  ['C:\\dev\\probe-plans', DEFAULT],
+  ['c:\\dev\\claude-setup\\docs', DEFAULT],
+] as const) {
+  test(`a new plan keeps Claude Code's own result, and no other file does, with plansDirectory ${JSON.stringify(setting)}`, async ($, on) => {
+    wroteBeneath(on)
+    engine(on, { settings: () => ({ plansDirectory: setting }) })
+    await start($)
+    await laidOut($, 1)
+    const kept: string[] = []
+
+    for (const path of ANY) {
+      const { rows, beneath } = await wrote($, WROTE(path, TWO))
+
+      if (rows.length === 0) {
+        expect(beneath[0]).toBe(`Claude Code wrote ${path}`)
+        kept.push(path)
+      }
+    }
+
+    expect(kept).toEqual([...plans])
+  })
+}
+
+test("where the settings cannot be read a new file's result is Claude Code's, but one that runs has no link all the same", async ($, on) => {
+  wroteBeneath(on)
+  let isRefused = false
+  on('*', (_, e, next) => (isRefused && next.is('settings.read', e) ? ({ deny: 'refused by the test' } as never) : next(e as never)))
+  engine(on)
+  await start($)
+  await laidOut($, 1)
+  isRefused = true
+  expect((await wrote($, WROTE('C:/dev/a.md', TWO))).beneath[0]).toBe('Claude Code wrote C:/dev/a.md')
+  expect((await wrote($, WROTE('C:/dev/a.bat', TWO))).beneath[0]).toBe('Claude Code wrote _.bat')
 })
 
 for (const [why, env, columns] of [
@@ -1188,7 +1407,7 @@ for (const [why, env, columns] of [
   })
 }
 
-test("a script's heading is Claude Code's, link and all, once Windows says that an editor opens it", async ($, on) => {
+test("a script's heading links it, as any other file's, once Windows says that an editor opens it", async ($, on) => {
   wroteBeneath(on)
   const time = engine(on, { associations: () => ANSWER })
   await start($)
@@ -1196,8 +1415,97 @@ test("a script's heading is Claude Code's, link and all, once Windows says that 
   const ui = await $.ui.mount(WROTE('C:/dev/a.ps1', TWO))
   expect(await ui.find({ type: 'Link' })).toBeUndefined()
   await time.advance(1)
-  expect((await ui.find({ type: 'Link' }))?.props.href).toBe('file:///C:/dev/a.ps1')
+  const links = await ui.findAll({ type: 'Link' })
+  expect(links.map(({ text, props }) => [text, props.href])).toEqual([[FILE('C:/dev/a.ps1'), 'file:///C:/dev/a.ps1']])
   await ui.unmount()
+})
+
+/** A path as the heading shows it on Windows: from the project's folder with its slashes, else as given. */
+const pathOf = (path: string) => (path.startsWith(`${CWD}/`) ? path.slice(CWD.length + 1).replaceAll('/', '\\') : path)
+
+/** Every link of the result as drawn, row by row: its text and its address. */
+const linksIn = async ($: Raise, target: ReturnType<typeof WROTE>) => {
+  const ui = await $.ui.mount(target)
+  const links = (await ui.findAll({ type: 'Link' })).map(({ text, props }) => ({ text, href: props.href }))
+  await ui.unmount()
+  return links
+}
+
+for (const [name, env, look] of [
+  ['dark', { TERMINAL_BACKGROUND: '#0c0c0c' }, ['#6cb8d8', '#092936', true]],
+  ['light', { TERMINAL_BACKGROUND: '#fafafa' }, ['#2e5ec7', '#dbe5fb', true]],
+] as const) {
+  test(`the heading of any other new file links it with the look of a tool row's link, over its preview, on ${name}`, async ($, on) => {
+    wroteBeneath(on)
+    engine(on, { env })
+    await start($)
+    await laidOut($, 1)
+
+    // In the project's folder and outside it, there or not when it is drawn again, and with marks an address may not hold.
+    for (const [path, shown, href, beneath] of [
+      [`${CWD}/todo.txt`, 'todo.txt', 'file:///C:/dev/claude-setup/todo.txt', 'todo.txt'],
+      ['D:/other/my notes (1).md', 'D:/other/my notes (1).md', 'file:///D:/other/my%20notes%20%281%29.md', 'my_notes_(1).md'],
+    ] as const) {
+      const target = WROTE(path, TWO)
+      expect(await wrote($, target)).toEqual({
+        rows: across(130, [`  ⎿  Wrote 2 lines to ${FILE(shown)}`]),
+        beneath: [`Claude Code wrote ${beneath}`, `preview: ${TWO}`],
+        pulled: -1,
+        href,
+      })
+      const ui = await $.ui.mount(target)
+      expect(await lookOf(ui, FILE(shown))).toEqual(look)
+      await ui.unmount()
+      // One link alone, Claude Code's own heading having none.
+      expect(await linksIn($, target)).toEqual([{ text: FILE(shown), href }])
+    }
+  })
+}
+
+test("Claude Code's own heading beneath a link has the file's whole name, as it colours a preview by some names, not by their ending", async ($, on) => {
+  wroteBeneath(on)
+  engine(on)
+  await start($)
+  await laidOut($, 1)
+
+  // The names its highlighter knows are globs in the 2.1.358 binary, `CMakeLists.txt` at 71338993, `*Dockerfile*` at
+  // 71340529.
+  for (const [path, name] of [['C:/dev/x/CMakeLists.txt', 'CMakeLists.txt'], ['C:/dev/Dockerfile.dev', 'Dockerfile.dev'], ['C:/dev/Makefile', 'Makefile'], ['C:/dev/a b.md', 'a_b.md']] as const) {
+    expect((await wrote($, WROTE(path, TWO))).beneath[0]).toBe(`Claude Code wrote ${name}`)
+  }
+})
+
+test("at every width a linked heading breaks where a running file's does, each row's part of the name a link to the whole file, blank at the name's two ends alone", LONG, async ($, on) => {
+  wroteBeneath(on)
+  engine(on, { env: { BETTER_TUI_NERD_FONT: '0' }, platform: () => 'linux' })
+  await start($)
+  await laidOut($, 1)
+
+  for (const [path, runs] of [
+    [`${CWD}/a.txt`, `${CWD}/a.bat`],
+    [`${CWD}/my notes/setup file.txt`, `${CWD}/my notes/setup file.bat`],
+    [LONG_PATH.replace('.bat', '.txt'), LONG_PATH],
+    ['C:/dev/文档 資料/很长的文件夹名字 很长的文件夹名字/安装.txt', 'C:/dev/文档 資料/很长的文件夹名字 很长的文件夹名字/安装.bat'],
+  ] as const) {
+    for (let columns = 11; columns <= 140; columns++) {
+      const target = WROTE(path, FORTY, columns)
+      const { rows, pulled } = await wrote($, target)
+      const other = await wrote($, WROTE(runs, FORTY, columns))
+      const links = await linksIn($, target)
+      // Less the icon and the blanks, and with the letters of the two endings, which a row may part, as one.
+      const bare = (lines: string[]) => lines.map(line => line.replace('▤  ', '').replace(/\s+/g, ' ').trim().replace(/[abtx]/g, '-'))
+      const label = links.map(({ text }) => text).join('')
+      expect([
+        columns,
+        rows.filter(row => cellsOf(row) !== columns),
+        rows.length + (pulled as number) >= 0,
+        new Set(links.map(({ href }) => href)).size,
+        links.some(({ text }) => text === ''),
+      ]).toEqual([columns, [], true, 1, false])
+      expect([columns, bare(rows)]).toEqual([columns, bare(other.rows)])
+      expect([columns, label.startsWith(' ▤  '), label.endsWith('.txt '), label.slice(4, -1).replaceAll(' ', '')]).toEqual([columns, true, true, pathOf(path).replaceAll(' ', '')])
+    }
+  }
 })
 
 test("where the session's folder cannot be read the result is Claude Code's", async ($, on) => {

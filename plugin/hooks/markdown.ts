@@ -95,15 +95,21 @@ function cellsIn(at: number, row: string): Run[] {
   return cells.filter(isCell)
 }
 
-/** A link's definition: its place, its name (`definitionName`) and where it leads. */
-type Definition = { at: number; name: string; address: string }
+/** A link's definition: its place and its own text, its name (`definitionName`) and where it leads. */
+type Definition = Run & { name: string; address: string }
 
-/** A reply's `runs`, its link `definitions`, and the lines that are surely `code`: in a fence, indented, or in HTML. */
-export type Blocks = { runs: Run[]; definitions: Definition[]; code: Run[] }
+/**
+ * A reply's `runs`, its link `definitions`, the lines that are surely `code`: in a fence, indented, or in HTML, and what is
+ * `guarded`: text that may end elsewhere for some, a quote in a list, as one run whose lines may be `runs` too.
+ */
+export type Blocks = { runs: Run[]; definitions: Definition[]; code: Run[]; guarded: Run[] }
+
+/** What a line of a quote in a list opens with, before its text: its own marks, and those of a list or a heading in it. */
+const LISTED_MARKS = /^(?:>[ \t]?|(?:[*+-]|\d{1,9}[.)])[ \t]{1,4}(?=\S)|#{1,6}[ \t]+(?=\S)| {1,3}(?=\S))+/
 
 /**
  * The blocks of `reply`. Its runs are its text, without fenced and indented code, HTML, link definitions and quotes in
- * lists. A paragraph's run holds blanks for the quote marks and the indent its later lines start with. They end early
+ * lists (`guarded`). A paragraph's run holds blanks for the quote marks and the indent its later lines start with. They end early
  * where a fence may be open for Claude Code and closed here, or the other way round: from there code and text could be
  * swapped.
  */
@@ -111,7 +117,8 @@ export function blocksOf(reply: string): Blocks {
   const runs: Run[] = []
   const definitions: Definition[] = []
   const code: Run[] = []
-  const blocks = { runs, definitions, code }
+  const guarded: Run[] = []
+  const blocks = { runs, definitions, code, guarded }
   // The quotes a line stands in, and the column each list item around it starts its text at.
   let quotes = 0
   let items: number[] = []
@@ -125,18 +132,51 @@ export function blocksOf(reply: string): Blocks {
   let isHtml = false
   let paragraph: { line: Line; from: number }[] = []
   let isTable = false
+  // The paragraph of a quote in a list, or of an item after one, while its lines go on, and the columns such items start at.
+  let listed: Run | undefined
+  let outer: number[] = []
+  // The fence open in such a quote: its first marks, what a line in it starts with, and how far in its item's text starts.
+  let listedFence: { mark: string; quoted: RegExp; base: number } | undefined
+
+  /** Whether `rest`, a quote in a list, is a fence's first line, which it then opens. */
+  const opensListed = (rest: string): boolean => {
+    const [, marks = '', held = ''] = /^((?:> {0,4})+)(.*)$/.exec(rest) ?? []
+    const [, ticks, tildes] = FENCE.exec(held) ?? []
+    const [mark, base] = [ticks ?? tildes, items.at(-1)]
+
+    if (mark === undefined || base === undefined || isDoubtful) {
+      return false
+    }
+
+    listedFence = { mark, quoted: new RegExp(`^${marks.replace(/ +/g, '').split('').join(' {0,4}')}(.*)$`), base }
+    return true
+  }
+
+  /** Starts such a paragraph at `at` of `line`, past the marks it opens with, unless it goes on from the line before or is code or HTML. */
+  const guard = (line: Line, at: number) => {
+    const from = at + (LISTED_MARKS.exec(line.text.slice(at))?.[0].length ?? 0)
+    const rest = line.text.slice(from)
+
+    if (listed === undefined && !/^[ \t]|^$/.test(rest) && !HTML.test(rest)) {
+      listed = { at: line.at + from, text: `${rest}${line.eol}` }
+      guarded.push(listed)
+    }
+  }
+
+  const joined = (lines: typeof paragraph) => lines.map(({ line, from }, i) => `${i === 0 ? '' : ' '.repeat(from)}${line.text.slice(from)}${line.eol}`).join('')
 
   const flush = () => {
     const [first] = paragraph
 
     if (first !== undefined) {
-      let text = paragraph.map(({ line, from }, i) => `${i === 0 ? '' : ' '.repeat(from)}${line.text.slice(from)}${line.eol}`).join('')
+      let text = joined(paragraph)
       let at = first.line.at + first.from
 
       // Definitions stand at a paragraph's start alone, one after another.
       for (let found = DEFINITION.exec(text); found !== null; found = DEFINITION.exec(text)) {
         const [whole, label = '', wrapped, bare] = found
-        definitions.push({ at: at + whole.indexOf('['), name: definitionName(label), address: unescaped(wrapped ?? bare ?? '') })
+        const start = whole.indexOf('[')
+        definitions.push({ at: at + start, text: whole.slice(start), name: definitionName(label), address: unescaped(wrapped ?? bare ?? '') })
         at += whole.length
         text = text.slice(whole.length)
       }
@@ -155,8 +195,18 @@ export function blocksOf(reply: string): Blocks {
     let pos = 0
     let depth = 0
 
+    if (listed !== undefined) {
+      const from = /^[ \t]*(?:>[ \t]*)*/.exec(text)?.[0].length ?? 0
+
+      if (from === text.length || startsBlock(text.slice(from))) {
+        listed = undefined
+      } else {
+        listed.text += `${' '.repeat(from)}${text.slice(from)}${line.eol}`
+      }
+    }
+
     // Inside a fence or HTML a `>` past its own quotes is part of it.
-    while ((fence === undefined && skipTo === undefined) || depth < quotes) {
+    while ((fence === undefined && listedFence === undefined && skipTo === undefined) || depth < quotes) {
       const mark = /^ {0,3}> ?/.exec(text.slice(pos, pos + 5))
 
       if (mark === null) {
@@ -170,6 +220,21 @@ export function blocksOf(reply: string): Blocks {
     let { pos: at, column } = pastBlanks(text, pos, 0)
     const isBlank = at === text.length
 
+    if (listedFence !== undefined) {
+      const { mark, quoted, base } = listedFence
+      const held = depth === quotes && column >= base && column - base < 4 ? quoted.exec(text.slice(at))?.[1] : undefined
+
+      // Its quote ends first: so does the fence for some, and goes on for others.
+      if (held === undefined) {
+        return blocks
+      }
+
+      code.push(line)
+      const [, end] = /^ {0,4}(`{3,}|~{3,}) *$/.exec(held) ?? []
+      listedFence = end?.startsWith(mark) ? undefined : listedFence
+      continue
+    }
+
     // A paragraph goes on without its quote's marks, unless another block starts.
     if (depth !== quotes && (depth > quotes || paragraph.length === 0 || isBlank || (column < 4 && startsBlock(text.slice(at))))) {
       flush()
@@ -178,8 +243,18 @@ export function blocksOf(reply: string): Blocks {
         return blocks
       }
 
+      if (quotes === 0) {
+        const mark = pastBlanks(text, 0, 0).column
+        outer = [...outer, ...items].filter(item => item <= mark)
+      }
+
       quotes = depth
       items = []
+    }
+
+    // Left of an item's text it is over, but for a paragraph that goes on.
+    if (depth === 0 && !isBlank && (paragraph.length === 0 || startsBlock(text.slice(at)))) {
+      outer = outer.filter(item => item <= column)
     }
 
     if (fence !== undefined) {
@@ -218,8 +293,13 @@ export function blocksOf(reply: string): Blocks {
       if (skipTo.test(text.slice(pos))) {
         skipTo = undefined
         isHtml = false
+      } else if (skipTo === BLANK_LINE && !isHtml && column - (items.at(-1) ?? 0) < 4 && opensListed(text.slice(at))) {
+        continue
       } else if (skipTo === BLANK_LINE && (FENCE_LIKE.test(text) || LONG_TAG.test(text))) {
         return blocks
+      } else if (skipTo === BLANK_LINE && !isHtml && text.startsWith('>', at)) {
+        // Another paragraph of a quote in a list whose first came after the item's own text.
+        guard(line, at)
       }
 
       continue
@@ -286,19 +366,39 @@ export function blocksOf(reply: string): Blocks {
 
       // Indented code, a quote in a list, or in a paragraph what would start a block further left.
       if ((isFarIn && (paragraph.length === 0 || isBlock)) || rest.startsWith('>')) {
+        const isListed = rest.startsWith('>') && items.length > 0 && !isFarIn
+
         if (paragraph.length > 0) {
+          const [first] = paragraph
+
+          if (isListed && first !== undefined) {
+            guarded.push({ at: first.line.at + first.from, text: joined(paragraph) })
+          }
+
           paragraph = []
           skipTo = BLANK_LINE
         }
 
         flush()
 
+        if (isListed && opensListed(rest)) {
+          break
+        }
+
         if (FENCE_LIKE.test(rest)) {
           return blocks
         }
 
+        // After a quote in it an item's own text goes on, where no list is known any more.
+        const base = outer.at(-1)
+        const isOfItem = depth === 0 && items.length === 0 && base !== undefined && column - base < 4
+
+        if (isListed || isOfItem) {
+          guard(line, at)
+        }
+
         // How far in a list code starts is not sure.
-        if (skipTo === undefined && items.length === 0 && !isDoubtful && !rest.startsWith('>')) {
+        if (skipTo === undefined && items.length === 0 && !isDoubtful && !isOfItem && !rest.startsWith('>')) {
           code.push(line)
         }
 
@@ -457,7 +557,7 @@ export function definitionsIn(reply: string, { runs, definitions, code }: Blocks
       next++
     }
 
-    return known.has(at) || (read[next]?.at ?? reply.length) <= at ? [] : [{ at, name: definitionName(label), address: unescaped(wrapped ?? bare ?? '') }]
+    return known.has(at) || (read[next]?.at ?? reply.length) <= at ? [] : [{ at, text: whole.trimStart(), name: definitionName(label), address: unescaped(wrapped ?? bare ?? '') }]
   })
 
   const found = new Map<string, string[]>()
@@ -479,7 +579,7 @@ export function definitionsIn(reply: string, { runs, definitions, code }: Blocks
 /**
  * What a run holds that is more than text: `code` in backticks, an `address` in angle brackets, a `tag` with what it
  * holds, and `brackets`, whose `end` is past their `]`. `text` is what stands inside, and for a tag nothing, but for an
- * address of another scheme than the web's (`<file:///C:/a.ts>`) the address.
+ * address of another scheme than the web's (`<file:///C:/a.ts>`), and what only reads as one (`<run.py:3>`), the address.
  */
 export type Part = { kind: 'code' | 'address' | 'tag' | 'brackets'; start: number; end: number; text: string }
 

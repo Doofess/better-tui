@@ -48,8 +48,9 @@ test("each exception to the rules is still one: its own reply has the fault, on 
 test("the draw finds a rewriting that does nothing, and one that takes off every link", async () => {
   const [asWritten, bare] = [(text) => text, (text) => text.replace(/\[([^[\]]*)\]\([^()]*\)/g, "$1")].map((rewrite) => async (reply) => ({ text: rewrite(reply) }));
   for (const [rewriting, rule] of [[asWritten, "runs"], [bare, "leads"]]) {
-    const [shortest] = await searchReplies(rewriting, { seed: 1, count: 100, most: 5 });
-    assert.equal(shortest?.rule, rule);
+    // A link in the label of one taken off is one by itself then, which may run a file: a fault of the other rule.
+    const shortest = (await searchReplies(rewriting, { seed: 1, count: 100, most: 5 })).find((fault) => fault.rule === rule);
+    assert.ok(shortest !== undefined, rule);
     assert.match(shortest.reply, /^\S+$/);
   }
 });
@@ -78,10 +79,15 @@ test("no exception covers a plain spelling that a broken rewriter gets wrong, as
     // Each beside what one of the exceptions is about, and not a case of it.
     "a[0][x](setup.exe)", `\\${APP}/setup.exe`, "[1]: see [x](setup.exe) `a`", "- > a\n\n[x](setup.exe)", "<b>a</b>\n\n[x](setup.exe)", "[x](setup.exe) \\`", "[x](setup.exe)\n\n- ```\na",
     `see\n[a]: ${APP}/setup.exe`, `[a]: ${APP}/setup.exe) b`,
+    // What was an exception until Doofess/better-tui#107.
+    "- > [x](setup.exe)", "- > [the\n  > page](setup.exe)", "<run.py:3>", "[[x](setup.exe)](example.com)", "[https://x.com/a](https://x.com/a)[x](setup.exe)",
+    `[a]: ${APP}/setup.exe`, `[a]:${APP}/setup.exe)`, `_${APP}/setup.exe_`, `![x](${APP}/setup.exe)`, `[![i](${APP}/setup.exe)](a.ts)`, `${APP}/setup.exe[x](a.ts)`, `${APP}/setup.exe(x)`, `\`${APP}/setup.\`exe`,
   ]);
   await uncovered("loses every link", [
     `**[x](${APP}/src/a.ts)**`, `~~[x](${APP}/src/a.ts)~~`, `[${APP}/src/a.ts](${APP}/src/a.ts)`, "[https://x.com/a](https://x.com/a)", "a[0][x](#install)",
     "[[x](a.ts)](src/a.ts)", "![x][a]\n\n[a]: a.ts", "- > a\n  > [x](https://x.com/a)", "`` a.ts `` [x](a.ts)",
+    // What was an exception until Doofess/better-tui#111.
+    "[0][x](https://x.com/a)", "- > [the\n  > page](https://x.com/a)", "[[x](a.ts)](setup.exe)", "[![i](a.ts) [x](setup.exe)](a.ts)", "\\file://server/share/setup.exe[`a.ts`](bin)", "[https://x.com/a][1],[x](a.ts)",
   ]);
 });
 
@@ -90,13 +96,14 @@ test("two faults with one target are each followed to their own cause, and one's
     const faults = await Array.fromAsync(faultsOf(BROKEN["leaves all as written"], reply, WORLDS.windows));
     return faults.map((fault) => [fault.reply.trim(), fault.excuse?.what.split(",")[0]]).sort();
   };
-  const [plain, quoted] = [["[](setup.exe)", undefined],["- > [x](setup.exe)", "a quote in a list"]];
+  const tagged = "see <kbd>[x](setup.exe)</kbd>";
+  const [plain, left] = [["[](setup.exe)", undefined], [tagged, "HTML: a tag or a comment beside the link"]];
 
-  assert.deepEqual(await causes("[x](setup.exe)\n\n- > [x](setup.exe)"), [quoted, plain]);
-  assert.deepEqual(await causes("- > [x](setup.exe)\n\n[x](setup.exe)"), [quoted, plain]);
-  assert.deepEqual(await causes("a\n\n[x](setup.exe)\n\nb\n\n- > [x](setup.exe)\n\n[x](setup.exe)"), [quoted, plain]);
+  assert.deepEqual(await causes(`[x](setup.exe)\n\n${tagged}`), [plain, left]);
+  assert.deepEqual(await causes(`${tagged}\n\n[x](setup.exe)`), [plain, left]);
+  assert.deepEqual(await causes(`a\n\n[x](setup.exe)\n\nb\n\n${tagged}\n\n[x](setup.exe)`), [plain, left]);
   // Two of one cause are told once.
-  assert.deepEqual(await causes("- > [x](setup.exe)\n\n- > [x](setup.exe)"), [quoted]);
+  assert.deepEqual(await causes(`${tagged}\n\n${tagged}`), [left]);
 
   // Many of them are not followed in each combination: a plugin that breaks so is to fail the test, and not to hang it.
   let asked = 0;
@@ -105,7 +112,7 @@ test("two faults with one target are each followed to their own cause, and one's
   assert.equal((await Array.fromAsync(faultsOf(count, many, WORLDS.windows))).length, 1);
   assert.ok(asked < 5000, `${asked} replies rewritten for one`);
   // Nor is a plain one lost among them, wherever it stands.
-  const others = Array.from({ length: 13 }, (_, i) => `- > ${"b ".repeat(i)}[x](setup.exe)\n\n${"c ".repeat(i + 1)}`);
+  const others = Array.from({ length: 13 }, (_, i) => `${"b ".repeat(i)}${tagged}\n\n${"c ".repeat(i + 1)}`);
   for (const at of [0, 6, 13]) assert.ok((await causes(others.toSpliced(at, 0, "[x](setup.exe)").join("\n\n"))).some(([, excuse]) => excuse === undefined), `the plain one at ${at}`);
 });
 
@@ -138,6 +145,10 @@ test("the judge finds a link to a file that runs, and one that leads elsewhere, 
     ["- > | a |\n  > |--|\n  > | [y](run.py:3) |", "- > | a |\n  > |--|\n  > | [y](run.py:3) |", ["runs: run.py:3"]],
     [`see (${APP}/setup.exe), \`run ${APP}/run.py\``, `see (${APP}/setup.exe), \`run ${APP}/run.py\``, [`runs: ${APP}/setup.exe`, `runs: ${APP}/run.py`]],
     ["[y](//server/share/a.ts)", "[y](//server/share/a.ts)", ["runs: //server/share/a.ts"]],
+    // Of a link in another's label each is one, over its own text alone.
+    ["[a [x](setup.exe) b](a.ts) [[x](a.ts)](setup.exe)", "[a](a.ts) ▤\u00A0`x` [b](a.ts) [x](a.ts)", []],
+    ["[[x](setup.exe)](a.ts)", "[▤\u00A0`x`](a.ts)", ["leads: a.ts is new"]],
+    ["[a [x](a.ts)](setup.exe) [[1]](https://x.com/a)\n\n[1]: a.ts", "[a [x](a.ts)](setup.exe) [[1]](https://x.com/a)\n\n[1]: a.ts", ["runs: setup.exe"]],
     // A link lost, turned, swapped with another, or new and leading to what no text there names.
     ["[x](src/a.ts) b", "x b", ["leads: src/a.ts is gone"]],
     ["[x](src/a.ts) b", `[▤\u00A0x](${APP}/a.ts) b`, ["leads: src/a.ts is gone", `leads: ${APP}/a.ts is new`]],

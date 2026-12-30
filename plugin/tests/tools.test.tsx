@@ -1,5 +1,6 @@
 import { expect, mock, test, type TestBody } from 'claude-code/testing'
 
+import { cellsOf } from '../hooks/bar'
 import { describeTool, palette, REFERENCE, rowText } from '../hooks/register'
 import { contrast, distance } from './colours'
 import { CWD, engine, ICONS, IN_VSCODE, REPLY, start } from './engine'
@@ -31,7 +32,7 @@ const toolEngine = (on: Parameters<TestBody>[1]) => {
 const BASH = { command: 'git status', description: 'Show status' }
 
 test('describeTool names each tool in plain words', () => {
-  expect(describeTool('Bash', BASH, 'C:/dev')).toEqual({ site: 'shell', verb: ['Running', 'Ran'], detail: 'Show status' })
+  expect(describeTool('Bash', BASH, 'C:/dev')).toEqual({ site: 'shell', verb: ['Running', 'Ran'], detail: 'Show status', isSentence: true })
   expect(describeTool('Bash', { command: 'git status\nmore' }, 'C:/dev').detail).toBe('git status')
   expect(describeTool('PowerShell', { command: 'ls' }, 'C:/dev')).toEqual({ site: 'shell', verb: ['Running', 'Ran'], detail: 'ls' })
   expect(describeTool('Edit', { file_path: 'C:/dev/a/b.py' }, 'C:/dev')).toEqual({ site: 'edit', verb: ['Editing', 'Edited'], detail: 'a/b.py' })
@@ -43,9 +44,9 @@ test('describeTool names each tool in plain words', () => {
   expect(describeTool('Grep', { pattern: 'foo', path: 'src' }, 'C:/dev')).toEqual({ site: 'search', verb: ['Searching', 'Searched'], detail: 'foo in src' })
   expect(describeTool('Glob', { pattern: '**/*.ts' }, 'C:/dev').detail).toBe('**/*.ts')
   expect(describeTool('Skill', { skill: 'plugin-authoring' }, 'C:/dev')).toEqual({ site: 'skill', verb: ['Using skill', 'Used skill'], detail: 'plugin-authoring' })
-  expect(describeTool('AskUserQuestion', { questions: [{ question: 'Which?' }] }, 'C:/dev')).toEqual({ site: 'question', verb: ['Asking you', 'Asked you'], detail: 'Which?' })
+  expect(describeTool('AskUserQuestion', { questions: [{ question: 'Which?' }] }, 'C:/dev')).toEqual({ site: 'question', verb: ['Asking you', 'Asked you'], detail: 'Which?', isSentence: true })
   expect(describeTool('WebFetch', { url: 'https://a.b/c' }, 'C:/dev')).toEqual({ site: 'webFetch', verb: ['Fetching', 'Fetched'], detail: 'https://a.b/c' })
-  expect(describeTool('WebSearch', { query: 'cats' }, 'C:/dev')).toEqual({ site: 'webSearch', verb: ['Searching', 'Searched'], detail: 'cats' })
+  expect(describeTool('WebSearch', { query: 'cats' }, 'C:/dev')).toEqual({ site: 'webSearch', verb: ['Searching', 'Searched'], detail: 'cats', isSentence: true })
   expect(describeTool('mcp__plugin_context7_context7__query-docs', {}, 'C:/dev')).toEqual({ site: 'mcp', verb: ['Calling', 'Called'], detail: 'plugin_context7_context7 query-docs' })
   expect(describeTool('Mystery', { n: 3, s: 'x'.repeat(80), t: 'short' }, 'C:/dev')).toEqual({ site: 'tool', verb: ['Using', 'Used'], detail: 'Mystery short' })
   expect(describeTool('Mystery', null, 'C:/dev').detail).toBe('Mystery')
@@ -74,17 +75,19 @@ test('test_long_command_is_cut_to_the_row', () => {
   expect(rowText('nerd', d,'done', 40)).not.toContain('second')
 })
 
-test('a running row and a done row: the icon and the verb in the permission colour, the detail in text', async ($, on) => {
+// Doofess/better-tui#108 (the owner's Q202, 2026-12-30): the icon and the verb in the text's colour, not the lavender,
+// which stood too near the blue of the link beside them.
+test('a running row and a done row: the icon, the verb and the detail in the text colour, the verb bold', async ($, on) => {
   toolEngine(on)
 
   const running = await $.ui.mount(TOOL('Bash', BASH, { isRunning: true }))
   const box = await running.find({ type: 'Box' })
   expect(box?.props.flexDirection).toBe('row')
-  expect((await running.find({ type: 'Text', text: /^\uf120 $/ }))?.props.color).toBe(INK.permissionMark)
+  expect((await running.find({ type: 'Text', text: /^\uf120 $/ }))?.props.color).toBe(INK.text)
 
   const verb = await running.find({ type: 'Text', text: /^Running$/ })
   expect(verb?.props.bold).toBe(true)
-  expect(verb?.props.color).toBe(INK.permission)
+  expect(verb?.props.color).toBe(INK.text)
   expect((await running.find({ type: 'Text', text: /Show status/ }))?.props.color).toBe(INK.text)
   expect(await running.find({ type: 'Text', text: /✗|stopped/ })).toBeUndefined()
   await running.unmount()
@@ -92,7 +95,7 @@ test('a running row and a done row: the icon and the verb in the permission colo
   const done = await $.ui.mount(TOOL('Bash', BASH))
   const ran = await done.find({ type: 'Text', text: /^Ran$/ })
   expect(ran?.props.bold).toBe(true)
-  expect(ran?.props.color).toBe(INK.permission)
+  expect(ran?.props.color).toBe(INK.text)
   expect(await done.find({ type: 'Text', text: /^Running$/ })).toBeUndefined()
   await done.unmount()
 })
@@ -133,7 +136,7 @@ test('a call whose output is present reads in the past tense, though isRunning s
   }
 })
 
-test('rows that never fold into a count line: the icon and the verb in the permission colour', async ($, on) => {
+test('rows that never fold into a count line: the icon and the verb in the text colour', async ($, on) => {
   // Reads, searches and (in fullscreen) shell commands fold into the engine's ToolGroup line, which the mod redraws
   // only in Claude Code's words (#419); these rows stay the mod's, AskUserQuestion's among them.
   toolEngine(on)
@@ -150,24 +153,66 @@ test('rows that never fold into a count line: the icon and the verb in the permi
 
   for (const [tool, input, icon, verb] of rows) {
     const ui = await $.ui.mount(TOOL(tool, input))
-    expect([tool, (await ui.find({ type: 'Text', text: icon }))?.props.color]).toEqual([tool, INK.permissionMark])
-    expect([tool, (await ui.find({ type: 'Text', text: verb }))?.props.color]).toEqual([tool, INK.permission])
+    expect([tool, (await ui.find({ type: 'Text', text: icon }))?.props.color]).toEqual([tool, INK.text])
+    expect([tool, (await ui.find({ type: 'Text', text: verb }))?.props.color]).toEqual([tool, INK.text])
     await ui.unmount()
+  }
+})
+
+// Observed on 2.1.358 (Doofess/better-tui#112): a sentence with `dir="ltr"` had its pieces in the wrong order, `מריץ` first
+// from the left and the full stop last, and a detail that reads from the right moved a blank of its own Text to its other
+// end, so that the verb touched it. The d.ts (2.1.358, 19946): with no `dir`, "each row reads by its first strong letter".
+test('a sentence in a tool row reads by its own first letter, a name, an address or a command from the left, a blank of its own before each', async ($, on) => {
+  toolEngine(on)
+
+  const HEBREW = 'מריץ npm test בתיקייה.'
+  const rows: [string, unknown, string, 'ltr' | undefined][] = [
+    ['Bash', { command: 'npm test', description: HEBREW }, HEBREW, undefined],
+    ['PowerShell', { command: 'npm test', description: HEBREW }, HEBREW, undefined],
+    ['AskUserQuestion', { questions: [{ question: HEBREW }] }, HEBREW, undefined],
+    ['WebSearch', { query: HEBREW }, HEBREW, undefined],
+    ['Bash', { command: '"הסקריפט שלי" --all notes.txt' }, '"הסקריפט שלי" --all notes.txt', 'ltr'],
+    ['Edit', { file_path: 'C:/dev/רשימה.txt' }, '\uf15c רשימה.txt', 'ltr'],
+    ['Grep', { pattern: 'שלום.*', path: 'C:/dev/docs' }, 'שלום.* in docs', 'ltr'],
+    ['WebFetch', { url: 'https://a.b/שלום' }, 'https://a.b/שלום', 'ltr'],
+    ['Skill', { skill: 'plugin-authoring' }, 'plugin-authoring', 'ltr'],
+    ['mcp__docs__query', {}, 'docs query', 'ltr'],
+    // A tool the plugin does not know: its name comes first.
+    ['Monitor', { description: HEBREW }, `Monitor ${HEBREW}`, 'ltr'],
+  ]
+
+  for (const [tool, input, detail, dir] of rows) {
+    for (const props of [{}, { isRunning: true }, { isErrored: true }, { isInterrupted: true }]) {
+      const ui = await $.ui.mount(TOOL(tool, input, props))
+      const [, , blank, said] = await ui.findAll({ type: 'Text' })
+      expect([tool, blank?.text, said?.text, said?.props.dir]).toEqual([tool, ' ', detail, dir])
+      await ui.unmount()
+    }
+
+    // Cut, by more than a file's icon, which a row too narrow for both leaves out first.
+    const whole = await $.ui.mount(TOOL(tool, input))
+    const { text = '' } = (await whole.find({ type: 'Box' })) ?? {}
+    await whole.unmount()
+    const cut = await $.ui.mount(TOOL(tool, input, {}, { viewport: { columns: cellsOf(text) - 3, rows: 30 } }))
+    const said = (await cut.findAll({ type: 'Text' }))[3]
+    expect([tool, said?.text.endsWith('…'), said?.props.dir]).toEqual([tool, true, dir])
+    await cut.unmount()
   }
 })
 
 /**
  * One call of each kind of tool (d.ts 2.1.357 ToolUse at 15400), its input cut to the fields the row reads, with the
- * row's Nerd Font icon, its Symbol icon (Doofess/better-tui#33) and its words.
+ * row's Nerd Font icon, its Symbol icon (Doofess/better-tui#33) and its words, `%` where a file's icon stands before its
+ * name (Doofess/better-tui#112).
  */
 const KINDS: [string, unknown, string, string, string][] = [
   ['Bash', BASH, '\uf120', '❯', 'Ran Show status'],
   ['PowerShell', { command: 'ls' }, '\uf120', '❯', 'Ran ls'],
-  ['Edit', { file_path: `${CWD}/a.py` }, '\uf040', '✎', 'Edited a.py'],
+  ['Edit', { file_path: `${CWD}/a.py` }, '\uf040', '✎', 'Edited %a.py'],
   // The pencil Edit has, with a Nerd Font too, where the row drew Write's document.
-  ['NotebookEdit', { notebook_path: `${CWD}/n.ipynb` }, '\uf040', '✎', 'Edited n.ipynb'],
-  ['Write', { file_path: `${CWD}/n.md` }, '\uf15c', '↓', 'Wrote n.md'],
-  ['Read', { file_path: `${CWD}/y.ts` }, '\uf0f6', '⌸', 'Read y.ts'],
+  ['NotebookEdit', { notebook_path: `${CWD}/n.ipynb` }, '\uf040', '✎', 'Edited %n.ipynb'],
+  ['Write', { file_path: `${CWD}/n.md` }, '\uf15c', '↓', 'Wrote %n.md'],
+  ['Read', { file_path: `${CWD}/y.ts` }, '\uf0f6', '⌸', 'Read %y.ts'],
   ['Grep', { pattern: 'foo' }, '\uf002', '⌕', 'Searched foo'],
   ['Glob', { pattern: '**/*.ts' }, '\uf002', '⌕', 'Searched **/*.ts'],
   ['Skill', { skill: 'tdd' }, '\uf0e7', '★', 'Used skill tdd'],
@@ -184,16 +229,18 @@ for (const [name, env, drawn, ink] of [
   ['with no Nerd Font on a light background', { BETTER_TUI_NERD_FONT: '0', TERMINAL_BACKGROUND: '#f6f5f3' }, 'symbol', palette('#f6f5f3')],
   ['with no Nerd Font under NO_COLOR', { BETTER_TUI_NERD_FONT: '0', NO_COLOR: '1' }, 'symbol', undefined],
 ] as const) {
-  test(`${name} each kind of tool row draws its icon and one cell before its verb, in the icon's colour`, async ($, on) => {
+  test(`${name} each kind of tool row draws its icon and one cell before its verb, both in the text colour`, async ($, on) => {
     engine(on, { env })
     await start($)
 
-    for (const [tool, input, nerd, symbol, words] of KINDS) {
+    for (const [tool, input, nerd, symbol, said] of KINDS) {
       const icon = drawn === 'nerd' ? nerd : symbol
+      const words = said.replace('%', drawn === 'nerd' ? '\uf15c ' : '▤ ')
       const ui = await $.ui.mount(TOOL(tool, input))
       expect([tool, (await ui.find({ type: 'Box' }))?.text]).toEqual([tool, `${icon} ${words}`])
-      const first = (await ui.findAll({ type: 'Text' }))[0]
-      expect([tool, first?.text, first?.props.color]).toEqual([tool, `${icon} `, ink?.permissionMark])
+      const [first, verb] = await ui.findAll({ type: 'Text' })
+      expect([tool, first?.text, first?.props.color]).toEqual([tool, `${icon} `, ink?.text])
+      expect([tool, words.startsWith(verb?.text ?? '-'), verb?.props.color, verb?.props.bold]).toEqual([tool, true, ink?.text, true])
       await ui.unmount()
     }
   })
@@ -207,10 +254,10 @@ for (const [name, env, drawn, ink] of [
 const VSCODE_ROWS = [
   '❯  Ran Show status',
   '❯  Ran ls',
-  '✎  Edited a.py',
-  '✎  Edited n.ipynb',
-  '↓  Wrote n.md',
-  '☰ Read y.ts',
+  '✎  Edited ▤  a.py',
+  '✎  Edited ▤  n.ipynb',
+  '↓  Wrote ▤  n.md',
+  '☰ Read ▤  y.ts',
   '⌕  Searched foo',
   '⌕  Searched **/*.ts',
   '★  Used skill tdd',
@@ -230,7 +277,7 @@ test("in VS Code's terminal on Windows with no Nerd Font each kind of tool row d
     const ui = await $.ui.mount(TOOL(tool, input))
     rows.push((await ui.find({ type: 'Box' }))?.text)
     // The icon keeps the colour every tool row's icon has.
-    expect([tool, (await ui.findAll({ type: 'Text' }))[0]?.props.color]).toEqual([tool, INK.permissionMark])
+    expect([tool, (await ui.findAll({ type: 'Text' }))[0]?.props.color]).toEqual([tool, INK.text])
     await ui.unmount()
   }
 
@@ -243,8 +290,8 @@ test("in VS Code's terminal on Windows a read row's detail is cut with ☰'s two
 
   // Each row is 20 cells wide: 19 characters with ☰ among them, 20 without.
   for (const [tool, input, props, row] of [
-    ['Read', { file_path: 'b'.repeat(300) }, {}, '☰ Read bbbbbbbbbbb…'],
-    ['Read', { file_path: 'b'.repeat(300) }, { isErrored: true }, '☰ Read bbbbbbbbb… ✗'],
+    ['Read', { file_path: 'b'.repeat(300) }, {}, '☰ Read ▤  bbbbbbbb…'],
+    ['Read', { file_path: 'b'.repeat(300) }, { isErrored: true }, '☰ Read ▤  bbbbbb… ✗'],
     ['Bash', { command: 'b'.repeat(300) }, {}, '❯  Ran bbbbbbbbbbbb…'],
   ] as const) {
     const ui = await $.ui.mount(TOOL(tool, input, props, { viewport: { columns: 20, rows: 20 } }))
@@ -275,9 +322,9 @@ test('with no Nerd Font on Linux each kind of tool row draws its Symbol icon, an
   for (const [tool, input, , symbol, words] of KINDS) {
     const icon = tool.startsWith('mcp__') ? '⇄' : symbol
     const ui = await $.ui.mount(TOOL(tool, input))
-    expect([tool, (await ui.find({ type: 'Box' }))?.text]).toEqual([tool, `${icon}  ${words}`])
+    expect([tool, (await ui.find({ type: 'Box' }))?.text]).toEqual([tool, `${icon}  ${words.replace('%', '▤  ')}`])
     const first = (await ui.findAll({ type: 'Text' }))[0]
-    expect([tool, first?.text, first?.props.color]).toEqual([tool, `${icon}  `, INK.permissionMark])
+    expect([tool, first?.text, first?.props.color]).toEqual([tool, `${icon}  `, INK.text])
     await ui.unmount()
   }
 
@@ -294,7 +341,7 @@ test('with a Nerd Font on Linux each kind of tool row draws its Nerd Font icon a
 
   for (const [tool, input, nerd, , words] of KINDS) {
     const ui = await $.ui.mount(TOOL(tool, input))
-    expect([tool, (await ui.find({ type: 'Box' }))?.text]).toEqual([tool, `${nerd} ${words}`])
+    expect([tool, (await ui.find({ type: 'Box' }))?.text]).toEqual([tool, `${nerd} ${words.replace('%', '\uf15c ')}`])
     await ui.unmount()
   }
 })
@@ -309,6 +356,22 @@ test('the detail is cut to the viewport width', async ($, on) => {
   await ui.unmount()
 })
 
+// Observed on 2.1.358 at 60 and 40 columns (Doofess/better-tui#112): a detail wider than its room, as one cut by its
+// characters was, squeezed the blank before it away (`Ran漢字`), then broke the verb over two rows (`Ra`, `n`).
+test('a detail in wide letters is cut to the cells of its row', async ($, on) => {
+  toolEngine(on)
+
+  for (const [columns, row] of [
+    [20, '\uf120 Ran 漢字の長い説…'],
+    [21, '\uf120 Ran 漢字の長い説明…'],
+    [22, '\uf120 Ran 漢字の長い説明文'],
+  ] as const) {
+    const ui = await $.ui.mount(TOOL('Bash', { command: 'npm test', description: '漢字の長い説明文' }, {}, { viewport: { columns, rows: 20 } }))
+    expect([columns, (await ui.find({ type: 'Box' }))?.text]).toEqual([columns, row])
+    await ui.unmount()
+  }
+})
+
 test('test_failed_call_adds_a_mark', async ($, on) => {
   toolEngine(on)
 
@@ -316,7 +379,7 @@ test('test_failed_call_adds_a_mark', async ($, on) => {
   const mark = await failed.find({ type: 'Text', text: /✗/ })
   expect(mark?.text).toBe(' ✗')
   expect(mark?.props.color).toBe(INK.errorMark)
-  expect((await failed.find({ type: 'Text', text: /^Ran$/ }))?.props.color).toBe(INK.permission)
+  expect((await failed.find({ type: 'Text', text: /^Ran$/ }))?.props.color).toBe(INK.text)
   await failed.unmount()
 
   const stopped = await $.ui.mount(TOOL('Bash', BASH, { isInterrupted: true }))

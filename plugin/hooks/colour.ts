@@ -1,9 +1,9 @@
 /**
- * The colour module: every colour the better-tui mod draws, worked out from the terminal background, but for the links'
- * blue, Claude Code's own and not corrected (`LINK_BLUE`, links.tsx).
+ * The colour module: every colour the better-tui mod draws, worked out from the terminal background. A link in a reply is
+ * Claude Code's to draw, in its own blue.
  *
  * Every colour starts as a reference colour (REFERENCE_COLOURS, Claude Code's dark theme, or one of the mod's own as
- * it is on REFERENCE) and is moved to the background by colour correction (`correct`, #355). The colour becomes an
+ * it is on REFERENCE; a tool row's names have one picked on a light background too, `nameInk`) and is moved to the background by colour correction (`correct`, #355). The colour becomes an
  * OKLCH offset from REFERENCE (Björn Ottosson's OKLab, in polar form): a lightness step away from it and a chroma and
  * hue held, but for the orange family on a light background (below). On the background, a dark one (`kindOf`: below
  * lightness 0.5, or where even black cannot read at READABLE) takes the step upwards, a light one downwards, each
@@ -160,7 +160,7 @@ const ROLES = {
   success: REFERENCE_COLOURS.success, // low effort, a turn's `done`
   error: REFERENCE_COLOURS.error, // high effort, max's bolt, a failure
   warning: REFERENCE_COLOURS.warning, // medium effort, max's letters, the PR mark
-  permission: REFERENCE_COLOURS.permission, // tool and agent verbs, command cards
+  permission: REFERENCE_COLOURS.permission, // command cards, the bar's repo and session time
   planMode: REFERENCE_COLOURS.planMode, // Haiku
   autoAccept: REFERENCE_COLOURS.autoAccept, // xhigh
   ide: REFERENCE_COLOURS.ide, // Sonnet
@@ -660,6 +660,57 @@ export function diffInk(background: string): DiffInk {
     }),
   ) as Record<DiffLine | DiffWord, string>
   return { text, added: fills.diffAdded, removed: fills.diffRemoved, addedWord: fills.diffAddedWord, removedWord: fills.diffRemovedWord }
+}
+
+/**
+ * The colours of a name in a tool row and in a new file's heading (Doofess/better-tui#112): a link's text and underline
+ * (`link`) and the `fill` it stands on, and a file that runs (`runs`), which stands on none, each `#rrggbb`.
+ */
+export type NameInk = Readonly<{ link: string; fill: string; runs: string }>
+
+/** The background the owner picked the light ones on, from drawn samples: Windows Terminal's One Half Light. */
+const NAMES_LIGHT = '#fafafa'
+
+/** The owner's picks, on REFERENCE and on NAMES_LIGHT (Doofess/better-tui#108's comment and #112, 2026-12-30). */
+const NAMES: Readonly<Record<Kind, NameInk>> = {
+  dark: { link: '#6cb8d8', fill: '#092936', runs: '#ffb000' },
+  light: { link: '#2e5ec7', fill: '#dbe5fb', runs: '#00873c' },
+}
+
+const WHITE: Rgb = [255, 255, 255]
+const BLACK: Rgb = [0, 0, 0]
+
+/**
+ * A name's colours on `background`. The link's text and its fill each keep the contrast with it that they have where the
+ * owner picked them, so the fill stays in sight and the text as clear on it; the text then goes further from the
+ * background where it takes that to read on the fill at READABLE. Where no text could, as on a mid-grey, the fill stands
+ * on the background's other side instead. A file that runs is moved as a word on dark, and on light, where the owner's
+ * green is a little under READABLE, takes the lowest contrast at or above it, as a mark does.
+ */
+export function nameInk(background: string): NameInk {
+  const key = background.toLowerCase()
+  const kind = kindOf(key)
+  const on = rgbOf(key)
+  const { link, fill, runs } = NAMES[kind]
+  const contrastOf = (a: Rgb, b: Rgb) => ratio(luminance(a), luminance(b))
+  // `correct` starts from REFERENCE, so a colour picked on light is given the contrast it had there as its aim.
+  const moved = (colour: string): Rgb =>
+    rgbOf(kind === 'dark' ? correct(colour, key) : key === NAMES_LIGHT ? colour : correct(colour, key, contrastOf(rgbOf(colour), rgbOf(NAMES_LIGHT))))
+  let under = moved(fill)
+
+  if (contrastOf(kind === 'dark' ? WHITE : BLACK, under) < READABLE) {
+    const [, chroma, hue] = oklch(rgbOf(fill))
+    const wanted = contrastOf(rgbOf(fill), rgbOf(kind === 'dark' ? REFERENCE : NAMES_LIGHT))
+    const other = searchLightness(lightness(on), kind === 'dark' ? 0 : 1, l => contrastOf(colourAt(l, chroma, hue), on) >= wanted)
+    under = colourAt(other, chroma, hue)
+  }
+
+  return {
+    // `fillFrom` lightens or darkens a colour until another reads on it, and contrast is the same both ways.
+    link: hexOf(fillFrom(moved(link), under, kind === 'dark' ? 'light' : 'dark')),
+    fill: hexOf(under),
+    runs: kind === 'dark' ? correct(runs, key) : correct(runs, key, READABLE),
+  }
 }
 
 /**

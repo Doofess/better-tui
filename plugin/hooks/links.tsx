@@ -5,8 +5,8 @@
 
 import type { Elements, EngineInterface } from 'claude-code'
 
-import { cellsOf } from './bar'
-import type { Kind } from './colour'
+import { cellsOf, cutEnd } from './bar'
+import type { NameInk } from './colour'
 import { isBundle, mayRun } from './runs'
 
 /** A mark at a word's ends that is its sentence's (a bracket, a quote, a full stop), so the word is no path as it stands. */
@@ -220,22 +220,42 @@ export function webLink(address: string, ownGitlab: string | null): Linked | und
 }
 
 /**
- * The blue of a link in Claude Code's own replies, by the kind of its theme: the terminal palette's bright blue under a
- * dark one, its blue under a light one (2.1.358, observed: agent-wiki shared/notes/claude-code/
- * 2026-12-27-link-colour-redraw-labels-streaming-2.1.358.md, Q1: an `ansi:` name drops the whole tree, `blue` and
- * `blueBright` are fixed colours of their own, and a `Link` alone has none).
+ * The one place a link is drawn, on a tool row and in a new file's heading (Doofess/better-tui#112): all of its text the
+ * link, on a soft fill, over a solid line, or over the line alone under NO_COLOR, where `ink` is empty. The line is the
+ * terminal's own underline, as a plain one alone takes the place of the dots Windows Terminal draws under each link
+ * (2.1.358, observed: agent-wiki shared/notes/claude-code/2026-12-30-look-of-a-link-what-can-be-done-2.1.358.md). It is
+ * drawn from the left (`dir`), or a Hebrew name with no Nerd Font icon before it has its ending at the left end (observed).
  */
-export const LINK_BLUE: Readonly<Record<Kind, string>> = { dark: 'ansi256(12)', light: 'ansi256(4)' }
-
-/** The one place a link is drawn, in `color`, or in none under NO_COLOR, where the link itself stays. */
-export function linkTree(el: Pick<Elements['terminal'], 'Text' | 'Link'>, link: Linked, color: string | undefined) {
+export function linkTree(el: Pick<Elements['terminal'], 'Text' | 'Link'>, link: Linked, ink: Partial<NameInk>) {
   const { Link, Text } = el
 
   return (
-    <Text color={color}>
+    <Text color={ink.link} backgroundColor={ink.fill} underline dir="ltr">
       <Link href={link.href} label={link.text} />
     </Text>
   )
+}
+
+/**
+ * A page's or a file's name whole after its `icon`, as a row holds it in `room` cells: a link's with a blank at each end of
+ * its fill, then without the two, then without the icon, as a whole name can be clicked; a file that runs, which has no link
+ * to lose, keeps its icon. Undefined where the name is wider.
+ */
+export function nameIn(name: string, icon: string, room: number, kind: 'link' | 'runs' | 'plain'): string | undefined {
+  const forms = [...(kind === 'link' ? [` ${icon}${name} `] : []), `${icon}${name}`, ...(kind === 'runs' ? [] : [name])]
+  return forms.find(text => cellsOf(text) <= room)
+}
+
+/** `text` cut to `room` cells, its end an ellipsis; none of it where there is no room. */
+export const cutTo = (text: string, room: number): string => (room <= 0 ? '' : cutEnd(text, room, true))
+
+/**
+ * A file's name cut to `room` cells, after its `icon` but where there is no room for it and a letter
+ * (Doofess/better-tui#112, the owner's comment).
+ */
+export function cutName(name: string, icon: string, room: number): string {
+  const cut = cutTo(name, room - cellsOf(icon))
+  return cut === '' || cut === '…' ? cutTo(name, room) : `${icon}${cut}`
 }
 
 /** Forward slashes, relative to `cwd` when under it, else as given. */
@@ -253,9 +273,9 @@ export function relative(path: string, cwd: string): string {
 }
 
 /**
- * A file's path as Claude Code shows it in a result's heading (2.1.358, observed on Windows): from the project's folder
- * `root` with the system's own slashes, from the home folder `home` after a `~` where the path is written as `home` is,
- * else as given.
+ * A file's path as Claude Code shows it in the folded view's heading of a result (2.1.358, observed on Windows): from the
+ * project's folder `root` with the system's own slashes, from the home folder `home` after a `~` where the path is
+ * written as `home` is, else as given.
  */
 export function pathShown(path: string, root: string, home: string): string {
   const slash = /^[a-z]:/i.test(path) ? '\\' : '/'

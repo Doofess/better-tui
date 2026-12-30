@@ -160,6 +160,8 @@ export const engine = (
      */
     files?: Record<string, object | string>
     env?: Record<string, string>
+    /** Claude Code's settings, merged over their sources (d.ts 2.1.358 `$.settings.read` at 5290); unset, none. */
+    settings?: () => object
     mode?: () => string | undefined
     /** Each file call as it reaches the files, `<event> <path>` (forward slashes): a test counts reads and writes. */
     calls?: string[]
@@ -175,6 +177,8 @@ export const engine = (
 ) => {
   const time = mock.clock(on, { now: NOW })
   mock.env(on, { USERPROFILE: HOME, ...ON_HOST, ...ICONS, ...(options.associations === undefined ? {} : { SystemRoot: 'C:\\WINDOWS' }), ...options.env })
+  // A read of one key raises this too, and takes its value from the answer (d.ts 2.1.358, 5249).
+  on('settings.read', () => ({ value: (options.settings?.() ?? {}) as never }))
   // A process run to its end (d.ts 2.1.358 `process.run` at 10774 and 11019, ProcessRunResult at 12901). No test starts one.
   on('process.run', async (_, e) => {
     options.asked?.push(e.argv)
