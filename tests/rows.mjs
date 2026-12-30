@@ -1,20 +1,8 @@
 // The status bar's two rows drawn in Node, outside Claude Code (Doofess/better-tui#90): the plugin's own layout, loaded
 // from its TypeScript in this checkout, another folder or any commit. `scripts/rows.mjs` draws and compares rows with it,
 // and the sweeps of the second row (row-*.test.mjs) hold them to the owner's rules.
-import { execFileSync } from "node:child_process";
-import { existsSync, readFileSync, statSync } from "node:fs";
 import { registerHooks } from "node:module";
-import { join, resolve } from "node:path";
-import { pathToFileURL } from "node:url";
-
-const ROOT = join(import.meta.dirname, "..");
-
-/** The scheme of a source read from a commit: `commit://<sha>/plugin/hooks/bar.ts`. */
-const COMMIT = "commit:";
-
-const showAt = (sha, path) => execFileSync("git", ["-C", ROOT, "show", `${sha}:${path}`], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], maxBuffer: 1e8 });
-
-const sourceAt = (url) => (url.protocol === COMMIT ? showAt(url.host, url.pathname.slice(1)) : readFileSync(url, "utf8"));
+import { hooksOf, isThere, sourceAt } from "./plugin-source.mjs";
 
 /**
  * The row code of a version before Doofess/better-tui#90, and the hint's of one before Doofess/better-tui#92, where they
@@ -48,40 +36,11 @@ const hintLineBefore = ({ placeRow, fitPieces, withoutHints, hintPieces }) => (r
   return { parts: [{ kind: "text", text: `${shield.text}${after === "" ? "" : shield.after}` }, ...hintPieces(after)], cells, placed };
 };
 
-// Node strips the types itself, but resolves no import without its extension, which is how the plugin's sources, and
-// Claude Code, spell them. So the ending is added here, for the plugin's files alone.
 registerHooks({
-  resolve(specifier, context, next) {
-    if (!/^\.\.?\//.test(specifier) || !/\/hooks\/[^/]+\.tsx?(?:\?|$)/.test(context.parentURL ?? "")) return next(specifier, context);
-    return { url: new URL(/\.\w+$/.test(specifier) ? specifier : `${specifier}.ts`, context.parentURL).href, format: "module-typescript", shortCircuit: true };
-  },
   load(href, context, next) {
-    if (!href.startsWith(COMMIT) && !href.endsWith("?rows")) return next(href, context);
-    const url = new URL(href);
-    const source = sourceAt(url);
-    return { format: "module-typescript", source: url.search === "?rows" ? rowsOfRegister(source) : source, shortCircuit: true };
+    return href.endsWith("?rows") ? { format: "module-typescript", source: rowsOfRegister(sourceAt(new URL(href)) ?? ""), shortCircuit: true } : next(href, context);
   },
 });
-
-/** The folder of a version's hook sources, as a URL: `at` a folder holding `hooks/`, or a commit; this checkout's with neither. */
-function hooksOf(at) {
-  const folder = at === undefined ? join(ROOT, "plugin") : resolve(at);
-  if (existsSync(join(folder, "hooks")) && statSync(join(folder, "hooks")).isDirectory()) return pathToFileURL(`${join(folder, "hooks")}/`);
-  try {
-    const sha = execFileSync("git", ["-C", ROOT, "rev-parse", "--verify", "--quiet", "--end-of-options", `${at}^{commit}`], { encoding: "utf8" }).trim();
-    return new URL(`${COMMIT}//${sha}/plugin/hooks/`);
-  } catch {
-    throw new Error(`"${at}" is neither a commit of this repository nor a folder with the plugin's hooks/`);
-  }
-}
-
-function isThere(url) {
-  try {
-    return sourceAt(url) !== undefined;
-  } catch {
-    return false;
-  }
-}
 
 /** What takes two cells of the texts drawn here: ☰, ☷ and a Chinese character. */
 export const WIDE = /[☰☷\u4E00-\u9FFF]/;

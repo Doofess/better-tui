@@ -94,8 +94,8 @@ decided = "Doofess/claude-setup#480, Doofess/claude-setup#483, Doofess/claude-se
 name = "The roster's guards"
 status = "shipped"
 area = "mod-dev"
-does = "The guards in .claude/hooks refuse a roster agent's git, gh and file writes that its role does not allow, and the edit check beside them hands lint findings back to the builder and the merger after each edit, refusing none."
-decided = "Doofess/claude-setup#480, Doofess/claude-setup#486; their behaviour from Doofess/claude-setup#78, Doofess/claude-setup#95, Doofess/claude-setup#98, Doofess/claude-setup#100, Doofess/claude-setup#114, Doofess/claude-setup#118, Doofess/claude-setup#119"
+does = "The guards in .claude/hooks refuse a roster agent's git, gh and file writes that its role does not allow, and the edit check beside them hands lint findings back to the builder and the merger after each edit, and to the builder after a shell command that changed files by script, saying that Edit is the way here, refusing none."
+decided = "Doofess/claude-setup#480, Doofess/claude-setup#486; their behaviour from Doofess/claude-setup#78, Doofess/claude-setup#95, Doofess/claude-setup#98, Doofess/claude-setup#100, Doofess/claude-setup#114, Doofess/claude-setup#118, Doofess/claude-setup#119; the check on files changed by script Doofess/better-tui#98"
 
 [feature.dev-lead]
 name = "The lead agent better-tui"
@@ -159,6 +159,13 @@ status = "shipped"
 area = "mod-dev"
 does = "Lets a demo's turn use a few safe tools (agents, files in its own folder, listed shell commands and one web fetch), so the plugin's tool and agent rows can be pictured."
 decided = "Doofess/claude-setup#485; Doofess/claude-setup#236, Doofess/claude-setup#411, Doofess/claude-setup#430"
+
+[feature.dev-replies]
+name = "scripts/replies.mjs, replies drawn and compared, and the replies drawn at random"
+status = "shipped"
+area = "mod-dev"
+does = "Shows what the plugin makes of a reply outside Claude Code (its links, where each leads, what is no link and why), lists the replies that differ between two versions of the plugin, and holds replies drawn at random to two rules under npm test: no link leads to a file that runs, and every other link leads where it led."
+decided = "Doofess/better-tui#103"
 
 [feature.dev-roster]
 name = "The roster"

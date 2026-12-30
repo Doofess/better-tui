@@ -1,5 +1,6 @@
 """What the guards' tests share: the hook scripts (.claude/hooks), each fed the JSON Claude Code gives a hook on stdin.
-Exit 2 with a reason on stderr is a refusal (a guard) or feedback (the edit check); exit 0 lets the call through.
+Exit 2 with a reason on stderr is a refusal (a guard) or feedback (the edit check on an Edit or Write); exit 0 lets the
+call through, with the edit check's advice after a Bash call as JSON on stdout.
 
 The scripts and their tests were copied from Doofess/claude-setup's main at 025b929 (Doofess/claude-setup#486) and are
 this repository's own since; `npm test` runs them (`python -m unittest discover -s tests/guards`)."""
@@ -46,14 +47,18 @@ def tear_down_temp():
     shutil.rmtree(HOOK_TEMP, True)
 
 
-def run_hook(script, payload, *args, raw=None):
-    """Run a hook the way the agent files do (python -I -S), with HOOK_TEMP as its temp folder, and return (exit code,
-    stderr)."""
+def hook_process(script, payload, *args, raw=None):
+    """Run a hook the way the agent files do (python -I -S), with HOOK_TEMP as its temp folder."""
     text = raw if raw is not None else json.dumps(payload)
     env = dict(os.environ, TEMP=HOOK_TEMP, TMP=HOOK_TEMP, TMPDIR=HOOK_TEMP)
     # Why errors="replace": a hook's stray byte must fail the test's assertion, not kill subprocess's reader thread.
-    p = subprocess.run([sys.executable, "-I", "-S", script, *args], input=text, capture_output=True, text=True,
-                       encoding="utf-8", errors="replace", env=env)
+    return subprocess.run([sys.executable, "-I", "-S", script, *args], input=text, capture_output=True, text=True,
+                          encoding="utf-8", errors="replace", env=env)
+
+
+def run_hook(script, payload, *args, raw=None):
+    """Run a hook as hook_process does and return (exit code, stderr)."""
+    p = hook_process(script, payload, *args, raw=raw)
     return p.returncode, p.stderr
 
 
