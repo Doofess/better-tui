@@ -9,7 +9,7 @@ import { test } from "node:test";
 import { parseArgs } from "node:util";
 import { repliesAt } from "./replies.mjs";
 import { WORLDS } from "./reply-cases.mjs";
-import { faultsIn, KNOWN, LEFT } from "./reply-rules.mjs";
+import { faultsIn, KNOWN, LEFT, RULES } from "./reply-rules.mjs";
 import { excuseOf, searchReplies } from "./reply-search.mjs";
 
 const { values: options } = parseArgs({ options: { seed: { type: "string", default: "1" }, replies: { type: "string", default: "4000" }, at: { type: "string" } } });
@@ -23,7 +23,7 @@ const { linkedReply } = await repliesAt(options.at);
 /** A fault as whoever reads the failure needs it: the reply to try, and how to draw it by hand. */
 const shown = ({ rule, what, system, index, reply, drawn }) =>
   [
-    `${rule === "runs" ? "a link leads to a file that runs" : "a link does not lead where it led"} (${system}): ${what}`,
+    `${RULES[rule]} (${system}): ${what}`,
     `  the reply  ${JSON.stringify(reply)}`,
     `  is drawn   ${JSON.stringify(drawn)}`,
     `  from reply ${index} of seed ${seed}; to see it: node scripts/replies.mjs draw --files draw --on ${system} --json '${JSON.stringify(reply).replaceAll("'", "'\\''")}'`,

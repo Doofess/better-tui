@@ -6,7 +6,7 @@ import { cpSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { tempFolder } from "./live-check.mjs";
-import { lookupOf, repliesAt, SYSTEMS } from "./replies.mjs";
+import { repliesAt, SYSTEMS, worldOf } from "./replies.mjs";
 
 const { windows, mac } = SYSTEMS;
 const ROOT = join(import.meta.dirname, "..");
@@ -19,7 +19,7 @@ function replies(...args) {
 
 test("a reply is rewritten by the plugin's own code, with what is at each path said by name", async () => {
   const { linkedReply } = await repliesAt();
-  const drawn = async (reply, files, system = windows) => (await linkedReply(reply, lookupOf(files, system))).text;
+  const drawn = async (reply, files, system = windows) => (await linkedReply(reply, worldOf(files, system))).text;
 
   assert.equal(await drawn("see src/a.ts", "opens"), "see [▤\u00A0src/a.ts](file:///C:/dev/app/src/a.ts)");
   assert.equal(await drawn("see src/a.ts", "opens", mac), "see [▤\u00A0src/a.ts](file:///Users/me/app/src/a.ts)");
@@ -34,18 +34,18 @@ test("a reply is rewritten by the plugin's own code, with what is at each path s
 
 test("a lookup is known by its name or by a folder that is there, and an answer the plugin does not know is refused", async (t) => {
   const { linkedReply } = await repliesAt();
-  assert.throws(() => lookupOf("nosuch"), /no files "nosuch": opens, runs, none, folder, or a folder that is there/);
+  assert.throws(() => worldOf("nosuch"), /no files "nosuch": opens, runs, none, folder, or a folder that is there/);
 
   const folder = tempFolder(t, "replies ");
   writeFileSync(join(folder, "a.ts"), "");
-  const { text, asked } = await linkedReply("a.ts b.ts", lookupOf(folder));
+  const { text, asked } = await linkedReply("a.ts b.ts", worldOf(folder));
   const root = folder.replaceAll("\\", "/");
   assert.match(text, /^\[▤\u00A0a\.ts\]\(file:\/\/\/\S+\/a\.ts\) b\.ts$/);
   assert.deepEqual([...asked], [[`${root}/a.ts`, "file"], [`${root}/b.ts`, "none"]]);
 
   // What two probes answered for "nothing there" (Doofess/better-tui#103): the plugin would read it its own way.
   for (const answer of [undefined, true, "dir"]) {
-    await assert.rejects(linkedReply("a.ts", { ...lookupOf("none"), whatIsAt: () => answer }), new RegExp(`the lookup answered "${answer}" for C:/dev/app/a\\.ts, and the plugin knows file, folder, none`));
+    await assert.rejects(linkedReply("a.ts", { ...worldOf("none"), whatIsAt: () => answer }), new RegExp(`the lookup answered "${answer}" for C:/dev/app/a\\.ts, and the plugin knows file, folder, none`));
   }
 });
 

@@ -122,23 +122,23 @@ export function leadsTo(href, { isMac, root, home, whatIsAt }) {
   return { to, runs: mayRun };
 }
 
-/** The links the plugin makes on purpose where the reply had none: `text` the reply's as shown, `off` the links it took off. */
+/** The two rules, each as a fault of it reads. */
+export const RULES = { runs: "a link leads to a file that runs", leads: "a link does not lead where it led" };
+
+/**
+ * Whether a link is one the plugin makes on purpose where the reply had none, a question for each kind: `text` is the
+ * reply's as shown, `off` the links it took off.
+ */
 const MADE = [
-  {
-    // Doofess/better-tui#65: a path in text, or a name in backticks, is a link where a file is there. It leads to what it names.
-    isIt: ({ href, label }, { text, world }) => {
-      const name = label.slice(ICONS.file.length);
-      return label.startsWith(ICONS.file) && leadsTo(name, world).to === leadsTo(href, world).to && text.includes(name.replace(LINE, ""));
-    },
+  // Doofess/better-tui#65: a path in text, or a name in backticks, is a link where a file is there. It leads to what it names.
+  ({ href, label }, { text, world }) => {
+    const name = label.slice(ICONS.file.length);
+    return label.startsWith(ICONS.file) && leadsTo(name, world).to === leadsTo(href, world).to && text.includes(name.replace(LINE, ""));
   },
-  {
-    // Doofess/better-tui#65: a web address alone in backticks is a link to it.
-    isIt: ({ href, label }, { text }) => label.startsWith(ICONS.web) && text.includes(href),
-  },
-  {
-    // Doofess/better-tui#86: a link to a file that runs is its label alone, and an address there is then one by itself.
-    isIt: ({ href, label }, { off }) => href.endsWith(label) && off.some((link) => link.label.includes(label)),
-  },
+  // Doofess/better-tui#65: a web address alone in backticks is a link to it.
+  ({ href, label }, { text }) => label.startsWith(ICONS.web) && text.includes(href),
+  // Doofess/better-tui#86: a link to a file that runs is its label alone, and an address there is then one by itself.
+  ({ href, label }, { off }) => href.endsWith(label) && off.some((link) => link.label.includes(label)),
 ];
 
 /**
@@ -179,7 +179,7 @@ export function faultsIn(reply, drawn, world) {
   const [was, is] = [before, after].map(({ links }) => placed(links, world));
   const [off, kept] = [true, false].map((runs) => was.filter((link) => link.runs === runs));
   const context = { text: before.text, world, off };
-  const isMade = (link) => MADE.some(({ isIt }) => isIt(link, context));
+  const isMade = (link) => MADE.some((isIt) => isIt(link, context));
 
   return [
     ...[...is, ...placed(after.addresses, world)].filter(({ runs }) => runs).map((link) => ({ ...link, rule: "runs", what: link.href })),

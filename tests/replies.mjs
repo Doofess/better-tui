@@ -47,20 +47,20 @@ export const LOOKUPS_SAID = {
 };
 
 /**
- * What is at each path and what a click there does, by name (`LOOKUPS_SAID`), or by a folder of this PC, which then is the
- * session's.
+ * A world: a system (SYSTEMS) with what is at each path and what a click there does, by a lookup's name (`LOOKUPS_SAID`),
+ * or by a folder of this PC, which then is the session's.
  */
-export function lookupOf(name, system = SYSTEMS.windows) {
+export function worldOf(name, system = SYSTEMS.windows) {
   const named = Object.hasOwn(LOOKUPS, name) ? LOOKUPS[name] : undefined;
-  if (named !== undefined) return { ...system, system: system.name, ...named };
+  if (named !== undefined) return { ...system, ...named };
   if (!existsSync(name) || !statSync(name).isDirectory()) throw new Error(`no files "${name}": ${Object.keys(LOOKUPS).join(", ")}, or a folder that is there`);
-  return { ...system, system: system.name, root: slashed(resolve(name)), home: slashed(homedir()), whatIsAt: onDisk };
+  return { ...system, root: slashed(resolve(name)), home: slashed(homedir()), whatIsAt: onDisk };
 }
 
 /**
- * A version's `linkedReply`, given a reply and a lookup (`lookupOf`): the reply as Claude Code is to draw it, what was
- * answered of each path `asked` for, and the paths whose files `run`. An answer the plugin does not know is refused, as it would pass for a file that is not
- * there, or for one that is.
+ * A version's `linkedReply`, given a reply and a world (`worldOf`): the reply as Claude Code is to draw it, what was
+ * answered of each path `asked` for, and the paths whose files `run`. An answer the plugin does not know is refused, as it
+ * would pass for a file that is not there, or for one that is.
  */
 export async function repliesAt(at) {
   const hooks = hooksOf(at);
