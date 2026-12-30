@@ -39,7 +39,7 @@ describe("capture.ps1 on a hidden desktop", { skip: SKIP, concurrency: true }, (
 
   /** A PC whose wt is the package's own, first on PATH, with a stand-in Terminal as its version; `build` false for one
    * with no portable build and none to download, `terminal` false for one whose WindowsTerminal.exe cannot start. The
-   * skill is a copy, with `kinds` on its list. */
+   * skill is a copy, with `kinds` on its list, or with `kinds` null its own list. */
   function hiddenPc(t, { kinds = [], build = true, terminal = true } = {}) {
     const root = tempFolder(t, "hidden pc ");
     const [local, temp, out, config, skill] = ["local", "temp", "out", "config", "skill"].map((name) => join(root, name));
@@ -59,7 +59,7 @@ describe("capture.ps1 on a hidden desktop", { skip: SKIP, concurrency: true }, (
       assert.match(text, from);
       writeFileSync(join(skill, name), text.replace(from, to));
     };
-    change("capture.ps1", /^\$hiddenKinds = @\(.*\)/m, `$hiddenKinds = @(${kinds.map((k) => `'${k}'`).join(", ")})`);
+    if (kinds) change("capture.ps1", /^\$hiddenKinds = @\(.*\)/m, `$hiddenKinds = @(${kinds.map((k) => `'${k}'`).join(", ")})`);
     change("portable-terminal.ps1", /https:\/\/github\.com\/microsoft\/terminal\/releases\/download/, pathToFileURL(join(root, "no releases")).href);
     const env = {
       ...process.env,
@@ -89,7 +89,7 @@ describe("capture.ps1 on a hidden desktop", { skip: SKIP, concurrency: true }, (
   /** The programs that run from that PC's folders: the stand-in Terminals and demos. */
   async function running(at) {
     const p = await runShellNow("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command",
-      `Get-Process | Where-Object { $_.Path -and $_.Path.StartsWith('${at.root}\\') } | ForEach-Object { "$($_.Id) $($_.Path)" }`]);
+      `Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -and $_.ExecutablePath.StartsWith('${at.root}\\') } | ForEach-Object { "$($_.ProcessId) $($_.ExecutablePath)" }`]);
     assert.equal(p.status, 0, p.stderr);
     return p.stdout.split(/\r?\n/).filter(Boolean);
   }
@@ -165,6 +165,20 @@ describe("capture.ps1 on a hidden desktop", { skip: SKIP, concurrency: true }, (
       const { code, out } = await capture(hiddenPc(t, { kinds: ["still", "-NoColor"] }), options);
       assert.equal(code, 0, `${options}\n${out}`);
       assert.equal(own(out), shown, `${options}\n${out}`);
+    });
+  });
+
+  test("with the skill's own list, a capture of proven kinds opens hidden, and one with an unproven kind as today", async (t) => {
+    await each([
+      ["-NoStatusLine", false],
+      ["-Links on -Prompt 'hello there'", false],
+      ["-Links on -Frames 2", true],
+    ], async ([options, shown]) => {
+      const at = hiddenPc(t, { kinds: null });
+      const { code, out } = await capture(at, options);
+      assert.equal(code, 0, `${options}\n${out}`);
+      assert.equal(own(out), shown, `${options}\n${out}`);
+      await assertNothingLeft(at, options);
     });
   });
 

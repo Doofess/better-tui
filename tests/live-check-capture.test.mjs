@@ -2,7 +2,9 @@
 // small off-screen window titled as the demo's would be, and the engine's hooks where a test asks) and Start-Sleep. Each
 // capture runs with a config folder, a temp folder and a machine-wide lock file of the test's own, and a stand-in
 // claude on PATH, so no test reads or writes the PC's own; one that edits Terminal's settings gets a stand-in Terminal.
-// So the tests run side by side.
+// So the tests run side by side. Each capture asks for a shown window by name, as only Start-Process has the stand-in:
+// a kind on capture.ps1's list would start a real Terminal and a real claude on a hidden desktop. The choice between
+// the two, and the hidden way, are tested in live-check-hidden.test.mjs, on a stand-in PC.
 import assert from "node:assert/strict";
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
@@ -44,7 +46,8 @@ async function capture(t, args, { window = true, env = {}, folder = tempFolder(t
   const config = tempFolder(t, "capture config ");
   const temp = tempFolder(t, "capture temp ");
   const wait = args.includes("-Wait") ? "" : "-Wait 2 ";
-  const command = `. '${STAND_IN}'; ${move}& '${CAPTURE}' -Out '${outArg}' ${wait}${args.map(ps).join(" ")}; exit $LASTEXITCODE`;
+  const shown = args.includes("-Window") ? "" : "-Window shown "; // the header says why
+  const command = `. '${STAND_IN}'; ${move}& '${CAPTURE}' -Out '${outArg}' ${wait}${shown}${args.map(ps).join(" ")}; exit $LASTEXITCODE`;
   const full = {
     ...process.env,
     QUIET_WINDOW: window ? "1" : "",
@@ -61,6 +64,7 @@ async function capture(t, args, { window = true, env = {}, folder = tempFolder(t
   assertOwnLock(full.LEAD_MACHINE_LOCK);
   const p = await runShell(shell, ["-NoProfile", "-NonInteractive", "-Command", command], { cwd, env: full, timeout: 400000 });
   const out = `${p.stdout}${p.stderr}`;
+  if (shown) assert.doesNotMatch(out, /hidden (desktop|way)/, "a capture test opens no window but its stand-in");
   const token = /livecheck-([0-9a-f]{32})/.exec(out)?.[1];
   return { code: p.status, out, png, settings: token ? join(temp, `livecheck-${token}.json`) : "", temp };
 }

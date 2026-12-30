@@ -99,8 +99,9 @@ if ($PSBoundParameters.ContainsKey('Links') -and $Links -cnotin 'on', 'off') {
 # Why a list, and how a kind gets on it (Doofess/better-tui#89, the owner's condition: "If it compromises it in any way,
 # then we'll continue to do it that way"): only once live-checker made its pair, the same demo from each way
 # (-Window shown, -Window hidden, both with -ReducedMotion), and compare.mjs found every pixel equal but for what it
-# names. The skill names the same kinds (its "Which window opens hidden"), and a test holds the two together.
-$hiddenKinds = @()
+# names (these: 2026-12-30, on 2.1.358 with Terminal 1.25.3551.0). The skill (its "Which window opens hidden") and
+# live-checker.md name the same kinds, and a test, which reads this one line, holds the three together.
+$hiddenKinds = @('still', '-Font', '-Background', '-Theme', '-NoColor', '-Links', '-Prompt', '-PluginDir', '-Agent', '-Project', '-Tools', '-Then')
 # The options no kind is made of: what they set is the same work either way, or needs another option that is a kind.
 $plainOptions = 'Out', 'Columns', 'Rows', 'Wait', 'TurnWait', 'Checkout', 'NoStatusLine', 'Interval', 'Lead', 'Keep',
   'Window', 'ReducedMotion'

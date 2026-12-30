@@ -55,8 +55,12 @@ public static class LiveDesk {
 function Get-HiddenCopy([string]$name) { Join-Path ([IO.Path]::GetTempPath()) "$name.terminal" }
 # The processes that run from that copy: its WindowsTerminal.exe and OpenConsole.exe. Why by the token in their path:
 # the user's own Terminal runs from its package's folder, so no name could tell them apart and no path here is theirs.
+# Why the paths from CIM, not Get-Process: its Path waits 0.8 s on each process that has half ended, and with 15 such
+# git processes on the PC every hidden capture's stop took 24 s more (2026-12-30).
 function Get-HiddenProcesses([string]$name) {
-  @(Get-Process | Where-Object { $_.Path -and $_.Path.IndexOf("\$name.terminal\", [StringComparison]::OrdinalIgnoreCase) -ge 0 })
+  @(Get-CimInstance Win32_Process -Property ProcessId, ExecutablePath |
+    Where-Object { $_.ExecutablePath -and $_.ExecutablePath.IndexOf("\$name.terminal\", [StringComparison]::OrdinalIgnoreCase) -ge 0 } |
+    ForEach-Object { Get-Process -Id $_.ProcessId -ErrorAction SilentlyContinue })
 }
 # Makes ready what a hidden capture needs before anything of it shows (capture.ps1 calls it): the checked portable
 # build of the Terminal wt starts ($hiddenBuild), its settings file ($hiddenSettings), the desktop ($desk) and the
