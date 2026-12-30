@@ -177,12 +177,14 @@ def check_biome(paths, root, until):
     # cap keeps them and counts the rest. Why relative, from the resolved root: Biome ignores a path spelled otherwise
     # than its project folder (an 8.3 name, a link) as outside files.includes (Doofess/better-tui#5's CI on Windows and
     # macOS).
-    p = run([node, biome, "lint", "--diagnostic-level=error", "--reporter=concise", "--max-diagnostics=none",
-             *(relative(path, root) for path in paths)], cwd=os.path.realpath(root), timeout=until - time.monotonic())
+    names = [relative(path, root) for path in paths]
+    p = run([node, biome, "lint", "--diagnostic-level=error", "--reporter=concise", "--max-diagnostics=none", *names],
+            cwd=os.path.realpath(root), timeout=until - time.monotonic())
     if p and p.returncode != 0:
-        text = p.stdout + p.stderr
-        # Keep the findings and drop Biome's own summary lines; if no line names a rule, keep it all.
-        return "\n".join(ln for ln in text.splitlines() if "lint/" in ln) or text
+        lines = (p.stdout + p.stderr).splitlines()
+        # Keep the lines that name a file, a rule's finding or a syntax error (`parse`, which names no rule), and drop
+        # Biome's own summary lines; if no line names one, keep it all.
+        return "\n".join([ln for ln in lines if any(n in ln.replace("\\", "/") for n in names)] or lines)
     return "" if p else None
 
 
@@ -270,23 +272,26 @@ def git_alone(command):
     return any(program(words) == "git" for words in statements) and all(map(writes_nothing, statements))
 
 
-def written_by_hand(path, root):
-    """Whether a changed file is one an agent writes: in the worktree, no picture and no lockfile, which come from their
-    tools."""
-    name = os.path.basename(path).lower()
-    if name in LOCKFILES or name.endswith(PICTURES):
-        return False
+def inside(path, root):
     try:
         return not relative(path, root).startswith("../")
     except ValueError:  # another drive
         return False
 
 
+def written_by_hand(path, root):
+    """Whether a changed file is one an agent writes: in the worktree, no picture and no lockfile, which come from their
+    tools."""
+    name = os.path.basename(path).lower()
+    return name not in LOCKFILES and not name.endswith(PICTURES) and inside(path, root)
+
+
 def renamed(changed, diff, root):
     """The created ones of `changed` that hold a deleted file's text as it was: a plain rename. Told by the lines Claude
     Code shows, or, where it shows none (a long file, the sixth and on), by git's blobs of the last commit."""
     created = [p for p in diff.get("createdFiles") or [] if p in changed]
-    deleted = diff.get("deletedFiles") or []
+    # Why inside: git ls-tree fails for every path when one is outside the repository.
+    deleted = [p for p in diff.get("deletedFiles") or [] if inside(p, root)]
     if not created or not deleted:
         return set()
     shown = {f["filePath"]: [ln[1:] for h in f["hunks"] for ln in h["lines"]] for f in diff.get("files") or []}
