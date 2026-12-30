@@ -1,11 +1,12 @@
 // What capture.ps1 runs for a -Background with no -Theme and no -NoColor (Doofess/better-tui#101):
 // node theme-pair.mjs <background> <config folder> <demo folder>.
 //
-// The demo then keeps the user's own theme, so a light background can come with a dark theme's colours, a picture no
-// light terminal shows. Where the two are of different kinds it prints one line saying which -Theme goes with the
-// background; where they match, or the theme's kind cannot be told (`auto`, which follows the terminal, a plugin's
-// theme, a custom theme with no file), nothing. The kinds are the plugin's own, by its helpers in this checkout.
-import { readFileSync } from "node:fs";
+// The demo then draws the theme its settings give, the user's or its folder's, so a light background can come with a
+// dark theme's colours, a picture no light terminal shows. Where the two are of different kinds it prints one line
+// saying which -Theme goes with the background; where they match, or the theme's kind cannot be told (`auto`, which
+// follows the terminal, a plugin's theme, a theme file that does not read), nothing. A user's custom theme whose file is
+// missing draws dark. The kinds are the plugin's own, by its helpers in this checkout.
+import { existsSync, readFileSync } from "node:fs";
 import { registerHooks } from "node:module";
 import { join } from "node:path";
 
@@ -33,11 +34,14 @@ const [background, config, demo] = process.argv.slice(2);
 const files = [join(demo, ".claude", "settings.local.json"), join(demo, ".claude", "settings.json"), join(config, "settings.json")];
 const theme = files.map((file) => jsonc(textOf(file) ?? "")?.value?.theme).find((value) => typeof value === "string") ?? "dark";
 const file = themeFile(theme, config);
-const drawn = themeKind(theme, file && textOf(file));
 const wanted = kindOf(envBackground(background));
+const right = `custom:better-tui-${wanted}`;
+// Why dark for a missing file: the engine draws that, the setting unchanged (2.1.348, observed: the first note above,
+// section 3). Why not for the theme the line would name: the demo's better-tui writes it at its start, and it draws.
+const drawn = file && !existsSync(file) ? (theme === right ? wanted : "dark") : themeKind(theme, file && textOf(file));
 if (drawn && drawn !== wanted) {
   console.log(
-    `warning: the demo draws the user's own theme, ${theme}, a ${drawn} one, on a ${wanted} background: ` +
-      `for the picture of a ${wanted} terminal, pass -Theme custom:better-tui-${wanted} too.`,
+    `warning: the demo draws ${drawn}, by the theme its settings give (${theme}), on a ${wanted} background: ` +
+      `for the picture of a ${wanted} terminal, pass -Theme ${right} too.`,
   );
 }
