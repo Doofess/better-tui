@@ -160,14 +160,24 @@ export const goldLetters = (name: string): { text: string; color: Role; bold: tr
 }
 
 /**
- * A text's characters as a terminal places them, each with the marks and joiners that take no cell after it: a flag's
- * two letters, a keycap, an emoji with its skin tone and all a joiner ties to it, or any one code point.
+ * A mark or joiner that takes no cell of its own. Of the spacing marks (Mc) these are signs of India's scripts, most of
+ * them vowels: Bun 1.4.2's `stringWidth` (why Bun's: `TWO_CELLS`) gives a cell or two to every one outside U+0900 to
+ * U+0D4F, and to the eleven named here (asked of each on 2026-12-30).
  */
-const CHARACTERS =
-  /(?:\p{RI}{2}|[0-9#*]\uFE0F?\u20E3|\p{ExtPict}[\uFE0F\p{EMod}]?(?:\u200D\p{ExtPict}[\uFE0F\p{EMod}]?)*|.)[\p{Mn}\p{Me}\p{Cf}\u1160-\u11FF]*/gsu
+const MARK =
+  /[\p{Mn}\p{Me}\p{Cf}\u1160-\u11FF]|(?![\u0903\u094E\u094F\u0983\u0A03\u0A83\u0B03\u0C03\u0C83\u0CF3\u0D03])(?=\p{Mc})[\u0900-\u0D4F]/u
+
+/**
+ * A text's characters as a terminal places them, each with the marks and joiners that take no cell after it (`MARK`): a
+ * flag's two letters, a keycap, an emoji with its skin tone and all a joiner ties to it, or any one code point.
+ */
+const CHARACTERS = new RegExp(
+  `(?:\\p{RI}{2}|[0-9#*]\\uFE0F?\\u20E3|\\p{ExtPict}[\\uFE0F\\p{EMod}]?(?:\\u200D\\p{ExtPict}[\\uFE0F\\p{EMod}]?)*|.)(?:${MARK.source})*`,
+  'gsu',
+)
 
 /** A character that is only marks and joiners, with nothing before them to sit on. */
-const NO_CELL = /^[\p{Mn}\p{Me}\p{Cf}\u1160-\u11FF]/u
+const NO_CELL = new RegExp(`^(?:${MARK.source})`, 'u')
 
 /**
  * A character Claude Code counts as two cells: an emoji, a keycap, or East Asian wide text, ☰ (U+2630) and ☷ (U+2637)
@@ -179,7 +189,8 @@ const NO_CELL = /^[\p{Mn}\p{Me}\p{Cf}\u1160-\u11FF]/u
 const TWO_CELLS =
   /[\p{EPres}\p{EBase}\u1100-\u115F\u2329\u232A\u2630-\u2637\u268A-\u268F\u2E80-\u303E\u3041-\uA4C6\uA960-\uA97C\uAC00-\uD7A3\uF900-\uFAFF\uFE10-\uFE19\uFE30-\uFE6B\uFF01-\uFF60\uFFE0-\uFFE6\u{16FE0}-\u{18DF2}\u{1AFF0}-\u{1B2FB}\u{1D300}-\u{1D376}\u{1F200}-\u{1F265}\u{20000}-\u{3FFFD}]|\p{ExtPict}\uFE0F|\u20E3/u
 
-const charactersOf = (text: string): string[] => text.match(CHARACTERS) ?? []
+/** A text's characters, none of them cut in two (`CHARACTERS`). */
+export const charactersOf = (text: string): string[] => text.match(CHARACTERS) ?? []
 
 /** A text of printable ASCII and the bar's own separator, blocks, arrow and ellipsis: a cell for each, none of them a mark. */
 const PLAIN = /^[ -~│█→…]*$/

@@ -1,5 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 
+import { cellsOf } from '../hooks/bar'
 import {
   type BarData,
   barInk,
@@ -2135,11 +2136,32 @@ test('a branch\'s name takes the cells Claude Code counts for it', () => {
     ['👩‍💻-👍🏽-🇫🇷-❤️-1️⃣', 14],
     ['\u{F0150}', 1],
     ['☰☷', 4],
+    // Vowel signs that stand in a letter's own cell, and signs that take one of their own (asked on 2026-12-30).
+    ['நிறுவு', 3],
+    ['हिन्दी', 3],
+    ['दुःख', 3],
+    ['ကား', 3],
   ] as const) {
     const text = wholeText(layout({ ...DEMO, branch }, BAR_INK, 'symbols', 200).line)
     // DEMO's own branch, `main`, leaves 83 blank cells.
     expect([branch, 87 - (text.match(/ +(?=◴)/)?.[0].length ?? 0)]).toEqual([branch, cells])
   }
+})
+
+/**
+ * The spacing marks (Unicode's Mc) that take no cell after a letter, and the four that take two: Bun 1.4.2's
+ * `stringWidth`, asked of every one on 2026-12-30. Any other takes one.
+ */
+const MARKS_NO_CELL =
+  /[\u093B\u093E-\u0940\u0949-\u094C\u0982\u09BE-\u09C0\u09C7\u09C8\u09CB\u09CC\u09D7\u0A3E-\u0A40\u0ABE-\u0AC0\u0AC9\u0ACB\u0ACC\u0B02\u0B3E\u0B40\u0B47\u0B48\u0B4B\u0B4C\u0B57\u0BBE\u0BBF\u0BC1\u0BC2\u0BC6-\u0BC8\u0BCA-\u0BCC\u0BD7\u0C01\u0C02\u0C41-\u0C44\u0C82\u0CBE\u0CC0-\u0CC4\u0CC7\u0CC8\u0CCA\u0CCB\u0CD5\u0CD6\u0D02\u0D3E-\u0D40\u0D46-\u0D48\u0D4A-\u0D4C]/
+const MARKS_TWO_CELLS = /[\u302E\u302F\u{16FF0}\u{16FF1}]/u
+
+test('every spacing mark after a letter takes the cells Claude Code counts for it', () => {
+  const marks = Array.from({ length: 0x110000 }, (_, code) => (code < 0xd800 || code > 0xdfff ? String.fromCodePoint(code) : '')).filter(mark => /\p{Mc}/u.test(mark))
+  const cells = (mark: string) => (MARKS_NO_CELL.test(mark) ? 0 : MARKS_TWO_CELLS.test(mark) ? 2 : 1)
+
+  expect(marks.length).toBeGreaterThan(400)
+  expect(marks.filter(mark => cellsOf(`क${mark}`) !== 1 + cells(mark)).map(mark => mark.codePointAt(0)?.toString(16))).toEqual([])
 })
 
 test('a wide branch\'s name is cut to the cells there are, one cell given back where half a character would fit', () => {
