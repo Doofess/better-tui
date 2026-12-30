@@ -497,7 +497,15 @@ test('a link by a name goes by its definition, never by one in code or in a para
         // The first of a name counts, and one stands in a quote too, its address in the next line.
         [`${viewed}\n${running}\n\nSee [docs].`, `${viewed}\n${running}\n\nSee [docs].`],
         ['> See [docs].\n>\n> [docs]:\n> setup.exe', `> See ${FILE}\`docs\`.\n>\n> [docs]:\n> setup.exe`],
-      ]),
+      ])
+      .concat(
+        // One that alone would keep its link, a site or a folder, keeps none where another that runs may count.
+        ['example.com', 'old.exe'].map((first): [string, string] => {
+          const rest = `\n\n- \`\`\`\nx\n\`\`\`\n\n[docs]: ${first}\n\n${running}`
+          return [`See [docs].${rest}`, `See ${FILE}\`docs\`.${rest}`]
+        }),
+      ),
+    ['old.exe/a.ts'],
   )
 })
 
@@ -578,6 +586,9 @@ test('a link to a place in a document is a link though the place ends as a scrip
 
 test('on a Mac a place in a document has no ending and its link stays', ($, on) => expectDrawn($, on, [['[the guide](docs/manual.md#setup/config)', linked('docs/manual.md', 'the guide')]], [], 'macos'))
 
+/** The folders a Mac opens as a program, a package or a disk. */
+const PACKAGES = ['app', 'pkg', 'mpkg', 'workflow', 'scptd', 'prefPane', 'saver', 'wdgt', 'sparsebundle']
+
 test('a link to a folder that is there stays as written whatever its name, but for a package', ($, on) => {
   const kept = '[Next](vendor/next.js/) [Next](vendor/next.js) [x](old.exe/.) <file:///C:/dev/claude-setup/vendor/next.js/>'
 
@@ -587,8 +598,12 @@ test('a link to a folder that is there stays as written whatever its name, but f
     [
       [kept, kept],
       ['[x](gone.js/) [x](Tool.app/) [x](setup.exe/) [x](setup.exe/..)', `\`x\` ${FILE}\`x\` ${FILE}\`x\` \`x\``],
+      ...PACKAGES.flatMap((ending): [string, string][] => [
+        [`[x](Look.${ending})`, `${FILE}\`x\``],
+        [`[x](Look.${ending}/)`, `${FILE}\`x\``],
+      ]),
     ],
-    ['vendor/next.js/a.ts', 'old.exe/a.ts', 'Tool.app/Contents/Info.plist'],
+    ['vendor/next.js/a.ts', 'old.exe/a.ts', 'Tool.app/Contents/Info.plist', ...PACKAGES.map(ending => `Look.${ending}/a.ts`)],
   )
 })
 

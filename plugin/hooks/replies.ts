@@ -661,11 +661,19 @@ function placesIn({ at, text }: Run, linking: Linking, definitions: ReadonlyMap<
     }
 
     const holdsLink = /\][([]/.test(part.text)
-    const [barred] = isImageAt(part.start) ? [] : link.addresses.flatMap(address => ({ address, bar: barOf(address) })).filter(({ bar }) => bar !== undefined)
+    const bars = isImageAt(part.start)
+      ? []
+      : link.addresses.flatMap(address => {
+          const bar = barOf(address)
+          return bar === undefined ? [] : [{ address, ...bar }]
+        })
+    const [barred] = bars
 
-    if (barred?.bar !== undefined) {
+    if (barred !== undefined) {
+      // Where it is not sure which of several addresses it leads to, no reading of one keeps the link.
+      const bar = link.addresses.length === 1 ? barred : { running: bars.flatMap(({ running }) => running), isDocument: false, asWritten: [] }
       const asDocument = link.target === undefined || holdsLink ? [] : fileReadings(part, link.target)
-      unlinked.push({ start: part.start, end: link.end, place: withoutLink(part.start, link.end, part.text, barred.address, barred.bar, asDocument) })
+      unlinked.push({ start: part.start, end: link.end, place: withoutLink(part.start, link.end, part.text, barred.address, bar, asDocument) })
       read = link.end
     }
 
