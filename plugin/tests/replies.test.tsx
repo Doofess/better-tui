@@ -591,13 +591,17 @@ const AT = 'file:///C:/dev/claude-setup'
 test('a link in the label of a link to a site, a folder or a place in a document loses its own link where its file runs', async ($, on) => {
   await expectDrawn($, on, [
     [`[[x](setup.exe)](example.com) [[x](${AT}/setup.exe)](docs/manual.md#install.sh)`, `${FILE}\`x\` ${FILE}\`x\``],
-    // What else its label says stays, and a name of Claude's own is a link too.
-    ['[get [it](setup.exe) now](example.com) [[x](gone.exe)](example.com)', `${FILE}\`get it now\` \`x\``],
+    // What else its label says leads on, and is text where the site is a file that runs or may be one.
+    ['[get [it](setup.exe) now](example.com) [[x](gone.exe)](example.com)', `[get](example.com) ${FILE}\`it\` [now](example.com) \`x\``],
+    ['[get [it](setup.exe) now](there.com) [get [it](docs/) now](there.com)', `${FILE}\`get\` ${FILE}\`it\` \`now\` ${FILE}\`get\` [it](docs/) \`now\``],
+    // With none that may stay it is one text.
+    ['[get [it](//server/a.exe) now](//server/b.exe)', '`get it now`'],
+    // A name of Claude's own is a link too.
     ['[see [docs]](example.com)\n\n[docs]: setup.exe', `${FILE}\`see [docs]\`\n\n[docs]: setup.exe`],
     ['[<run.py:3>](example.com)', `${FILE}\`run.py:3\``],
     // One to a file that opens, or an image, is no reason to take the site off.
     ['[[x](bar.ts)](example.com) [![x](a.png)](example.com)', '[[x](bar.ts)](example.com) [![x](a.png)](example.com)'],
-  ])
+  ], ['there.com'])
 })
 
 // A click on such a label follows the inner link, and the outer one beside it (2.1.358, observed: agent-wiki shared/notes/
@@ -613,7 +617,7 @@ test("of a link in another's label the one to a file that runs goes and the othe
     // With nothing between them.
     ['[a[bar.ts](bar.ts)[y](setup.exe)b](https://x.com)', `[a](https://x.com)${linked('bar.ts')}${FILE}\`y\`[b](https://x.com)`],
     // What runs in what is left of its label is no link there either.
-    [`[<run.py:3> [x](setup.exe) ${AT}/setup.exe](https://x.com)`, `[${FILE}\`run.py:3\`](https://x.com) ${FILE}\`x\` [${FILE}\`C:/dev/claude-setup/setup.exe\`](https://x.com)`],
+    [`[<run.py:3> [x](setup.exe) ${AT}/setup.exe](https://x.com)`, `${FILE}\`run.py:3\` ${FILE}\`x\` [${FILE}\`C:/dev/claude-setup/setup.exe\`](https://x.com)`],
     // The inner one stays, with its icon.
     ['[[x](bar.ts)](setup.exe) [[x](https://x.com/a)](gone.exe) [[x](gone.ts)](setup.exe)', `${linked('bar.ts', 'x')} [${WEB}x](https://x.com/a) [x](gone.ts)`],
     ['[see [x](bar.ts), or [y](setup.exe) now](setup.exe)', `${FILE}\`see\` ${linked('bar.ts', 'x')}\`, or\` ${FILE}\`y\` \`now\``],
@@ -621,6 +625,14 @@ test("of a link in another's label the one to a file that runs goes and the othe
     ['[<https://x.com/a>](setup.exe) [see [x](example.com)](setup.exe) [[x](vendor.js)](setup.exe)', `<https://x.com/a> ${FILE}\`see\` [x](example.com) [x](vendor.js)`],
     // A site or a folder by whose name no file runs stays, and with it all of the link.
     ['[a [x](example.com)](bar.ts) [[x](bar.ts) [y](docs/)](example.com)', '[a [x](example.com)](bar.ts) [[x](bar.ts) [y](docs/)](example.com)'],
+    // Emphasis around an inner one alone stays around it.
+    ['[**[x](setup.exe)**](bar.ts)', `**${FILE}\`x\`**`],
+    ['[**[x](bar.ts)**](setup.exe)', `**${linked('bar.ts', 'x')}**`],
+    ['[see _[x](setup.exe)_, or ~~<https://x.com/a>~~ now](gone.exe)', `\`see\` _${FILE}\`x\`_\`, or\` ~~<https://x.com/a>~~ \`now\``],
+    ['[***<run.py:3>*** a](https://x.com) [***[x](example.com)***](example.com)', `***${FILE}\`run.py:3\`*** [a](https://x.com) [***[x](example.com)***](example.com)`],
+    // But not where its marks would show, or end others: beside a letter, and in emphasis around the whole link.
+    ['foo[**[x](setup.exe)**](bar.ts) [**[x](setup.exe)** a](bar.ts)s [a **[x](setup.exe)**](bar.ts)s', `foo${FILE}\`x\` **${FILE}\`x\`** [a](bar.ts)s [a](bar.ts) ${FILE}\`x\`s`],
+    ['**[**[x](bar.ts)**](setup.exe)** [a**[x](setup.exe)**](bar.ts)', `**[x](bar.ts)** [a**${FILE}\`x\`**](bar.ts)`],
     // With emphasis from one part of its label into the next it cannot be parted: no link of it leads to what runs.
     ['[**a [x](setup.exe) b**](bar.ts) [**a [x](bar.ts) b**](setup.exe)', `[**a ${FILE}\`x\` b**](bar.ts) ${FILE}\`a x b\``],
   ], ['vendor.js/a.ts'])
@@ -642,8 +654,45 @@ test('on a Mac a link in the label of a link to a folder loses its own link wher
 test('a file that runs with a line in angle brackets is no link, and an address of another kind stays one', ($, on) =>
   expectDrawn($, on, [
     ['See <run.py:3>, <gone.exe:3> and <setup.exe:3:7>.', `See ${FILE}\`run.py:3\`, \`gone.exe:3\` and ${FILE}\`setup.exe:3:7\`.`],
-    ['[see <run.py:3>](https://x.com)', `[${WEB}see ${FILE}\`run.py:3\`](https://x.com)`],
     ...['<bar.ts:3> <example.com:8080> <me@setup.exe> <mailto:me@example.com> <tel:123> <vscode://file/setup.exe>'].map((kept): [string, string] => [kept, kept]),
+  ]))
+
+// Nobody has seen Claude Code draw one: it is read as any other link in a label there.
+test("a file with its line in angle brackets in a link's label is said once and is no link, and the link stays over the rest", ($, on) =>
+  expectDrawn($, on, [
+    ['[see <run.py:3>](bar.ts) [<run.py:3>](https://x.com/a) [see <gone.exe:3>](https://x.com)', `[see](bar.ts) ${FILE}\`run.py:3\` ${FILE}\`run.py:3\` [see](https://x.com) \`gone.exe:3\``],
+    ['[see <run.py:3> and `c`](https://x.com/a)', `[see](https://x.com/a) ${FILE}\`run.py:3\` [and \`c\`](https://x.com/a)`],
+    ['- > [see <run.py:3>](bar.ts)', `- > [see](bar.ts) ${FILE}\`run.py:3\``],
+    // Where emphasis keeps the link one, the file loses its own link in its place.
+    ['[**see <run.py:3>** now](bar.ts) [**see <run.py:3>** now](https://x.com)', `[**see ${FILE}\`run.py:3\`** now](bar.ts) [**see ${FILE}\`run.py:3\`** now](https://x.com)`],
+    // One that opens is a link too, and stays where the link around it goes.
+    ['[see <bar.ts:3>](setup.exe) [<bar.ts:3>](https://x.com) [see <bar.ts:3>](docs/a.ts)', `${FILE}\`see\` <bar.ts:3> [<bar.ts:3>](https://x.com) [see <bar.ts:3>](docs/a.ts)`],
+  ]))
+
+// `<name:...>` is a link for any scheme (2.1.358, observed for `<run.py:3>` and `<ftp://x.com>`: agent-wiki shared/notes/claude-code/
+// 2026-12-30-marked-version-and-images-in-replies-2.1.358.md, sections 1 and 3); nobody has seen Claude Code draw one of these.
+test('a file that runs in angle brackets is no link whatever follows its name, and by its address in any of its spellings', ($, on) =>
+  expectDrawn($, on, [
+    ['<run.py:3-5> <run.py:3,5> <gone.exe:3-5> <run.py:main> <setup.exe:3#x>', `${FILE}\`run.py:3-5\` ${FILE}\`run.py:3,5\` \`gone.exe:3-5\` ${FILE}\`run.py:main\` ${FILE}\`setup.exe:3#x\``],
+    ['[see <run.py:3-5>](bar.ts) [<run.py:main>](example.com)', `[see](bar.ts) ${FILE}\`run.py:3-5\` ${FILE}\`run.py:main\``],
+    [`<file:/C:/dev/claude-setup/setup.exe> <file:setup.exe> <${AT}/it's.exe>`, `${FILE}\`C:/dev/claude-setup/setup.exe\` ${FILE}\`setup.exe\` ${FILE}\`C:/dev/claude-setup/it's.exe\``],
+    ['[a]: <file:/C:/dev/claude-setup/setup.exe>\n[b]: <run.py:3-5>', `[a]: ${FILE}\`C:/dev/claude-setup/setup.exe\`\n[b]: ${FILE}\`run.py:3-5\``],
+    ...['<bar.ts:3-5> <bar.ts:main> <example.com:foo> <com.example.reader:open> <file:bar.ts> <me@setup.exe>'].map((kept): [string, string] => [kept, kept]),
+  ], ["it's.exe"]))
+
+const EXE_IN_BRACKETS = `<${AT}/setup.exe>`
+
+test('the address of a file that runs in angle brackets in a label is no link, and the link stays over the rest', ($, on) =>
+  expectDrawn($, on, [
+    [`[a ${EXE_IN_BRACKETS} b](bar.ts) [${EXE_IN_BRACKETS}](https://x.com)`, `[a](bar.ts) ${FILE}\`C:/dev/claude-setup/setup.exe\` [b](bar.ts) ${FILE}\`C:/dev/claude-setup/setup.exe\``],
+    // Around it a site or another file that runs, and emphasis that keeps the link one.
+    [`[${EXE_IN_BRACKETS}](example.com) [see ${EXE_IN_BRACKETS}](//server/a.exe)`, `${FILE}\`C:/dev/claude-setup/setup.exe\` \`see\` ${FILE}\`C:/dev/claude-setup/setup.exe\``],
+    [`[**a ${EXE_IN_BRACKETS}** b](bar.ts)`, `[**a ${FILE}\`C:/dev/claude-setup/setup.exe\`** b](bar.ts)`],
+    // Where the link leads is no text, whatever goes on after it, nor is where an image is from.
+    [`[${EXE_IN_BRACKETS} b](${AT}/bar.ts)\\a.exe ![x](<run.py:3-5>)`, `${FILE}\`C:/dev/claude-setup/setup.exe\` [b](${AT}/bar.ts)\\a.exe ![x](<run.py:3-5>)`],
+    [`[[x](docs/) b](${AT}/bar.ts)\\a.exe`, `[[x](docs/) b](${AT}/bar.ts)\\a.exe`],
+    // In an image it is written out as it stands, and one that opens stays.
+    [`![a ${EXE_IN_BRACKETS}](a.png) [see <${AT}/bar.ts>](https://x.com)`, `![a <C:/dev/claude-setup/setup.exe>](a.png) [see <${AT}/bar.ts>](https://x.com)`],
   ]))
 
 test('a link right after another whose label is an address is a link of its own', ($, on) =>
@@ -748,6 +797,24 @@ test('in a quote in a list a file that runs is no link, over two lines too, and 
     ['- >     [x](setup.exe)', '- >     [x](setup.exe)'],
     ['- > ```\n  > [x](setup.exe)\n  > ```', '- > ```\n  > [x](setup.exe)\n  > ```'],
   ]))
+
+// How Claude Code reads a fence there nobody has seen.
+test('a quote in a list that opens with a fence holds text again after it, and so does the reply', ($, on) => {
+  const x = `${FILE}\`x\``
+  // Where its quote ends first, or the fence stands further in than its text could, some read on in code: all of it stays.
+  const unsure = ['- > ```\n  > a\n\n[x](setup.exe)', '- > ```\n  a\n  > ```\n  > [x](setup.exe)', '- > ```\n> a\n> ```\n> [x](setup.exe)', '- > a ``` b\n  > [x](setup.exe)']
+
+  return expectDrawn($, on, [
+    ['- > ```\n  > a\n  > ```\n  > [x](setup.exe)', `- > \`\`\`\n  > a\n  > \`\`\`\n  > ${x}`],
+    ['- > ```sh\n  > [y](setup.exe)\n  >\n  > ```\n  > a\n\n[x](setup.exe) bar.ts', `- > \`\`\`sh\n  > [y](setup.exe)\n  >\n  > \`\`\`\n  > a\n\n${x} ${linked('bar.ts')}`],
+    // After the item's own text, in an item further in, in a quote around the list, and of tildes that hold a shorter one.
+    ['- a\n  > ```\n  > b\n  > ```\n  > [x](setup.exe)', `- a\n  > \`\`\`\n  > b\n  > \`\`\`\n  > ${x}`],
+    ['- a\n  > b\n  > ```\n  > c\n  > ```\n  > [x](setup.exe)', `- a\n  > b\n  > \`\`\`\n  > c\n  > \`\`\`\n  > ${x}`],
+    ['1. a\n   - > ```\n     > b\n     > ```\n     > [x](setup.exe)', `1. a\n   - > \`\`\`\n     > b\n     > \`\`\`\n     > ${x}`],
+    ['> - > ~~~~\n>   > ~~~\n>   > ~~~~\n>   > [x](setup.exe)', `> - > ~~~~\n>   > ~~~\n>   > ~~~~\n>   > ${x}`],
+    ...unsure.map((kept): [string, string] => [kept, kept]),
+  ])
+})
 
 test('a backslash before the address of a file that runs stays on screen, and code and links after it stay what they are', ($, on) =>
   expectDrawn($, on, [

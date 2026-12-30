@@ -135,6 +135,22 @@ export function blocksOf(reply: string): Blocks {
   // The paragraph of a quote in a list, or of an item after one, while its lines go on, and the columns such items start at.
   let listed: Run | undefined
   let outer: number[] = []
+  // The fence open in such a quote: its first marks, what a line in it starts with, and how far in its item's text starts.
+  let listedFence: { mark: string; quoted: RegExp; base: number } | undefined
+
+  /** Whether `rest`, a quote in a list, is a fence's first line, which it then opens. */
+  const opensListed = (rest: string): boolean => {
+    const [, marks = '', held = ''] = /^((?:> {0,4})+)(.*)$/.exec(rest) ?? []
+    const [, ticks, tildes] = FENCE.exec(held) ?? []
+    const [mark, base] = [ticks ?? tildes, items.at(-1)]
+
+    if (mark === undefined || base === undefined || isDoubtful) {
+      return false
+    }
+
+    listedFence = { mark, quoted: new RegExp(`^${marks.replace(/ +/g, '').split('').join(' {0,4}')}(.*)$`), base }
+    return true
+  }
 
   /** Starts such a paragraph at `at` of `line`, past the marks it opens with, unless it goes on from the line before or is code or HTML. */
   const guard = (line: Line, at: number) => {
@@ -190,7 +206,7 @@ export function blocksOf(reply: string): Blocks {
     }
 
     // Inside a fence or HTML a `>` past its own quotes is part of it.
-    while ((fence === undefined && skipTo === undefined) || depth < quotes) {
+    while ((fence === undefined && listedFence === undefined && skipTo === undefined) || depth < quotes) {
       const mark = /^ {0,3}> ?/.exec(text.slice(pos, pos + 5))
 
       if (mark === null) {
@@ -203,6 +219,21 @@ export function blocksOf(reply: string): Blocks {
 
     let { pos: at, column } = pastBlanks(text, pos, 0)
     const isBlank = at === text.length
+
+    if (listedFence !== undefined) {
+      const { mark, quoted, base } = listedFence
+      const held = depth === quotes && column >= base && column - base < 4 ? quoted.exec(text.slice(at))?.[1] : undefined
+
+      // Its quote ends first: so does the fence for some, and goes on for others.
+      if (held === undefined) {
+        return blocks
+      }
+
+      code.push(line)
+      const [, end] = /^ {0,4}(`{3,}|~{3,}) *$/.exec(held) ?? []
+      listedFence = end?.startsWith(mark) ? undefined : listedFence
+      continue
+    }
 
     // A paragraph goes on without its quote's marks, unless another block starts.
     if (depth !== quotes && (depth > quotes || paragraph.length === 0 || isBlank || (column < 4 && startsBlock(text.slice(at))))) {
@@ -262,6 +293,8 @@ export function blocksOf(reply: string): Blocks {
       if (skipTo.test(text.slice(pos))) {
         skipTo = undefined
         isHtml = false
+      } else if (skipTo === BLANK_LINE && !isHtml && column - (items.at(-1) ?? 0) < 4 && opensListed(text.slice(at))) {
+        continue
       } else if (skipTo === BLANK_LINE && (FENCE_LIKE.test(text) || LONG_TAG.test(text))) {
         return blocks
       } else if (skipTo === BLANK_LINE && !isHtml && text.startsWith('>', at)) {
@@ -347,6 +380,10 @@ export function blocksOf(reply: string): Blocks {
         }
 
         flush()
+
+        if (isListed && opensListed(rest)) {
+          break
+        }
 
         if (FENCE_LIKE.test(rest)) {
           return blocks

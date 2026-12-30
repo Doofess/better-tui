@@ -23,7 +23,7 @@ export const WORLDS = { windows: drawnOn(SYSTEMS.windows), mac: drawnOn(SYSTEMS.
 /** Files that open and files that run, as a reply writes them; the blank of `my notes` ends an address in a link. */
 const OPENS = ["a.ts", "src/a.ts", "x_y/b_c.ts", "docs/plan.md", "./src/a.ts", "src\\a.ts", "src/a.ts:12", "a.ts#L3-L9", "gone.ts", "~/notes.md", "C:/dev/app/src/a.ts", "file:///C:/dev/app/src/a.ts", "file:///Users/me/app/src/a.ts"];
 const MAY_RUN = [
-  "setup.exe", "./setup.exe", "tools/disk.img", "tools/patch.msu", "run.py", "run.py:3", "src/app.js", "python3.12", "LICENSE", "bin/tool", "gone.exe", "SETUP.EXE", "setup.exe?x=1", "setup.exe#top", "docs/../setup.exe",
+  "setup.exe", "./setup.exe", "tools/disk.img", "tools/patch.msu", "run.py", "run.py:3", "run.py:3-5", "src/app.js", "python3.12", "LICENSE", "bin/tool", "gone.exe", "SETUP.EXE", "setup.exe?x=1", "setup.exe#top", "docs/../setup.exe",
   "C:/dev/app/setup.exe", "file:///C:/dev/app/setup.exe", "file:///Users/me/app/run.py", "file:///C:/dev/app/run.py:3", "//server/share/a.ts", "file://server/share/setup.exe",
 ];
 /** What leads to no file: pages, sites with no `https://`, a mail address, folders and places in a page. */
@@ -34,7 +34,7 @@ const ELSEWHERE = [
 /** What a link's target can hold and a word of text cannot: blanks, written both ways, and brackets. */
 const TARGETS_ONLY = ["my%20notes/plan.md", "<my notes/plan.md>", "src/(id)/page.tsx", "src/%28id%29/page.tsx", "<setup.exe>", "tools%2Fdisk.img", "setup%2Eexe"];
 
-const LABELS = ["the file", "docs", "installer", "x", "**bold** x", "`code` x", "a \\] b", "a [b] c", "see docs/plan.md", "a.ts", "`a.ts`", "setup.exe", "`setup.exe`", "old.ts", "1", "see file:///C:/dev/app/setup.exe now", "two\nlines", "https://x.com/a", "example.com", "![i](a.ts)", ""];
+const LABELS = ["the file", "docs", "installer", "x", "**bold** x", "`code` x", "a \\] b", "a [b] c", "see docs/plan.md", "a.ts", "`a.ts`", "setup.exe", "`setup.exe`", "old.ts", "1", "see file:///C:/dev/app/setup.exe now", "two\nlines", "https://x.com/a", "example.com", "![i](a.ts)", "<run.py:3>", "see <run.py:3> and `c`", "<a.ts:3> x", "a <file:///C:/dev/app/setup.exe> b", "**[x](setup.exe)**", "see _[x](a.ts)_", ""];
 /** The names definitions go by; a reply uses few, so that one is often defined, twice at times, and as often not. */
 const NAMES = ["docs", "installer", "1", "^1", "Two  Words", "a.ts"];
 
@@ -136,6 +136,8 @@ export function drawnReply(seed, index) {
   /** What stands where a definition does and may be none: a citation, a footnote. */
   const citation = () => `[${one(NAMES)}]: ${one(["Smith et al.", "see", ""])} ${isOnce(2) ? written() : ""}`;
 
+  const fence = () => around(times(1, 2, () => inLine([one([definition, piece, line])(), "\n"])), one(["```\n", "```md\n", "~~~\n"]), one(["```", "```", "```", "~~~"]));
+
   const block = (depth) => {
     const inner = () => (depth === 0 ? line() : block(depth - 1));
     return one([
@@ -146,9 +148,9 @@ export function drawnReply(seed, index) {
       citation,
       () => blocks(times(1, 3, () => behind(times(1, 2, inner), "- ", "  ")), "\n"),
       () => blocks(times(1, 2, () => behind(times(1, 2, inner), "1. ", "   ")), "\n"),
-      () => behind(times(1, 2, () => (isOnce(3) ? inner() : line())), "> ", "> "),
+      () => behind([...(isOnce(4) ? [fence()] : []), ...times(1, 2, () => (isOnce(3) ? inner() : line()))], "> ", "> "),
       () => blocks(["| a | b |\n|---|---|", ...times(1, 2, () => around([cell(), " | ", cell()], "| ", " |"))], "\n"),
-      () => around(times(1, 2, () => inLine([one([definition, piece, line])(), "\n"])), one(["```\n", "```md\n", "~~~\n"]), one(["```", "```", "```", "~~~"])),
+      fence,
       () => behind([one([definition, line])()], "\n    ", "    "),
       () => around([line()], ...(isOnce(8) ? [one(ELEMENTS)[0], one(ELEMENTS)[1]] : one(ELEMENTS))),
     ])();
