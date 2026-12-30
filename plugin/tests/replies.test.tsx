@@ -720,6 +720,47 @@ test('in a quote in a list a file that runs is no link, over two lines too, and 
     ['- > ```\n  > [x](setup.exe)\n  > ```', '- > ```\n  > [x](setup.exe)\n  > ```'],
   ]))
 
+test('a backslash before the address of a file that runs stays on screen, and code and links after it stay what they are', ($, on) =>
+  expectDrawn($, on, [
+    ['\\file://server/share/setup.exe `[x](bar.ts)`', '\\\\`//server/share/setup.exe` `[x](bar.ts)`'],
+    ['\\file://server/share/setup.exe[`bar.ts`](docs)', '\\\\`//server/share/setup.exe`[`bar.ts`](docs)'],
+    // One that is there has an icon before its code, and two backslashes are one on screen already.
+    [`\\${RUNS_AT} \\\\file://server/share/a.exe`, `\\${SETUP} \\\\\`//server/share/a.exe\``],
+  ]))
+
+test('a web address as the text of a link to a file that runs keeps every mark of its own once that link is off', ($, on) =>
+  expectDrawn($, on, [
+    [')[https://x.com/b_c](gone.exe)', ')`https://x.com/b_c`'],
+    // Where it can be no code, as it stands beside some: an address alone is a link to itself.
+    ['`a`[https://x.com/b_c](gone.exe) [see https://x.com/b_c, a_b](gone.exe)`a`', '`a`<https://x.com/b_c> see <https://x.com/b_c>, a\\_b`a`'],
+    [`[https://x.com/b_c](setup.exe)\`a\``, `${FILE}<https://x.com/b_c>\`a\``],
+  ]))
+
+test('in a quote in a list a link or code over two lines stays as written, and what follows it is a link', ($, on) =>
+  expectDrawn($, on, [
+    ['- > [the\n  > page](https://x.com/a)', '- > [the\n  > page](https://x.com/a)'],
+    ['- > see [the\n  > page](\n  > bar.ts), bar.ts\n  > https://x.com/a', `- > see [the\n  > page](\n  > bar.ts), ${linked('bar.ts')}\n  > [${WEB}x.com/a](https://x.com/a)`],
+    ['- > `a\n  > https://x.com/a` bar.ts', '- > `a\n  > https://x.com/a` bar.ts'],
+    // Brackets with no target are text.
+    ['- > [see\n  > https://x.com/a now]', `- > [see\n  > [${WEB}x.com/a](https://x.com/a) now]`],
+  ]))
+
+// As Claude Code reads both (2.1.358, observed: agent-wiki shared/notes/claude-code/2026-12-30-known-link-faults-in-claude-code-2.1.358.md, section 3).
+test('a link right after brackets is a link of its own, and one an address before it goes on into stays as written', ($, on) => {
+  const defined = '[0][x](https://x.com/a), see https://x.com/b\n\n[x]: bar.ts'
+  const glued = ['[https://x.com/a][1],[x](bar.ts)', '[https://x.com/a][x](https://x.com/b)', '[https://x.com/a][1],[x](bar.ts) bar.ts\n\n[2]: bar.ts', '[see www.x.com/a],[x](bar.ts)\n\n[1]: bar.ts']
+
+  return expectDrawn($, on, [
+    ['[0][x](https://x.com/a)', `[0][${WEB}x](https://x.com/a)`],
+    ['a[0][x](https://x.com/a) [][x](https://x.com/a)', `a[0][${WEB}x](https://x.com/a) [][${WEB}x](https://x.com/a)`],
+    ['[0][x](https://x.com/a)\n\n[1]: bar.ts', `[0][${WEB}x](https://x.com/a)\n\n[1]: bar.ts`],
+    // By a name that is defined some read the brackets as one link: neither they nor what follows them is changed.
+    [defined, defined.replace('https://x.com/b', `[${WEB}x.com/b](https://x.com/b)`)],
+    ...glued.map((kept): [string, string] => [kept, kept]),
+    ['[a][1] [x](https://x.com/a)', `[a][1] [${WEB}x](https://x.com/a)`],
+  ])
+})
+
 /** The folders a Mac opens as a program, a package or a disk. */
 const PACKAGES = ['app', 'pkg', 'mpkg', 'workflow', 'scptd', 'prefPane', 'saver', 'wdgt', 'sparsebundle']
 

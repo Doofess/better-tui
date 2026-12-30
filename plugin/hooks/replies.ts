@@ -46,6 +46,20 @@ type Place = Reading[]
  */
 const asText = (text: string): string => text.replace(/[\\`*_[\]~<&|]|(?<=\])\(/g, '\\$&')
 
+/** `text` (`asText`) out of its link, each web address in it in angle brackets: in one alone a \ before a mark is its own. */
+function asLabelText(text: string): string {
+  let at = 0
+  let written = ''
+
+  for (const { 0: found, index } of text.matchAll(/https?:\/\/[^\s<>|`\\]+/gi)) {
+    const end = index + addressEnd(found)
+    written += `${asText(text.slice(at, index))}<${text.slice(index, end)}>`
+    at = end
+  }
+
+  return `${written}${asText(text.slice(at))}`
+}
+
 /** A label's text, less its backticks and the backslashes before its marks. */
 const plainLabel = (label: string): string => unescaped(label.replace(/`+/g, '')).trim()
 
@@ -355,17 +369,21 @@ function placesIn({ at, text }: Run, kind: Kind, linking: Linking, definitions: 
   }
 
   const change = (start: number, end: number, to: string): Change => ({ start: at + start, end: at + end, text: to })
+  /** Whether a \ that is no text itself stands right before `start`. */
+  const isEscapedAt = (start: number): boolean => (/\\*$/.exec(text.slice(Math.max(0, start - WORD_MAX), start))?.[0].length ?? 0) % 2 === 1
   const fileLink = (shown: string, { href }: FileAt, title = '', marks = '') => `[${linking.file}${marks}${asText(shown)}${marks}](${href}${title})`
 
   /**
    * What stands from `start` to `end` as `shown` alone, after `icon`: inline code, which Claude Code draws in a colour and
    * never as a link (2.1.358, observed: agent-wiki shared/notes/claude-code/
    * 2026-12-29-which-endings-run-and-unlinked-highlight-2.1.358.md, section 2). The icon's blank is one no line ends at.
-   * Beside a backtick, which would join its own, or with a bar, which ends a table's cell, it is text.
+   * Beside a backtick, which would join its own, or with a bar, which ends a table's cell, it is text. A \ before it that
+   * writes no mark, as before the `f` of an address, would write the backtick, so it is written as the \ it shows.
    */
   const highlight = (start: number, end: number, shown: string, icon: string): Change => {
-    const isCode = !shown.includes('|') && text[end] !== '`' && (icon !== '' || !/[`)]/.test(text[start - 1] ?? ''))
-    return { ...change(start, end, `${icon}${isCode ? asCode(shown) : asText(shown)}`), besideCode: `${icon}${isCode && icon !== '' ? asCode(shown) : asText(shown)}` }
+    const isCode = !shown.includes('|') && text[end] !== '`'
+    const before = icon === '' && isEscapedAt(start) ? '\\' : icon
+    return { ...change(start, end, `${before}${isCode ? asCode(shown) : asLabelText(shown)}`), besideCode: `${before}${isCode && icon !== '' ? asCode(shown) : asLabelText(shown)}` }
   }
 
   /** Where the path a link's target names is on this PC, `never` where no link may lead there. */
@@ -496,11 +514,16 @@ function placesIn({ at, text }: Run, kind: Kind, linking: Linking, definitions: 
   // Whether the part after the last words read is glued to an address, which Claude Code reads on to the next blank.
   let isGlued = false
 
+  /** Notes whether one goes on past what stands from `from` to `to`. */
+  const glue = (from: number, to: number) => {
+    const last = text.slice(Math.max(from, to - WORD_MAX), to).split(/[\s<]/).at(-1) ?? ''
+    isGlued = /:\/\/|www\./i.test(last) || (isGlued && last.length === to - from)
+  }
+
   /** The words from `from` to `to`, between two parts. */
   const addWords = (from: number, to: number) => {
     const wasGlued = isGlued
-    const last = text.slice(Math.max(from, to - WORD_MAX), to).split(/[\s<]/).at(-1) ?? ''
-    isGlued = /:\/\/|www\./i.test(last) || (isGlued && last.length === to - from)
+    glue(from, to)
 
     for (const { 0: word, index } of text.slice(from, to).matchAll(/\S+/g)) {
       const start = from + index
@@ -638,7 +661,7 @@ function placesIn({ at, text }: Run, kind: Kind, linking: Linking, definitions: 
   const brackets = new Map(parts.filter(part => part.kind === 'brackets').map(part => [part.start, part.end]))
 
   /** Whether the brackets at `start` are an image's: after a `!` no `\` writes as text. */
-  const isImageAt = (start: number): boolean => text[start - 1] === '!' && ((/\\*$/.exec(text.slice(Math.max(0, start - WORD_MAX), start - 1))?.[0].length ?? 0) % 2 === 0)
+  const isImageAt = (start: number): boolean => text[start - 1] === '!' && !isEscapedAt(start - 1)
 
   /**
    * Where the link that `label` starts may lead, and its end: by the target after it, else by the name after it or its own,
@@ -918,18 +941,32 @@ function placesIn({ at, text }: Run, kind: Kind, linking: Linking, definitions: 
           places.push(...(readings.length > 0 ? [readings] : []))
         }
       }
-    } else if (after === '[') {
-      addWords(past, part.start)
-      past = brackets.get(part.end) ?? part.end + 1
-    } else if (isImage || definitions !== null) {
-      addWords(past, part.start)
-      past = part.end
+    } else {
+      const pairEnd = (after === '[' ? brackets.get(part.end) : undefined) ?? part.end
+      // Two brackets are one link where the name in them is defined; else the second are a link of their own by the target
+      // after them (`[0][x](https://x.com)`), as for Claude Code always, so in the first case neither is changed.
+      const target = pairEnd > part.end && text[pairEnd] === '(' ? targetAt(text, pairEnd) : undefined
+      const isDefined = definitions?.has(definitionName(text.slice(part.end + 1, pairEnd - 1) || part.text)) ?? false
+
+      if (after === '[' || isImage || definitions !== null) {
+        addWords(past, part.start)
+        past = target === undefined ? pairEnd : isDefined ? target.end : part.end
+        glue(part.start, past)
+      }
     }
   }
 
   addWords(past, text.length)
 
   return withUnlinked()
+}
+
+/** Where a run holds a link with a target, code or a tag over a line's end: one of its lines read by itself takes a part of it for text. */
+function overLines({ at, text }: Run): { start: number; end: number }[] {
+  return (partsOf(text) ?? [])
+    .map(({ kind, start, end }) => ({ start, end: kind !== 'brackets' ? end : text[end] === '(' ? (targetAt(text, end)?.end ?? start) : start }))
+    .filter(({ start, end }) => /[\r\n]/.test(text.slice(start, end)))
+    .map(({ start, end }) => ({ start: at + start, end: at + end }))
 }
 
 /**
@@ -944,9 +981,11 @@ export async function linkedReply(reply: string, linking: Linking): Promise<stri
   const placesOf = (runs: Run[], kind: Kind) => runs.flatMap(run => placesIn(run, kind, linking, definitions))
   const changesOf = (place: Place) => place.flatMap(({ changes }) => changes)
   const startOf = (place: Place) => Math.min(...changesOf(place).map(({ start }) => start))
-  // What may not stay in a stretch read as a whole counts before what its lines hold read by themselves.
+  // What may not stay in a stretch read as a whole, and what goes on there from line to line, counts before what its lines
+  // hold read by themselves.
   const guarded = placesOf(blocks.guarded, 'guarded')
-  const isFree = (place: Place) => !changesOf(place).some(({ start, end }) => guarded.some(other => changesOf(other).some(held => start < held.end && end > held.start)))
+  const held = [...guarded.flatMap(changesOf), ...blocks.guarded.flatMap(overLines)]
+  const isFree = (place: Place) => !changesOf(place).some(({ start, end }) => held.some(other => start < other.end && end > other.start))
   const places = [...placesOf(blocks.runs, 'text').filter(isFree), ...placesOf(blocks.definitions, 'definition').filter(isFree), ...guarded].sort((a, b) => startOf(a) - startOf(b))
   const readings = places.flat()
   const inTurn = [...readings.filter(({ isWord }) => !isWord), ...readings.filter(({ isWord }) => isWord)]
