@@ -13,7 +13,11 @@ import { faultsIn, KNOWN, LEFT } from "./reply-rules.mjs";
 import { excuseOf, searchReplies } from "./reply-search.mjs";
 
 const { values: options } = parseArgs({ options: { seed: { type: "string", default: "1" }, replies: { type: "string", default: "4000" }, at: { type: "string" } } });
-const [seed, count] = [Number(options.seed), Number(options.replies)];
+const [seed, count] = ["seed", "replies"].map((name) => {
+  // `50,000` is no number, and a draw of none would pass.
+  if (!/^\d+$/.test(options[name]) || (name === "replies" && Number(options[name]) === 0)) throw new Error(`--${name} "${options[name]}": a whole number`);
+  return Number(options[name]);
+});
 const { linkedReply } = await repliesAt(options.at);
 
 /** A fault as whoever reads the failure needs it: the reply to try, and how to draw it by hand. */

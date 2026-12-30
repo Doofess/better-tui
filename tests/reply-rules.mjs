@@ -25,7 +25,7 @@ const FILE_ADDRESS = /\bfile:\/\/[-A-Za-z0-9+&@#/%?=~_|$!:,.;]*[A-Za-z0-9+&@#/%=
 
 const isShown = ({ type, tokens }) => !tokens && ["text", "codespan", "escape"].includes(type);
 
-/** What ends a word, as most tokens do: a link's label is no part of the text beside it, nor is code, in its own colour. */
+/** What ends a word on screen, as most tokens do: a link's label is no part of the text beside it. Code is, as a terminal reads no colours. */
 const APART = "\0";
 
 /**
@@ -57,10 +57,8 @@ export function readBy(reply) {
     }
     if (token.type === "code") blocks.push(token);
     if (isShown(token)) {
-      const ends = token.type === "codespan" ? APART : "";
-      text += ends;
       stretches.push({ from: text.length, to: text.length + token.text.length, within, token });
-      text += `${token.text}${ends}`;
+      text += token.text;
     } else if (!["strong", "em", "del", "html"].includes(token.type)) {
       text += APART;
     }
@@ -299,9 +297,9 @@ export const KNOWN = [
     isIn: ({ rule, href }, reply) => rule === "runs" && reply.includes(`_${href}`),
   },
   {
-    what: "the address of a file with more right after it: read on to the next blank, where a terminal ends it at a bracket, a \\ or a backtick",
+    what: "the address of a file with more right after it: read on to the next blank, where a terminal ends it at a bracket or a \\, or to the end of its code, where a terminal reads on",
     reply: "file:///C:/dev/app/setup.exe[x](a.ts)",
-    isIn: (_, reply) => /file:\/\/[-\w+&@#/%?=~|$!:,.;]*\**(?:[([\]\\^]|\)\S|`[\w.]|https?:)/i.test(reply),
+    isIn: (_, reply) => /file:\/\/[-\w+&@#/%?=~|$!:,.;]*\**(?:[([\]\\^]|\)\S|`+[^\s`]|https?:)/i.test(reply),
   },
   {
     what: "a link to a file that runs, or its address, right after an address in a label or in code: taken for a part of that address",

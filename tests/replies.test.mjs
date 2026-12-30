@@ -77,6 +77,9 @@ test("replies.mjs draw says of each path why it is no link, by the files that ar
   assert.deepEqual(why("[x](src/a.ts)", "--files", "none"), ["C:/dev/app/x: nothing is there"]);
   assert.deepEqual(why("src/a.ts", "--files", "folder"), ["C:/dev/app/src/a.ts: a folder is there"]);
   assert.deepEqual(why("src/a.ts", "--files", "runs", "--on", "mac"), ["/Users/me/app/src/a.ts: a click there would run it"]);
+  // With nothing there, no click would run it, whatever its name; a link to it is taken off by that name all the same.
+  assert.deepEqual(why("example.org/x", "--files", "draw", "--on", "mac"), ["/Users/me/app/example.org/x: nothing is there"]);
+  assert.deepEqual(why("[x](gone.exe)", "--files", "draw"), ["x  gone.exe: a click there would run it"]);
   assert.deepEqual(why("[x](//server/share/a.ts)"), ["x  //server/share/a.ts: on another PC, or a device"]);
   assert.equal(why("[y](https://x.com/a)"), undefined);
 });
@@ -92,7 +95,12 @@ test("replies.mjs draws a reply as the test prints it, from a file, or from the 
   assert.deepEqual(out.match(/^ {2}.*/gm), ["  from a file", "  from a file", "  from a session", "  from a session"]);
 
   // One of KNOWN of reply-rules.mjs, for the files of the draw.
-  assert.match(replies("draw", "--files", "draw", "--reply", "<run.py:3>").out, /^A link leads to a file that runs: run\.py:3 \(known: .+\)$/m);
+  const broken = (reply) => replies("draw", "--files", "draw", `--reply=${reply}`).out.match(/^A link .+$/gm);
+  assert.match(broken("<run.py:3>").join("\n"), /^A link leads to a file that runs: run\.py:3 \(a known fault: .+\)$/);
+  assert.match(broken("- > [x](setup.exe)").join("\n"), /^A link leads to a file that runs: setup\.exe \(left so on purpose: a quote in a list, .+\)$/);
+  // Each by its own cause, whatever else the reply holds.
+  const both = broken("see <run.py:3>\n\n- > [x](setup.exe)");
+  assert.deepEqual(both.map((line) => /\((a known fault|left so on purpose): /.exec(line)?.[1]), ["a known fault", "left so on purpose"]);
   const [first, again, other] = [["--nth", "7"], ["--nth", "7"], ["--nth", "8"]].map((nth) => replies("draw", "--seed", "3", ...nth).out);
   assert.match(first, /^\nReply 7 of seed 3, on windows, the files: draw\n/);
   assert.equal(first, again);

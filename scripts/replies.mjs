@@ -5,8 +5,8 @@ import { readFileSync } from "node:fs";
 import { parseArgs } from "node:util";
 import { LOOKUPS_SAID, lookupOf, repliesAt, SYSTEMS } from "../tests/replies.mjs";
 import { drawnReply, shorter, textOf, WORLDS } from "../tests/reply-cases.mjs";
-import { beside, faultsIn, placed, readBy } from "../tests/reply-rules.mjs";
-import { excuseOf, shortestOf } from "../tests/reply-search.mjs";
+import { beside, KNOWN, placed, readBy } from "../tests/reply-rules.mjs";
+import { faultsOf, shortestOf } from "../tests/reply-search.mjs";
 
 const HELP = `Replies as the plugin rewrites them, outside Claude Code.
 
@@ -19,7 +19,7 @@ const HELP = `Replies as the plugin rewrites them, outside Claude Code.
 A version is a commit, or a folder that holds the plugin's hooks/; with none named, this checkout as it stands.
 
 The replies, each option as often as needed:
-  --reply <text>     one reply
+  --reply <text>     one reply; --reply=<text> where it opens with a -
   --json <text>      one reply in JSON, as a failing test prints it
   --file <path>      a file as one reply, or a session's transcript (.jsonl), each text of Claude's in it a reply
   --seed <n>         the test's own draw (tests/reply-cases.mjs), 1 with none given
@@ -28,7 +28,7 @@ The replies, each option as often as needed:
 
   --on <system>      ${Object.keys(SYSTEMS).join(", ")}: whose rules, whatever this PC is (draw: windows, compare: both)
   --files <name>     what is at each path (the draw's own replies: draw, others: opens)
-${Object.entries({ draw: "the files the test's draw names, a folder or two among them", ...LOOKUPS_SAID, "<folder>": "what this PC has, the folder being the session's" })
+${Object.entries({ draw: "the files the test's draw names, a folder or two among them", ...LOOKUPS_SAID, "<folder>": "what this PC has, the folder being the session's; every script counts as run, as which open in an editor is not asked" })
   .map(([name, said]) => `      ${name.padEnd(12)} ${said}`)
   .join("\n")}`;
 
@@ -87,18 +87,19 @@ function lookupsAsked(isDrawn, systems) {
 const indented = (text) => text.split(/\r?\n/).map((line) => `  ${line}`);
 const labelOf = ({ label, href }) => label.replace(/\s+/g, " ") || `(no label, ${href})`;
 
-/** Why the plugin makes no link of a path, by what it asked of it. */
-function whyNot(path, { isMac }, { asked, run }) {
+/** Why the plugin makes no link of a path, by what it asked of it; one the reply has a link to is taken off by its name alone. */
+function whyNot(path, { isMac }, { asked, run }, isLink) {
   const isIt = (other) => (isMac ? other === path : other.toLowerCase() === path.toLowerCase());
   const what = [...asked].find(([other]) => isIt(other))?.[1];
-  if ([...run].some(isIt)) return "a click there would run it";
+  if ((isLink || what === "file") && [...run].some(isIt)) return "a click there would run it";
   if (what !== undefined) return { none: "nothing is there", folder: "a folder is there", file: "a file is there, and the plugin leaves it" }[what];
   if (/^(?:https?:|mailto:|#)/i.test(path)) return "it leads to no file, so the plugin is at fault";
   return path.startsWith("//") ? "on another PC, or a device" : "not read as a path";
 }
 
 /** What a reply becomes, in lines. */
-async function linesOf({ linkedReply }, reply, name, lookup) {
+async function linesOf({ linkedReply }, tree, name, lookup) {
+  const reply = textOf(tree);
   const drawing = await linkedReply(reply, lookup);
   const [before, after] = [reply, drawing.text].map((text) => placed(readBy(text).links, lookup));
   const pairs = beside(before, after);
@@ -107,15 +108,15 @@ async function linesOf({ linkedReply }, reply, name, lookup) {
 
   const links = pairs.filter(({ is }) => is !== undefined).map(({ was, is }) => `${labelOf(is)}  ${is.token.type === "image" ? "an image from" : "leads to"} ${is.href}${was === undefined ? ", a link the plugin made" : ""}`);
   const none = [
-    ...gone.map((link) => `${labelOf(link)}  ${link.href}: ${whyNot(link.to, lookup, drawing)}`),
-    ...[...drawing.asked.keys()].filter((path) => !isMentioned(path)).map((path) => `${path}: ${whyNot(path, lookup, drawing)}`),
+    ...gone.map((link) => `${labelOf(link)}  ${link.href}: ${whyNot(link.to, lookup, drawing, true)}`),
+    ...[...drawing.asked.keys()].filter((path) => !isMentioned(path)).map((path) => `${path}: ${whyNot(path, lookup, drawing, false)}`),
     ...readBy(reply).blocks.map(() => "a code block: nothing in one is made a link"),
   ];
   // What runs is spelled for the draw's own files alone.
-  const faults = lookup.files !== "draw" ? [] : faultsIn(reply, drawing.text, lookup);
-  const saidOf = (fault) => {
-    const known = excuseOf(fault, reply);
-    return `${fault.rule === "runs" ? "A link leads to a file that runs" : "A link does not lead where it led"}: ${fault.what}${known === undefined ? "" : ` (known: ${known.what})`}`;
+  const faults = lookup.files !== "draw" ? [] : await Array.fromAsync(faultsOf(linkedReply, tree, lookup));
+  const saidOf = ({ rule, what, excuse }) => {
+    const said = excuse === undefined ? "" : ` (${KNOWN.includes(excuse) ? "a known fault" : "left so on purpose"}: ${excuse.what})`;
+    return `${rule === "runs" ? "A link leads to a file that runs" : "A link does not lead where it led"}: ${what}${said}`;
   };
 
   return [
@@ -131,7 +132,7 @@ async function draw() {
   const asked = repliesAsked(1);
   const lookups = lookupsAsked(asked[0]?.name !== undefined, ["windows"]);
   const version = await repliesAt(options.at);
-  for (const { tree, name = "the reply" } of asked) for (const lookup of lookups) console.log((await linesOf(version, textOf(tree), name, lookup)).join("\n"));
+  for (const { tree, name = "the reply" } of asked) for (const lookup of lookups) console.log((await linesOf(version, tree, name, lookup)).join("\n"));
 }
 
 /** What changed between two drawings of a reply, in words: the links gone and new, by what they lead to. */
