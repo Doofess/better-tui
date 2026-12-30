@@ -85,6 +85,8 @@ test("no exception covers a plain spelling that a broken rewriter gets wrong, as
   await uncovered("loses every link", [
     `**[x](${APP}/src/a.ts)**`, `~~[x](${APP}/src/a.ts)~~`, `[${APP}/src/a.ts](${APP}/src/a.ts)`, "[https://x.com/a](https://x.com/a)", "a[0][x](#install)",
     "[[x](a.ts)](src/a.ts)", "![x][a]\n\n[a]: a.ts", "- > a\n  > [x](https://x.com/a)", "`` a.ts `` [x](a.ts)",
+    // What was an exception until Doofess/better-tui#111.
+    "[0][x](https://x.com/a)", "- > [the\n  > page](https://x.com/a)", "[[x](a.ts)](setup.exe)", "[![i](a.ts) [x](setup.exe)](a.ts)", "\\file://server/share/setup.exe[`a.ts`](bin)", "[https://x.com/a][1],[x](a.ts)",
   ]);
 });
 
@@ -142,6 +144,10 @@ test("the judge finds a link to a file that runs, and one that leads elsewhere, 
     ["- > | a |\n  > |--|\n  > | [y](run.py:3) |", "- > | a |\n  > |--|\n  > | [y](run.py:3) |", ["runs: run.py:3"]],
     [`see (${APP}/setup.exe), \`run ${APP}/run.py\``, `see (${APP}/setup.exe), \`run ${APP}/run.py\``, [`runs: ${APP}/setup.exe`, `runs: ${APP}/run.py`]],
     ["[y](//server/share/a.ts)", "[y](//server/share/a.ts)", ["runs: //server/share/a.ts"]],
+    // Of a link in another's label each is one, over its own text alone.
+    ["[a [x](setup.exe) b](a.ts) [[x](a.ts)](setup.exe)", "[a](a.ts) ▤\u00A0`x` [b](a.ts) [x](a.ts)", []],
+    ["[[x](setup.exe)](a.ts)", "[▤\u00A0`x`](a.ts)", ["leads: a.ts is new"]],
+    ["[a [x](a.ts)](setup.exe) [[1]](https://x.com/a)\n\n[1]: a.ts", "[a [x](a.ts)](setup.exe) [[1]](https://x.com/a)\n\n[1]: a.ts", ["runs: setup.exe"]],
     // A link lost, turned, swapped with another, or new and leading to what no text there names.
     ["[x](src/a.ts) b", "x b", ["leads: src/a.ts is gone"]],
     ["[x](src/a.ts) b", `[▤\u00A0x](${APP}/a.ts) b`, ["leads: src/a.ts is gone", `leads: ${APP}/a.ts is new`]],

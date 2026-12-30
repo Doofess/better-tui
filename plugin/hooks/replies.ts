@@ -46,6 +46,20 @@ type Place = Reading[]
  */
 const asText = (text: string): string => text.replace(/[\\`*_[\]~<&|]|(?<=\])\(/g, '\\$&')
 
+/** `text` (`asText`) out of its link, each web address in it in angle brackets: in one alone a \ before a mark is its own. */
+function asLabelText(text: string): string {
+  let at = 0
+  let written = ''
+
+  for (const { 0: found, index } of text.matchAll(/https?:\/\/[^\s<>|`\\]+/gi)) {
+    const end = index + addressEnd(found)
+    written += `${asText(text.slice(at, index))}<${text.slice(index, end)}>`
+    at = end
+  }
+
+  return `${written}${asText(text.slice(at))}`
+}
+
 /** A label's text, less its backticks and the backslashes before its marks. */
 const plainLabel = (label: string): string => unescaped(label.replace(/`+/g, '')).trim()
 
@@ -73,6 +87,18 @@ function shownLabel(label: string): string {
     .replace(/\0(\d+)\0/g, (_, i) => kept[Number(i)] ?? '')
     .replace(/\s*[\r\n]\s*/g, ' ')
     .trim()
+}
+
+/** Whether a piece of a label reads the same by itself: no emphasis or brackets in it start or end in another piece. */
+function isWhole(piece: string): boolean {
+  let text = piece.replace(LITERAL, 'x').replace(/!?\[[^[\]]*\](?:\([^()]*\))?|<[^<>]*>/g, 'x')
+
+  for (let before = ''; before !== text && text.length <= WORD_MAX; ) {
+    before = text
+    text = text.replace(EMPHASIS, 'x')
+  }
+
+  return !/[*~`[\]<]|(?<![\p{L}\p{N}])_|_(?![\p{L}\p{N}])/u.test(text)
 }
 
 /** `text` as inline code, between more backticks than it holds in a row. */
@@ -346,7 +372,9 @@ type Kind = 'text' | 'guarded' | 'definition'
 /** The places of one run that may be links, in order. `definitions`: the reply's (`definitionsIn`), null where it holds none. */
 function placesIn({ at, text }: Run, kind: Kind, linking: Linking, definitions: ReadonlyMap<string, string[]> | null): Place[] {
   const isDefinition = kind === 'definition'
-  const parts = isDefinition ? [] : partsOf(text)
+  // As the text it is written out as, a definition may hold a link where its address stands: `[1]: [x](setup.exe)`.
+  const isLinkThere = ({ kind: is, start, end, text: held }: Part) => start > 0 && (is === 'brackets' ? text[end] === '(' : is === 'tag' && FILE_LINE.test(held))
+  const parts = isDefinition ? (partsOf(text) ?? []).filter(isLinkThere) : partsOf(text)
   const places: Place[] = []
 
   // A line that starts with three backticks and holds more, less those a link takes off, would start a fence.
@@ -355,17 +383,23 @@ function placesIn({ at, text }: Run, kind: Kind, linking: Linking, definitions: 
   }
 
   const change = (start: number, end: number, to: string): Change => ({ start: at + start, end: at + end, text: to })
+  /** Whether a \ that is no text itself stands right before `start`. */
+  const isEscapedAt = (start: number): boolean => (/\\*$/.exec(text.slice(Math.max(0, start - WORD_MAX), start))?.[0].length ?? 0) % 2 === 1
   const fileLink = (shown: string, { href }: FileAt, title = '', marks = '') => `[${linking.file}${marks}${asText(shown)}${marks}](${href}${title})`
 
   /**
    * What stands from `start` to `end` as `shown` alone, after `icon`: inline code, which Claude Code draws in a colour and
    * never as a link (2.1.358, observed: agent-wiki shared/notes/claude-code/
    * 2026-12-29-which-endings-run-and-unlinked-highlight-2.1.358.md, section 2). The icon's blank is one no line ends at.
-   * Beside a backtick, which would join its own, or with a bar, which ends a table's cell, it is text.
+   * Beside a backtick, which would join its own, or with a bar, which ends a table's cell, it is text. A \ before it that
+   * writes no mark, as before the `f` of an address, would write the backtick, so it is written as the \ it shows; and a web
+   * address ends at a `<`, and else at a blank.
    */
   const highlight = (start: number, end: number, shown: string, icon: string): Change => {
-    const isCode = !shown.includes('|') && text[end] !== '`' && (icon !== '' || !/[`)]/.test(text[start - 1] ?? ''))
-    return { ...change(start, end, `${icon}${isCode ? asCode(shown) : asText(shown)}`), besideCode: `${icon}${isCode && icon !== '' ? asCode(shown) : asText(shown)}` }
+    const isCode = !shown.includes('|') && text[end] !== '`'
+    const isAfterAddress = text[start] === '<' && /(?:https?:\/\/|www\.)[^\s<]*$/i.test(text.slice(Math.max(0, start - WORD_MAX), start))
+    const before = icon === '' && isEscapedAt(start) ? '\\' : `${isAfterAddress ? ' ' : ''}${icon}`
+    return { ...change(start, end, `${before}${isCode ? asCode(shown) : asLabelText(shown)}`), besideCode: `${before}${isCode && icon !== '' ? asCode(shown) : asLabelText(shown)}` }
   }
 
   /** Where the path a link's target names is on this PC, `never` where no link may lead there. */
@@ -496,11 +530,16 @@ function placesIn({ at, text }: Run, kind: Kind, linking: Linking, definitions: 
   // Whether the part after the last words read is glued to an address, which Claude Code reads on to the next blank.
   let isGlued = false
 
+  /** Notes whether one goes on past what stands from `from` to `to`. */
+  const glue = (from: number, to: number, address = /:\/\/|www\./i) => {
+    const last = text.slice(Math.max(from, to - WORD_MAX), to).split(/[\s<]/).at(-1) ?? ''
+    isGlued = address.test(last) || (isGlued && last.length === to - from)
+  }
+
   /** The words from `from` to `to`, between two parts. */
   const addWords = (from: number, to: number) => {
     const wasGlued = isGlued
-    const last = text.slice(Math.max(from, to - WORD_MAX), to).split(/[\s<]/).at(-1) ?? ''
-    isGlued = /:\/\/|www\./i.test(last) || (isGlued && last.length === to - from)
+    glue(from, to)
 
     for (const { 0: word, index } of text.slice(from, to).matchAll(/\S+/g)) {
       const start = from + index
@@ -638,7 +677,7 @@ function placesIn({ at, text }: Run, kind: Kind, linking: Linking, definitions: 
   const brackets = new Map(parts.filter(part => part.kind === 'brackets').map(part => [part.start, part.end]))
 
   /** Whether the brackets at `start` are an image's: after a `!` no `\` writes as text. */
-  const isImageAt = (start: number): boolean => text[start - 1] === '!' && ((/\\*$/.exec(text.slice(Math.max(0, start - WORD_MAX), start - 1))?.[0].length ?? 0) % 2 === 0)
+  const isImageAt = (start: number): boolean => text[start - 1] === '!' && !isEscapedAt(start - 1)
 
   /**
    * Where the link that `label` starts may lead, and its end: by the target after it, else by the name after it or its own,
@@ -708,10 +747,11 @@ function placesIn({ at, text }: Run, kind: Kind, linking: Linking, definitions: 
   /** What bars the address of a file that an image writes out. */
   const barOfImage = (label: Part) => (isImageAt(label.start) && /^file:/i.test(linkOf(label)?.target?.address ?? '') ? barOf(linkOf(label)?.target?.address ?? '') : undefined)
 
+  const partsIn = (label: Part) => parts.filter(({ start, end }) => start > label.start && end < label.end)
+
   /** What bars the links and the images in the label of a link. */
   const barsIn = (label: Part) =>
-    parts
-      .filter(({ start, end }) => start > label.start && end < label.end)
+    partsIn(label)
       .flatMap(part => (part.kind === 'brackets' ? [...barsOf(part, linkOf(part)?.addresses ?? []), barOfImage(part) ?? []].flat() : (barOfTag(part) ?? [])))
 
   /** The reading in which both of two hold, and nothing changes. */
@@ -721,6 +761,118 @@ function placesIn({ at, text }: Run, kind: Kind, linking: Linking, definitions: 
     without: [...(one.without ?? []), ...(other.without ?? [])],
     changes: [],
   })
+
+  // The links parted from those in their labels (`parted`), by where each starts.
+  const inLabels = new Map<number, { kept: Part[]; stays: Reading[] }>()
+
+  /** Whether a part is a link in another's label for Claude Code, which reads no definitions (`images`). */
+  const isLinkIn = (part: Part) => part.kind === 'address' || (part.kind === 'brackets' && linkOf(part)?.target !== undefined && !isImageAt(part.start))
+
+  /**
+   * Parts the link of `label` from the links in its label, where one of them all leads to what no link may lead to. Claude
+   * Code draws each over its own text, and the outer one over the rest alone (2.1.358, observed: agent-wiki shared/notes/
+   * claude-code/2026-12-30-known-link-faults-in-claude-code-2.1.358.md, section 3), so what is left keeps leading where it
+   * led: `[a [x](setup.exe) b](c.ts)` is `[a](c.ts) x [b](c.ts)`. Where no link of them is sure to stay it answers the readings
+   * in which those in the label do. Undefined where the outer one stays one link: with none in its label, with its target
+   * over two lines, or with a mark in a piece of its label that ends in another.
+   */
+  const parted = (label: Part, target: NonNullable<ReturnType<typeof targetAt>>): 'parted' | Reading[] | undefined => {
+    const inner: { label: Part; address: string; end: number }[] = []
+    let past = label.start + 1
+
+    for (const part of partsIn(label)) {
+      const own = part.kind === 'brackets' ? linkOf(part)?.target : { address: part.text, end: part.end }
+
+      if (part.start >= past && isLinkIn(part) && own !== undefined) {
+        inner.push({ label: part, address: own.address, end: own.end })
+      }
+
+      past = part.start >= past && own !== undefined ? own.end : past
+    }
+
+    const outer = barOf(target.address)
+    const bars = inner.map(({ address }) => barOf(address))
+
+    if (inner.length === 0 || [outer, ...bars].every(bar => bar === undefined)) {
+      return undefined
+    }
+
+    // The pieces of its label between those links.
+    const pieces = [label.start + 1, ...inner.map(({ end }) => end)].map((from, i) => {
+      const to = inner[i]?.label.start ?? label.end - 1
+      const piece = text.slice(from, to)
+      const start = from + piece.length - piece.trimStart().length
+      return { start, end: Math.max(start, from + piece.trimEnd().length), said: piece.trim() }
+    })
+
+    const isOneLine = !/[\r\n]/.test(text.slice(label.end, target.end))
+    const isOdd = ({ label: own, end }: (typeof inner)[number]) => end >= label.end || partsIn(own).some(part => part.kind === 'tag' || isLinkIn(part)) || isInAddress(own.start, label.start + 1)
+
+    if (!isOneLine || !pieces.every(({ said }) => isWhole(said)) || inner.some(isOdd)) {
+      return undefined
+    }
+
+    // The first piece that shows anything has the one icon of the outer link, where that is taken off.
+    const named = pieces.find(({ said }) => said !== '')
+    /** What each piece becomes, its marks one by one where it stays a link, as what it holds may change too. */
+    const marksOf = (piece: (typeof pieces)[number], icon: string): Change[] => {
+      const { start, end, said } = piece
+      const [isFirst, isLast] = [piece === pieces[0], piece === pieces.at(-1)]
+      const closing = text.slice(label.end - 1, target.end)
+
+      if (said === '') {
+        return [...(isFirst ? [change(label.start, label.start + 1, '')] : []), ...(isLast ? [change(label.end - 1, target.end, '')] : [])]
+      }
+
+      if (outer === undefined) {
+        return [...(isFirst ? [] : [change(start, start, '[')]), ...(isLast ? [] : [change(end, end, closing)])]
+      }
+
+      return [highlight(isFirst ? label.start : start, isLast ? target.end : end, withPaths(shownLabel(said)), piece === named ? icon : '')]
+    }
+
+    // Where each that a click could run stays by what is there, they all do.
+    const waysOf = (some: typeof bars) => some.flatMap(bar => bar ?? []).reduce<Reading[]>((ways, { asWritten }) => ways.flatMap(way => asWritten.map(one => both(way, one))), [{ files: [], changes: [] }])
+
+    // With none sure to stay the outer one alone goes where the others do stay: its own readings say the rest.
+    if (outer !== undefined && bars.every(bar => bar !== undefined)) {
+      const changes = (icon: string) => pieces.flatMap(piece => marksOf(piece, icon))
+      const inStay = waysOf(bars)
+      return [...inStay.flatMap(way => outer.running.map(path => ({ ...both(way, { files: [path], changes: [] }), changes: changes(linking.file) }))), ...inStay.map(way => ({ ...way, changes: changes('') }))]
+    }
+
+    const stays = waysOf([outer, ...bars])
+
+    for (const piece of pieces) {
+      const under = piece === named ? (outer?.running ?? []) : []
+      const there = under.map(path => ({ files: [path], changes: marksOf(piece, linking.file) }))
+
+      for (const mark of marksOf(piece, '')) {
+        unlinked.push({ start: mark.start - at, end: mark.end - at, place: [...there, ...stays, { files: [], changes: [mark] }] })
+      }
+    }
+
+    if (outer !== undefined) {
+      for (const [i, { label: own, address, end }] of inner.entries()) {
+        const bar = bars[i]
+
+        if (bar !== undefined) {
+          unlinked.push({ start: own.start, end, place: withoutLink(own.start, end, own.text, address, bar) })
+        }
+
+        links.push({ start: own.start, end })
+        ends.push(end)
+      }
+
+      ends.push(target.end)
+    }
+
+    inLabels.set(label.start, { kept: inner.filter((_, i) => bars[i] === undefined).map(({ label: own }) => own), stays })
+    return 'parted'
+  }
+
+  // Where the label ends of a link that stays, or is parted.
+  let labelEnd = 0
 
   for (const part of parts) {
     if (part.start < read) {
@@ -751,8 +903,19 @@ function placesIn({ at, text }: Run, kind: Kind, linking: Linking, definitions: 
     }
 
     const holdsLink = /\][([]/.test(part.text)
+    // In an image none is a link, and an address its label holds is written out.
+    const isHeld = images.some(({ start, end }) => start < part.start && part.end < end)
     const bars = barsOf(part, link.addresses)
     const [barred] = bars
+    const ways = /[[<]/.test(part.text) && link.target !== undefined && !isHeld && !isImageAt(part.start) ? parted(part, link.target) : undefined
+
+    // What the label of a link that stays holds is looked at by itself.
+    labelEnd = barred === undefined && link.target !== undefined ? Math.max(labelEnd, part.end) : labelEnd
+
+    if (ways === 'parted') {
+      read = barred === undefined ? read : link.end
+      continue
+    }
 
     if (barred !== undefined) {
       const inner = barsIn(part)
@@ -760,12 +923,11 @@ function placesIn({ at, text }: Run, kind: Kind, linking: Linking, definitions: 
       // its label stays only where that one does too: a click there follows the inner one (2.1.358, observed: agent-wiki
       // shared/notes/claude-code/2026-12-30-known-link-faults-in-claude-code-2.1.358.md, section 1), and with that one
       // gone the label would lead where it never did.
-      // In an image none is a link, and an address its label holds is written out.
-      const isHeld = images.some(({ start, end }) => start < part.start && part.end < end)
       const stays = link.addresses.length === 1 && !isHeld ? inner.reduce((ways, { asWritten }) => ways.flatMap(way => asWritten.map(one => both(way, one))), barred.asWritten) : []
       const bar =
-        inner.length === 0 && link.addresses.length === 1 && !isHeld ? barred : { running: (inner.length === 0 ? bars : inner).flatMap(({ running }) => running), isDocument: false, asWritten: stays }
-      const asDocument = link.target === undefined || holdsLink ? [] : fileReadings(part, link.target)
+        inner.length === 0 && link.addresses.length === 1 && !isHeld ? barred : { running: (inner.length === 0 ? bars : inner).flatMap(({ running }) => running), isDocument: false, asWritten: [...stays, ...(ways ?? [])] }
+      // In another's label it stays as written, as a path beside its own would be the outer one's text, and in a definition.
+      const asDocument = link.target === undefined || holdsLink || part.start < labelEnd || isDefinition ? [] : fileReadings(part, link.target)
       unlinked.push({ start: part.start, end: link.end, place: withoutLink(part.start, link.end, part.text, barred.address, bar, asDocument) })
       read = link.end
     }
@@ -855,11 +1017,26 @@ function placesIn({ at, text }: Run, kind: Kind, linking: Linking, definitions: 
     const isFree = (place: Place) => !place.some(({ changes }) => changes.some(({ start, end }) => unlinked.some(link => start < at + link.end && end > at + link.start)))
     const startOf = (place: Place) => Math.min(...place.flatMap(({ changes }) => changes.map(({ start }) => start)))
 
-    return [...places.filter(isFree), ...unlinked.map(({ place }) => place)].sort((a, b) => startOf(a) - startOf(b))
+    // Those of `unlinked` first where two start at one place: a mark put before a link stands before what the link becomes.
+    return [...unlinked.map(({ place }) => place), ...places.filter(isFree)].sort((a, b) => startOf(a) - startOf(b))
   }
 
   if (kind !== 'text') {
     return withUnlinked()
+  }
+
+  /** A link of Claude's own, which stays as written where one of `stays` holds. */
+  const addLink = (label: Part, target: NonNullable<ReturnType<typeof targetAt>>, stays: Reading[] = []) => {
+    const before = places.length
+
+    if (/^https?:/i.test(target.address)) {
+      addWeb(label, target.address)
+    } else {
+      const readings = fileReadings(label, target)
+      places.push(...(readings.length > 0 ? [readings] : []))
+    }
+
+    places.push(...places.splice(before).map(place => [...stays, ...place]))
   }
 
   past = 0
@@ -909,27 +1086,47 @@ function placesIn({ at, text }: Run, kind: Kind, linking: Linking, definitions: 
 
       past = target.end
 
-      // A link in the label, or an image: more than text. One no link may lead to is `unlinked`'s.
-      if (!isImage && !/\][([]/.test(part.text) && barOf(target.address) === undefined) {
-        if (/^https?:/i.test(target.address)) {
-          addWeb(part, target.address)
-        } else {
-          const readings = fileReadings(part, target)
-          places.push(...(readings.length > 0 ? [readings] : []))
+      const { kept, stays } = inLabels.get(part.start) ?? { kept: [], stays: [] }
+
+      for (const inner of kept) {
+        const own = targetAt(text, inner.end)
+
+        if (inner.kind === 'brackets' && own !== undefined && !/\][([]/.test(inner.text)) {
+          addLink(inner, own, stays)
         }
       }
-    } else if (after === '[') {
-      addWords(past, part.start)
-      past = brackets.get(part.end) ?? part.end + 1
-    } else if (isImage || definitions !== null) {
-      addWords(past, part.start)
-      past = part.end
+
+      // A link in the label, or an image: more than text. One no link may lead to is `unlinked`'s.
+      if (!isImage && !/\][([]/.test(part.text) && barOf(target.address) === undefined) {
+        addLink(part, target)
+      }
+    } else {
+      const pairEnd = (after === '[' ? brackets.get(part.end) : undefined) ?? part.end
+      // Two brackets are one link where the name in them is defined; else the second are a link of their own by the target
+      // after them (`[0][x](https://x.com)`), as for Claude Code always, so in the first case neither is changed.
+      const target = pairEnd > part.end && text[pairEnd] === '(' ? targetAt(text, pairEnd) : undefined
+      const isDefined = definitions?.has(definitionName(text.slice(part.end + 1, pairEnd - 1) || part.text)) ?? false
+
+      if (after === '[' || isImage || definitions !== null) {
+        addWords(past, part.start)
+        past = target === undefined ? pairEnd : isDefined ? target.end : part.end
+        // That of a file ends at a bracket for a terminal, and is no link for Claude Code.
+        glue(part.start, past, /https?:\/\/|www\./i)
+      }
     }
   }
 
   addWords(past, text.length)
 
   return withUnlinked()
+}
+
+/** Where a run holds a link with a target, code or a tag over a line's end: one of its lines read by itself takes a part of it for text. */
+function overLines({ at, text }: Run): { start: number; end: number }[] {
+  return (partsOf(text) ?? [])
+    .map(({ kind, start, end }) => ({ start, end: kind !== 'brackets' ? end : text[end] === '(' ? (targetAt(text, end)?.end ?? start) : start }))
+    .filter(({ start, end }) => /[\r\n]/.test(text.slice(start, end)))
+    .map(({ start, end }) => ({ start: at + start, end: at + end }))
 }
 
 /**
@@ -944,9 +1141,11 @@ export async function linkedReply(reply: string, linking: Linking): Promise<stri
   const placesOf = (runs: Run[], kind: Kind) => runs.flatMap(run => placesIn(run, kind, linking, definitions))
   const changesOf = (place: Place) => place.flatMap(({ changes }) => changes)
   const startOf = (place: Place) => Math.min(...changesOf(place).map(({ start }) => start))
-  // What may not stay in a stretch read as a whole counts before what its lines hold read by themselves.
+  // What may not stay in a stretch read as a whole, and what goes on there from line to line, counts before what its lines
+  // hold read by themselves.
   const guarded = placesOf(blocks.guarded, 'guarded')
-  const isFree = (place: Place) => !changesOf(place).some(({ start, end }) => guarded.some(other => changesOf(other).some(held => start < held.end && end > held.start)))
+  const held = [...guarded.flatMap(changesOf), ...blocks.guarded.flatMap(overLines)]
+  const isFree = (place: Place) => !changesOf(place).some(({ start, end }) => held.some(other => (start < other.end && end > other.start) || (start === other.start && end === other.end)))
   const places = [...placesOf(blocks.runs, 'text').filter(isFree), ...placesOf(blocks.definitions, 'definition').filter(isFree), ...guarded].sort((a, b) => startOf(a) - startOf(b))
   const readings = places.flat()
   const inTurn = [...readings.filter(({ isWord }) => !isWord), ...readings.filter(({ isWord }) => isWord)]

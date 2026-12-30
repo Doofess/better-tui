@@ -408,7 +408,7 @@ test("Claude's own link to a file that runs loses its link where no other text a
     // In brackets, or in the label of another link.
     ['[see [it](setup.exe)] [b][1]\n\n[1]: bar.ts', `[see ${it}] [b][1]\n\n[1]: bar.ts`],
     ['[see [it](setup.exe)][1] [see [it][2]]\n\n[1]: bar.ts\n[2]: setup.exe', `[see ${it}][1] [see ${it}]\n\n[1]: bar.ts\n[2]: setup.exe`],
-    ['[a [it](setup.exe) b](bar.ts) [a](https://x.com)[it](setup.exe)', `[a ${it} b](bar.ts) [${WEB}a](https://x.com)${it}`],
+    ['[a [it](setup.exe) b](bar.ts) [a](https://x.com)[it](setup.exe)', `[a](bar.ts) ${it} [b](bar.ts) [${WEB}a](https://x.com)${it}`],
     ['a[0][it](setup.exe) [a][it](file:///C:/dev/claude-setup/setup.exe)', `a[0]${it} [a]${it}`],
     // An address takes it in, and an image is no link.
     ['https://x.com/[it](setup.exe) ![it](setup.exe)', 'https://x.com/[it](setup.exe) ![it](setup.exe)'],
@@ -600,6 +600,32 @@ test('a link in the label of a link to a site, a folder or a place in a document
   ])
 })
 
+// A click on such a label follows the inner link, and the outer one beside it (2.1.358, observed: agent-wiki shared/notes/
+// claude-code/2026-12-30-known-link-faults-in-claude-code-2.1.358.md, section 3).
+test("of a link in another's label the one to a file that runs goes and the other leads where it led, over its own text alone", async ($, on) => {
+  await expectDrawn($, on, [
+    // The outer one leads nowhere from the inner one's text.
+    ['[[x](setup.exe)](bar.ts) [[x](setup.exe)](docs) [[x](setup.exe)](https://x.com/a "t")', `${FILE}\`x\` ${FILE}\`x\` ${FILE}\`x\``],
+    ['[![i](bar.ts) [x](setup.exe)](bar.ts)', `[![i](bar.ts)](bar.ts) ${FILE}\`x\``],
+    ['[**a**, [x](setup.exe)b [y](gone.exe)\nc](https://x.com)', `[**a**,](https://x.com) ${FILE}\`x\`[b](https://x.com) \`y\`\n[c](https://x.com)`],
+    // In a quote in a list, whose later lines are read twice.
+    ['- > b\n  > [a [x](setup.exe)](https://x.com)', `- > b\n  > [a](https://x.com) ${FILE}\`x\``],
+    // With nothing between them.
+    ['[a[bar.ts](bar.ts)[y](setup.exe)b](https://x.com)', `[a](https://x.com)${linked('bar.ts')}${FILE}\`y\`[b](https://x.com)`],
+    // What runs in what is left of its label is no link there either.
+    [`[<run.py:3> [x](setup.exe) ${AT}/setup.exe](https://x.com)`, `[${FILE}\`run.py:3\`](https://x.com) ${FILE}\`x\` [${FILE}\`C:/dev/claude-setup/setup.exe\`](https://x.com)`],
+    // The inner one stays, with its icon.
+    ['[[x](bar.ts)](setup.exe) [[x](https://x.com/a)](gone.exe) [[x](gone.ts)](setup.exe)', `${linked('bar.ts', 'x')} [${WEB}x](https://x.com/a) [x](gone.ts)`],
+    ['[see [x](bar.ts), or [y](setup.exe) now](setup.exe)', `${FILE}\`see\` ${linked('bar.ts', 'x')}\`, or\` ${FILE}\`y\` \`now\``],
+    // So does an address in angle brackets, and a site or a folder.
+    ['[<https://x.com/a>](setup.exe) [see [x](example.com)](setup.exe) [[x](vendor.js)](setup.exe)', `<https://x.com/a> ${FILE}\`see\` [x](example.com) [x](vendor.js)`],
+    // A site or a folder by whose name no file runs stays, and with it all of the link.
+    ['[a [x](example.com)](bar.ts) [[x](bar.ts) [y](docs/)](example.com)', '[a [x](example.com)](bar.ts) [[x](bar.ts) [y](docs/)](example.com)'],
+    // With emphasis from one part of its label into the next it cannot be parted: no link of it leads to what runs.
+    ['[**a [x](setup.exe) b**](bar.ts) [**a [x](bar.ts) b**](setup.exe)', `[**a ${FILE}\`x\` b**](bar.ts) ${FILE}\`a x b\``],
+  ], ['vendor.js/a.ts'])
+})
+
 test('on a Mac a link in the label of a link to a folder loses its own link where its file runs', ($, on) =>
   expectDrawn(
     $,
@@ -693,6 +719,9 @@ test("a definition's address of a file that runs has no scheme, as Claude Code w
   return expectDrawn($, on, [
     ...lines.map((line): [string, string] => [line.replaceAll('@', RUNS_AT), line.replaceAll('@', bare)]),
     [`[a]: ${RUNS_AT}\n\nSee [a].`, `[a]: ${bare}\n\nSee ${FILE}\`a\`.`],
+    // A link or a name with a line in its address's place is a link in that text.
+    [`[a]: [x](setup.exe)\n[b]: <run.py:3>\n[c]: [x](${RUNS_AT})`, `[a]: ${FILE}\`x\`\n[b]: ${FILE}\`run.py:3\`\n[c]: ${FILE}\`x\``],
+    ['[a]: [x](bar.ts)\n[b]: <bar.ts:3>', '[a]: [x](bar.ts)\n[b]: <bar.ts:3>'],
     [`[a]: ${AT}/bar.ts\n[b]: https://x.com/?u=${RUNS_AT}`, `[a]: ${AT}/bar.ts\n[b]: https://x.com/?u=${RUNS_AT}`],
   ])
 })
@@ -719,6 +748,50 @@ test('in a quote in a list a file that runs is no link, over two lines too, and 
     ['- >     [x](setup.exe)', '- >     [x](setup.exe)'],
     ['- > ```\n  > [x](setup.exe)\n  > ```', '- > ```\n  > [x](setup.exe)\n  > ```'],
   ]))
+
+test('a backslash before the address of a file that runs stays on screen, and code and links after it stay what they are', ($, on) =>
+  expectDrawn($, on, [
+    ['\\file://server/share/setup.exe `[x](bar.ts)`', '\\\\`//server/share/setup.exe` `[x](bar.ts)`'],
+    ['\\file://server/share/setup.exe[`bar.ts`](docs)', '\\\\`//server/share/setup.exe`[`bar.ts`](docs)'],
+    // One that is there has an icon before its code, and two backslashes are one on screen already.
+    [`\\${RUNS_AT} \\\\file://server/share/a.exe`, `\\${SETUP} \\\\\`//server/share/a.exe\``],
+  ]))
+
+test('a web address right before that of a file that runs in angle brackets ends where it did', ($, on) =>
+  expectDrawn($, on, [[`https://x.com/a<${RUNS_AT}> www.x.com/a<${AT}/gone.exe> https://x.com/a <run.py:3>`, `https://x.com/a ${SETUP} www.x.com/a \`C:/dev/claude-setup/gone.exe\` [${WEB}x.com/a](https://x.com/a) ${FILE}\`run.py:3\``]]))
+
+test('a web address as the text of a link to a file that runs keeps every mark of its own once that link is off', ($, on) =>
+  expectDrawn($, on, [
+    [')[https://x.com/b_c](gone.exe)', ')`https://x.com/b_c`'],
+    // Where it can be no code, as it stands beside some: an address alone is a link to itself.
+    ['`a`[https://x.com/b_c](gone.exe) [see https://x.com/b_c, a_b](gone.exe)`a`', '`a`<https://x.com/b_c> see <https://x.com/b_c>, a\\_b`a`'],
+    [`[https://x.com/b_c](setup.exe)\`a\``, `${FILE}<https://x.com/b_c>\`a\``],
+  ]))
+
+test('in a quote in a list a link or code over two lines stays as written, and what follows it is a link', ($, on) =>
+  expectDrawn($, on, [
+    ['- > [the\n  > page](https://x.com/a)', '- > [the\n  > page](https://x.com/a)'],
+    ['- > see [the\n  > page](\n  > bar.ts), bar.ts\n  > https://x.com/a', `- > see [the\n  > page](\n  > bar.ts), ${linked('bar.ts')}\n  > [${WEB}x.com/a](https://x.com/a)`],
+    ['- > `a\n  > https://x.com/a` bar.ts', '- > `a\n  > https://x.com/a` bar.ts'],
+    // Brackets with no target are text.
+    ['- > [see\n  > https://x.com/a now]', `- > [see\n  > [${WEB}x.com/a](https://x.com/a) now]`],
+  ]))
+
+// As Claude Code reads both (2.1.358, observed: agent-wiki shared/notes/claude-code/2026-12-30-known-link-faults-in-claude-code-2.1.358.md, section 3).
+test('a link right after brackets is a link of its own, and one an address before it goes on into stays as written', ($, on) => {
+  const defined = '[0][x](https://x.com/a), see https://x.com/b\n\n[x]: bar.ts'
+  const glued = ['[https://x.com/a][1],[x](bar.ts)', '[https://x.com/a][x](https://x.com/b)', '[https://x.com/a][1],[x](bar.ts) bar.ts\n\n[2]: bar.ts', '[see www.x.com/a],[x](bar.ts)\n\n[1]: bar.ts']
+
+  return expectDrawn($, on, [
+    ['[0][x](https://x.com/a)', `[0][${WEB}x](https://x.com/a)`],
+    ['a[0][x](https://x.com/a) [][x](https://x.com/a)', `a[0][${WEB}x](https://x.com/a) [][${WEB}x](https://x.com/a)`],
+    ['[0][x](https://x.com/a)\n\n[1]: bar.ts', `[0][${WEB}x](https://x.com/a)\n\n[1]: bar.ts`],
+    // By a name that is defined some read the brackets as one link: neither they nor what follows them is changed.
+    [defined, defined.replace('https://x.com/b', `[${WEB}x.com/b](https://x.com/b)`)],
+    ...glued.map((kept): [string, string] => [kept, kept]),
+    ['[a][1] [x](https://x.com/a)', `[a][1] [${WEB}x](https://x.com/a)`],
+  ])
+})
 
 /** The folders a Mac opens as a program, a package or a disk. */
 const PACKAGES = ['app', 'pkg', 'mpkg', 'workflow', 'scptd', 'prefPane', 'saver', 'wdgt', 'sparsebundle']
