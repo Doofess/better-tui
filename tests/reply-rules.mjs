@@ -185,7 +185,12 @@ export function leadsTo(href, { isMac, root, home, whatIsAt }) {
   return { to, path, runs: mayRun };
 }
 
-/** The two rules, each as a fault of it reads. */
+/**
+ * The two rules, each as a fault of it reads. None looks at text that turns into code (a citation mark, `[1]`): the plugin
+ * takes `[1]` for a link where `[1]:` is defined, as `marked` does and Claude Code does not, and writes it as code on purpose
+ * where that leads to a file that runs, so no reading here tells one from the other. plugin/tests/replies.test.tsx spells out
+ * which marks stay.
+ */
 export const RULES = { runs: "a link leads to a file that runs", leads: "a link does not lead where it led" };
 
 /**
@@ -451,9 +456,14 @@ export const LEFT = [
     },
   },
   {
-    what: `a citation or a footnote that is one code or link with blanks at its ends: with none left once rewritten, it reads as a definition; a fault ${BY_MARKED}`,
+    what: `a citation or a footnote that is one code or link: with no blanks left in it once rewritten, or none before, it reads as a definition, by whose name another link led; a fault ${BY_MARKED}`,
     reply: "[1]\n\n[1]: `` a.ts ``",
-    isIn: ({ isNew, href, token }) => isNew && /^[`[➚▤]/u.test(href) && !token.raw.includes(href),
+    isIn: ({ rule, isNew, href, token, read }) => {
+      if (isNew) return /^[`[➚▤]/u.test(href) && !token.raw.includes(href);
+      // One that led to a link as it is written, to a file that runs, which is taken off.
+      const isLink = rule === "leads" && /^\[.*\]\(.*\)$/s.test(href) && /^!?\[.*\]$/s.test(token.raw);
+      return isLink && [...href.matchAll(/\]\(\s*<?([^\s<>)]*)/g)].some(([, target]) => leadsTo(target, read.world).runs);
+    },
   },
   {
     what: `what the plugin takes for a definition and marked does not, or the other way round: a \`)\` or more after a \`>\` as its address, or a fence; a fault ${BY_MARKED}`,

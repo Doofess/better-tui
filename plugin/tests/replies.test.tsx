@@ -719,6 +719,9 @@ test("a definition's address of a file that runs has no scheme, as Claude Code w
   return expectDrawn($, on, [
     ...lines.map((line): [string, string] => [line.replaceAll('@', RUNS_AT), line.replaceAll('@', bare)]),
     [`[a]: ${RUNS_AT}\n\nSee [a].`, `[a]: ${bare}\n\nSee ${FILE}\`a\`.`],
+    // A link or a name with a line in its address's place is a link in that text.
+    [`[a]: [x](setup.exe)\n[b]: <run.py:3>\n[c]: [x](${RUNS_AT})`, `[a]: ${FILE}\`x\`\n[b]: ${FILE}\`run.py:3\`\n[c]: ${FILE}\`x\``],
+    ['[a]: [x](bar.ts)\n[b]: <bar.ts:3>', '[a]: [x](bar.ts)\n[b]: <bar.ts:3>'],
     [`[a]: ${AT}/bar.ts\n[b]: https://x.com/?u=${RUNS_AT}`, `[a]: ${AT}/bar.ts\n[b]: https://x.com/?u=${RUNS_AT}`],
   ])
 })

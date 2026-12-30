@@ -372,7 +372,9 @@ type Kind = 'text' | 'guarded' | 'definition'
 /** The places of one run that may be links, in order. `definitions`: the reply's (`definitionsIn`), null where it holds none. */
 function placesIn({ at, text }: Run, kind: Kind, linking: Linking, definitions: ReadonlyMap<string, string[]> | null): Place[] {
   const isDefinition = kind === 'definition'
-  const parts = isDefinition ? [] : partsOf(text)
+  // As the text it is written out as, a definition may hold a link where its address stands: `[1]: [x](setup.exe)`.
+  const isLinkThere = ({ kind: is, start, end, text: held }: Part) => start > 0 && (is === 'brackets' ? text[end] === '(' : is === 'tag' && FILE_LINE.test(held))
+  const parts = isDefinition ? (partsOf(text) ?? []).filter(isLinkThere) : partsOf(text)
   const places: Place[] = []
 
   // A line that starts with three backticks and holds more, less those a link takes off, would start a fence.
@@ -529,9 +531,9 @@ function placesIn({ at, text }: Run, kind: Kind, linking: Linking, definitions: 
   let isGlued = false
 
   /** Notes whether one goes on past what stands from `from` to `to`. */
-  const glue = (from: number, to: number) => {
+  const glue = (from: number, to: number, address = /:\/\/|www\./i) => {
     const last = text.slice(Math.max(from, to - WORD_MAX), to).split(/[\s<]/).at(-1) ?? ''
-    isGlued = /:\/\/|www\./i.test(last) || (isGlued && last.length === to - from)
+    isGlued = address.test(last) || (isGlued && last.length === to - from)
   }
 
   /** The words from `from` to `to`, between two parts. */
@@ -924,8 +926,8 @@ function placesIn({ at, text }: Run, kind: Kind, linking: Linking, definitions: 
       const stays = link.addresses.length === 1 && !isHeld ? inner.reduce((ways, { asWritten }) => ways.flatMap(way => asWritten.map(one => both(way, one))), barred.asWritten) : []
       const bar =
         inner.length === 0 && link.addresses.length === 1 && !isHeld ? barred : { running: (inner.length === 0 ? bars : inner).flatMap(({ running }) => running), isDocument: false, asWritten: [...stays, ...(ways ?? [])] }
-      // In another's label it stays as written: a path beside its own would be the outer one's text.
-      const asDocument = link.target === undefined || holdsLink || part.start < labelEnd ? [] : fileReadings(part, link.target)
+      // In another's label it stays as written, as a path beside its own would be the outer one's text, and in a definition.
+      const asDocument = link.target === undefined || holdsLink || part.start < labelEnd || isDefinition ? [] : fileReadings(part, link.target)
       unlinked.push({ start: part.start, end: link.end, place: withoutLink(part.start, link.end, part.text, barred.address, bar, asDocument) })
       read = link.end
     }
@@ -1108,7 +1110,8 @@ function placesIn({ at, text }: Run, kind: Kind, linking: Linking, definitions: 
       if (after === '[' || isImage || definitions !== null) {
         addWords(past, part.start)
         past = target === undefined ? pairEnd : isDefined ? target.end : part.end
-        glue(part.start, past)
+        // That of a file ends at a bracket for a terminal, and is no link for Claude Code.
+        glue(part.start, past, /https?:\/\/|www\./i)
       }
     }
   }
