@@ -223,44 +223,39 @@ export function webLink(address: string, ownGitlab: string | null): Linked | und
  * The one place a link is drawn, on a tool row and in a new file's heading (Doofess/better-tui#112): all of its text the
  * link, on a soft fill, over a solid line, or over the line alone under NO_COLOR, where `ink` is empty. The line is the
  * terminal's own underline, as a plain one alone takes the place of the dots Windows Terminal draws under each link
- * (2.1.358, observed: agent-wiki shared/notes/claude-code/2026-12-30-look-of-a-link-what-can-be-done-2.1.358.md).
+ * (2.1.358, observed: agent-wiki shared/notes/claude-code/2026-12-30-look-of-a-link-what-can-be-done-2.1.358.md). It is
+ * drawn from the left (`dir`), or a Hebrew name with no Nerd Font icon before it has its ending at the left end (observed).
  */
 export function linkTree(el: Pick<Elements['terminal'], 'Text' | 'Link'>, link: Linked, ink: Partial<NameInk>) {
   const { Link, Text } = el
 
   return (
-    <Text color={ink.link} backgroundColor={ink.fill} underline>
+    <Text color={ink.link} backgroundColor={ink.fill} underline dir="ltr">
       <Link href={link.href} label={link.text} />
     </Text>
   )
 }
 
 /**
- * A page's link as a row holds it whole in `room` cells: its address after its `icon` with a blank at each end of the fill,
- * then without the two, then without the icon. Undefined where the address alone is wider.
+ * A page's or a file's name whole after its `icon`, as a row holds it in `room` cells: a link's with a blank at each end of
+ * its fill, then without the two, then without the icon, as a whole name can be clicked; a file that runs, which has no link
+ * to lose, keeps its icon. Undefined where the name is wider.
  */
-export const pageIn = (address: string, icon: string, room: number): string | undefined =>
-  [` ${icon}${address} `, `${icon}${address}`, address].find(text => cellsOf(text) <= room)
+export function nameIn(name: string, icon: string, room: number, kind: 'link' | 'runs' | 'plain'): string | undefined {
+  const forms = [...(kind === 'link' ? [` ${icon}${name} `] : []), `${icon}${name}`, ...(kind === 'runs' ? [] : [name])]
+  return forms.find(text => cellsOf(text) <= room)
+}
 
-/** A name cut to `room` cells, its end an ellipsis; none of it where there is no room. */
-const cutName = (name: string, room: number): string => (room <= 0 ? '' : cutEnd(name, room, true))
+/** `text` cut to `room` cells, its end an ellipsis; none of it where there is no room. */
+export const cutTo = (text: string, room: number): string => (room <= 0 ? '' : cutEnd(text, room, true))
 
 /**
- * A file's name after its `icon` in `room` cells, a link's with a blank at each end of its fill where there is room for
- * both. A name that fits whole without the icon alone goes without it, as a whole one can be clicked, but for a file that
- * runs, which has no link to lose. One that does not is cut and has the icon, but where there is no room for it and a
- * letter (Doofess/better-tui#112, the owner's comment). `isWhole` says whether all of the name is there.
+ * A file's name cut to `room` cells, after its `icon` but where there is no room for it and a letter
+ * (Doofess/better-tui#112, the owner's comment).
  */
-export function fileIn(name: string, icon: string, room: number, kind: 'link' | 'runs' | 'plain'): { text: string; isWhole: boolean } {
-  const forms = [...(kind === 'link' ? [` ${icon}${name} `] : []), `${icon}${name}`, ...(kind === 'runs' ? [] : [name])]
-  const whole = forms.find(text => cellsOf(text) <= room)
-
-  if (whole !== undefined) {
-    return { text: whole, isWhole: true }
-  }
-
-  const cut = cutName(name, room - cellsOf(icon))
-  return { text: cut === '' || cut === '…' ? cutName(name, room) : `${icon}${cut}`, isWhole: false }
+export function cutName(name: string, icon: string, room: number): string {
+  const cut = cutTo(name, room - cellsOf(icon))
+  return cut === '' || cut === '…' ? cutTo(name, room) : `${icon}${cut}`
 }
 
 /** Forward slashes, relative to `cwd` when under it, else as given. */

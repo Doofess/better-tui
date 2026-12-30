@@ -221,7 +221,8 @@ test('the finished row of a call that names a file links it by its path alone, w
     ] as const) {
       const input = { [field]: path }
       // Running, the row is plain, and nothing is looked up for it.
-      expect(await drawn($, ROW(tool, input, { isRunning: true }))).toEqual({ row: expect.stringMatching(/^\S \w+ing \u{F15C} [^ ].*[^ ]$/u) })
+      const { row: running = '', ...link } = await drawn($, ROW(tool, input, { isRunning: true }))
+      expect([running.replace(/^\S \w+ing /u, ''), link]).toEqual([`\u{F15C} ${shown}`, {}])
       await $.tool.call({ tool, tool_use_id: 't1', ...input } as never)
       calls.length = 0
       expect(await drawn($, ROW(tool, input))).toEqual({ row: `${words} ${FILE(shown)}`, link: FILE(shown), href })
@@ -512,7 +513,7 @@ test("where the terminal shows no links every row is plain, a file's with its ic
       await $.tool.call({ tool, tool_use_id: 't1', [field]: `${CWD}/${name}` } as never)
       expect(await drawn($, ROW(tool, { [field]: `${CWD}/${name}` }))).toEqual({ row: `${words} \u{F15C} ${name}` })
       const { texts } = await partsOf($, ROW(tool, { [field]: `${CWD}/${name}` }))
-      expect(texts.at(-1)).toEqual({ text: ` \u{F15C} ${name}`, color: palette(REFERENCE).text, bold: false })
+      expect(texts.at(-1)).toEqual({ text: `\u{F15C} ${name}`, color: palette(REFERENCE).text, bold: false })
     }
   }
 
@@ -585,6 +586,36 @@ for (const [name, options, file, page] of [
             const start = tool === 'WebFetch' ? 'https' : `${icon}${[...shown][0]}`
             expect([columns, link, held.startsWith(start), held.endsWith('…')]).toEqual([columns, undefined, true, true])
           }
+        }
+      }
+    }
+  })
+}
+
+/** The Text that holds a row's Hebrew name, and the direction it is drawn in. */
+const HEBREW = /[\u05d0-\u05ea]/
+
+for (const [name, env] of [['Nerd Font icons', {}], ['Symbol icons', { BETTER_TUI_NERD_FONT: '0' }]] as const) {
+  test(`a tool row's Hebrew name is drawn from the left, so its ending stays at the right end, linked or not, whole or cut, with ${name}`, async ($, on) => {
+    // Observed on 2.1.358 without `dir`: `▤ ` counts for no direction, so the row of `רשימה.txt` had `.txt` at the left
+    // end of the name and the icon at the right, as had one without its icon in a narrow window, whatever the icon.
+    const there = ['רשימת קניות לשבת.txt', 'דוח 2026 report סופי.txt', 'התקנה של התוכנה.bat']
+    engine(on, { files: Object.fromEntries(there.map(file => [`${CWD}/${file}`, 'x'])), env })
+    runsTools(on)
+    await start($)
+    await laidOut($, 1)
+
+    for (const file of [...there, 'אין קובץ כזה.txt']) {
+      const input = { file_path: `${CWD}/${file}` }
+      await $.tool.call({ tool: 'Write', tool_use_id: 't1', ...input } as never)
+
+      for (const props of [{}, { isErrored: true }, { isInterrupted: true }, { isRunning: true }]) {
+        // From the narrowest row that shows a letter of the name before ` (stopped)`.
+        for (let columns = 21; columns <= 60; columns++) {
+          const ui = await $.ui.mount(ROW('Write', input, props, columns))
+          const texts = (await ui.findAll({ type: 'Text' })).filter(({ text }) => HEBREW.test(text))
+          await ui.unmount()
+          expect([file, columns, texts.length > 0, texts.map(text => text.props.dir)]).toEqual([file, columns, true, texts.map(() => 'ltr')])
         }
       }
     }

@@ -27,7 +27,7 @@ import { diffTree, patchOf } from './diff'
 import { callRow, fetchTree, field, fileOfRow, fileRow, groupTree, isPlan, madeFile, noticeTree, readTree, SHELL_TOOLS, searchTree, shellTree, wroteHeading, wroteTree } from './results'
 import { CYCLE_HINT, DEFAULT_HINT, hintLine, type HintPiece } from './hint'
 import { folders, noColourIn } from './home'
-import { type FileAt, fileAt, fileIn, type Files, type Linked, linkTree, outdate, pageIn, pathShown, placeAt, relative, webLink, whatIsAt } from './links'
+import { cutName, cutTo, type FileAt, fileAt, type Files, type Linked, linkTree, nameIn, outdate, pathShown, placeAt, relative, webLink, whatIsAt } from './links'
 import { badgeLinks, gitlabHost, remoteRepo } from './remotes'
 import { linkedReply } from './replies'
 import { separatorSpan } from './row'
@@ -264,7 +264,8 @@ export function clock(ms: number): string {
   return `${two(at.getHours())}:${two(at.getMinutes())}`
 }
 
-type Described = { site: ToolSite; verb: [string, string]; detail: string }
+/** `isSentence`: the detail is a sentence in Claude's own words, and no name, address or command. */
+type Described = { site: ToolSite; verb: [string, string]; detail: string; isSentence?: true }
 type RowState = 'running' | 'done' | 'failed' | 'stopped'
 
 const asString = (value: unknown): string => (typeof value === 'string' ? value : '')
@@ -309,8 +310,9 @@ export function describeTool(tool: string, input: unknown, cwd: string): Describ
     case 'Bash':
     case 'PowerShell': {
       const description = firstLine(asString(field(input, 'description')))
+      const said = { site: 'shell', verb: ['Running', 'Ran'] } satisfies Partial<Described>
 
-      return { site: 'shell', verb: ['Running', 'Ran'], detail: description !== '' ? description : firstLine(asString(field(input, 'command'))) }
+      return description !== '' ? { ...said, detail: description, isSentence: true } : { ...said, detail: firstLine(asString(field(input, 'command'))) }
     }
     case 'Edit':
     case 'MultiEdit':
@@ -332,12 +334,12 @@ export function describeTool(tool: string, input: unknown, cwd: string): Describ
     case 'AskUserQuestion': {
       const questions = field(input, 'questions')
 
-      return { site: 'question', verb: ['Asking you', 'Asked you'], detail: Array.isArray(questions) ? asString(field(questions[0], 'question')) : '' }
+      return { site: 'question', verb: ['Asking you', 'Asked you'], detail: Array.isArray(questions) ? asString(field(questions[0], 'question')) : '', isSentence: true }
     }
     case 'WebFetch':
       return { site: 'webFetch', verb: ['Fetching', 'Fetched'], detail: asString(field(input, 'url')) }
     case 'WebSearch':
-      return { site: 'webSearch', verb: ['Searching', 'Searched'], detail: asString(field(input, 'query')) }
+      return { site: 'webSearch', verb: ['Searching', 'Searched'], detail: asString(field(input, 'query')), isSentence: true }
   }
 
   if (tool.startsWith('mcp__')) {
@@ -1199,7 +1201,7 @@ async function openingOf($: EngineInterface, sources: Sources, pending: Set<stri
  * Where a link to `path`, as a tool gave it, may lead, there or not: `barred` where none may, as a click would run it, or
  * reach another PC or a device, and undefined where it has no address.
  */
-async function openAt($: EngineInterface, sources: Sources, pending: Set<string>, path: string): Promise<FileAt | 'barred' | undefined> {
+async function linkTarget($: EngineInterface, sources: Sources, pending: Set<string>, path: string): Promise<FileAt | 'barred' | undefined> {
   const place = placeAt(path, await $.session.root(), path.startsWith('~') ? (await folders($)).home : '')
   const isBarred = place === 'never' || (place !== undefined && clickRuns(place.path, await openingOf($, sources, pending, isScript(place.path))))
 
@@ -2433,7 +2435,7 @@ export const register: Register = on => {
     if (e.surface === 'terminal' && isExpanded === true && e.viewport?.isFullscreen === true && !stillRunning && !isInterrupted && place !== 'inline') {
       const path = place === 'standalone' || tool !== 'Read' ? fileOfRow(tool, input) : undefined
 
-      if (path !== undefined && (await read($, linksAtom)) && (await openAt($, sources, waiting, path)) === 'barred') {
+      if (path !== undefined && (await read($, linksAtom)) && (await linkTarget($, sources, waiting, path)) === 'barred') {
         const { successMark, errorMark } = await inkOf($, colouring)
         return fileRow($.ui.resolve(e), tool, path, isErrored, { success: successMark, error: errorMark })
       }
@@ -2550,24 +2552,29 @@ export const register: Register = on => {
     const found = state === 'running' ? undefined : await linkOf($, files, d, root, path => openingOf($, sources, waiting, isScript(path)))
     const icon = iconText(icons, d.site === 'webFetch' ? 'web' : 'file')
     const linked = found === 'runs' ? undefined : found
-    const file = FILE_SITES.has(d.site) && d.detail !== '' ? fileIn(d.detail, icon, room, found === 'runs' ? 'runs' : found === undefined ? 'plain' : 'link') : undefined
-    const label = linked === undefined ? undefined : file === undefined ? pageIn(linked.text, icon, room) : file.isWhole ? file.text : undefined
-    const link = linked === undefined || label === undefined ? undefined : { text: label, href: linked.href }
-    const plain = file?.text ?? cut(d.detail, room)
-    const highlight = found === 'runs' ? plain : undefined
+    const whole = nameIn(linked?.text ?? d.detail, icon, room, found === 'runs' ? 'runs' : linked === undefined ? 'plain' : 'link')
+    const link = linked === undefined || whole === undefined ? undefined : { text: whole, href: linked.href }
+    const plain = FILE_SITES.has(d.site) && d.detail !== '' ? (whole ?? cutName(d.detail, icon, room)) : cutTo(d.detail, room)
     const names = await namesInk($, colouring)
 
     // The icon, the verb and a plain detail in the text colour: a verb in the lavender (`permission`) stood too near the
-    // link's blue (Doofess/better-tui#108, the owner's Q202).
+    // link's blue (Doofess/better-tui#108, the owner's Q202). A name, an address or a command is drawn from the left, as a
+    // link is (`linkTree`), one of a tool the plugin does not know too, as its name stands first; a sentence from the end
+    // its first strong letter gives it, or its pieces stand in the wrong order (Doofess/better-tui#112). The blank before
+    // it is a Text of its own, as one in a Text that reads from the right goes to its other end.
     return (
       <Box flexDirection="row">
         <Text color={ink.text}>{lead}</Text>
         <Text color={ink.text} bold>
           {verb}
         </Text>
-        <Text color={ink.text}>{link === undefined && highlight === undefined ? ` ${plain}` : ' '}</Text>
+        <Text color={ink.text}> </Text>
         {link !== undefined && linkTree($.ui.resolve(e), link, names)}
-        {highlight !== undefined && <Text color={names.runs}>{highlight}</Text>}
+        {link === undefined && plain !== '' && (
+          <Text color={found === 'runs' ? names.runs : ink.text} dir={d.isSentence ? undefined : 'ltr'}>
+            {plain}
+          </Text>
+        )}
         {state === 'failed' && <Text color={ink.errorMark}>{mark}</Text>}
         {state === 'stopped' && <Text color={ink.text}>{mark}</Text>}
       </Box>
@@ -2608,7 +2615,7 @@ export const register: Register = on => {
       // A guard: whatever fails leaves Claude Code's result whole. So all that can fail stands here, before `next` is
       // handed the stand-in path: a hook that fails after it leaves what `next` answered on screen, `Wrote 2 lines to _.bat`.
       try {
-        const place = await openAt($, sources, waiting, made.filePath)
+        const place = await linkTarget($, sources, waiting, made.filePath)
         const { home, config } = await folders($)
         const root = await $.session.root()
 
