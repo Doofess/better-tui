@@ -190,7 +190,7 @@ Proof on the real thing, a Claude Code or Windows Terminal window or this PC aft
 _Avoid_: smoke test, manual test
 
 **Demo window**:
-The separate Claude Code window a live check of Claude Code starts, captures and closes; never the user's own session.
+The separate Claude Code window a live check of Claude Code starts, captures and closes, on the user's desktop or, for the kinds of capture proven to look the same there, on a hidden one; never the user's own session.
 
 **Burst**:
 Several frames of the demo window taken a set time apart, during a running turn, so a live check can see an animation (a shimmer, a spinner word).

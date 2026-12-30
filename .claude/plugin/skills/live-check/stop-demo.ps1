@@ -5,7 +5,8 @@ param([Parameter(Mandatory)][string]$Token)
 # stopped one way only. That an agent stops a demo only through this script is an instruction in the live-check skill,
 # not a guard: no hook enforces it (Doofess/claude-setup#286).
 # Why one process and nothing else: Windows Terminal hosts every window, its OpenConsole and conhost serve them, and the
-# user's own session is a claude.exe. So this never stops a parent or any process but the one claude.exe.
+# user's own session is a claude.exe. So this never stops a parent or any process but the one claude.exe, and, for a
+# hidden demo, the Terminal started for that demo alone from its own copy.
 # Why a literal token: shell state does not carry between tool calls, so a $token there is empty, and livecheck- alone
 # would match every demo on the PC.
 $ErrorActionPreference = 'Stop'
@@ -61,6 +62,36 @@ else {
 if ($window -ne [IntPtr]::Zero) {
   [void][LiveStop]::SendMessage($window, 0x10, [IntPtr]::Zero, [IntPtr]::Zero)   # WM_CLOSE to the demo's window only
   Write-Output "closed its window, $title"
+}
+# A hidden demo (Doofess/better-tui#89), told by its Terminal's portable copy: its window on its own desktop, which the
+# look above cannot see, then that Terminal and the copy. Why any process at all is stopped here: the Terminal is the
+# capture's own, started for this one demo, and closing its window ends it; one that stays is stopped by its pid, and
+# only when it runs from this token's copy, so never the user's Terminal.
+. (Join-Path $PSScriptRoot 'hidden-desktop.ps1')
+$copy = Get-HiddenCopy $Token
+if (Test-Path -LiteralPath $copy) {
+  $desk = [LiveDesk]::Open($Token)
+  $closed = $false
+  if ($desk -ne [IntPtr]::Zero) {
+    $closed = [LiveDesk]::CloseWindow($desk, $title)
+    if ($closed) { Write-Output "closed its window, $title, on its hidden desktop" }
+    [LiveDesk]::Close($desk)
+  }
+  $clock = [Diagnostics.Stopwatch]::StartNew()
+  # Only a Terminal whose window was closed ends by itself.
+  while ($closed -and (Get-HiddenProcesses $Token).Count -and $clock.Elapsed.TotalSeconds -lt 10) { Start-Sleep -Milliseconds 200 }
+  foreach ($process in Get-HiddenProcesses $Token) {
+    try { Stop-Process -Id $process.Id -Force -ErrorAction Stop; Write-Output "stopped $($process.Name).exe $($process.Id), its own Terminal's" }
+    catch { Write-Output "could not stop $($process.Name).exe $($process.Id), its own Terminal's: $($_.Exception.Message)" }
+  }
+  # Why tried for 10 s: Windows frees a program's file a moment after its process ends.
+  $clock.Restart()
+  while ((Test-Path -LiteralPath $copy) -and $clock.Elapsed.TotalSeconds -lt 10) {
+    Remove-Item -LiteralPath $copy -Recurse -Force -ErrorAction SilentlyContinue
+    if (Test-Path -LiteralPath $copy) { Start-Sleep -Milliseconds 200 }
+  }
+  if (Test-Path -LiteralPath $copy) { Write-Output "could not remove $copy, its Terminal's copy"; $failed = $true }
+  else { Write-Output "took away its Terminal's copy" }
 }
 Remove-Item -LiteralPath $settingsFile -ErrorAction SilentlyContinue
 # A -Then demo's markers, which its hooks write while it runs, so a kept demo's stay until this stop: the turn marker,

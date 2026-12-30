@@ -108,8 +108,15 @@ decided = "Doofess/claude-setup#480, Doofess/claude-setup#486, Doofess/better-tu
 name = "dev:live-check demo capture"
 status = "shipped"
 area = "mod-dev"
-does = "Starts a demo window with a checkout's copy of the plugin and takes its picture, at a chosen size, background, theme, font and prompt, with links on or off, without touching the owner's own sessions."
-decided = "Doofess/claude-setup#480, Doofess/claude-setup#485, Doofess/better-tui#10, Doofess/better-tui#68 (links on or off); its behaviour from Doofess/claude-setup#45, Doofess/claude-setup#113, Doofess/claude-setup#223, Doofess/claude-setup#226, Doofess/claude-setup#317, Doofess/claude-setup#320, Doofess/claude-setup#351, Doofess/claude-setup#361, Doofess/claude-setup#364, Doofess/claude-setup#375, Doofess/claude-setup#430, Doofess/claude-setup#431, Doofess/claude-setup#440, Doofess/claude-setup#447, Doofess/claude-setup#448"
+does = "Starts a demo window with a checkout's copy of the plugin and takes its picture, at a chosen size, background, theme, font and prompt, with links on or off, without touching the owner's own sessions, in a window on the owner's desktop or, for each kind of capture proven to look the same there, on a hidden one that never takes the foreground."
+decided = "Doofess/claude-setup#480, Doofess/claude-setup#485, Doofess/better-tui#10, Doofess/better-tui#68 (links on or off), Doofess/better-tui#89 (the hidden desktop, the owner's words of 2026-12-28 and 2026-12-29); its behaviour from Doofess/claude-setup#45, Doofess/claude-setup#113, Doofess/claude-setup#223, Doofess/claude-setup#226, Doofess/claude-setup#317, Doofess/claude-setup#320, Doofess/claude-setup#351, Doofess/claude-setup#361, Doofess/claude-setup#364, Doofess/claude-setup#375, Doofess/claude-setup#430, Doofess/claude-setup#431, Doofess/claude-setup#440, Doofess/claude-setup#447, Doofess/claude-setup#448"
+
+[feature.dev-live-check-compare]
+name = "dev:live-check picture compare"
+status = "shipped"
+area = "mod-dev"
+does = "Compares two pictures of one demo pixel by pixel, one from each way its window opens, and lists every difference but the tab's title, the caption buttons and the places it is told to leave out by name."
+decided = "Doofess/better-tui#89"
 
 [feature.dev-live-check-contrast]
 name = "dev:live-check contrast measure"
@@ -143,8 +150,8 @@ decided = "Doofess/claude-setup#485; Doofess/claude-setup#224, Doofess/claude-se
 name = "dev:live-check stop of a kept demo"
 status = "shipped"
 area = "mod-dev"
-does = "Stops one demo window left open on purpose, named by its exact token, and never another Claude Code session or Windows Terminal itself."
-decided = "Doofess/claude-setup#485; Doofess/claude-setup#75, Doofess/claude-setup#113, Doofess/claude-setup#286"
+does = "Stops one demo window left open on purpose, or one on a hidden desktop with the Terminal started for it alone, named by its exact token, and never another Claude Code session or the owner's Windows Terminal."
+decided = "Doofess/claude-setup#485; Doofess/claude-setup#75, Doofess/claude-setup#113, Doofess/claude-setup#286; Doofess/better-tui#89 (hidden demos)"
 
 [feature.dev-live-check-tool-demos]
 name = "dev:live-check tool demos"
