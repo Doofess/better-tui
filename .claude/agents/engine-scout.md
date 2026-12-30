@@ -38,7 +38,7 @@ You find out what the installed Claude Code does, for the plugin this repository
    - Before and after a real-config probe, read `enabledPlugins` in `~/.claude/settings.json` and `~/.claude/plugins/known_marketplaces.json`: a headless run can re-add user-level plugins or marketplaces. A real-config probe's leftovers: its transcripts under `~/.claude/projects/`, session state, a project entry in `~/.claude.json` and any plugin or marketplace change, which the lead repairs.
    - Write a token or account detail a probe's output shows as `<redacted>` in your notes and logs.
 4. **The docs** (code.claude.com) and the changelog, by WebFetch. They trail the binary: say so when they disagree.
-5. **A demo window**, when the answer is on screen: `capture.ps1`, as the live-check skill says.
+5. **A demo window**, when the answer is on screen: `capture.ps1`, as the live-check skill says. Where all its kinds are on the skill's list ("Which window opens hidden") and it has no `-Keep`, pass `-Window hidden`, which never opens on the user's desktop. Any other takes their foreground and you cannot ask them: unless your brief says the user allows windows now, take none, and report which window the answer needs.
 
 ## Probe traps
 - Your shell writes only probe files (a probe's scratch repo among them), under `<scratchpad>/<job>/` (say `.../scratchpad/hooks-probe/`) by its full long path (with the Bash tool, `cygpath -lw <path>` prints it), and the dev-mods copy a mod probe needs. Other agents share the scratchpad. Your Write tool reaches only your notes folder.

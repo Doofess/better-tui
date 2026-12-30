@@ -31,6 +31,15 @@ test("every script the skill names is in its folder", () => {
   for (const script of named) assert.ok(existsSync(join(LIVE_CHECK, script)), `${script} is named but missing`);
 });
 
+test("the skill and the live checker name the kinds of capture that open hidden as capture.ps1 lists them", () => {
+  const list = /^\$hiddenKinds = @\((.*)\)/m.exec(readFileSync(join(LIVE_CHECK, "capture.ps1"), "utf8"))[1];
+  const kinds = list.split(",").map((k) => k.trim().replace(/^'(.*)'$/, "$1")).filter(Boolean);
+  const said = `Kinds that open hidden: ${kinds.map((k) => `\`${k}\``).join(", ") || "none"}.`;
+  for (const file of [join(LIVE_CHECK, "SKILL.md"), join(ROOT, ".claude", "agents", "live-checker.md")]) {
+    assert.ok(readFileSync(file, "utf8").includes(said), `${file}: ${said}`);
+  }
+});
+
 test("every script in the skill's folder is one the skill names", () => {
   const text = skill();
   for (const file of readdirSync(LIVE_CHECK).filter((f) => f !== "SKILL.md")) {

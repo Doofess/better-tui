@@ -79,7 +79,9 @@ function Start-Process { [CmdletBinding()] param([Parameter(Position=0)]$FilePat
   $f.Show()
 }
 # With REAL_MS_SLEEP, a wait in milliseconds is real (a burst's frames keep their spacing); every other returns at once.
+# With FAKE_SLEEP_MS, every wait takes that long, for a capture that waits for a real program's window.
 function Start-Sleep { param($Seconds, $Milliseconds)
+  if ($env:FAKE_SLEEP_MS) { Microsoft.PowerShell.Utility\Start-Sleep -Milliseconds ([int]$env:FAKE_SLEEP_MS); return }
   if ($env:REAL_MS_SLEEP -and $Milliseconds) { Microsoft.PowerShell.Utility\Start-Sleep -Milliseconds $Milliseconds } }
 # With FAKE_SCRATCH, the standing scratch folder's subfolders exist, so no test makes or reads the real one.
 function Test-Path { [CmdletBinding()] param([Parameter(Position=0)]$Path, $LiteralPath, $PathType)
