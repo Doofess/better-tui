@@ -5,10 +5,12 @@ param([Parameter(Mandatory)][string]$Out, [int]$Columns = 120, [int]$Rows = 30, 
       [switch]$NoStatusLine,
       [switch]$ForegroundAgents,
       [switch]$NoColor, [switch]$Tools, [switch]$Shell, [switch]$Keep, [int]$Frames = 1, [int]$Interval = 200,
-      [int]$BurstAfter = 0, [string]$Keys = '', [string]$Flags = '', [string]$Links = '')
+      [int]$BurstAfter = 0, [string]$Keys = '', [string]$Flags = '', [string]$Links = '', [string]$Window = '',
+      [switch]$ReducedMotion)
 # Starts a demo claude.exe in its own Windows Terminal window, loading the plugin/ of a checkout of this repository
 # (-Checkout, by default the one holding this script), captures it with PrintWindow, then stops only that claude.exe
-# through stop-demo.ps1 (with -Keep, prints the stop command instead).
+# through stop-demo.ps1 (with -Keep, prints the stop command instead). The window opens on the user's desktop, or for
+# the kinds of capture on $hiddenKinds on a hidden desktop of its own (hidden-desktop.ps1).
 # Extracted from Doofess/claude-setup's live check at its commit 025b929 (Doofess/claude-setup#485). A reason's issue
 # or PR is written with its repository; a case number (case C3) is one of that issue's own.
 $ErrorActionPreference = 'Stop'
@@ -93,6 +95,36 @@ if ($PSBoundParameters.ContainsKey('Links') -and $Links -cnotin 'on', 'off') {
   Write-Output "refused: -Links takes on or off, not '$Links'."
   exit 1
 }
+# The kinds of capture whose window opens on a hidden desktop, where it cannot take the user's foreground.
+# Why a list, and how a kind gets on it (Doofess/better-tui#89, the owner's condition: "If it compromises it in any way,
+# then we'll continue to do it that way"): only once live-checker made its pair, the same demo from each way
+# (-Window shown, -Window hidden, both with -ReducedMotion), and compare.mjs found every pixel equal but for what it
+# names (these: 2026-12-30, on 2.1.358 with Terminal 1.25.3551.0). The skill (its "Which window opens hidden") and
+# live-checker.md name the same kinds, and a test, which reads this one line, holds the three together.
+$hiddenKinds = @('still', '-Font', '-Background', '-Theme', '-NoColor', '-Links', '-Prompt', '-PluginDir', '-Agent', '-Project', '-Tools', '-Then')
+# The options no kind is made of: what they set is the same work either way, or needs another option that is a kind.
+$plainOptions = 'Out', 'Columns', 'Rows', 'Wait', 'TurnWait', 'Checkout', 'NoStatusLine', 'Interval', 'Lead', 'Keep',
+  'Window', 'ReducedMotion'
+# This capture's kinds: each other option it was given, by its name, and still where it runs no turn. Why every other
+# option, not a second list: one added later is then a kind of its own, unproven, and opens on the user's desktop until
+# its pair.
+$kinds = @($PSBoundParameters.GetEnumerator() | Where-Object { $plainOptions -notcontains $_.Key -and "$($_.Value)" -notin '', 'False' } |
+  ForEach-Object { "-$($_.Key)" })
+if (-not $Prompt -and -not $Agent) { $kinds += 'still' }
+# Why the two names alone (Doofess/better-tui#89): any other word would leave it unsaid which way the picture was made.
+if ($PSBoundParameters.ContainsKey('Window') -and $Window -cnotin 'shown', 'hidden') {
+  Write-Output "refused: -Window takes shown or hidden, not '$Window'."
+  exit 1
+}
+# Why not with -Keep: a kept demo is there to be looked at, and nobody sees a hidden desktop.
+if ($Window -ceq 'hidden' -and $Keep) {
+  Write-Output 'refused: -Keep leaves the demo open to look at, and nobody sees a hidden desktop: pass one.'
+  exit 1
+}
+# Why every one of its kinds: a pair proves the options it was made with, so one unproven option has the window open on
+# the user's desktop.
+$unproven = @($kinds | Where-Object { $hiddenKinds -cnotcontains $_ })
+$hidden = $Window -ceq 'hidden' -or ($Window -cne 'shown' -and -not $Keep -and -not $unproven.Count)
 # Why a size (Doofess/claude-setup#435 case C19): Windows caps a window's height (SM_CYMAXTRACK), so a taller capture fits more rows in that
 # height with a smaller font, in -Font's temporary profile. Whole points from 6 to 36: Terminal's docs give the size
 # as a whole number, and a smaller one reads as no text.
@@ -259,174 +291,8 @@ if ($addScheme -and $Keep) {
 # too) opens its tab in a profile of its own holding them, but beside -Profile, whose tab is that profile's, and beside
 # -Keep, whose demo would outlive it (a bundled scheme's tab then keeps wt's flags alone).
 $tempProfile = [bool]($ownProfile -or ($Background -and -not $Profile -and -not $Keep))
-# Windows Terminal's settings.json is JSON with comments and trailing commas (JSONC). One scanner, the functions below,
-# both reads it and edits it, so the two never disagree. The index past the string or comment that starts at $i, or $i
-# where none does.
-function Skip-WtText([string]$t, [int]$i) {
-  if ($t[$i] -eq '"') {
-    $i++
-    while ($i -lt $t.Length -and $t[$i] -ne '"') { if ($t[$i] -eq '\') { $i++ }; $i++ }
-    return $i + 1
-  }
-  if ($t[$i] -eq '/' -and $i + 1 -lt $t.Length) {
-    if ($t[$i + 1] -eq '/') { $e = $t.IndexOf("`n", $i); if ($e -lt 0) { return $t.Length }; return $e }
-    if ($t[$i + 1] -eq '*') { $e = $t.IndexOf('*/', $i + 2); if ($e -lt 0) { return $t.Length }; return $e + 2 }
-  }
-  return $i
-}
-# The index past the whitespace and comments from $i on.
-function Skip-WtSpace([string]$t, [int]$i) {
-  while ($i -lt $t.Length) {
-    if ([char]::IsWhiteSpace($t[$i])) { $i++; continue }
-    if ($t[$i] -eq '"') { break }
-    $n = Skip-WtText $t $i
-    if ($n -eq $i) { break }
-    $i = $n
-  }
-  return $i
-}
-# The settings as objects: the text without its comments and trailing commas, which 5.1's ConvertFrom-Json refuses.
-function ConvertFrom-Wt([string]$t) {
-  $plain = New-Object Text.StringBuilder
-  $i = 0
-  while ($i -lt $t.Length) {
-    $n = Skip-WtText $t $i
-    if ($n -ne $i) {
-      if ($t[$i] -eq '"') { [void]$plain.Append($t, $i, [Math]::Min($n, $t.Length) - $i) }
-      $i = $n; continue
-    }
-    $c = $t[$i]; $i++
-    if ($c -eq ',') { $j = Skip-WtSpace $t $i; if ($j -lt $t.Length -and '}]'.IndexOf($t[$j]) -ge 0) { continue } }
-    [void]$plain.Append($c)
-  }
-  return $plain.ToString() | ConvertFrom-Json
-}
-# The index of the bracket that closes the one at $open, or the text's end.
-function Get-WtEnd([string]$t, [int]$open) {
-  $depth = 0; $i = $open
-  while ($i -lt $t.Length) {
-    $n = Skip-WtText $t $i
-    if ($n -ne $i) { $i = $n; continue }
-    if ('{['.IndexOf($t[$i]) -ge 0) { $depth++ } elseif ('}]'.IndexOf($t[$i]) -ge 0) { $depth--; if (-not $depth) { return $i } }
-    $i++
-  }
-  return $t.Length
-}
-# The lists a capture adds to: profiles.list, or profiles itself in the older layout, and schemes.
-$profileLists = '/profiles/list', '/profiles'
-$schemeLists = , '/schemes'
-# The index of the [ that opens the first of the lists $paths names that the text holds; -1 where it holds none.
-function Find-WtList([string]$t, [string[]]$paths) {
-  $path = New-Object Collections.Generic.List[string]
-  $str = ''; $key = ''; $i = 0
-  while ($i -lt $t.Length) {
-    $n = Skip-WtText $t $i
-    if ($n -ne $i) { if ($t[$i] -eq '"') { $str = $t.Substring($i + 1, $n - $i - 2) }; $i = $n; continue }
-    $c = $t[$i]
-    if ($c -eq ':') { $key = $str }
-    elseif ($c -eq ',') { $key = '' }
-    elseif ($c -eq '{' -or $c -eq '[') {
-      $path.Add($key); $key = ''
-      if ($c -eq '[' -and $paths -ccontains ($path -join '/')) { return $i }
-    }
-    elseif (($c -eq '}' -or $c -eq ']') -and $path.Count) { $path.RemoveAt($path.Count - 1) }
-    $i++
-  }
-  return -1
-}
-# The text without the entry of the list $paths names whose $key is $value (a profile's guid, a scheme's name), and the
-# whitespace and comma that set it apart, as the capture added it; $null where no entry there has it.
-function Remove-WtEntry([string]$t, [string[]]$paths, [string]$key, [string]$value) {
-  $open = Find-WtList $t $paths
-  if ($open -lt 0) { return $null }
-  $end = Get-WtEnd $t $open
-  $i = $open + 1
-  while ($i -lt $end) {
-    $n = Skip-WtText $t $i
-    if ($n -ne $i) { $i = $n; continue }
-    if ($t[$i] -ne '{') { $i++; continue }
-    $close = Get-WtEnd $t $i
-    if ($t.Substring($i, $close - $i + 1) -match ('"' + $key + '"\s*:\s*"' + [regex]::Escape($value) + '"')) {
-      return Remove-WtSpan $t $i $close
-    }
-    $i = $close + 1
-  }
-  return $null
-}
-# The text without the span from $i to $close, the whitespace before it and the comma that sets it apart.
-function Remove-WtSpan([string]$t, [int]$i, [int]$close) {
-  $a = $i; while ($a -gt 0 -and [char]::IsWhiteSpace($t[$a - 1])) { $a-- }
-  $b = $close + 1; $j = $b; while ($j -lt $t.Length -and [char]::IsWhiteSpace($t[$j])) { $j++ }
-  if ($j -lt $t.Length -and $t[$j] -eq ',') { $b = $j + 1 } elseif ($a -gt 0 -and $t[$a - 1] -eq ',') { $a-- }
-  return $t.Substring(0, $a) + $t.Substring($b)
-}
-# The text without the member whose value is the list $paths names, key and all, as the capture added it; $null where
-# there is none, or the list holds anything, as an entry or a comment there is someone else's.
-function Remove-WtMember([string]$t, [string[]]$paths) {
-  $open = Find-WtList $t $paths
-  if ($open -lt 0) { return $null }
-  $end = Get-WtEnd $t $open
-  if ($end -ge $t.Length -or $t.Substring($open + 1, $end - $open - 1).Trim()) { return $null }
-  # Back from the [ over the colon to the key's opening quote: a key the capture wrote holds no quote of its own.
-  $k = $open - 1; while ($k -ge 0 -and [char]::IsWhiteSpace($t[$k])) { $k-- }
-  if ($k -lt 0 -or $t[$k] -ne ':') { return $null }
-  $k--; while ($k -ge 0 -and [char]::IsWhiteSpace($t[$k])) { $k-- }
-  if ($k -lt 1 -or $t[$k] -ne '"') { return $null }
-  $k = $t.LastIndexOf('"', $k - 1)
-  if ($k -lt 0) { return $null }
-  return Remove-WtSpan $t $k $end
-}
-# Hands the text of Terminal's settings file ($wtFile) to $edit, which returns what it did with the new text as Text
-# ($null for none), writes that back, keeping the file's UTF-8 BOM or its lack of one, and returns what $edit returned.
-function Update-WtFile([scriptblock]$edit) {
-  $bytes = [IO.File]::ReadAllBytes($wtFile)
-  $skip = if ($bytes.Length -ge 3 -and $bytes[0] -eq 0xEF -and $bytes[1] -eq 0xBB -and $bytes[2] -eq 0xBF) { 3 } else { 0 }
-  $done = & $edit ((New-Object Text.UTF8Encoding $false).GetString($bytes, $skip, $bytes.Length - $skip))
-  if ($null -ne $done.Text) { [IO.File]::WriteAllText($wtFile, $done.Text, (New-Object Text.UTF8Encoding ([bool]$skip))) }
-  return $done
-}
-# Each temporary entry a capture adds to Terminal's settings is one record (Doofess/claude-setup#440): its Kind (profile or scheme), the
-# Lists it goes in (the first of them the file holds), the Key and Value it is found by, its Text and the Indent before
-# it, its Name in what the capture says, and as the capture goes whether it was Added, whether the add made its list
-# (Made) and whether it stays in the file (Left).
-function New-WtRecord([string]$kind, [string[]]$lists, [string]$key, [string]$value, [string]$text, [string]$indent,
-    [string]$name) {
-  [pscustomobject]@{ Kind = $kind; Lists = $lists; Key = $key; Value = $value; Text = $text; Indent = $indent
-    Name = $name; Added = $false; Made = $false; Left = $false }
-}
-# The text $t with each record's entry added where its list opens, the later first so an earlier one's index holds, as
-# Text, and the kinds whose list the add made as Made; or no Text and the place the file lacks as Missing. The place is
-# found in the very text the entry goes into, so a file changed since it was read gets nothing outside a list.
-function Add-WtEntries([string]$t, [object[]]$records) {
-  $nl = if ($t.Contains("`r`n")) { "`r`n" } else { "`n" }
-  $inserts = @{}   # each list's opening index: the text to insert after it
-  $made = @()
-  foreach ($record in $records) {
-    $open = Find-WtList $t $record.Lists
-    if ($open -ge 0) { $inserts[$open] = $nl + $record.Indent + $record.Text + ','; continue }
-    if ($record.Kind -cne 'scheme') { return @{ Missing = "$($record.Kind)s list" } }
-    # Why a list of its own (Doofess/claude-setup#431, the owner's case 1): a file with no schemes gets one, first in the settings object,
-    # which the removal takes out again while it holds nothing else.
-    $open = Skip-WtSpace $t 0
-    if ($open -ge $t.Length -or $t[$open] -ne '{') { return @{ Missing = 'settings object' } }
-    $inserts[$open] = $nl + '    "schemes": [' + $nl + $record.Indent + $record.Text + $nl + '    ],'
-    $made += $record.Kind
-  }
-  foreach ($open in @($inserts.Keys | Sort-Object -Descending)) { $t = $t.Insert($open + 1, $inserts[$open]) }
-  return @{ Text = $t; Made = $made }
-}
-# The text $t without each record's entry, as the capture added it, and without a list the add made while nothing else
-# is in it, as Text ($null where nothing changed); the records no entry there matches any more as Gone (someone took it
-# out or changed it), and the kinds whose made list went as Emptied.
-function Remove-WtEntries([string]$t, [object[]]$records) {
-  $u = $t; $gone = @(); $emptied = @()
-  foreach ($record in $records) {
-    $v = Remove-WtEntry $u $record.Lists $record.Key $record.Value
-    if ($null -eq $v) { $gone += $record } else { $u = $v }
-    if ($record.Made) { $v = Remove-WtMember $u $record.Lists; if ($null -ne $v) { $u = $v; $emptied += $record.Kind } }
-  }
-  return @{ Text = $(if ($u -cne $t) { $u }); Gone = $gone; Emptied = $emptied }
-}
+# Reading and editing Terminal's settings file ($wtFile), the lock each edit runs under and the note that names it.
+. (Join-Path $PSScriptRoot 'wt-settings.ps1')
 # Why the Terminal wt starts, and only its file (PR Doofess/claude-setup#352 review): Stable, Preview and an unpackaged build each keep a
 # settings.json, and wt opens only the one it belongs to: the package its app alias names (the reparse data's first
 # string, its package family) or whose install folder holds it, or the unpackaged build beside it.
@@ -692,25 +558,41 @@ if ($turns -and $Mode -cne 'dontAsk') {
 }
 Add-Type -AssemblyName System.Drawing
 Add-Type @"
-using System; using System.Runtime.InteropServices; using System.Text;
+using System; using System.Runtime.InteropServices; using System.Text; using System.Threading;
 public static class LiveW {
   public delegate bool EnumProc(IntPtr h, IntPtr l);
   [DllImport("user32.dll")] public static extern bool EnumWindows(EnumProc f, IntPtr l);
   [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern int GetWindowText(IntPtr h, StringBuilder s, int n);
-  [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr h, IntPtr dc, uint f);
-  [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int c);
-  [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
-  [DllImport("user32.dll")] public static extern bool GetClientRect(IntPtr h, out RECT r);
+  [DllImport("user32.dll", EntryPoint="PrintWindow")] static extern bool Print(IntPtr h, IntPtr dc, uint f);
+  [DllImport("user32.dll", EntryPoint="ShowWindow")] static extern bool Show(IntPtr h, int c);
+  [DllImport("user32.dll", EntryPoint="GetWindowRect")] static extern bool WindowRect(IntPtr h, out RECT r);
+  [DllImport("user32.dll", EntryPoint="GetClientRect")] static extern bool ClientRect(IntPtr h, out RECT r);
   [DllImport("user32.dll")] public static extern int GetSystemMetrics(int i);
-  [DllImport("user32.dll")] public static extern uint GetDpiForWindow(IntPtr h);
+  [DllImport("user32.dll", EntryPoint="GetDpiForWindow")] static extern uint Dpi(IntPtr h);
+  [DllImport("user32.dll", SetLastError=true)] static extern bool SetThreadDesktop(IntPtr d);
   [StructLayout(LayoutKind.Sequential)] public struct RECT { public int L, T, R, B; }
+  // A hidden capture's desktop (Doofess/better-tui#89), else zero. Each call on the demo's window goes through On: with
+  // no such desktop as it is, else from a thread of its own on that desktop, as a call reaches only its windows.
+  public static IntPtr Desk = IntPtr.Zero;
+  static void On(Action call) {
+    if (Desk == IntPtr.Zero) { call(); return; }
+    Exception failed = null;
+    var t = new Thread(() => { try {
+      if (!SetThreadDesktop(Desk)) throw new System.ComponentModel.Win32Exception();
+      call(); } catch (Exception e) { failed = e; } });
+    t.Start(); t.Join(); if (failed != null) throw failed; }
+  public static bool PrintWindow(IntPtr h, IntPtr dc, uint f) { bool ok = false; On(() => { ok = Print(h, dc, f); }); return ok; }
+  public static bool ShowWindow(IntPtr h, int c) { bool was = false; On(() => { was = Show(h, c); }); return was; }
+  public static bool GetWindowRect(IntPtr h, out RECT r) { bool ok = false; var got = new RECT(); On(() => { ok = WindowRect(h, out got); }); r = got; return ok; }
+  public static bool GetClientRect(IntPtr h, out RECT r) { bool ok = false; var got = new RECT(); On(() => { ok = ClientRect(h, out got); }); r = got; return ok; }
+  public static uint GetDpiForWindow(IntPtr h) { uint dpi = 0; On(() => { dpi = Dpi(h); }); return dpi; }
   // The most common colour, as 0xRRGGBB, of 32-bit pixels in BGRA order; the first to reach the top count wins a tie.
   public static int Common(byte[] p) { var n = new System.Collections.Generic.Dictionary<int, int>(); int best = 0, most = 0;
     for (int i = 0; i + 3 < p.Length; i += 4) { int c = (p[i + 2] << 16) | (p[i + 1] << 8) | p[i]; int k;
       n.TryGetValue(c, out k); n[c] = ++k; if (k > most) { most = k; best = c; } }
     return best; }
   public static IntPtr Find(string t) { IntPtr found = IntPtr.Zero;
-    EnumWindows((h, l) => { var s = new StringBuilder(256); GetWindowText(h, s, 256); if (s.ToString() == t) { found = h; return false; } return true; }, IntPtr.Zero);
+    On(() => EnumWindows((h, l) => { var s = new StringBuilder(256); GetWindowText(h, s, 256); if (s.ToString() == t) { found = h; return false; } return true; }, IntPtr.Zero));
     return found; }
 }
 "@
@@ -757,6 +639,10 @@ if ($ForegroundAgents) { Set-DemoEnv 'CLAUDE_CODE_FORK_SUBAGENT' '0' }
 # Why the demo's settings file (Doofess/claude-setup#357): a --settings file's theme wins over the user's for that session alone (2.1.348,
 # observed), so the demo draws a generated theme and the user's settings stay as they are.
 if ($Theme) { $cfg['theme'] = $Theme }
+# Why a switch of its own (Doofess/better-tui#89): the engine's snow falls at random over the whole screen, so no two
+# captures are alike with it; this setting draws none (2.1.358, observed: the hidden desktop note of the wiki). For a
+# pair, whose two pictures are compared to the pixel; any other picture shows what the user's own settings draw.
+if ($ReducedMotion) { $cfg['prefersReducedMotion'] = $true }
 # Why a Stop hook for -Then (Doofess/claude-setup#223): the engine runs it at each turn's end, with the transcript's path (2.1.337, probed
 # from a --settings file in a dontAsk print session), so -Then is typed once the first turn has ended, not after a guess.
 # Why a SessionStart hook too (PR Doofess/claude-setup#225 review round 2): a first prompt that is a built-in command runs no turn, so its
@@ -1059,8 +945,14 @@ $cfgJson = $cfg | ConvertTo-Json -Depth 10
 function Open-Demo {
   [IO.File]::WriteAllText($settings, $cfgJson, (New-Object Text.UTF8Encoding $false))
   if ($shellListJson) { [IO.File]::WriteAllText($shellList, $shellListJson, (New-Object Text.UTF8Encoding $false)) }
-  Start-Process $wtExe -ArgumentList $wtLine
   $script:h = [IntPtr]::Zero
+  if ($hidden) {
+    $why = Start-HiddenTerminal $wtLine
+    if ($why) { Skip-Hidden $why 'capture failed'; if ($hiddenMissed) { return } }
+  }
+  # Why for a shown window too: the type, and the desktop in it, outlive this script in the PowerShell that ran it.
+  [LiveW]::Desk = if ($hidden) { $desk } else { [IntPtr]::Zero }
+  if (-not $hidden) { Start-Process $wtExe -ArgumentList $wtLine }
   for ($i = 0; $i -lt [Math]::Max(15, $Wait) -and $script:h -eq [IntPtr]::Zero; $i++) {
     Start-Sleep -Seconds 1; $script:h = [LiveW]::Find($title) }
   $script:opened = Get-Date
@@ -1129,74 +1021,16 @@ function Restore-GeneratedThemes {
   }
 }
 $themesLeft = $false
-# Why under the machine-wide lock (Doofess/claude-setup#375, spec Doofess/claude-setup#361): an install and other captures edit Terminal's settings too, so a
-# capture holds the lock for each of its two edits, the add and the removal, and one that comes second waits its turn.
-# Why only while it edits (Doofess/claude-setup#431 case C16; a profile too since Doofess/claude-setup#440): a merge or an install waits for an edit, never a whole
-# capture, and captures started together run together, each in entries of its own. Why the installed lead plugin's
-# lock (Doofess/claude-setup#485): it is this PC's one machine-wide lock, which Doofess/claude-setup's captures, merges
-# and installs take too. lock-hold.mjs, run under its machine_lock.py, holds it until its input closes: here, once the
-# edit is done, or as this process ends, a crash included.
-$lockProcess = $null
-# Takes the lock, waiting while another command holds it (machine_lock.py says so on stderr), at most $seconds when
-# that is above 0; '' once it is held, else why not.
-function Lock-Terminal([int]$seconds = 0) {
-  $lock = Join-Path $HOME '.claude\claude-setup-plugins\lead\scripts\machine_lock.py'
-  if (-not (Test-Path -LiteralPath $lock -PathType Leaf)) {
-    return "$lock, the installed lead plugin's machine-wide lock, is missing (Doofess/claude-setup's installer puts it)"
-  }
-  $python = @(Get-Command python -CommandType Application -ErrorAction SilentlyContinue)
-  if (-not $python.Count) { return 'no python is on PATH to run it' }
-  $node = @(Get-Command node -CommandType Application -ErrorAction SilentlyContinue)
-  if (-not $node.Count) { return 'no node is on PATH' }
-  $psi = New-Object Diagnostics.ProcessStartInfo $python[0].Source
-  $psi.Arguments = '-I -S "{0}" "{1}" "{2}" livecheck-{3}' -f $lock, $node[0].Source,
-    (Join-Path $PSScriptRoot 'lock-hold.mjs'), $token
-  $psi.UseShellExecute = $false; $psi.RedirectStandardInput = $true; $psi.RedirectStandardOutput = $true
-  try { $script:lockProcess = [Diagnostics.Process]::Start($psi) } catch { return "python did not start: $($_.Exception.Message)" }
-  $read = $script:lockProcess.StandardOutput.ReadLineAsync()
-  if ($seconds -gt 0 -and -not $read.Wait($seconds * 1000)) {
-    # Given up by closing its input, as Unlock-Terminal releases a held lock, without waiting for it: lock-hold.mjs
-    # then ends the moment machine_lock.py runs it, so a lock taken later is freed at once, and machine_lock.py gives
-    # up its wait itself once this process is gone. No stray holder is left.
-    try { $script:lockProcess.StandardInput.Close() } catch { }
-    $script:lockProcess = $null
-    return "the machine-wide lock was not free within $seconds s"
-  }
-  $said = $read.Result
-  if ($said -cne 'held') { Unlock-Terminal; return "$lock did not take it (its error is above)" }
-  return ''
-}
-function Unlock-Terminal {
-  if (-not $script:lockProcess) { return }
-  try { $script:lockProcess.StandardInput.Close(); [void]$script:lockProcess.WaitForExit(10000) } catch { }
-  $script:lockProcess = $null
-}
-# Why a note per capture (Doofess/claude-setup#431, the owner's case 2; its profile too, Doofess/claude-setup#440): livecheck-<token>.owner in the temp folder
-# holds the pid and start time of the capture whose entries are named livecheck-<token>, so another capture tells one
-# still running (that process, started then) from a leftover (none, or the pid used again). stop-demo.ps1 leaves it,
-# as the entries outlive the demo's stop. Why a second line, "left <kinds> made <kinds>" (PR Doofess/claude-setup#465 review): a removal that
-# could not run (the lock not free within its wait, the file unwritable) leaves the entries as the capture added them,
-# so the note stays, saying which, and the next capture takes them out rather than refusing every capture after it.
-function Get-OwnerNote([string]$name) { Join-Path ([IO.Path]::GetTempPath()) "$name.owner" }
 $ownerNote = Get-OwnerNote "livecheck-$token"
 # A capture's own profile or scheme name: livecheck- and its 32-hex token.
 $captureName = '^livecheck-[0-9a-f]{32}$'
-# The lines of the note of the capture whose entries are named $name, or none.
-function Read-OwnerNote([string]$name) {
-  try { return @(([IO.File]::ReadAllText((Get-OwnerNote $name))).Trim() -split '\r?\n') } catch { return @() }
-}
+# Whether the capture whose entries are named $name still runs, by its note (wt-settings.ps1).
 function Test-InUse([string]$name) {
   try {
     $said = "$(@(Read-OwnerNote $name)[0])".Trim() -split ' '
     $them = Get-Process -Id ([int]$said[0]) -ErrorAction Stop
     return "$($them.StartTime.ToUniversalTime().Ticks)" -ceq $said[1]
   } catch { return $false }   # no note, a pid no process has, or one whose start cannot be read: a leftover
-}
-# The kinds a gone capture's note says its removal left in (Left) and the lists among them it had made (Made).
-function Get-LeftByNote([string]$name) {
-  $line = @(Read-OwnerNote $name)[1]
-  if ("$line" -notmatch '^left (\S+) made (\S+)$') { return @{ Left = @(); Made = @() } }
-  return @{ Left = @($Matches[1] -split ','); Made = @($Matches[2] -split ',' | Where-Object { $_ -ne '-' }) }
 }
 # The temporary entries in Terminal's settings $doc, each as @{ Kind; Name }, whose names are a capture's: those whose
 # capture still runs (InUse), else those whose capture's note says its removal left them (Stranded), else the rest.
@@ -1225,6 +1059,36 @@ function New-PictureFolder {
     $why = $_.Exception.GetBaseException().Message
     foreach ($at in $missing) { try { [IO.Directory]::Delete($at) } catch { } }   # an empty folder alone, never a file
     return "refused: the picture's folder cannot be made for -Out '$Out': $why"
+  }
+}
+$hiddenMissed = $false   # whether -Window hidden, by name, could not be done, so no demo was started
+$desk = [IntPtr]::Zero   # the hidden desktop, once Start-HiddenTerminal has made it
+# Says why the hidden way could not be taken, $why, and has the capture go on on the user's desktop ($hidden off), or,
+# where the way was asked for by name, stop ($hiddenMissed), $stopped before the reason. Why only before the demo has started
+# (Doofess/better-tui#89): a second demo on the user's desktop would run beside the first. Why no other way for the
+# name: it is what a pair is made with, and what someone at the PC asks for so that no window opens.
+function Skip-Hidden([string]$why, [string]$stopped) {
+  if ($Window -ceq 'hidden') {
+    Write-Output "${stopped}: -Window hidden cannot be done, and nothing opened on the user's desktop: $why"
+    $script:hiddenMissed = $true
+  } else {
+    Write-Output "the demo's window opens on the user's desktop, as the hidden way cannot be taken: $why"
+    $script:hidden = $false
+  }
+}
+# Why here, after every refusal of the options and before the first edit: it may take a download's time, and what it
+# makes, the portable build, is kept for the next capture.
+if ($hidden) {
+  . (Join-Path $PSScriptRoot 'hidden-desktop.ps1')
+  $why = Initialize-Hidden
+  if ($why) { Skip-Hidden $why 'refused'; if ($hiddenMissed) { exit 1 } }
+  else {
+    Write-Output "the demo's window opens on a hidden desktop, livecheck-$token, in a copy of $hiddenBuild"
+    # Why said: only -Window hidden, by name, comes here with such a kind, and its picture looks like any other.
+    if ($unproven.Count) {
+      Write-Output ("not on the list of kinds that open hidden: $($unproven -join ', '). This picture is only for its " +
+        'pair, and no evidence for a live check.')
+    }
   }
 }
 $tabProfile = $Profile
@@ -1262,11 +1126,7 @@ if ($tempProfile -or $addScheme) {
     exit 1
   }
   # The entries a gone capture's removal left in, taken out in this capture's own write (Get-LeftByNote).
-  $stranded = @($found | Where-Object { $_.Stranded } | ForEach-Object {
-    $record = New-WtRecord $_.Kind $(if ($_.Kind -ceq 'profile') { $profileLists } else { $schemeLists }) 'name' `
-      $_.Name '' '' $_.Name
-    $record.Made = @((Get-LeftByNote $_.Name).Made) -ccontains $_.Kind
-    $record })
+  $stranded = @($found | Where-Object { $_.Stranded } | ForEach-Object { New-StrandedRecord $_.Kind $_.Name })
   # Noted before the add, under the lock, so no other capture sees an entry without its note.
   $me = Get-Process -Id $PID
   [IO.File]::WriteAllText($ownerNote, "$PID $($me.StartTime.ToUniversalTime().Ticks)")
@@ -1303,6 +1163,9 @@ if ($tempProfile -or $addScheme) {
       '            ' "livecheck-$token ($profileGuid)"
   }
   if ($addScheme) { $entries += New-WtRecord 'scheme' $schemeLists 'name' $ownScheme $ownEntry '        ' $ownScheme }
+  # Why a hidden capture notes its entries before it adds them (Doofess/better-tui#89): hidden-clean.ps1 takes out the
+  # ones the note names should this capture be killed, at any moment from the add on. While it runs, no other does.
+  if ($hidden) { [IO.File]::AppendAllText($ownerNote, "`n$(Get-LeftLine $entries)") }
   # Why refused here (PR Doofess/claude-setup#352 review; a scheme's, Doofess/claude-setup#431 case C17): a file without a place for an entry, or changed since it
   # was read above, gets nothing written rather than an entry outside any list, and wt is never asked for a profile or
   # scheme its settings lack. All entries go in one write.
@@ -1333,6 +1196,9 @@ if ($tempProfile -or $addScheme) {
     Remove-Item -LiteralPath (Get-OwnerNote $name) -ErrorAction SilentlyContinue
   }
   foreach ($record in $entries) { $record.Added = $true; $record.Made = @($added.Made) -ccontains $record.Kind }
+  if ($hidden -and @($added.Made).Count) {   # noted again, now that the list the add made is known
+    [IO.File]::WriteAllText($ownerNote, "$PID $($me.StartTime.ToUniversalTime().Ticks)`n$(Get-LeftLine $entries)")
+  }
   if ($tempProfile) {
     $tabProfile = $profileGuid
     $expectGuid = $profileGuid
@@ -1410,7 +1276,8 @@ try {
         'Terminal did not open it in that profile, so no picture was taken: this is the capture failing, not the mod.')
     } elseif ($h -ne [IntPtr]::Zero) { Write-Output "the demo tab is in Terminal profile $got, as asked" }
   }
-  if ($h -eq [IntPtr]::Zero) { Write-Output 'window not found' }
+  if ($hiddenMissed) { }   # no demo was started, and Skip-Hidden said why
+  elseif ($h -eq [IntPtr]::Zero) { Write-Output 'window not found' }
   elseif (-not $tabMissed) {
     if ($Then) { Send-Then; if ($thenEnded) { Start-Sleep -Seconds 2 } }   # 2 s for the TUI to draw the second turn
     if ($keyList.Count) { Send-Keys }
@@ -1544,13 +1411,12 @@ try {
     # Why caught: the PNG is the result. A stop that goes wrong is reported, and the capture still counts.
     try { & $stopScript -Token "livecheck-$token" } catch { Write-Output "stop-demo.ps1 failed: $($_.Exception.Message)" }
   }
+  # Why closed here: a desktop stays while a handle to it is open, and the PowerShell that ran this script may run on.
+  if ($desk -ne [IntPtr]::Zero) { [LiveDesk]::Close($desk) }
   # After the stop, so the demo never draws without its entries; all of them in one write, under the lock again.
   $added = @($entries | Where-Object { $_.Added })
   if ($added.Count) {
-    # Why bounded (PR Doofess/claude-setup#439 review): a merge or an install can hold the lock past the caller's tool timeout, which would
-    # kill this capture mid-wait with nothing said; the skill states the bound, so a caller sets its timeout past it.
-    # LIVECHECK_LOCK_WAIT, in seconds, sets another (the tests' short one).
-    $lockWait = if ("$env:LIVECHECK_LOCK_WAIT" -match '^[1-9][0-9]{0,4}$') { [int]$env:LIVECHECK_LOCK_WAIT } else { 120 }
+    $lockWait = Get-LockWait
     $names = @($added | ForEach-Object { "temporary $($_.Kind) $($_.Name)" }) -join ' and '
     Write-Output "taking this PC's machine-wide lock, waiting at most $lockWait s, to take $names out of $wtFile"
     $why = Lock-Terminal $lockWait
@@ -1576,9 +1442,7 @@ try {
     }
     if ($why) {
       # Noted for the next capture (Get-LeftByNote): which entries stay in, as added, and the lists among them it made.
-      $kinds = @($added | ForEach-Object { $_.Kind }) -join ','
-      $made = @($added | Where-Object { $_.Made } | ForEach-Object { $_.Kind }) -join ','
-      try { [IO.File]::AppendAllText($ownerNote, "`nleft $kinds made $(if ($made) { $made } else { '-' })") } catch { }
+      try { [IO.File]::AppendAllText($ownerNote, "`n$(Get-LeftLine $added)") } catch { }
     } else { Remove-Item -LiteralPath $ownerNote -ErrorAction SilentlyContinue }   # an entry left now is a leftover
   }
   Unlock-Terminal   # after the removals, so no entry outlives the lock
