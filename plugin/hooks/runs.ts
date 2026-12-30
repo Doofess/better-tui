@@ -13,20 +13,32 @@ const IGNORED_END = /[. ]+$/
 /**
  * What runs, installs or mounts, whatever the PC, other systems' packages and programs among them. A guard: a click is
  * meant to read, and Windows Terminal 1.25 asks first for the endings in PATHEXT alone. What is missing here is a link.
+ * What opens as a document or a folder is not here, though it may hold macros (`.xlsm`).
  */
 const RUNS = new Set(
-  (
-    '.lnk .hta .msi .msp .scr .pif .cpl .jar .reg .url .scf .appref-ms .application .command .exe .com ' +
-    '.bat .cmd .vbs .vbe .jse .wsf .wsh .msc .msix .appx .msixbundle .appxbundle .appinstaller .xll .vsix .diagcab .settingcontent-ms .chm .iso ' +
-    '.tool .terminal .desktop .app .pkg .mpkg .dmg .scpt .applescript .workflow .deb .rpm .appimage .run .bin'
-  ).split(' '),
+  [
+    // Windows: programs, shortcuts, scripts of its own and of other programs' runtimes.
+    '.exe .com .scr .pif .cpl .bat .cmd .lnk .url .website .scf .appref-ms .application .xbap .vsto .hta .msc .rdp .wsb .gadget',
+    '.vbs .vbe .jse .ws .wsf .wsh .wsc .sct .psc1 .psc2 .shb .shs .chm .hlp .jar .jnlp .pyc .pyo .a3x .luac',
+    // Its installers, add-ins, settings and disk images.
+    '.msi .msp .msu .msix .appx .msixbundle .appxbundle .emsix .eappx .emsixbundle .eappxbundle .appinstaller .wsl .air',
+    '.xll .vsix .xpi .oxt .reg .diagcab .settingcontent-ms .appcontent-ms .theme .themepack .deskthemepack .printerexport .webpnp .pfx .p12 .inf .ins .isp',
+    '.iso .img .vhd .vhdx',
+    // A Mac.
+    '.command .tool .terminal .app .pkg .mpkg .dmg .sparseimage .sparsebundle .toast .scpt .scptd .applescript .workflow .shortcut',
+    '.prefpane .saver .wdgt .ipa .mobileconfig .webloc .inetloc .fileloc',
+    // Linux.
+    '.desktop .deb .rpm .flatpak .flatpakref .flatpakrepo .appimage .run .bin .apk',
+  ]
+    .join(' ')
+    .split(' '),
 )
 
-/** The scripts that run on one PC and open in an editor on another. */
-const SCRIPTS = '.js .mjs .cjs .py .pyw .pyz .pyzw .sh .bash .zsh .fish .rb .rbw .pl .php .lua .tcl .ahk .au3 .r .jl .groovy .ps1 .psm1'.split(' ')
+/** What runs or installs on one PC and opens in an editor on another: scripts, and `.snap`, a package or a test's snapshot. */
+const SCRIPTS = '.js .mjs .cjs .py .pyw .pyz .pyzw .sh .bash .zsh .fish .rb .rbw .pl .php .lua .tcl .ahk .au3 .r .jl .groovy .ps1 .psm1 .ksh .csh .tcsh .phar .tk .wlua .snap'.split(' ')
 
 /** The packages of a Mac that are folders, which a click opens as it does a file. */
-const BUNDLES = new Set(['.app', '.pkg', '.mpkg', '.workflow'])
+const BUNDLES = new Set(['.app', '.pkg', '.mpkg', '.workflow', '.scptd', '.prefpane', '.saver', '.wdgt', '.sparsebundle'])
 
 /**
  * How files open on this PC: `isMac`, and `editors`, the endings of the scripts known to open in an editor, null while
@@ -74,8 +86,8 @@ export function clickRuns(path: string, { isMac, editors }: Opening): boolean {
     return true
   }
 
-  // A name that only starts with a dot (`.gitignore`) has no ending on a Mac.
-  return isMac && path.slice(path.lastIndexOf('/') + 1).lastIndexOf('.') <= 0
+  // On a Mac a name that only starts with a dot (`.gitignore`) has no ending, nor has one that ends in a version (`python3.12`).
+  return isMac && /^\.?[^.]*$|\.\d*$/.test(path.slice(path.lastIndexOf('/') + 1))
 }
 
 /** The programs that show a script and never run it, by their file's name. */

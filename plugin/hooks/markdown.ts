@@ -43,7 +43,12 @@ const HEADING = /^#{1,6}(?:[ \t]|$)/
 const BULLET = /^(?:[*+-]|\d{1,9}[.)])(?=[ \t]|$)/
 /** A tag, a comment or a declaration, not an address in angle brackets. */
 const HTML = /^<(?![a-z][a-z\d+.-]*:[^\s<>]*>|[^\s<>@]+@[^\s<>]+>)[a-z/?!]/i
-const DEFINITION = /^\[(?:\\.|[^[\]\\])+\]:/
+/**
+ * A link's definition at the start of a paragraph: its name, where it leads, which may stand on the next line, and a title
+ * or none. What goes on after that is text (`[1]: Smith et al.`).
+ */
+const DEFINITION =
+  /^[ \t]*\[((?!\s*\])(?:\\[\s\S]|[^[\]\\])+)\]:[ \t]*(?:(?:\r\n|\r|\n)[ \t]*)?(?:<(.*?)>|([^<\s]\S*))(?:(?:[ \t]+|[ \t]*(?:\r\n|\r|\n)[ \t]*)(?:"(?:\\[\s\S]|[^"\\])*"|'(?:\\[\s\S]|[^'\\])*'|\((?:\\[\s\S]|[^()\\])*\)))?[ \t]*(?:\r\n|\r|\n|$)/
 /** The line under a table's head. */
 const DELIMITERS = /^\|?[ \t]*:?-+:?[ \t]*(?:\|[ \t]*:?-+:?[ \t]*)*\|?[ \t]*$/
 const BLANK_LINE = /^[ \t]*$/
@@ -68,7 +73,7 @@ const LONG_TAG = /<(?:[!?]|(?:pre|script|style|textarea)(?=[\s>]|$))/i
 const startsBlock = (rest: string): boolean => rest.startsWith('>') || FENCE.test(rest) || RULE.test(rest) || HEADING.test(rest) || BULLET.test(rest) || HTML.test(rest)
 
 /** A link definition anywhere in a reply: brackets with no address may then be a link. */
-export const DEFINITIONS = /^[ \t>]*(?:(?:[*+-]|\d{1,9}[.)])[ \t]+)*\[(?:\\.|[^[\]\\])+\]:/m
+const DEFINITIONS =/^[ \t>]*(?:(?:[*+-]|\d{1,9}[.)])[ \t]+)*\[(?:\\.|[^[\]\\])+\]:/m
 
 /** The cells of a table's row, each its own run: a `|` ends one, but not `\|`. */
 function cellsIn(at: number, row: string): Run[] {
@@ -90,13 +95,23 @@ function cellsIn(at: number, row: string): Run[] {
   return cells.filter(isCell)
 }
 
+/** A link's definition: its place, its name (`definitionName`) and where it leads. */
+type Definition = { at: number; name: string; address: string }
+
+/** A reply's `runs`, its link `definitions`, and the lines that are surely `code`: in a fence, indented, or in HTML. */
+export type Blocks = { runs: Run[]; definitions: Definition[]; code: Run[] }
+
 /**
- * The runs of `reply`: its text, without fenced and indented code, HTML, link definitions and quotes in lists. A
- * paragraph's run holds blanks for the quote marks and the indent its later lines start with. The runs end early where a
- * fence may be open for Claude Code and closed here, or the other way round: from there code and text could be swapped.
+ * The blocks of `reply`. Its runs are its text, without fenced and indented code, HTML, link definitions and quotes in
+ * lists. A paragraph's run holds blanks for the quote marks and the indent its later lines start with. They end early
+ * where a fence may be open for Claude Code and closed here, or the other way round: from there code and text could be
+ * swapped.
  */
-export function runsOf(reply: string): Run[] {
+export function blocksOf(reply: string): Blocks {
   const runs: Run[] = []
+  const definitions: Definition[] = []
+  const code: Run[] = []
+  const blocks = { runs, definitions, code }
   // The quotes a line stands in, and the column each list item around it starts its text at.
   let quotes = 0
   let items: number[] = []
@@ -105,8 +120,9 @@ export function runsOf(reply: string): Run[] {
   let isAfterBlank = false
   let isDoubtful = false
   let fence: string | undefined
-  // The end of the HTML or the definitions being passed over.
+  // The end of what is being passed over, and whether that is HTML.
   let skipTo: RegExp | undefined
+  let isHtml = false
   let paragraph: { line: Line; from: number }[] = []
   let isTable = false
 
@@ -114,8 +130,20 @@ export function runsOf(reply: string): Run[] {
     const [first] = paragraph
 
     if (first !== undefined) {
-      const text = paragraph.map(({ line, from }, i) => `${i === 0 ? '' : ' '.repeat(from)}${line.text.slice(from)}${line.eol}`).join('')
-      runs.push({ at: first.line.at + first.from, text })
+      let text = paragraph.map(({ line, from }, i) => `${i === 0 ? '' : ' '.repeat(from)}${line.text.slice(from)}${line.eol}`).join('')
+      let at = first.line.at + first.from
+
+      // Definitions stand at a paragraph's start alone, one after another.
+      for (let found = DEFINITION.exec(text); found !== null; found = DEFINITION.exec(text)) {
+        const [whole, label = '', wrapped, bare] = found
+        definitions.push({ at: at + whole.indexOf('['), name: definitionName(label), address: unescaped(wrapped ?? bare ?? '') })
+        at += whole.length
+        text = text.slice(whole.length)
+      }
+
+      if (text !== '') {
+        runs.push({ at, text })
+      }
     }
 
     paragraph = []
@@ -147,7 +175,7 @@ export function runsOf(reply: string): Run[] {
       flush()
 
       if (fence !== undefined || (skipTo !== undefined && skipTo !== BLANK_LINE)) {
-        return runs
+        return blocks
       }
 
       quotes = depth
@@ -160,14 +188,16 @@ export function runsOf(reply: string): Run[] {
 
       // Code left of its list item's text: the fence ends there for some, and goes on for others.
       if (!isBlank && column < base) {
-        return runs
+        return blocks
       }
+
+      code.push(line)
 
       if (rest.startsWith(fence) && column - base < 4 && /^[`~]+[ \t]*$/.test(rest)) {
         const marks = rest.trimEnd()
 
         if (marks !== marks.charAt(0).repeat(marks.length) || rest.includes('\t')) {
-          return runs
+          return blocks
         }
 
         fence = undefined
@@ -181,10 +211,15 @@ export function runsOf(reply: string): Run[] {
         items.pop()
       }
 
+      if (isHtml) {
+        code.push(line)
+      }
+
       if (skipTo.test(text.slice(pos))) {
         skipTo = undefined
+        isHtml = false
       } else if (skipTo === BLANK_LINE && (FENCE_LIKE.test(text) || LONG_TAG.test(text))) {
-        return runs
+        return blocks
       }
 
       continue
@@ -259,7 +294,12 @@ export function runsOf(reply: string): Run[] {
         flush()
 
         if (FENCE_LIKE.test(rest)) {
-          return runs
+          return blocks
+        }
+
+        // How far in a list code starts is not sure.
+        if (skipTo === undefined && items.length === 0 && !isDoubtful && !rest.startsWith('>')) {
+          code.push(line)
         }
 
         break
@@ -281,7 +321,7 @@ export function runsOf(reply: string): Run[] {
         // paragraph leaves open could then end after it, and what is as far in as code be code.
         if (/^(?:(?!1[.)])\d|(?:[*+-]|\d+[.)])[ \t]*$)/.test(rest) && isBlock) {
           if (partsOf(paragraph.map(({ line: held, from }) => held.text.slice(from)).join('\n')) === undefined) {
-            return runs
+            return blocks
           }
 
           isDoubtful = true
@@ -317,7 +357,7 @@ export function runsOf(reply: string): Run[] {
         items.push(column + bullet + (isEmpty || gap > 4 ? 1 : gap))
 
         if (items.length > NESTED_MAX) {
-          return runs
+          return blocks
         }
 
         if (isEmpty) {
@@ -330,7 +370,7 @@ export function runsOf(reply: string): Run[] {
         // A tab beside another blank: what follows is indented code for some, text for others.
         if (blanks.includes('\t') && blanks !== '\t') {
           if (FENCE_LIKE.test(rest) || LONG_TAG.test(rest)) {
-            return runs
+            return blocks
           }
 
           skipTo = BLANK_LINE
@@ -350,16 +390,11 @@ export function runsOf(reply: string): Run[] {
 
         // A tag the line does not end, or longer HTML in a quote, a list or another tag: where it ends is not sure.
         if (!/>|^<[!?]/.test(rest) || (isOpen && (quotes > 0 || items.length > 0)) || (end === undefined && LONG_TAG.test(rest))) {
-          return runs
+          return blocks
         }
 
         skipTo = end === undefined ? BLANK_LINE : isOpen ? end : undefined
-        break
-      }
-
-      if (DEFINITION.test(rest)) {
-        flush()
-        skipTo = BLANK_LINE
+        isHtml = skipTo !== undefined
         break
       }
 
@@ -374,7 +409,7 @@ export function runsOf(reply: string): Run[] {
         flush()
 
         if (FENCE_LIKE.test(rest) || LONG_TAG.test(rest)) {
-          return runs
+          return blocks
         }
 
         skipTo = BLANK_LINE
@@ -388,27 +423,53 @@ export function runsOf(reply: string): Run[] {
 
   flush()
 
-  return runs
+  return blocks
 }
 
-/** The same, with its name and where it leads, which may stand on the next line. */
-const DEFINED = /^[ \t>]*(?:(?:[*+-]|\d{1,9}[.)])[ \t]+)*\[((?:\\.|[^[\]\\])+)\]:[ \t]*(?:\r?\n[ \t]*)?(?:<([^<>\r\n]*)>|(\S+))/gm
+/** What may be a link's definition (`DEFINITION`) anywhere in a reply, in any list or quote. */
+const LIKE_DEFINITION =
+  /^[ \t>]*(?:(?:[*+-]|\d{1,9}[.)])[ \t>]+)*\[((?:\\.|[^[\]\\])+)\]:[ \t]*(?:\r?\n[ \t>]*)?(?:<([^<>\r\n]*)>|([^<\s]\S*))(?=[ \t]*$|[ \t]*\r?\n?[ \t>]*["'(])/gm
 
 /** `text` without the backslashes that write its marks. */
-const unescaped = (text: string): string => text.replace(/\\([!-/:-@[-`{-~])/g, '$1')
+export const unescaped = (text: string): string => text.replace(/\\([!-/:-@[-`{-~])/g, '$1')
 
 /** The name a link's definition goes by: in any case, its blanks as one. */
 export const definitionName = (label: string): string => label.trim().replace(/\s+/g, ' ').toLowerCase()
 
-/** Where each link definition of a reply leads, by its name (`definitionName`), the first of a name counting. */
-export function definitionsIn(reply: string): Map<string, string> {
-  const found = new Map<string, string>()
+/**
+ * Where a link by each name (`definitionName`) may lead: by the first definition of the name, and by any before it that
+ * may be one, in what `blocks` passes over as not sure. Null for a reply with none.
+ */
+export function definitionsIn(reply: string, { runs, definitions, code }: Blocks): Map<string, string[]> | null {
+  if (definitions.length === 0 && !DEFINITIONS.test(reply)) {
+    return null
+  }
 
-  for (const [, label = '', wrapped, bare] of reply.matchAll(DEFINED)) {
-    const name = definitionName(label)
+  const known = new Set(definitions.map(({ at }) => at))
+  // What is surely text or code, in order, and the first of it that ends past the place looked at.
+  const read = [...runs, ...code].sort((a, b) => a.at - b.at)
+  let next = 0
 
-    if (!found.has(name)) {
-      found.set(name, unescaped(wrapped ?? bare ?? ''))
+  const mayBe = [...reply.matchAll(LIKE_DEFINITION)].flatMap(({ 0: whole, 1: label = '', 2: wrapped, 3: bare, index }): Definition[] => {
+    const at = index + whole.indexOf('[')
+
+    for (let held = read[next]; held !== undefined && held.at + held.text.length <= at; held = read[next]) {
+      next++
+    }
+
+    return known.has(at) || (read[next]?.at ?? reply.length) <= at ? [] : [{ at, name: definitionName(label), address: unescaped(wrapped ?? bare ?? '') }]
+  })
+
+  const found = new Map<string, string[]>()
+  const settled = new Set<string>()
+
+  for (const { at, name, address } of [...definitions, ...mayBe].sort((a, b) => a.at - b.at)) {
+    if (!settled.has(name)) {
+      found.set(name, [...(found.get(name) ?? []), address])
+    }
+
+    if (known.has(at)) {
+      settled.add(name)
     }
   }
 

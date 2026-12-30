@@ -17,7 +17,7 @@ const SHIELDS = { nerd: "\u{F0BC5} ", symbols: "⛊ ", linux: "♜  ", vscodeWin
 
 /**
  * Faults in the rows as they are, found when these cases were first swept (Doofess/better-tui#90) and left for a ticket of
- * their own: no change of what is drawn was #90's. Each in no more than the windows it says, those of `columns` (from, to)
+ * their own, Doofess/better-tui#87: no change of what is drawn was #90's. Each in no more than the windows it says, those of `columns` (from, to)
  * where `isIn` holds, and in some of every way of drawing in `ways`, so that one mended leaves the list.
  */
 const KNOWN = [
@@ -168,7 +168,7 @@ const MET = [
   "the row: the word costs the cache meter nothing", "the row: the word costs the cache meter its time", "the row: the word costs the cache meter its blocks", "the row: the word costs the cache meter its place",
   "the tail: the word costs the cache meter nothing", "the tail: the word costs the cache meter its time", "the tail: the word costs the cache meter its place",
   "the cache meter missing, the tail", "the tail without the model", "a plan meter missing, the tail",
-  "the number of waiting sessions", "no number of waiting sessions, for want of room", "no number of waiting sessions, for a piece on neither row", "a part the plugin does not know", "no piece beside a hint", "the hints beside a $ 0.00 alone",
+  "the waiting count", "no waiting count, for want of room", "no waiting count, for a piece on neither row", "a part the plugin does not know", "no piece beside a hint", "the hints beside a $ 0.00 alone",
 ];
 /** With no colour the context meter says its percentage, not its amount, right after its blocks, so the cache meter's lines up with none. */
 const MET_IN_COLOUR = ["the cache meter's 2 cells lined up", "the cache meter's 3 cells lined up", "the cache meter's 4 cells lined up", "the cache meter's percentage with no room to line up"];

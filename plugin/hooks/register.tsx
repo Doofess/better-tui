@@ -1185,7 +1185,7 @@ async function openingOf($: EngineInterface, sources: Sources, pending: Set<stri
   if (editors === null) {
     afterDraw($, pending, 'editors', async () => {
       sources.editors ??= await scriptEditors($)
-      await written($, () => putLinksAndTheme($, sources))
+      await written($, () => putHeard($, sources))
     })
   }
 
@@ -1203,7 +1203,7 @@ async function isBarred($: EngineInterface, sources: Sources, pending: Set<strin
  * Writes whether the terminal shows links, the kind of the theme and the scripts an editor opens, as last heard, each when
  * it is news.
  */
-async function putLinksAndTheme($: EngineInterface, { links, theme, editors }: Sources): Promise<void> {
+async function putHeard($: EngineInterface, { links, theme, editors }: Sources): Promise<void> {
   if (editors !== undefined && (await read($, editorsAtom)) === null) {
     await update($, editorsAtom, () => editors)
   }
@@ -1309,7 +1309,7 @@ async function learnTheme($: EngineInterface, sources: Sources, roots: ReadonlyM
   const { setting, file } = await readTheme($, roots)
   const kind = themeKind(setting, file)
   sources.theme = kind ?? null
-  await written($, () => putLinksAndTheme($, sources))
+  await written($, () => putHeard($, sources))
 
   return kind
 }
@@ -1341,7 +1341,7 @@ async function putBack($: EngineInterface, sources: Sources): Promise<void> {
     await update($, footerAtom, now => now ?? footer)
   }
 
-  await putLinksAndTheme($, sources)
+  await putHeard($, sources)
 
   await useBackground($, sources, sources.background)
 }
@@ -2836,7 +2836,7 @@ export const register: Register = on => {
   // Claude Code may learn the terminal's name after the first draw; the rows that read it are drawn again.
   on('ui.message', { element: TEST_LINK }, async ($, e, next) => {
     sources.links = field(e.data, 'columns') === 1
-    await written($, () => putLinksAndTheme($, sources))
+    await written($, () => putHeard($, sources))
     return next(e)
   })
 

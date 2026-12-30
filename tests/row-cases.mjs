@@ -115,7 +115,7 @@ const [ONE, TWO, MANY] = ["← 1 agent", "← 2 agents", "← 99+ agents"];
 
 /**
  * Claude Code's hints whole (Doofess/better-tui#92), as 2.1.358 hands them: each with what a row with a piece of the bar
- * `keeps` of it, and the number of waiting sessions it says (`count`). Observed (agent-wiki
+ * `keeps` of it, and the waiting count in it (`count`). Observed (agent-wiki
  * shared/notes/claude-code/2026-12-29-hint-line-agent-count-2.1.358.md, "Strings", and 2026-12-27-hint-line-hint-strings-and-pills-2.1.358.md,
  * section 1), but for the last seven: `99+` is the docs', `1 done` that of the note's one finished session, the badge is as on
  * 2.1.310, and the part the plugin does not know is made up.

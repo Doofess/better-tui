@@ -1,6 +1,6 @@
 # Develop
 
-You need Node, git and Claude Code 2.1.353 or later, and Python for the guards' tests. From a clone:
+You need Node 24 or later, git and Claude Code 2.1.353 or later, and Python for the guards' tests. From a clone:
 
 ```
 npm ci
