@@ -1,4 +1,4 @@
-# ruff, for the guards' Python (.claude/hooks) and their tests (tests/guards): the edit check runs it on each edit.
+# ruff, for the guards' Python (.claude/hooks) and their tests (tests/guards): the edit check runs it on each change.
 # Copied from Doofess/claude-setup's ruff.toml at 025b929 with the guards' copies (Doofess/claude-setup#486), keeping only
 # the rules that bear on these files.
 line-length = 120
