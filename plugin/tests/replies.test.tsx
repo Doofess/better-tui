@@ -688,6 +688,9 @@ test('the address of a file that runs in angle brackets in a label is no link, a
     // Around it a site or another file that runs, and emphasis that keeps the link one.
     [`[${EXE_IN_BRACKETS}](example.com) [see ${EXE_IN_BRACKETS}](//server/a.exe)`, `${FILE}\`C:/dev/claude-setup/setup.exe\` \`see\` ${FILE}\`C:/dev/claude-setup/setup.exe\``],
     [`[**a ${EXE_IN_BRACKETS}** b](bar.ts)`, `[**a ${FILE}\`C:/dev/claude-setup/setup.exe\`** b](bar.ts)`],
+    // Where the link leads is no text, whatever goes on after it, nor is where an image is from.
+    [`[${EXE_IN_BRACKETS} b](${AT}/bar.ts)\\a.exe ![x](<run.py:3-5>)`, `${FILE}\`C:/dev/claude-setup/setup.exe\` [b](${AT}/bar.ts)\\a.exe ![x](<run.py:3-5>)`],
+    [`[[x](docs/) b](${AT}/bar.ts)\\a.exe`, `[[x](docs/) b](${AT}/bar.ts)\\a.exe`],
     // In an image it is written out as it stands, and one that opens stays.
     [`![a ${EXE_IN_BRACKETS}](a.png) [see <${AT}/bar.ts>](https://x.com)`, `![a <C:/dev/claude-setup/setup.exe>](a.png) [see <${AT}/bar.ts>](https://x.com)`],
   ]))

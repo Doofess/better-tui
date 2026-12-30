@@ -913,6 +913,8 @@ function placesIn({ at, text }: Run, kind: Kind, linking: Linking, definitions: 
       ends.push(target.end)
     }
 
+    // Where it leads is no text.
+    links.push({ start: label.end, end: target.end })
     inLabels.set(label.start, { kept: inner.filter((_, i) => bars[i] === undefined).map(({ label: own }) => own), stays })
     return true
   }
@@ -927,8 +929,8 @@ function placesIn({ at, text }: Run, kind: Kind, linking: Linking, definitions: 
 
     if (part.kind !== 'brackets') {
       const bar = barOfTag(part)
-      // In an image that of a file loses its scheme alone (`isWrittenOut`).
-      const isInImage = /^file:\/\//i.test(part.text) && images.some(({ start, end }) => start < part.start && part.end < end)
+      // In an image that of a file loses its scheme alone (`isWrittenOut`), and where the image is from is no link.
+      const isInImage = images.some(({ start, target, end }) => (/^file:\/\//i.test(part.text) ? start : target) <= part.start && part.end < end)
 
       if (bar !== undefined && !isInImage) {
         unlinked.push({ start: part.start, end: part.end, place: withoutTag(part, bar) })
@@ -982,6 +984,8 @@ function placesIn({ at, text }: Run, kind: Kind, linking: Linking, definitions: 
     } else if (barred !== undefined || !holdsLink) {
       links.push({ start: part.start, end: link.end })
       ends.push(link.end)
+    } else {
+      links.push({ start: part.end, end: link.end })
     }
   }
 
