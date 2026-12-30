@@ -8,6 +8,7 @@
   "devDependencies": {
     "@biomejs/biome": "2.6.11",
     "ajv": "8.20.0",
+    "marked": "18.4.5",
     "smol-toml": "1.9.1"
   }
 }
