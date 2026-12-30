@@ -5,8 +5,8 @@
 
 import type { Elements, EngineInterface } from 'claude-code'
 
-import { cellsOf } from './bar'
-import type { Kind } from './colour'
+import { cellsOf, cutEnd } from './bar'
+import type { NameInk } from './colour'
 import { isBundle, mayRun } from './runs'
 
 /** A mark at a word's ends that is its sentence's (a bracket, a quote, a full stop), so the word is no path as it stands. */
@@ -220,22 +220,47 @@ export function webLink(address: string, ownGitlab: string | null): Linked | und
 }
 
 /**
- * The blue of a link in Claude Code's own replies, by the kind of its theme: the terminal palette's bright blue under a
- * dark one, its blue under a light one (2.1.358, observed: agent-wiki shared/notes/claude-code/
- * 2026-12-27-link-colour-redraw-labels-streaming-2.1.358.md, Q1: an `ansi:` name drops the whole tree, `blue` and
- * `blueBright` are fixed colours of their own, and a `Link` alone has none).
+ * The one place a link is drawn, on a tool row and in a new file's heading (Doofess/better-tui#112): all of its text the
+ * link, on a soft fill, over a solid line, or over the line alone under NO_COLOR, where `ink` is empty. The line is the
+ * terminal's own underline, as a plain one alone takes the place of the dots Windows Terminal draws under each link
+ * (2.1.358, observed: agent-wiki shared/notes/claude-code/2026-12-30-look-of-a-link-what-can-be-done-2.1.358.md).
  */
-export const LINK_BLUE: Readonly<Record<Kind, string>> = { dark: 'ansi256(12)', light: 'ansi256(4)' }
-
-/** The one place a link is drawn, in `color`, or in none under NO_COLOR, where the link itself stays. */
-export function linkTree(el: Pick<Elements['terminal'], 'Text' | 'Link'>, link: Linked, color: string | undefined) {
+export function linkTree(el: Pick<Elements['terminal'], 'Text' | 'Link'>, link: Linked, ink: Partial<NameInk>) {
   const { Link, Text } = el
 
   return (
-    <Text color={color}>
+    <Text color={ink.link} backgroundColor={ink.fill} underline>
       <Link href={link.href} label={link.text} />
     </Text>
   )
+}
+
+/**
+ * A page's link as a row holds it whole in `room` cells: its address after its `icon` with a blank at each end of the fill,
+ * then without the two, then without the icon. Undefined where the address alone is wider.
+ */
+export const pageIn = (address: string, icon: string, room: number): string | undefined =>
+  [` ${icon}${address} `, `${icon}${address}`, address].find(text => cellsOf(text) <= room)
+
+/** A name cut to `room` cells, its end an ellipsis; none of it where there is no room. */
+const cutName = (name: string, room: number): string => (room <= 0 ? '' : cutEnd(name, room, true))
+
+/**
+ * A file's name after its `icon` in `room` cells, a link's with a blank at each end of its fill where there is room for
+ * both. A name that fits whole without the icon alone goes without it, as a whole one can be clicked, but for a file that
+ * runs, which has no link to lose. One that does not is cut and has the icon, but where there is no room for it and a
+ * letter (Doofess/better-tui#112, the owner's comment). `isWhole` says whether all of the name is there.
+ */
+export function fileIn(name: string, icon: string, room: number, kind: 'link' | 'runs' | 'plain'): { text: string; isWhole: boolean } {
+  const forms = [...(kind === 'link' ? [` ${icon}${name} `] : []), `${icon}${name}`, ...(kind === 'runs' ? [] : [name])]
+  const whole = forms.find(text => cellsOf(text) <= room)
+
+  if (whole !== undefined) {
+    return { text: whole, isWhole: true }
+  }
+
+  const cut = cutName(name, room - cellsOf(icon))
+  return { text: cut === '' || cut === '…' ? cutName(name, room) : `${icon}${cut}`, isWhole: false }
 }
 
 /** Forward slashes, relative to `cwd` when under it, else as given. */
@@ -253,9 +278,9 @@ export function relative(path: string, cwd: string): string {
 }
 
 /**
- * A file's path as Claude Code shows it in a result's heading (2.1.358, observed on Windows): from the project's folder
- * `root` with the system's own slashes, from the home folder `home` after a `~` where the path is written as `home` is,
- * else as given.
+ * A file's path as Claude Code shows it in the folded view's heading of a result (2.1.358, observed on Windows): from the
+ * project's folder `root` with the system's own slashes, from the home folder `home` after a `~` where the path is
+ * written as `home` is, else as given.
  */
 export function pathShown(path: string, root: string, home: string): string {
   const slash = /^[a-z]:/i.test(path) ? '\\' : '/'

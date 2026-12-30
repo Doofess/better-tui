@@ -7,8 +7,9 @@
 import type { Elements, RenderElement } from 'claude-code'
 
 import { cellsOf, charactersOf } from './bar'
+import type { NameInk } from './colour'
 import { CONNECTOR } from './diff'
-import { isNetwork } from './links'
+import { fileAt, isNetwork, linkTree } from './links'
 
 /**
  * The colours these draw in: the palette's dim grey, where Claude Code draws its theme's `inactive`. The words Claude
@@ -30,6 +31,9 @@ type Run = { text: string; bold?: boolean }
 
 /** The terminal's Box and Text. */
 type El = Pick<Elements['terminal'], 'Box' | 'Text'>
+
+/** The terminal's Text and Link. */
+type LinkEl = Pick<Elements['terminal'], 'Text' | 'Link'>
 
 /** A call of a folded group, as much of it as the line reads (d.ts 2.1.353 ToolGroupCall at 21370). */
 type Call = { tool: string; input: unknown; isRunning: boolean; isErrored: boolean; isInterrupted: boolean; output?: unknown }
@@ -310,6 +314,21 @@ export function madeFile(tool: string, output: unknown): { filePath: string; con
   return isMade && !isNetwork(filePath) ? { ...(output as object), filePath, content } : undefined
 }
 
+/**
+ * Whether Claude Code shows the new file at `path` as a plan, `/plan to preview` alone (2.1.358, observed): its path begins
+ * with the plans folder's, letter for letter, so not where it has other slashes or its drive another case. The folder is
+ * the one the `plansDirectory` setting names from the session's folder `root`, where that is in `root`, `~` a name as any
+ * other; else `plans` in the config folder `config`.
+ */
+export function isPlan(path: string, setting: unknown, root: string, config: string): boolean {
+  const folder = (text: string) => fileAt(`${text}/plan.md`, root, '')?.path.slice(0, -'plan.md'.length)
+  const project = folder('.')
+  const named = typeof setting === 'string' && setting !== '' ? folder(/^(?:[A-Za-z]:)?[\\/]/.test(setting) ? setting : `./${setting}`) : undefined
+  const plans = project !== undefined && named?.startsWith(project) ? named : config === '' ? undefined : folder(`${config}/plans`)
+
+  return plans !== undefined && path.startsWith(/^[A-Za-z]:/.test(plans) ? plans.replace(/\//g, '\\') : plans)
+}
+
 /** The cells at a row's right end that Claude Code leaves blank past a heading's words (2.1.358, observed at 20 to 130 columns). */
 const HEADING_RIGHT = 5
 
@@ -374,21 +393,23 @@ function wrapped(text: string, width: number): string[] {
 
 /**
  * The path Claude Code is handed in place of `path`, for the heading that `wroteHeading`'s is laid over: a relative one,
- * which it draws as it is and with no link (2.1.358, observed; a whole path is a link, whatever the file). Its ending is
- * the file's, by which Claude Code colours the preview, or its whole name, for one with none (`Makefile`).
+ * which it draws as it is and with no link (2.1.358, observed; a whole path is a link, whatever the file). It is the
+ * file's name, by whose ending Claude Code colours the preview, or by the whole of it (`Makefile`, `CMakeLists.txt`,
+ * `Dockerfile.dev`: the 2.1.358 binary's globs at 71338993 and 71340529). A file that runs (`runs`) has its ending
+ * alone, or its name where it has none, so that where the plugin fails nothing names it.
  *
  * It never takes more rows than `path` would, at any width: it is one word, no wider than the name, and each of its
  * characters is one cell, so it fills its rows and leaves no cell blank. Hence `_` for a blank, where Claude Code could
  * break it, and for what is not ASCII, as two cells may not fit at a row's end; no known ending or name has either.
  */
-export function standIn(path: string): string {
+export function standIn(path: string, runs: boolean): string {
   const name = path.slice(Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\')) + 1)
   const word = charactersOf(name)
     .map(character => (/^[!-~]$/.test(character) ? character : '_'.repeat(Math.min(cellsOf(character), 1))))
     .join('')
   const dot = word.lastIndexOf('.')
 
-  return dot > 0 ? `_${word.slice(dot)}` : word
+  return runs && dot > 0 ? `_${word.slice(dot)}` : word
 }
 
 /** The part of `text` a row draws that holds the characters `from` to `to` of a line, where `text` begins at `start`. */
@@ -408,51 +429,57 @@ function runsOf(runs: readonly Run[], from: number, to: number): Run[] {
 }
 
 /**
- * The heading of a new file that a click would run (Doofess/better-tui#100), which `wroteTree` lays over Claude Code's own:
- * Claude Code's words, `icon` and the path as `shown`, with no link, its `rows` each blank to the end; `path`, what Claude
- * Code is handed in place of the file's (`standIn`); and `covers`, the rows its own heading takes for that one.
+ * The heading of a new file (Doofess/better-tui#100, #112), which `wroteTree` lays over Claude Code's own: Claude Code's
+ * words, `icon` and the path as `shown`, as a tool row has a name: a link to `href`, on each row the path takes, or with
+ * no `href`, for a file that a click would run, in that file's colour alone. Its `rows` are each blank to the end; `path`
+ * is what Claude Code is handed in place of the file's (`standIn`), and `covers` the rows its own heading takes for that.
  *
- * The rows break where Claude Code's own heading for the file breaks, so that nothing under them moves; the icon breaks
- * none, as it stands in the blank cells at its row's end.
+ * The rows break where Claude Code's own heading for the file breaks, so that nothing under them moves; the icon and the
+ * blanks at the two ends of a link's fill break none, as they stand in the blank cells at a row's end. In a window too
+ * narrow for that the blanks go, then the icon.
  */
-export function wroteHeading(el: El, content: string, shown: string, icon: string, columns: number, ink: DimInk & { name: string | undefined }) {
+export function wroteHeading(el: LinkEl, content: string, shown: string, icon: string, columns: number, ink: DimInk & Partial<NameInk>, href?: string) {
   const { Text } = el
   const words = wroteWords(content)
   const before = words.map(run => run.text).join('')
   const pathStart = before.length
   const rowsFor = (path: string) => wrapped(`${before}${path}`, Math.max(1, columns - CONNECTOR.length - HEADING_RIGHT))
-  const path = standIn(shown)
-  const rows: RenderElement[] = []
+  const path = standIn(shown, href === undefined)
   let at = 0
 
-  for (const row of rowsFor(shown)) {
-    const isFirst = rows.length === 0
+  const parts = rowsFor(shown).map((row, i) => {
     // The heading's part this row draws, without the blank a full row left it (`wrapped`).
-    const from = !isFirst && row.startsWith(' ') ? at + 1 : at
+    const from = i > 0 && row.startsWith(' ') ? at + 1 : at
     const to = at + row.length
-    const said = runsOf(words, from, to)
-    const mark = from <= pathStart && pathStart < to ? icon : ''
-    const name = `${mark}${partOf(shown, pathStart, from, to)}`
-    const cells = cellsOf(`${CONNECTOR}${said.map(run => run.text).join('')}${name}`)
-
-    rows.push(
-      <Text wrap="truncate-end">
-        <Text color={ink.dim}>{isFirst ? CONNECTOR : ' '.repeat(CONNECTOR.length)}</Text>
-        {said.map(run => (run.bold ? <Text bold>{run.text}</Text> : run.text))}
-        <Text color={ink.name}>{name}</Text>
-        {' '.repeat(Math.max(0, columns - cells))}
-      </Text>,
-    )
     at = to
-  }
+    return { said: runsOf(words, from, to), isStart: from <= pathStart && pathStart < to, name: partOf(shown, pathStart, from, to) }
+  })
+  const end = parts.map(({ name }) => name !== '').lastIndexOf(true)
+  const drawn = (mark: string, blank: string) =>
+    parts.map(({ said, isStart, name }, i) => {
+      const label = `${isStart ? `${blank}${mark}` : ''}${name}${i === end ? blank : ''}`
+      return { said, label, cells: cellsOf(`${CONNECTOR}${said.map(run => run.text).join('')}${label}`) }
+    })
+  const forms = href === undefined ? [drawn(icon, '')] : [drawn(icon, ' '), drawn(icon, ''), drawn('', '')]
+  const form = forms.find(rows => rows.every(({ cells }) => cells <= columns)) ?? forms.at(-1) ?? []
+  const rows: RenderElement[] = form.map(({ said, label, cells }, i) => (
+    // `dir`: without it Claude Code, which orders right-to-left letters itself on Windows Terminal, moves the blanks that
+    // fill a row that starts with a Hebrew or Arabic letter before its text (2.1.358, observed).
+    <Text wrap="truncate-end" dir="ltr">
+      <Text color={ink.dim}>{i === 0 ? CONNECTOR : ' '.repeat(CONNECTOR.length)}</Text>
+      {said.map(run => (run.bold ? <Text bold>{run.text}</Text> : run.text))}
+      {label !== '' && (href === undefined ? <Text color={ink.runs}>{label}</Text> : linkTree(el, { text: label, href }, ink))}
+      {' '.repeat(Math.max(0, columns - cells))}
+    </Text>
+  ))
 
   return { path, covers: rowsFor(path).length, rows }
 }
 
 /**
- * The result of a `Write` that made a file a click would run: Claude Code's own block, `beneath`, drawn for the heading's
- * `path`, with its heading covered by this one. No tree can take the link off Claude Code's heading, and it alone draws the
- * preview.
+ * The result of a `Write` that made a file: Claude Code's own block, `beneath`, drawn for the heading's `path`, with its
+ * heading covered by this one. No tree can take the link off Claude Code's heading or change its look, and it alone draws
+ * the preview.
  *
  * The heading covers the other as it stands later in the tree and each of its rows is blank to the end; `beneath` is pulled
  * up under it, by layout. An absolute Box would cover it too, but paints over the preview once its top has scrolled away

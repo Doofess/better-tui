@@ -55,8 +55,8 @@ declare module 'claude-code' {
   interface PluginState {
     /**
      * Claude Code empties every one of these as `/clear`, `/resume` or `/branch` begins a new conversation in the same
-     * process (2.1.358). `background`, `footer`, `links`, `themeKind`, `editors`, `gitlabHost` and `bar` are written
-     * again then, the bar with the new conversation's figures; the rest start over.
+     * process (2.1.358). `background`, `footer`, `links`, `editors`, `gitlabHost` and `bar` are written again then, the
+     * bar with the new conversation's figures; the rest start over.
      */
     'better-tui': {
       promptTimes: PromptTimes
@@ -92,11 +92,6 @@ declare module 'claude-code' {
        * conversation's) or gone. Those rows redraw, with their links or without.
        */
       filesChanged: number
-      /**
-       * The kind of the theme Claude Code draws, by which a link takes the blue its own links have: read at the session's
-       * start and after `/theme`; null where it is not known, `auto` among them, which follows the terminal's background.
-       */
-      themeKind: 'dark' | 'light' | null
       /**
        * The endings of the scripts (`.js`, `.ps1`) that open in an editor on this Windows PC, whose files are links, as
        * Windows said when a row or a reply first named a script; null until then, and on any other system.

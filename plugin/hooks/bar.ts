@@ -284,17 +284,19 @@ function lifeLeft({ expiresAt, ttl, isWarm }: PromptCache, now: number): number 
   return isWarm && expiresAt > now ? Math.min(100, Math.max(1, halfUp(((expiresAt - now) / ttl) * 100))) : 0
 }
 
-/** `text` in at most `room` cells, cut with an ellipsis (one letter at least), no character of it cut in two. */
-function cutEnd(text: string, room: number): string {
+/**
+ * `text` in at most `room` cells, cut with an ellipsis, no character of it cut in two; its first letter stays however
+ * little room there is, unless `mayGo`.
+ */
+export function cutEnd(text: string, room: number, mayGo = false): string {
   if (cellsOf(text) <= room) {
     return text
   }
 
-  const [first = '', ...rest] = charactersOf(text)
-  let kept = first
+  let kept = ''
 
-  for (const character of rest) {
-    if (cellsOf(kept + character) > room - 1) {
+  for (const character of charactersOf(text)) {
+    if (cellsOf(kept + character) > room - 1 && (kept !== '' || mayGo)) {
       break
     }
 
