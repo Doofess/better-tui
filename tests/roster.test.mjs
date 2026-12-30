@@ -25,6 +25,9 @@ const OUTSIDE_SKILLS = new Set(["plugin-authoring", TDD]);
 
 const HOOK_COMMAND = 'python -I -S "$CLAUDE_PROJECT_DIR/.claude/hooks/';
 const CHECK_EDIT = ["PostToolUse", "Edit|Write", "check_edit.py"];
+// The builder's alone (Doofess/better-tui#98): Claude Code lists no changed file of the merger, whose shell works outside
+// its own folder.
+const CHECK_SCRIPTS = ["PostToolUse", "Bash", "check_edit.py"];
 const guard = (profile) => ["PreToolUse", "Bash|PowerShell", `git_guard.py ${profile}`];
 const NOTES = ["PreToolUse", "Write", 'notes_guard.py "C:/dev/agent-wiki/shared/notes/claude-code"'];
 
@@ -33,7 +36,7 @@ const NOTES = ["PreToolUse", "Write", 'notes_guard.py "C:/dev/agent-wiki/shared/
 const ROSTER = {
   "mod-dev": {
     model: "opus", effort: "high", tools: "Read, Edit, Write, Grep, Glob, Bash, Skill, LSP",
-    skills: [TDD, "plugin-authoring"], hooks: [CHECK_EDIT, guard("builder")], color: "purple",
+    skills: [TDD, "plugin-authoring"], hooks: [CHECK_EDIT, CHECK_SCRIPTS, guard("builder")], color: "purple",
   },
   "live-checker": {
     model: "sonnet", effort: "medium", tools: "Read, Write, Grep, Glob, Bash, PowerShell",

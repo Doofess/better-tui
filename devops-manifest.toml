@@ -94,8 +94,8 @@ decided = "Doofess/claude-setup#480, Doofess/claude-setup#483, Doofess/claude-se
 name = "The roster's guards"
 status = "shipped"
 area = "mod-dev"
-does = "The guards in .claude/hooks refuse a roster agent's git, gh and file writes that its role does not allow, and the edit check beside them hands lint findings back to the builder and the merger after each edit, refusing none."
-decided = "Doofess/claude-setup#480, Doofess/claude-setup#486; their behaviour from Doofess/claude-setup#78, Doofess/claude-setup#95, Doofess/claude-setup#98, Doofess/claude-setup#100, Doofess/claude-setup#114, Doofess/claude-setup#118, Doofess/claude-setup#119"
+does = "The guards in .claude/hooks refuse a roster agent's git, gh and file writes that its role does not allow, and the edit check beside them hands lint findings back to the builder and the merger after each edit, and to the builder after a shell command that changed files by script, saying that Edit is the way here, refusing none."
+decided = "Doofess/claude-setup#480, Doofess/claude-setup#486; their behaviour from Doofess/claude-setup#78, Doofess/claude-setup#95, Doofess/claude-setup#98, Doofess/claude-setup#100, Doofess/claude-setup#114, Doofess/claude-setup#118, Doofess/claude-setup#119; the check on files changed by script Doofess/better-tui#98"
 
 [feature.dev-lead]
 name = "The lead agent better-tui"
