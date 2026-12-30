@@ -20,6 +20,8 @@ const NOT_IN_PATH = /[\s"'`<>|*?,;]/
 const BARE_NAME = /^\.?[\w@+-][\w@+.-]*\.[A-Za-z][A-Za-z0-9]*$/
 /** A network or device path (`\\server\…`, `//server/…`, `\\?\…`): opening one can send the person's credentials. */
 const NETWORK = /^[\\/]{2}/
+/** Whether a path is a network or device one. */
+export const isNetwork = (path: string): boolean => NETWORK.test(path)
 /** A path that ends as a folder's does, in a slash or in `.`, `..` or `~`: no file, even where one has the name before it. */
 const FOLDER = /(?:^~|(?:^|\/)\.{0,2})$/
 /**
@@ -248,6 +250,23 @@ export function relative(path: string, cwd: string): string {
   }
 
   return slashed
+}
+
+/**
+ * A file's path as Claude Code shows it in a result's heading (2.1.358, observed on Windows): from the project's folder
+ * `root` with the system's own slashes, from the home folder `home` after a `~` where the path is written as `home` is,
+ * else as given.
+ */
+export function pathShown(path: string, root: string, home: string): string {
+  const slash = /^[a-z]:/i.test(path) ? '\\' : '/'
+  const within = relative(path, root)
+
+  if (within.length < path.length) {
+    return path.slice(-within.length).replace(/\//g, slash)
+  }
+
+  const from = `${home.replace(/[\\/]/g, slash)}${slash}`
+  return home !== '' && path.startsWith(from) ? `~${path.slice(from.length - 1)}` : path
 }
 
 /** A file a text names: its absolute path, with forward slashes, and its address, a link's only where the file does not run (`clickRuns`). */

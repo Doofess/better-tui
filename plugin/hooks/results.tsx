@@ -4,9 +4,11 @@
  * the theme's (unreadable on a theme of the wrong kind) or the terminal's foreground drawn faint (#666666 on Campbell,
  * 3.41:1). Each function answers undefined for a shape it does not know, which Claude Code then draws.
  */
-import type { Elements } from 'claude-code'
+import type { Elements, RenderElement } from 'claude-code'
 
+import { cellsOf, charactersOf } from './bar'
 import { CONNECTOR } from './diff'
+import { isNetwork } from './links'
 
 /**
  * The colours these draw in: the palette's dim grey, where Claude Code draws its theme's `inactive`. The words Claude
@@ -294,6 +296,176 @@ export function fileRow(el: El, tool: string, path: string, isErrored: boolean, 
       <Text bold>{FILE_ROWS[tool]?.name}</Text>
       {`(${path})`}
     </Text>
+  )
+}
+
+/**
+ * A `Write`'s output (d.ts 2.1.358 BuiltinToolResults Write at 32517) where Claude Code draws it under a heading that links
+ * the file: one that made a file, not held for review. A file on another PC has no link there (2.1.358, observed).
+ */
+export function madeFile(tool: string, output: unknown): { filePath: string; content: string } | undefined {
+  const { type, filePath, content, staged } = (output ?? {}) as Record<string, unknown>
+  const isMade = tool === 'Write' && type === 'create' && staged !== true && typeof filePath === 'string' && typeof content === 'string'
+
+  return isMade && !isNetwork(filePath) ? { ...(output as object), filePath, content } : undefined
+}
+
+/** The cells at a row's right end that Claude Code leaves blank past a heading's words (2.1.358, observed at 20 to 130 columns). */
+const HEADING_RIGHT = 5
+
+/** What Claude Code says of a new file, in a heading `wroteHeading` draws, before the file's path. */
+function wroteWords(content: string): Run[] {
+  // A line end closes a line and begins none, and an empty file has no line (2.1.358, observed).
+  const count = content === '' ? 0 : content.split('\n').length - (content.endsWith('\n') ? 1 : 0)
+
+  return [{ text: 'Wrote ' }, { text: `${count} `, bold: true }, { text: `${count === 1 ? 'line' : 'lines'} to ` }]
+}
+
+/**
+ * `text` in the rows Claude Code breaks it into where a row holds `width` cells (2.1.358, observed on its own headings at
+ * 20 to 130 columns): between words, whose blank stays at its row's end; a word longer than a row is cut anywhere, and
+ * begins on a row of its own only where that takes no more rows. After a full row the blank begins the next one, and
+ * takes a cell there, though it is not drawn. The rows together are `text`.
+ */
+function wrapped(text: string, width: number): string[] {
+  const rows: string[] = []
+  let row = ''
+  const end = () => {
+    rows.push(row)
+    row = ''
+  }
+
+  text.split(' ').forEach((word, i) => {
+    if (i > 0) {
+      if (cellsOf(row) >= width) {
+        end()
+      }
+
+      row += ' '
+    }
+
+    const cells = cellsOf(word)
+    const room = width - cellsOf(row)
+
+    if (cells <= width) {
+      if (cells > room) {
+        end()
+      }
+
+      row += word
+      return
+    }
+
+    if (Math.floor((cells - 1) / width) <= Math.floor((cells - room - 1) / width)) {
+      end()
+    }
+
+    for (const character of charactersOf(word)) {
+      if (cellsOf(row + character) > width) {
+        end()
+      }
+
+      row += character
+    }
+  })
+
+  return [...rows, row]
+}
+
+/**
+ * The path Claude Code is handed in place of `path`, for the heading that `wroteHeading`'s is laid over: a relative one,
+ * which it draws as it is and with no link (2.1.358, observed; a whole path is a link, whatever the file). Its ending is
+ * the file's, by which Claude Code colours the preview, or its whole name, for one with none (`Makefile`).
+ *
+ * It never takes more rows than `path` would, at any width: it is one word, no wider than the name, and each of its
+ * characters is one cell, so it fills its rows and leaves no cell blank. Hence `_` for a blank, where Claude Code could
+ * break it, and for what is not ASCII, as two cells may not fit at a row's end; no known ending or name has either.
+ */
+export function standIn(path: string): string {
+  const name = path.slice(Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\')) + 1)
+  const word = charactersOf(name)
+    .map(character => (/^[!-~]$/.test(character) ? character : '_'.repeat(Math.min(cellsOf(character), 1))))
+    .join('')
+  const dot = word.lastIndexOf('.')
+
+  return dot > 0 ? `_${word.slice(dot)}` : word
+}
+
+/** The part of `text` a row draws that holds the characters `from` to `to` of a line, where `text` begins at `start`. */
+const partOf = (text: string, start: number, from: number, to: number) => text.slice(Math.max(0, from - start), Math.max(0, to - start))
+
+/** The parts of a line's first texts, `runs`, on the row that holds its characters `from` to `to`. */
+function runsOf(runs: readonly Run[], from: number, to: number): Run[] {
+  const parts: Run[] = []
+  let start = 0
+
+  for (const run of runs) {
+    parts.push({ ...run, text: partOf(run.text, start, from, to) })
+    start += run.text.length
+  }
+
+  return parts
+}
+
+/**
+ * The heading of a new file that a click would run (Doofess/better-tui#100), which `wroteTree` lays over Claude Code's own:
+ * Claude Code's words, `icon` and the path as `shown`, with no link, its `rows` each blank to the end; `path`, what Claude
+ * Code is handed in place of the file's (`standIn`); and `covers`, the rows its own heading takes for that one.
+ *
+ * The rows break where Claude Code's own heading for the file breaks, so that nothing under them moves; the icon breaks
+ * none, as it stands in the blank cells at its row's end.
+ */
+export function wroteHeading(el: El, content: string, shown: string, icon: string, columns: number, ink: DimInk & { name: string | undefined }) {
+  const { Text } = el
+  const words = wroteWords(content)
+  const before = words.map(run => run.text).join('')
+  const pathStart = before.length
+  const rowsFor = (path: string) => wrapped(`${before}${path}`, Math.max(1, columns - CONNECTOR.length - HEADING_RIGHT))
+  const path = standIn(shown)
+  const rows: RenderElement[] = []
+  let at = 0
+
+  for (const row of rowsFor(shown)) {
+    const isFirst = rows.length === 0
+    // The heading's part this row draws, without the blank a full row left it (`wrapped`).
+    const from = !isFirst && row.startsWith(' ') ? at + 1 : at
+    const to = at + row.length
+    const said = runsOf(words, from, to)
+    const mark = from <= pathStart && pathStart < to ? icon : ''
+    const name = `${mark}${partOf(shown, pathStart, from, to)}`
+    const cells = cellsOf(`${CONNECTOR}${said.map(run => run.text).join('')}${name}`)
+
+    rows.push(
+      <Text wrap="truncate-end">
+        <Text color={ink.dim}>{isFirst ? CONNECTOR : ' '.repeat(CONNECTOR.length)}</Text>
+        {said.map(run => (run.bold ? <Text bold>{run.text}</Text> : run.text))}
+        <Text color={ink.name}>{name}</Text>
+        {' '.repeat(Math.max(0, columns - cells))}
+      </Text>,
+    )
+    at = to
+  }
+
+  return { path, covers: rowsFor(path).length, rows }
+}
+
+/**
+ * The result of a `Write` that made a file a click would run: Claude Code's own block, `beneath`, drawn for the heading's
+ * `path`, with its heading covered by this one. No tree can take the link off Claude Code's heading, and it alone draws the
+ * preview.
+ *
+ * The heading covers the other as it stands later in the tree and each of its rows is blank to the end; `beneath` is pulled
+ * up under it, by layout. An absolute Box would cover it too, but paints over the preview once its top has scrolled away
+ * (2.1.358, observed: agent-wiki shared/notes/claude-code/2026-12-30-wrote-row-without-its-link-probes-2.1.358.md).
+ */
+export function wroteTree({ Box }: El, beneath: RenderElement, { covers, rows }: Pick<ReturnType<typeof wroteHeading>, 'covers' | 'rows'>) {
+  return (
+    <Box flexDirection="column-reverse">
+      <Box flexDirection="column" marginTop={-covers}>
+        {beneath}
+      </Box>
+      <Box flexDirection="column">{rows}</Box>
+    </Box>
   )
 }
 
