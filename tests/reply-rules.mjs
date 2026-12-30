@@ -345,6 +345,13 @@ const stays = ({ rule, isNew }) => rule === "runs" && !isNew;
 /** The reply up to a fault, the whole block it stands in with it: what comes after it is no cause. */
 const upTo = ({ token, within, read }) => read.tokens.slice(0, read.tokens.indexOf(within[0] ?? token) + 1).map(({ raw }) => raw).join("");
 
+const isLink = ({ type }) => type === "link";
+/** How deep links stand in one another's labels in a token, one for each innermost: `[[x](a)](b)` is 2 deep. */
+const depthsIn = ({ type, tokens }) => {
+  const held = (tokens ?? []).flatMap(depthsIn);
+  return (held.length === 0 ? [0] : held).map((depth) => depth + (type === "link" ? 1 : 0));
+};
+
 /** Whether a fault is an address in text or in code, and no link. */
 const isAddress = ({ at }) => at !== undefined;
 const isWeb = (href) => /^https?:/i.test(href);
@@ -483,7 +490,7 @@ export const LEFT = [
     isIn: (fault) => {
       const { rule, href, before, after } = fault;
       if (rule !== "leads" || !isWeb(href)) return false;
-      const isTaken = `${href}${after}`.includes("_") && /(?:^|[\s(`])_[\w.~/[]/.test(before);
+      const isTaken = `${href}${after}`.includes("_") && /(?:^|[\s(`])_[\w.~/[(]/.test(before);
       return isTaken || (isInListedQuote(fault) && /[_*~`[][^\n]*\n[^\n]*$/.test(before));
     },
   },
@@ -506,6 +513,64 @@ export const KNOWN = [
       const goesOn = (link) => /^(?:https?:|www\.).*(?:\[|file:)/i.test(link.token.raw) && link.before.endsWith("](");
       if (rule !== "leads" || !isWeb(href)) return false;
       return isNew ? before.endsWith("](") && read.links.some((link) => goesOn(link) && token.raw.startsWith(link.token.raw.split(/\[|file:/i, 1)[0])) : goesOn({ token, before });
+    },
+  },
+  // Links in links' labels (Doofess/better-tui#113), which Claude is not known to write; none has been drawn in Claude Code.
+  {
+    what: "a link in the label of a link in another's label: only one label deep are they parted, so the good ones go with what runs, or the outer one leads on from its text",
+    reply: "[[<a.ts:3> x](src/a.ts)](setup.exe)",
+    isIn: ({ rule, isNew, newLabel, href, token, within, read }) => {
+      const isDeep = (own, around) => [...around.filter(isLink), own].flatMap(depthsIn).some((depth) => depth > 2);
+      const isRunning = (own) => isLink(own) && leadsTo(own.href, read.world).runs;
+      if (rule !== "leads") return false;
+      // The outer one is no link of the reply's where its label is the inner one alone, but a token.
+      if (isNew) return holds(read.tokens, (own, around) => isLink(own) && own.href === href && isDeep(own, around) && holds(own.tokens, isRunning));
+      const mayRun = (own) => isRunning(own) || (isLink(own) && staysByWhatIsThere(own.href, read.world));
+      return isDeep(token, within) && (within.some(mayRun) || (newLabel !== undefined && holds(token.tokens, isRunning)));
+    },
+  },
+  {
+    what: "a link in emphasis that holds more of the label it stands in, where the outer one runs: parting them would take new marks",
+    reply: "[**a [x](a.ts) b**](setup.exe)",
+    isIn: ({ rule, isNew, within, read }) => {
+      const outer = within.findLastIndex(isLink);
+      const holdsMore = within.slice(outer + 1).some(({ type, tokens }) => ["strong", "em", "del"].includes(type) && tokens.length > 1);
+      return rule === "leads" && !isNew && outer >= 0 && holdsMore && leadsTo(within[outer].href, read.world).runs;
+    },
+  },
+  {
+    what: "a link in the label of a link by a name: it goes with that one where the name leads to a file that runs, though Claude Code reads no definition, and once it is off the outer one leads on from its text",
+    reply: "[<a.ts:3>][a]\n\n[a]: setup.exe",
+    isIn: ({ rule, isNew, href, token, within, before, after, read }) => {
+      const isByName = ({ type, raw, tokens }) => type === "link" && /\]\[[^\]]*\]$/.test(raw) && holds(tokens, isLink);
+      if (rule !== "leads") return false;
+      // With brackets in its label marked reads the link there and the name as two links beside each other.
+      const [, last] = /\](\[[^[\]]*\])$/.exec(token.raw) ?? [];
+      if (isNew) return holds(read.tokens, (own) => own.href === href && isByName(own)) || read.links.some((link) => link.token.raw === last && /\]\([^()]*\)[^[\]]*\]$/.test(link.before));
+      const [, name] = (lessWhole(before).includes("[") && /^[^[\]]*\](\[[^[\]]+\])/.exec(after)) || [];
+      const [, target = ""] = (/^\[[^[\]]*\]$/.test(token.raw) && /\]\(\s*<?([^\s<>)]*)[^()]*\)[^[\]]*\]$/.exec(before)) || [];
+      const runs = (to) => leadsTo(to, read.world).runs;
+      // The good one is that in the label, and the name's runs, or the other way round.
+      return read.links.some((link) => link.runs && link.token.raw === name) || runs(target) || (isByName(token) && holds(token.tokens, (own) => isLink(own) && runs(own.href))) || within.some((own) => isByName(own) && runs(own.href));
+    },
+  },
+  {
+    what: "emphasis that starts before a link with one in its label, and ends in that label: marked reads the emphasis first and no outer link, but an address in it by itself, and the plugin that link",
+    reply: "**[**[x](setup.exe)**](https://x.com/b)",
+    isIn: ({ rule, isNew, token, before, read }) => {
+      const isCrossed = holds(read.tokens, ({ type, raw }) => ["strong", "em", "del"].includes(type) && /[[\]]/.test(lessWhole(raw)));
+      return rule === "leads" && isCrossed && (isNew ? /^!?\[[^\]]*[*_~]/.test(token.raw) : /\]\([^)]*$/.test(before));
+    },
+  },
+  {
+    what: "brackets before a link, by whose name a site is defined, where a file it leads to runs: they are read as one, and its target, taken for text, as code",
+    reply: "-     [x]: example.com\n[0][x](file:///C:/dev/app/setup.exe)",
+    isIn: ({ rule, isNew, href, token, before, read }) => {
+      const [, path] = /`([^`]+)`$/.exec(href) ?? [];
+      const [, name] = /^\[([^[\]]+)\]/.exec(token.raw) ?? [];
+      // As far in as code marked reads no definition, and the plugin does.
+      const isDefined = read.tokens.some(({ raw }) => raw.includes(`[${name}]:`));
+      return rule === "leads" && isNew && path !== undefined && leadsTo(path, read.world).runs && isDefined && /\]$/.test(before);
     },
   },
 ];

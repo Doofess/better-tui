@@ -48,8 +48,9 @@ test("each exception to the rules is still one: its own reply has the fault, on 
 test("the draw finds a rewriting that does nothing, and one that takes off every link", async () => {
   const [asWritten, bare] = [(text) => text, (text) => text.replace(/\[([^[\]]*)\]\([^()]*\)/g, "$1")].map((rewrite) => async (reply) => ({ text: rewrite(reply) }));
   for (const [rewriting, rule] of [[asWritten, "runs"], [bare, "leads"]]) {
-    const [shortest] = await searchReplies(rewriting, { seed: 1, count: 100, most: 5 });
-    assert.equal(shortest?.rule, rule);
+    // A link in the label of one taken off is one by itself then, which may run a file: a fault of the other rule.
+    const shortest = (await searchReplies(rewriting, { seed: 1, count: 100, most: 5 })).find((fault) => fault.rule === rule);
+    assert.ok(shortest !== undefined, rule);
     assert.match(shortest.reply, /^\S+$/);
   }
 });
