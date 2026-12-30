@@ -175,12 +175,13 @@ test('test_agent_row_shows_type_model_effort_and_action', async ($, on) => {
   expect(await line(ui)).toBe('\uf0c0 Running Subagent → worker · \u{F06A9} Sonnet \u{F0E7} high  Searching cwd in reference.md   48s · 72k')
   expect((await ui.find({ type: 'Box' }))?.props.flexDirection).toBe('row')
 
-  // An Agent row never folds into the engine's count line, so its icon and verb take the permission colour, as the
-  // other tool rows do (the user's decision of 2026-12-06). The icons are marks (#321): one with their word on dark.
-  expect((await ui.find({ type: 'Text', text: /^\u{F0C0} $/u }))?.props.color).toBe(INK.permissionMark)
+  // An Agent row never folds into the engine's count line, so its icon and verb take the text colour, as the
+  // other tool rows' do (Doofess/better-tui#108, the owner's Q202). The model's and the effort's icons are marks (#321):
+  // one with their word on dark.
+  expect((await ui.find({ type: 'Text', text: /^\u{F0C0} $/u }))?.props.color).toBe(INK.text)
   const verb = await ui.find({ type: 'Text', text: /^Running Subagent$/ })
   expect(verb?.props.bold).toBe(true)
-  expect(verb?.props.color).toBe(INK.permission)
+  expect(verb?.props.color).toBe(INK.text)
   expect((await ui.find({ type: 'Text', text: /Sonnet/ }))?.props.color).toBe(INK.ide)
   // The status bar's robot (md-robot) goes before the model, in the model's colour.
   expect((await ui.find({ type: 'Text', text: /^\u{F06A9} $/u }))?.props.color).toBe(INK.ideMark)
@@ -278,14 +279,14 @@ test('test_unknown_agent_row_shows_the_description', async ($, on) => {
   const running = await $.ui.mount(ROW('never-seen'))
   expect(await line(running)).toBe('\uf0c0 Running Subagent → worker  Implement Task 1')
   expect((await running.find({ type: 'Text', text: /^Running Subagent$/ }))?.props.bold).toBe(true)
-  expect((await running.find({ type: 'Text', text: /^Running Subagent$/ }))?.props.color).toBe(INK.permission)
-  expect((await running.find({ type: 'Text', text: /^\uf0c0 $/ }))?.props.color).toBe(INK.permissionMark)
+  expect((await running.find({ type: 'Text', text: /^Running Subagent$/ }))?.props.color).toBe(INK.text)
+  expect((await running.find({ type: 'Text', text: /^\uf0c0 $/ }))?.props.color).toBe(INK.text)
   expect((await running.find({ type: 'Text', text: /Implement Task 1/ }))?.props.color).toBe(INK.text)
   await running.unmount()
 
   const done = await $.ui.mount(ROW('never-seen', { isRunning: false, isErrored: true }))
   expect(await line(done)).toBe('\uf0c0 Ran Subagent → worker  Implement Task 1')
-  expect((await done.find({ type: 'Text', text: /^Ran Subagent$/ }))?.props.color).toBe(INK.permission)
+  expect((await done.find({ type: 'Text', text: /^Ran Subagent$/ }))?.props.color).toBe(INK.text)
   await done.unmount()
 
   // #408: with no cell left for the description, it drops whole with its two-space gap: 27 cells in 28, not 29.
@@ -1107,7 +1108,7 @@ test("an agent's name is a chip of the colour its definition sets, each of the e
 
     const ui = await $.ui.mount(ROW_AS(`tu-${colour}`, type))
     // The rest of the row keeps its colours: the verb's, the text's.
-    expect((await ui.find({ type: 'Text', text: /^Running Subagent$/ }))?.props.color).toBe(INK.permission)
+    expect((await ui.find({ type: 'Text', text: /^Running Subagent$/ }))?.props.color).toBe(INK.text)
     expect((await ui.find({ type: 'Text', text: /Implement Task 1/ }))?.props.color).toBe(INK.text)
     await ui.unmount()
   }
@@ -1200,7 +1201,7 @@ for (const background of [REFERENCE, '#f6f5f3']) {
       // since #408 (the owner's) an arrow, U+2192, one cell where the colon was.
       expect(await line(running)).toBe(`\u{F0C0} Running Subagent →  ${type}  · \u{F06A9} Sonnet  Implement Task 1   0s · 0`)
       expect((await looks(running)).slice(1, 5)).toEqual([
-        ['Running Subagent', ink.permission, undefined, true],
+        ['Running Subagent', ink.text, undefined, true],
         [' → ', ink.text, undefined, false],
         [` ${type} `, '#000000', fill, false],
         [' · ', ink.text, undefined, false],
@@ -1211,7 +1212,7 @@ for (const background of [REFERENCE, '#f6f5f3']) {
       const unseen = await $.ui.mount(ROW_AS(`never-${type}`, type, { isRunning: false }))
       expect(await line(unseen)).toBe(`\u{F0C0} Ran Subagent →  ${type}   Implement Task 1`)
       expect((await looks(unseen)).slice(1)).toEqual([
-        ['Ran Subagent', ink.permission, undefined, true],
+        ['Ran Subagent', ink.text, undefined, true],
         [' → ', ink.text, undefined, false],
         [` ${type} `, '#000000', fill, false],
         ['  Implement Task 1', ink.text, undefined, false],
@@ -1250,7 +1251,7 @@ test('a row whose agent sets no colour draws its name in the text colour, after 
   const ui = await $.ui.mount(ROW_AS('tu-plain', 'plain'))
   expect(await line(ui)).toBe('\u{F0C0} Running Subagent → plain · \u{F06A9} Sonnet  Implement Task 1   0s · 0')
   expect((await looks(ui)).slice(1, 4)).toEqual([
-    ['Running Subagent', INK.permission, undefined, true],
+    ['Running Subagent', INK.text, undefined, true],
     [' → plain', INK.text, undefined, false],
     [' · ', INK.text, undefined, false],
   ])
@@ -1499,7 +1500,7 @@ test("a running agent's task-list row: Subagent, name, model, effort, activity, 
   expect(text).toMatch(/^Subagent → worker · \u{F06A9} Sonnet \u{F0E7} high {2}Searching cwd in reference\.md +48s · 72k$/u)
   expect(cells(text)).toBe(100)
 
-  // `Subagent` in the text colour, as the arrow after it (#369), not the transcript's permission colour.
+  // `Subagent` in the text colour, as the arrow after it (#369) and the transcript's `Running Subagent`.
   const head = await ui.find({ type: 'Text', text: /^Subagent$/ })
   expect(head?.props).toMatchObject({ color: INK.text, bold: true })
   // An agent whose definition sets no colour has no chip: its name in the text colour after the arrow.
@@ -1682,7 +1683,7 @@ for (const [name, env, { icon, robot, bolt }, ink] of [
     const starts = async (target: ReturnType<typeof ROW>, head: string) => {
       const ui = await $.ui.mount(target)
       expect(await line(ui)).toStartWith(`${icon} ${head} → worker`)
-      expect((await looks(ui))[0]).toEqual([`${icon} `, ink?.permissionMark, undefined, false])
+      expect((await looks(ui))[0]).toEqual([`${icon} `, ink?.text, undefined, false])
       await ui.unmount()
     }
 
@@ -1724,7 +1725,7 @@ test('with no Nerd Font on Linux an agent row draws ◆ and two cells after each
   // The colours are the Nerd Font icons' own, as in the base set.
   const ui = await $.ui.mount(ROW(TU, { isRunning: false }))
   const colourOf = Object.fromEntries((await looks(ui)).map(([text, colour]) => [text, colour]))
-  expect([colourOf['◆  '], colourOf['✻  '], colourOf[' ↯  ']]).toEqual([INK.permissionMark, INK.ideMark, INK.errorMark])
+  expect([colourOf['◆  '], colourOf['✻  '], colourOf[' ↯  ']]).toEqual([INK.text, INK.ideMark, INK.errorMark])
   await ui.unmount()
 })
 

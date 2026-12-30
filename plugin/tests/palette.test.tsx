@@ -113,7 +113,7 @@ const TODAY = {
   success: '#4eba65', // success: low effort, `done` on the turn-end line
   error: '#ff6b80', // error: high effort, max's bolt, a failed row
   warning: '#ffc107', // warning: medium effort, max's letters, the PR badge's mark
-  permission: '#b1b9f9', // permission: tool and agent verbs, the command cards
+  permission: '#b1b9f9', // permission: a file that runs in a tool row, the command cards, the bar's repo and session time
   planMode: '#48968c', // planMode: Haiku
   autoAccept: '#af87ff', // autoAccept: xhigh
   ide: '#4c8ad1', // ide: Sonnet
@@ -319,7 +319,7 @@ test("no model but Fable is drawn near an effort colour or another model, and Fa
   for (const background of [REFERENCE, '#242424', ...OTHERS]) {
     const p = palette(background)
     const apart = APART_ON(background)
-    const pairs: [string, string][] = GOLD.map(stop => [stop, 'permission'])
+    const pairs: [string, string][] = GOLD.map(stop => [stop, 'text'])
 
     for (const [i, model] of MODEL_ROLES.entries()) {
       pairs.push(...EFFORT_ROLES.map(effort => [model, effort] as [string, string]))
