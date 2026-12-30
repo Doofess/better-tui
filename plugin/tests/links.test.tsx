@@ -545,7 +545,7 @@ for (const [name, options, file, page] of [
   ["Linux's Symbol icons", { env: { BETTER_TUI_NERD_FONT: '0' }, platform: () => 'linux' }, '▤  ', '➚  '],
   ["the icons of VS Code's terminal", { env: IN_VSCODE }, '▤  ', '➚  '],
 ] as const) {
-  test(`as a row narrows its link loses the two blanks, then the link, a page the icon before that, a cut file name none, and stays one line, with ${name}`, LONG, async ($, on) => {
+  test(`as a row narrows its link loses the two blanks, then the icon, then the link, a cut file name has its icon, and it stays one line, with ${name}`, LONG, async ($, on) => {
     const there = ['docs/plan.md', 'docs/文档 資料.md', 'setup.exe', '安装程序安装程序.exe']
     engine(on, { files: Object.fromEntries(there.map(path => [`${CWD}/${path}`, 'x'])), ...options })
     runsTools(on)
@@ -569,7 +569,8 @@ for (const [name, options, file, page] of [
         const whole = kind === 'link' ? ` ${icon}${shown} ` : `${icon}${shown}`
         expect(wide.endsWith(`${whole}${mark}`)).toBe(true)
         const lead = wide.slice(0, wide.length - whole.length - mark.length)
-        const forms = tool === 'WebFetch' ? [whole, `${icon}${shown}`, shown] : [whole, `${icon}${shown}`]
+        // A whole name comes before its icon, but for a file that runs, which no click opens.
+        const forms = kind === 'runs' ? [whole] : [whole, `${icon}${shown}`, shown]
 
         for (let columns = cellsOf(`${lead}${mark}`) + 6; columns <= cellsOf(wide) + 1; columns++) {
           const { row = '', link } = await drawn($, ROW(tool, input, props, columns))
@@ -590,7 +591,7 @@ for (const [name, options, file, page] of [
   })
 }
 
-test("a file's name goes without its icon only where a row has no room for the icon and a letter of the name", async ($, on) => {
+test("a cut file name goes without its icon only where a row has no room for the icon and a letter, and a name that fits whole is never cut for its icon", async ($, on) => {
   engine(on, { files: { [`${CWD}/plan.md`]: 'x', [`${CWD}/a.c`]: 'x', [`${CWD}/setup.exe`]: 'x' } })
   runsTools(on)
   await start($)
@@ -602,7 +603,7 @@ test("a file's name goes without its icon only where a row has no room for the i
     ['plan.md', '\u{F15C} pl…', '\u{F15C} p…', 'pl…', 'p…'],
     ['gone.md', '\u{F15C} go…', '\u{F15C} g…', 'go…', 'g…'],
     ['setup.exe', '\u{F15C} se…', '\u{F15C} s…', 'se…', 's…'],
-    ['a.c', '\u{F15C} a.c', '\u{F15C} a…', 'a.c', 'a…'],
+    ['a.c', '\u{F15C} a.c', 'a.c', 'a.c', 'a…'],
   ] as const) {
     await $.tool.call({ tool: 'Edit', tool_use_id: 't1', file_path: `${CWD}/${file}` } as never)
 

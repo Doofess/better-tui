@@ -2550,7 +2550,7 @@ export const register: Register = on => {
     const found = state === 'running' ? undefined : await linkOf($, files, d, root, path => openingOf($, sources, waiting, isScript(path)))
     const icon = iconText(icons, d.site === 'webFetch' ? 'web' : 'file')
     const linked = found === 'runs' ? undefined : found
-    const file = FILE_SITES.has(d.site) && d.detail !== '' ? fileIn(d.detail, icon, room, linked !== undefined) : undefined
+    const file = FILE_SITES.has(d.site) && d.detail !== '' ? fileIn(d.detail, icon, room, found === 'runs' ? 'runs' : found === undefined ? 'plain' : 'link') : undefined
     const label = linked === undefined ? undefined : file === undefined ? pageIn(linked.text, icon, room) : file.isWhole ? file.text : undefined
     const link = linked === undefined || label === undefined ? undefined : { text: label, href: linked.href }
     const plain = file?.text ?? cut(d.detail, room)

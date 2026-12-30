@@ -247,18 +247,20 @@ const cutName = (name: string, room: number): string => (room <= 0 ? '' : cutEnd
 
 /**
  * A file's name after its `icon` in `room` cells, a link's with a blank at each end of its fill where there is room for
- * both, else cut. The icon stays on a cut name too, and goes only where there is no room for it and a letter of the name
- * (Doofess/better-tui#112, the owner's comment). `isWhole` says whether all of the name is there, as a link's has to be.
+ * both. A name that fits whole without the icon alone goes without it, as a whole one can be clicked, but for a file that
+ * runs, which has no link to lose. One that does not is cut and has the icon, but where there is no room for it and a
+ * letter (Doofess/better-tui#112, the owner's comment). `isWhole` says whether all of the name is there.
  */
-export function fileIn(name: string, icon: string, room: number, isLink: boolean): { text: string; isWhole: boolean } {
-  const whole = [...(isLink ? [` ${icon}${name} `] : []), `${icon}${name}`].find(text => cellsOf(text) <= room)
+export function fileIn(name: string, icon: string, room: number, kind: 'link' | 'runs' | 'plain'): { text: string; isWhole: boolean } {
+  const forms = [...(kind === 'link' ? [` ${icon}${name} `] : []), `${icon}${name}`, ...(kind === 'runs' ? [] : [name])]
+  const whole = forms.find(text => cellsOf(text) <= room)
 
   if (whole !== undefined) {
     return { text: whole, isWhole: true }
   }
 
   const cut = cutName(name, room - cellsOf(icon))
-  return cut === '' || cut === '…' ? { text: cutName(name, room), isWhole: cellsOf(name) <= room } : { text: `${icon}${cut}`, isWhole: false }
+  return { text: cut === '' || cut === '…' ? cutName(name, room) : `${icon}${cut}`, isWhole: false }
 }
 
 /** Forward slashes, relative to `cwd` when under it, else as given. */
