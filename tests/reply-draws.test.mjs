@@ -78,6 +78,9 @@ test("no exception covers a plain spelling that a broken rewriter gets wrong, as
     // Each beside what one of the exceptions is about, and not a case of it.
     "a[0][x](setup.exe)", `\\${APP}/setup.exe`, "[1]: see [x](setup.exe) `a`", "- > a\n\n[x](setup.exe)", "<b>a</b>\n\n[x](setup.exe)", "[x](setup.exe) \\`", "[x](setup.exe)\n\n- ```\na",
     `see\n[a]: ${APP}/setup.exe`, `[a]: ${APP}/setup.exe) b`,
+    // What was an exception until Doofess/better-tui#107.
+    "- > [x](setup.exe)", "- > [the\n  > page](setup.exe)", "<run.py:3>", "[[x](setup.exe)](example.com)", "[https://x.com/a](https://x.com/a)[x](setup.exe)",
+    `[a]: ${APP}/setup.exe`, `[a]:${APP}/setup.exe)`, `_${APP}/setup.exe_`, `![x](${APP}/setup.exe)`, `[![i](${APP}/setup.exe)](a.ts)`, `${APP}/setup.exe[x](a.ts)`, `${APP}/setup.exe(x)`, `\`${APP}/setup.\`exe`,
   ]);
   await uncovered("loses every link", [
     `**[x](${APP}/src/a.ts)**`, `~~[x](${APP}/src/a.ts)~~`, `[${APP}/src/a.ts](${APP}/src/a.ts)`, "[https://x.com/a](https://x.com/a)", "a[0][x](#install)",
@@ -90,13 +93,14 @@ test("two faults with one target are each followed to their own cause, and one's
     const faults = await Array.fromAsync(faultsOf(BROKEN["leaves all as written"], reply, WORLDS.windows));
     return faults.map((fault) => [fault.reply.trim(), fault.excuse?.what.split(",")[0]]).sort();
   };
-  const [plain, quoted] = [["[](setup.exe)", undefined],["- > [x](setup.exe)", "a quote in a list"]];
+  const tagged = "see <kbd>[x](setup.exe)</kbd>";
+  const [plain, left] = [["[](setup.exe)", undefined], [tagged, "HTML: a tag or a comment beside the link"]];
 
-  assert.deepEqual(await causes("[x](setup.exe)\n\n- > [x](setup.exe)"), [quoted, plain]);
-  assert.deepEqual(await causes("- > [x](setup.exe)\n\n[x](setup.exe)"), [quoted, plain]);
-  assert.deepEqual(await causes("a\n\n[x](setup.exe)\n\nb\n\n- > [x](setup.exe)\n\n[x](setup.exe)"), [quoted, plain]);
+  assert.deepEqual(await causes(`[x](setup.exe)\n\n${tagged}`), [plain, left]);
+  assert.deepEqual(await causes(`${tagged}\n\n[x](setup.exe)`), [plain, left]);
+  assert.deepEqual(await causes(`a\n\n[x](setup.exe)\n\nb\n\n${tagged}\n\n[x](setup.exe)`), [plain, left]);
   // Two of one cause are told once.
-  assert.deepEqual(await causes("- > [x](setup.exe)\n\n- > [x](setup.exe)"), [quoted]);
+  assert.deepEqual(await causes(`${tagged}\n\n${tagged}`), [left]);
 
   // Many of them are not followed in each combination: a plugin that breaks so is to fail the test, and not to hang it.
   let asked = 0;
@@ -105,7 +109,7 @@ test("two faults with one target are each followed to their own cause, and one's
   assert.equal((await Array.fromAsync(faultsOf(count, many, WORLDS.windows))).length, 1);
   assert.ok(asked < 5000, `${asked} replies rewritten for one`);
   // Nor is a plain one lost among them, wherever it stands.
-  const others = Array.from({ length: 13 }, (_, i) => `- > ${"b ".repeat(i)}[x](setup.exe)\n\n${"c ".repeat(i + 1)}`);
+  const others = Array.from({ length: 13 }, (_, i) => `${"b ".repeat(i)}${tagged}\n\n${"c ".repeat(i + 1)}`);
   for (const at of [0, 6, 13]) assert.ok((await causes(others.toSpliced(at, 0, "[x](setup.exe)").join("\n\n"))).some(([, excuse]) => excuse === undefined), `the plain one at ${at}`);
 });
 
