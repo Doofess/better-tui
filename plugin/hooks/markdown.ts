@@ -132,8 +132,20 @@ export function blocksOf(reply: string): Blocks {
   let isHtml = false
   let paragraph: { line: Line; from: number }[] = []
   let isTable = false
-  // The paragraph of a quote in a list, while its lines go on.
+  // The paragraph of a quote in a list, or of an item after one, while its lines go on, and the columns such items start at.
   let listed: Run | undefined
+  let outer: number[] = []
+
+  /** Starts such a paragraph at `at` of `line`, past the marks it opens with, unless it goes on from the line before or is code or HTML. */
+  const guard = (line: Line, at: number) => {
+    const from = at + (LISTED_MARKS.exec(line.text.slice(at))?.[0].length ?? 0)
+    const rest = line.text.slice(from)
+
+    if (listed === undefined && !/^[ \t]|^$/.test(rest) && !HTML.test(rest)) {
+      listed = { at: line.at + from, text: `${rest}${line.eol}` }
+      guarded.push(listed)
+    }
+  }
 
   const joined = (lines: typeof paragraph) => lines.map(({ line, from }, i) => `${i === 0 ? '' : ' '.repeat(from)}${line.text.slice(from)}${line.eol}`).join('')
 
@@ -200,8 +212,18 @@ export function blocksOf(reply: string): Blocks {
         return blocks
       }
 
+      if (quotes === 0) {
+        const mark = pastBlanks(text, 0, 0).column
+        outer = [...outer, ...items].filter(item => item <= mark)
+      }
+
       quotes = depth
       items = []
+    }
+
+    // Left of an item's text it is over, but for a paragraph that goes on.
+    if (depth === 0 && !isBlank && (paragraph.length === 0 || startsBlock(text.slice(at)))) {
+      outer = outer.filter(item => item <= column)
     }
 
     if (fence !== undefined) {
@@ -242,6 +264,9 @@ export function blocksOf(reply: string): Blocks {
         isHtml = false
       } else if (skipTo === BLANK_LINE && (FENCE_LIKE.test(text) || LONG_TAG.test(text))) {
         return blocks
+      } else if (skipTo === BLANK_LINE && !isHtml && text.startsWith('>', at)) {
+        // Another paragraph of a quote in a list whose first came after the item's own text.
+        guard(line, at)
       }
 
       continue
@@ -327,16 +352,16 @@ export function blocksOf(reply: string): Blocks {
           return blocks
         }
 
-        const from = at + (LISTED_MARKS.exec(rest)?.[0].length ?? 0)
+        // After a quote in it an item's own text goes on, where no list is known any more.
+        const base = outer.at(-1)
+        const isOfItem = depth === 0 && items.length === 0 && base !== undefined && column - base < 4
 
-        // Past its marks, blanks are indented code.
-        if (isListed && listed === undefined && !/^[ \t]|^$/.test(text.slice(from)) && !HTML.test(text.slice(from))) {
-          listed = { at: line.at + from, text: `${text.slice(from)}${line.eol}` }
-          guarded.push(listed)
+        if (isListed || isOfItem) {
+          guard(line, at)
         }
 
         // How far in a list code starts is not sure.
-        if (skipTo === undefined && items.length === 0 && !isDoubtful && !rest.startsWith('>')) {
+        if (skipTo === undefined && items.length === 0 && !isDoubtful && !isOfItem && !rest.startsWith('>')) {
           code.push(line)
         }
 

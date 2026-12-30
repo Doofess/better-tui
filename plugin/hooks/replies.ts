@@ -685,7 +685,7 @@ function placesIn({ at, text }: Run, kind: Kind, linking: Linking, definitions: 
       return false
     }
 
-    const opened = text.slice(0, start - address.length).match(/(?<![\p{L}\p{N}])[*_~]/gu) ?? []
+    const opened: string[] = text.slice(0, start - address.length).match(/(?<![\p{L}\p{N}])[*_~]/gu) ?? []
     const isEmphasis = (address.match(/[*_~](?![\p{L}\p{N}])/gu) ?? []).some(mark => opened.includes(mark))
     const isOpen = /(?<!\])\([^)]*$/.test(address) && !(matchAt(/[^\s<]*/y, text, start)?.[0] ?? '').includes(')')
 
@@ -810,7 +810,9 @@ function placesIn({ at, text }: Run, kind: Kind, linking: Linking, definitions: 
     // Where a terminal ends the address, and what it reads where the marks of code, emphasis or a link do not show.
     const short = SEEN_ADDRESS.exec(found)?.[0] ?? ''
     const cut = bar === undefined ? short.slice(0, addressEnd(short)) : address
-    const cutBar = bar ?? barOf(cut)
+    // `src(1)/a.ts` is one path, though on a Mac `src` alone may run.
+    const isWhole = !/\.[^/.]*$/.test(cut) && /\.[a-z][a-z\d]*$/i.test(address)
+    const cutBar = bar ?? (isWhole ? undefined : barOf(cut))
     // The blank between code and its backticks does not show either.
     const inCode = holder?.kind === 'code' ? text.slice(index, holder.end).replace(/\s?`+$/, '') : ''
     const goesOn = inCode === '' ? index : (holder?.end ?? index)
@@ -818,7 +820,8 @@ function placesIn({ at, text }: Run, kind: Kind, linking: Linking, definitions: 
       .split(/[\s<]/, 1)[0]
       ?.replace(/\[([^[\]]*)\](?:\([^()]*\)|\[[^[\]]*\])/g, '$1')
       .replace(/[`*\\]|~~/g, '')
-    const seenBar = cutBar ?? barOf(SEEN_ADDRESS.exec(seen ?? '')?.[0] ?? '')
+    const onScreen = SEEN_ADDRESS.exec(seen ?? '')?.[0] ?? ''
+    const seenBar = cutBar ?? (onScreen === short ? undefined : barOf(onScreen))
 
     if (seenBar === undefined) {
       continue

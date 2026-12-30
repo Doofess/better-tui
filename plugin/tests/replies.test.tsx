@@ -666,8 +666,8 @@ test('the address of a file that runs ends where a terminal ends it, at a link, 
 })
 
 test('on a Mac the address of a file stays though what stands before a bracket in it has no ending', ($, on) => {
-  const whole = `${AT}/src(1)/a.ts \`${AT}/src(1)/a.ts\` ${AT}/pages/[id]/page.tsx`
-  return expectDrawn($, on, [[whole, whole]], ['src(1)/a.ts'], 'macos')
+  const whole = `${AT}/src(1)/a.ts \`${AT}/src(1)/a.ts\` ${AT}/src(1)/gone.ts ${AT}/pages/[id]/page.tsx`
+  return expectDrawn($, on, [[whole, whole], [`${AT}/LICENSE(x)`, '`C:/dev/claude-setup/LICENSE(x)`']], ['src(1)/a.ts'], 'macos')
 })
 
 test('an address that goes on as that of a file that runs where its code or emphasis ends has no scheme', ($, on) =>
@@ -707,6 +707,12 @@ test('in a quote in a list a file that runs is no link, over two lines too, and 
     [`- > a ${RUNS_AT}\n  > \`a\n  > ${RUNS_AT}\``, `- > a ${SETUP}\n  > \`a\n  > C:/dev/claude-setup/setup.exe\``],
     ['1.  see [x](setup.exe)\n    > [y](setup.exe)', `1.  see ${FILE}\`x\`\n    > ${FILE}\`y\``],
     ['- > - # [x](setup.exe)\n  >\n  > [y](setup.exe)', `- > - # ${FILE}\`x\`\n  >\n  > ${FILE}\`y\``],
+    // Each paragraph of one that follows the item's own text, and the item's text after one.
+    ['- a\n  - see\n    > one\n    >\n    > [x](setup.exe)\n    > - [y](setup.exe)', `- a\n  - see\n    > one\n    >\n    > ${FILE}\`x\`\n    > - ${FILE}\`y\``],
+    ['- > a\n  > b\n\n    [x](setup.exe) and [the\n    page](setup.exe)', `- > a\n  > b\n\n    ${FILE}\`x\` and ${FILE}\`the page\``],
+    // But not code after a quote, in the item or past the list.
+    ['- > a\n  > b\n\n      [x](setup.exe)', '- > a\n  > b\n\n      [x](setup.exe)'],
+    ['- a\n\n> b\n\n    [x](setup.exe)', '- a\n\n> b\n\n    [x](setup.exe)'],
     // What opens there stays, and the lines after its first are read as a quote's of their own, as before.
     ['- > see bar.ts [x](bar.ts) https://x.com\n  > bar.ts', `- > see bar.ts [x](bar.ts) https://x.com\n  > ${linked('bar.ts')}`],
     // Code there stays as written.
