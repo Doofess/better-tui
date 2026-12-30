@@ -513,7 +513,7 @@ test("where the terminal shows no links every row is plain, a file's with its ic
       await $.tool.call({ tool, tool_use_id: 't1', [field]: `${CWD}/${name}` } as never)
       expect(await drawn($, ROW(tool, { [field]: `${CWD}/${name}` }))).toEqual({ row: `${words} \u{F15C} ${name}` })
       const { texts } = await partsOf($, ROW(tool, { [field]: `${CWD}/${name}` }))
-      expect(texts.at(-1)).toEqual({ text: ` \u{F15C} ${name}`, color: palette(REFERENCE).text, bold: false })
+      expect(texts.at(-1)).toEqual({ text: `\u{F15C} ${name}`, color: palette(REFERENCE).text, bold: false })
     }
   }
 

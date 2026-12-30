@@ -246,8 +246,8 @@ export function nameIn(name: string, icon: string, room: number, kind: 'link' | 
   return forms.find(text => cellsOf(text) <= room)
 }
 
-/** `name` cut to `room` cells, its end an ellipsis; none of it where there is no room. */
-const cutTo = (name: string, room: number): string => (room <= 0 ? '' : cutEnd(name, room, true))
+/** `text` cut to `room` cells, its end an ellipsis; none of it where there is no room. */
+export const cutTo = (text: string, room: number): string => (room <= 0 ? '' : cutEnd(text, room, true))
 
 /**
  * A file's name cut to `room` cells, after its `icon` but where there is no room for it and a letter
