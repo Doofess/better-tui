@@ -661,6 +661,29 @@ test("a file with its line in angle brackets in a link's label is said once and 
     ['[see <bar.ts:3>](setup.exe) [<bar.ts:3>](https://x.com) [see <bar.ts:3>](docs/a.ts)', `${FILE}\`see\` <bar.ts:3> [<bar.ts:3>](https://x.com) [see <bar.ts:3>](docs/a.ts)`],
   ]))
 
+// `<name:...>` is a link for any scheme (2.1.358, observed for `<run.py:3>` and `<ftp://x.com>`: agent-wiki shared/notes/claude-code/
+// 2026-12-30-marked-version-and-images-in-replies-2.1.358.md, sections 1 and 3); nobody has seen Claude Code draw one of these.
+test('a file that runs in angle brackets is no link whatever follows its name, and by its address in any of its spellings', ($, on) =>
+  expectDrawn($, on, [
+    ['<run.py:3-5> <run.py:3,5> <gone.exe:3-5> <run.py:main> <setup.exe:3#x>', `${FILE}\`run.py:3-5\` ${FILE}\`run.py:3,5\` \`gone.exe:3-5\` ${FILE}\`run.py:main\` ${FILE}\`setup.exe:3#x\``],
+    ['[see <run.py:3-5>](bar.ts) [<run.py:main>](example.com)', `[see](bar.ts) ${FILE}\`run.py:3-5\` ${FILE}\`run.py:main\``],
+    [`<file:/C:/dev/claude-setup/setup.exe> <file:setup.exe> <${AT}/it's.exe>`, `${FILE}\`C:/dev/claude-setup/setup.exe\` ${FILE}\`setup.exe\` ${FILE}\`C:/dev/claude-setup/it's.exe\``],
+    ['[a]: <file:/C:/dev/claude-setup/setup.exe>\n[b]: <run.py:3-5>', `[a]: ${FILE}\`C:/dev/claude-setup/setup.exe\`\n[b]: ${FILE}\`run.py:3-5\``],
+    ...['<bar.ts:3-5> <bar.ts:main> <example.com:foo> <com.example.reader:open> <file:bar.ts> <me@setup.exe>'].map((kept): [string, string] => [kept, kept]),
+  ], ["it's.exe"]))
+
+const EXE_IN_BRACKETS = `<${AT}/setup.exe>`
+
+test('the address of a file that runs in angle brackets in a label is no link, and the link stays over the rest', ($, on) =>
+  expectDrawn($, on, [
+    [`[a ${EXE_IN_BRACKETS} b](bar.ts) [${EXE_IN_BRACKETS}](https://x.com)`, `[a](bar.ts) ${FILE}\`C:/dev/claude-setup/setup.exe\` [b](bar.ts) ${FILE}\`C:/dev/claude-setup/setup.exe\``],
+    // Around it a site or another file that runs, and emphasis that keeps the link one.
+    [`[${EXE_IN_BRACKETS}](example.com) [see ${EXE_IN_BRACKETS}](//server/a.exe)`, `${FILE}\`C:/dev/claude-setup/setup.exe\` \`see\` ${FILE}\`C:/dev/claude-setup/setup.exe\``],
+    [`[**a ${EXE_IN_BRACKETS}** b](bar.ts)`, `[**a ${FILE}\`C:/dev/claude-setup/setup.exe\`** b](bar.ts)`],
+    // In an image it is written out as it stands, and one that opens stays.
+    [`![a ${EXE_IN_BRACKETS}](a.png) [see <${AT}/bar.ts>](https://x.com)`, `![a <C:/dev/claude-setup/setup.exe>](a.png) [see <${AT}/bar.ts>](https://x.com)`],
+  ]))
+
 test('a link right after another whose label is an address is a link of its own', ($, on) =>
   expectDrawn($, on, [
     ['[https://x.com/a](https://x.com/a)[x](setup.exe)', `[${WEB}x.com/a](https://x.com/a)${FILE}\`x\``],

@@ -277,8 +277,11 @@ const LOOSE_UNDERSCORE = /(?:^|[^\p{L}\p{N}_])_|_(?![\p{L}\p{N}_])/u
 /** What ends in a web address that goes on: `[x](a.exe)` right after one is a part of it. A link's own target is none. */
 const IN_ADDRESS = /(?<!\]\()(?:https?:\/\/|www\.)[^\s<]*$/i
 
-/** A name with a line in angle brackets, a link for Markdown, which takes the name for the scheme of an address: `<run.py:3>`. */
-const FILE_LINE = /^[a-z][a-z\d+.-]*:\d+(?::\d+)?$/i
+/**
+ * Whether a part is an address of another scheme than the web's in angle brackets, a link: a file's, and also a file's name
+ * with a `:` and anything after it, as that name is taken for the scheme (`<run.py:3-5>`). One letter alone is a drive.
+ */
+const isTagLink = ({ kind, text }: Part): boolean => kind === 'tag' && /^[a-z][a-z\d+.-]+:/i.test(text)
 
 /** Where the path and its line may stand in a word of text, the likelier first. */
 function pathsIn(word: string): { from: number; to: number }[] {
@@ -380,8 +383,9 @@ type Kind = 'text' | 'guarded' | 'definition'
 /** The places of one run that may be links, in order. `definitions`: the reply's (`definitionsIn`), null where it holds none. */
 function placesIn({ at, text }: Run, kind: Kind, linking: Linking, definitions: ReadonlyMap<string, string[]> | null): Place[] {
   const isDefinition = kind === 'definition'
-  // As the text it is written out as, a definition may hold a link where its address stands: `[1]: [x](setup.exe)`.
-  const isLinkThere = ({ kind: is, start, end, text: held }: Part) => start > 0 && (is === 'brackets' ? text[end] === '(' : is === 'tag' && FILE_LINE.test(held))
+  // As the text it is written out as, a definition may hold a link where its address stands: `[1]: [x](setup.exe)`. That of a
+  // file loses its scheme alone (`isWrittenOut`).
+  const isLinkThere = (part: Part) => part.start > 0 && (part.kind === 'brackets' ? text[part.end] === '(' : isTagLink(part) && !/^file:\/\//i.test(part.text))
   const parts = isDefinition ? (partsOf(text) ?? []).filter(isLinkThere) : partsOf(text)
   const places: Place[] = []
 
@@ -749,8 +753,17 @@ function placesIn({ at, text }: Run, kind: Kind, linking: Linking, definitions: 
           return bar === undefined ? [] : [{ address, ...bar }]
         })
 
-  /** What bars a file with its line in angle brackets, which is a link to it: `<run.py:3>`. */
-  const barOfTag = (part: Part) => (isTagLink(part) ? barOf(part.text) : undefined)
+  /** What bars a link in angle brackets (`isTagLink`): its address, or the file whose name stands before its `:`. */
+  const barOfTag = (part: Part) => {
+    if (!isTagLink(part)) {
+      return undefined
+    }
+
+    const bar = barOf(part.text)
+    const [name = ''] = part.text.split(':', 1)
+    // One whose file is known has it to look up; a real scheme has no ending (`mailto:`).
+    return bar?.running.length || !name.includes('.') ? bar : (barOf(name) ?? bar)
+  }
 
   /** What bars the address of a file that an image writes out. */
   const barOfImage = (label: Part) => (isImageAt(label.start) && /^file:/i.test(linkOf(label)?.target?.address ?? '') ? barOf(linkOf(label)?.target?.address ?? '') : undefined)
@@ -770,16 +783,14 @@ function placesIn({ at, text }: Run, kind: Kind, linking: Linking, definitions: 
 
   /** The readings of a tag that `barOfTag` bars, as `withoutLink` has a link's. */
   const withoutTag = ({ start, end, text: name }: Part, bar: NonNullable<ReturnType<typeof barOf>>): Reading[] => {
-    const readings = withoutLink(start, end, name, name, bar)
+    const isAddress = /^file:/i.test(name)
+    const readings = withoutLink(start, end, isAddress ? '' : name, name, bar)
     // `localhost:3000` is an address too, though on a Mac a name with no ending may run: only a file that is there is one.
-    return name.includes('.') ? readings : readings.slice(0, -1)
+    return isAddress || name.includes('.') ? readings : readings.slice(0, -1)
   }
 
   // The links parted from those in their labels (`parted`), by where each starts.
   const inLabels = new Map<number, { kept: Part[]; stays: Reading[] }>()
-
-  /** Whether a part is a name with its line in angle brackets, which is a link. */
-  const isTagLink = ({ kind, text: address }: Part) => kind === 'tag' && FILE_LINE.test(address)
 
   /** Whether a label holds more than text: a link, or an image. */
   const holdsMore = (label: Part) => /\][([]/.test(label.text) || partsIn(label).some(isTagLink)
@@ -809,7 +820,7 @@ function placesIn({ at, text }: Run, kind: Kind, linking: Linking, definitions: 
     }
 
     const outer = barOf(target.address)
-    const bars = inner.map(({ address }) => barOf(address))
+    const bars = inner.map(({ label: own, address }) => (own.kind === 'tag' ? barOfTag(own) : barOf(address)))
 
     // With none that leads to such a place, or none that may stay a link, there is nothing to part.
     if (inner.length === 0 || [outer, ...bars].every(bar => bar === undefined) || [outer, ...bars].every(bar => bar !== undefined && bar.asWritten.length === 0)) {
@@ -825,7 +836,7 @@ function placesIn({ at, text }: Run, kind: Kind, linking: Linking, definitions: 
     })
 
     const isOneLine = !/[\r\n]/.test(text.slice(label.end, target.end))
-    const isOdd = ({ label: own, end }: (typeof inner)[number]) => end >= label.end || partsIn(own).some(part => part.kind === 'tag' || isLinkIn(part)) || isInAddress(own.start, label.start + 1)
+    const isOdd = ({ label: own, end }: (typeof inner)[number]) => end >= label.end || partsIn(own).some(part => part.kind === 'tag' || isLinkIn(part)) || (own.kind === 'brackets' && isInAddress(own.start, label.start + 1))
 
     if (!isOneLine || !pieces.every(({ said }) => isWhole(said)) || inner.some(isOdd)) {
       return false
@@ -887,8 +898,10 @@ function placesIn({ at, text }: Run, kind: Kind, linking: Linking, definitions: 
 
     if (part.kind !== 'brackets') {
       const bar = barOfTag(part)
+      // In an image that of a file loses its scheme alone (`isWrittenOut`).
+      const isInImage = /^file:\/\//i.test(part.text) && images.some(({ start, end }) => start < part.start && part.end < end)
 
-      if (bar !== undefined) {
+      if (bar !== undefined && !isInImage) {
         unlinked.push({ start: part.start, end: part.end, place: withoutTag(part, bar) })
       }
 
