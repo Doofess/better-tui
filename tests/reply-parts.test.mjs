@@ -262,7 +262,8 @@ function faultsOfParts({ markdown, blocks, parts }, columns) {
   }
   if (next !== blocks.length) faults.push(`${blocks.length - next} blocks in no part`);
   else if (parts.at(-1).by === "plugin" && markdown.slice(blocks.at(-1).at + blocks.at(-1).markdown.length).trim() !== "") faults.push("the reply's end is in no part");
-  // Each run of Claude Code's read by itself is what stood there in the whole.
+  // Each run of Claude Code's read by itself is what stood there in the whole. A block of the same text reads the same in it, as
+  // Claude Code reads no definitions: `[a][1]` is text, wherever `[1]: ...` stands (2.1.358, observed: reply-blocks.mjs).
   const alone = parts.flatMap(({ by, block, ...part }, i) => (by === "claude" ? shapes(part.markdown) : [`own ${i}`]));
   const whole = shapes(markdown);
   let from = 0;

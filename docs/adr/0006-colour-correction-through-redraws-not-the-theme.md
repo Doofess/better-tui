@@ -118,8 +118,9 @@ Where a cell was not seen the block stays Claude Code's, with its blue links:
 
 - lists, quotes and tables, until they are built (Doofess/better-tui#132, Doofess/better-tui#133);
 - the first block on a Mac, whose bullet is likely not the `●` seen on Windows;
-- one with letters read from the right, as Hebrew, or with a character no one sees;
-- one that stands with no blank line between it and a fence, a quote, a table or HTML, and one after a comment;
+- one with letters read from the right, as Hebrew, with a character no one sees, or with an address longer than a `Link` takes;
+- one with no blank line between it and a fence, a quote, a table or HTML below it, a heading with none below a list, a fence,
+  a quote or a table, and one after a comment or HTML that may go on past a blank line;
 - the whole reply for a screen reader, with `maxProseWidth` set, under `NO_COLOR`, where the terminal shows no links, for a
   summary, a block that goes on with a reply, and past what Claude Code takes of a mod (`plugin/hooks/limits.ts`).
 
