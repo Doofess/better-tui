@@ -5,9 +5,6 @@ import { ICONS } from './engine'
 
 type On = Parameters<TestBody>[1]
 
-/** The engine's cap on one `$.state` value, in characters (2.1.337: `$.state.set: the value is N characters, over the 4194304 limit`). */
-const STATE_LIMIT = 4 * 1024 * 1024
-
 /** The size of the last value the plugin wrote to each of its `$.state` keys, seen beneath it as JSON text. */
 const stateSizes = (on: On) => {
   const last: Record<string, number> = {}
@@ -50,7 +47,9 @@ const HEADER = '\u{F007}  You prompted'
 const header = async (ui: { find: (q: { type: 'Text'; text: RegExp }) => Promise<{ text: string } | undefined> }) =>
   (await ui.find({ type: 'Text', text: /You prompted/ }))?.text
 
-test('thousands of prompts, 20 KB ones among them, keep the prompt store small, and the newest cards keep their time', { timeoutMs: 60_000 }, async ($, on) => {
+// The store keeps 200 prompts' times. 212 prompts, as 2,000 took up to 39 s of their 60 on GitHub's Windows runner
+// (Doofess/better-tui#116).
+test('past two hundred prompts, 20 KB ones among them, the prompt store grows no more, and the newest cards keep their time', { timeoutMs: 60_000 }, async ($, on) => {
   const sizes = stateSizes(on)
   const time = mock.clock(on, { now: new Date(2026, 11, 6, 9, 0).getTime() })
   engine(on)
@@ -61,8 +60,9 @@ test('thousands of prompts, 20 KB ones among them, keep the prompt store small, 
   // `SessionAppendInput`; engine-scout, agent-wiki `shared/notes/claude-code/2026-12-14-prompt-typed-over-running-
   // turn.md`, item 3). A uuid's full length, so the store holds what it would.
   const uuid = (i: number) => `00000000-0000-4000-8000-${String(i).padStart(12, '0')}`
+  let full = 0
 
-  for (let i = 0; i < 2000; i++) {
+  for (let i = 0; i < 212; i++) {
     await $.prompt.submit({ text: text(i), wait: false, origin: { kind: 'composer' } })
     await $.session.append({
       message: { type: 'user', role: 'user', content: [{ type: 'text', text: text(i) }] },
@@ -71,21 +71,26 @@ test('thousands of prompts, 20 KB ones among them, keep the prompt store small, 
       uuid: uuid(i),
     })
     await time.advance(60_000)
+    full = i === 199 ? (sizes.last.promptTimes ?? 0) : full
   }
 
-  // The 200 kept prompts' times, keyed by a hash and a length, are a few KiB whatever the prompts' size.
-  expect(sizes.most.promptTimes ?? 0).toBeLessThan(32 * 1024)
-  expect(sizes.total()).toBeLessThan(STATE_LIMIT)
+  // The 200 kept prompts' times, keyed by a hash and a length, are a few KiB whatever the prompts' size, and no key holds
+  // a prompt's text: far under the engine's cap on one value, 4 MiB (2.1.337: `$.state.set: the value is N characters,
+  // over the 4194304 limit`). Past the 200 the store grows by a digit of a later prompt's number at most.
+  expect([full > 0, (sizes.most.promptTimes ?? 0) - full < 100]).toEqual([true, true])
+  expect(sizes.total()).toBeLessThan(32 * 1024)
 
-  // The last 20 KB prompt, p1996, was submitted four prompts (4 minutes) before the clock's time now.
-  const last = await $.ui.mount(MESSAGE(uuid(1996), text(1996)))
+  // The last 20 KB prompt, p208, was submitted four prompts (4 minutes) before the clock's time now.
+  const last = await $.ui.mount(MESSAGE(uuid(208), text(208)))
   expect(await header(last)).toBe(`${HEADER} · ${clock(time.now() - 4 * 60_000)}`)
   await last.unmount()
 
-  // The oldest prompts have dropped out of the store: their cards have no time.
-  const first = await $.ui.mount(MESSAGE(uuid(0), text(0)))
-  expect(await header(first)).toBe(HEADER)
-  await first.unmount()
+  // The oldest prompts have dropped out of the store: their cards have no time. The 200 newest have theirs.
+  for (const [i, head] of [[0, HEADER], [11, HEADER], [12, `${HEADER} · ${clock(time.now() - 200 * 60_000)}`]] as const) {
+    const card = await $.ui.mount(MESSAGE(uuid(i), text(i)))
+    expect([i, await header(card)]).toEqual([i, head])
+    await card.unmount()
+  }
 })
 
 /**
