@@ -132,6 +132,63 @@ test('a changed word cuts the pieces it starts and ends in: the fill changes the
   }
 })
 
+/** The text drawn for each line of a hunk, without its mark. */
+const textsOf = (tree: RenderElement) => linesOf(tree).map(pieces => pieces.slice(1).map(({ text }) => text).join(''))
+
+// Claude Code refuses a tree with a control character in it and shows the user an error line (2.1.358, observed), as the
+// harness does. What it draws for each itself is its preview of a new file's (agent-wiki shared/notes/claude-code/
+// 2026-12-31-unnamed-code-blocks-and-the-write-preview-2.1.358.md, section 2).
+test('a script with escape codes in it is drawn, each as its picture, its code in its colours', async ($, on) => {
+  await onDark($, on)
+  const tree = await drawn($, 'say.sh', [
+    hunkOf([' #!/bin/bash', "-printf '\u001b[31m%s\u001b[0m' \"one\"", "+printf '\u001b[32m%s\u001b[0m' \"one\"", ' echo -e "\u0007"\r', '\\ No newline\u0000 at end of file']),
+  ])
+
+  expect(textsOf(tree).slice(0, 4)).toEqual(['#!/bin/bash', 'printf \'␛[31m%s␛[0m\' "one"', 'printf \'␛[32m%s␛[0m\' "one"', 'echo -e "␇"'])
+  expect(linesOf(tree)[2]).toEqual([
+    { text: '+', color: INK.text, fill: INK.added },
+    { text: 'printf', color: CODE.added.builtin, fill: INK.added },
+    { text: ' ', color: INK.text, fill: INK.added },
+    { text: "'␛[", color: CODE.added.string, fill: INK.added },
+    { text: '32m', color: CODE.addedWord.string, fill: INK.addedWord },
+    { text: '%s␛[0m\' "one"', color: CODE.added.string, fill: INK.added },
+  ])
+  expect(textOf(childrenOf(tree).at(-1))).toBe('\\ No newline␀ at end of file')
+})
+
+test('files indented with tabs are drawn with the blanks Claude Code gives a tab, counted from the first column of the text', async ($, on) => {
+  await onDark($, on)
+  const makefile = await drawn($, 'Makefile', [
+    hunkOf([' dist/plist.js: node_modules lib/*.js dist', ' \t@$(BROWSERIFY) \\', ' \t\t--standalone plist \\', '-\t\tlib/parse.js > $@', '+\t\tlib/plist.js > $@', '-CC\t= gcc', '+CC\t= clang']),
+  ])
+  expect(textsOf(makefile)).toEqual([
+    'dist/plist.js: node_modules lib/*.js dist',
+    '  @$(BROWSERIFY) \\',
+    '    --standalone plist \\',
+    '    lib/parse.js > $@',
+    '    lib/plist.js > $@',
+    'CC      = gcc',
+    'CC      = clang',
+  ])
+
+  const go = await drawn($, 'job.go', [hunkOf([' type Job struct {', ' \tID   int\t// its number', '-\tName string', '+\tTitle string', ' }'])])
+  expect(textsOf(go)).toEqual(['type Job struct {', '  ID   int      // its number', '  Name string', '  Title string', '}'])
+
+  // A tab that is a piece of its own, after a changed word and in no colour, leads on from where the word ends.
+  const code = await drawn($, 'a.ts', [hunkOf(['-\tlet a =\t1 // one two three four', '+\tlet abc =\t1 // one two three four'])])
+  expect(linesOf(code)[1]).toEqual([
+    { text: '+', color: INK.text, fill: INK.added },
+    { text: '  ', color: INK.text, fill: INK.added },
+    { text: 'let', color: CODE.added.declaration, fill: INK.added },
+    { text: ' ', color: INK.text, fill: INK.added },
+    { text: 'abc', color: INK.text, fill: INK.addedWord },
+    { text: ' =     ', color: INK.text, fill: INK.added },
+    { text: '1', color: CODE.added.number, fill: INK.added },
+    { text: ' ', color: INK.text, fill: INK.added },
+    { text: '// one two three four', color: CODE.added.comment, fill: INK.added },
+  ])
+})
+
 for (const background of ['#0C0C0C', '#FAFAFA']) {
   test(`on ${background} every kind of code takes the colour codeInk gives it on what its line stands on`, async ($, on) => {
     engine(on, { env: { TERMINAL_BACKGROUND: background } })

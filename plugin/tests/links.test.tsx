@@ -652,6 +652,18 @@ test("a cut file name goes without its icon only where a row has no room for the
   }
 })
 
+// A file's name may hold any on a Mac and on Linux, and a command may anywhere; Claude Code refuses a row with one in it.
+test('a control character in the name of a file or in a command is drawn as its picture, running or done, and counts in the cut', async ($, on) => {
+  engine(on)
+  await start($)
+  await laidOut($, 1)
+
+  expect(await drawn($, ROW('Edit', { file_path: `${CWD}/a\u001bb.ts` }))).toEqual({ row: '\u{F040} Edited \u{F15C} a␛b.ts' })
+  expect(await drawn($, ROW('Edit', { file_path: `${CWD}/a\u001bb.ts` }, { isRunning: true }))).toEqual({ row: '\u{F040} Editing \u{F15C} a␛b.ts' })
+  expect(await drawn($, ROW('Bash', { command: "printf '\u001b[0m\u009b'" }))).toEqual({ row: "\u{F120} Ran printf '␛[0m<U+009B>'" })
+  expect(await drawn($, ROW('Bash', { command: "printf '\u001b[0m\u009b'" }, {}, 20))).toEqual({ row: "\u{F120} Ran printf '␛[0m<…" })
+})
+
 test('a running or searching call, and a page that is no web address, get no link; a failed fetch keeps its own', async ($, on) => {
   engine(on)
   await start($)

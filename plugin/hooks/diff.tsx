@@ -9,6 +9,7 @@ import type { Elements } from 'claude-code'
 
 import type { CodeInk, DiffInk } from './colour'
 import { type DiffRow, diffRows, type Patch } from './patch'
+import { shownPieces } from './shown'
 
 /** Cells before the line under a tool row (the diff's, a result's): `  ⎿  `, its connector, as Claude Code draws it. */
 export const CONNECTOR = '  \u23BF  '
@@ -65,7 +66,7 @@ export function diffTree(el: Pick<Elements['terminal'], 'Box' | 'Text'>, patch: 
         if (row.kind === 'gap' || row.kind === 'note') {
           return (
             <Box paddingLeft={INDENT + digits + 2} width={INDENT + width}>
-              <Text color={ink.gutter}>{row.kind === 'gap' ? '...' : row.text}</Text>
+              <Text color={ink.gutter}>{row.kind === 'gap' ? '...' : shownPieces([row])[0]?.text}</Text>
             </Box>
           )
         }
@@ -80,7 +81,7 @@ export function diffTree(el: Pick<Elements['terminal'], 'Box' | 'Text'>, patch: 
                 <Text color={ink.text} backgroundColor={fills[line]}>
                   {marks[row.kind]}
                 </Text>
-                {row.pieces.map(({ text, changed, kind }) => {
+                {shownPieces(row.pieces).map(({ text, changed, kind }) => {
                   const ground = changed ? word : line
 
                   return (
