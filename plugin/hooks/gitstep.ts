@@ -24,13 +24,13 @@ const MOVES = new RegExp(`^(?:(?:checkout|switch|merge|rebase|restore|cherry-pic
 
 /**
  * Options that say how much git tells, or how it joins and names what the step brings in. None was seen; they leave the step
- * what it is, so it is taken to have the sentence with them as without (241 of the owner's 1,885 results).
+ * what it is, so it is taken to have the sentence with them as without (235 of the owner's 1,885 results hang on it).
  */
 const ASIDE = / (?:-q|--quiet|--ff-only|--no-ff|--no-edit|--detach|-m Q)(?= |$)/g
 
 /**
  * The steps seen to have none, up to `submodule update`. Then, not seen, steps that write no file of the working tree: they
- * are taken to have none, as most of the first do write some (225 of those results).
+ * are taken to have none, as most of the first do write some (406 of those results hang on it, 181 beside a step that has it).
  */
 const STAYS =
   /^(?:apply|am|status|commit|mv|read-tree|checkout-index|worktree add|bisect start|submodule update|add|archive|blame|branch|cat-file|check-ignore|config|diff|fetch|grep|log|ls-files|ls-remote|ls-tree|merge-base|push|remote|rev-list|rev-parse|show|tag|worktree list)(?: |$)/
