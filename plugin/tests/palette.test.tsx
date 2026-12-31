@@ -716,16 +716,18 @@ test('with NO_COLOR set, no row draws a colour', async ($, on) => {
   expect((await everyRow($, on, { NO_COLOR: '1' })).filter(c => c !== undefined)).toEqual([])
 })
 
-test("the background-tasks pill is the engine's cyan on #0C0C0C and reads at 4.5:1 or more on every background the tests name (#420)", () => {
-  // The dark theme's `background` key, #00CCCC (PILL_COLOUR), drawn raw on a light terminal reads at about 1.8:1
-  // (the scout's 2026-12-19 note: 1.83:1 on #F6F5F3, 1.91:1 on #FAFAFA); corrected as every word, it reads.
+test("the background-tasks pill is the engine's cyan on #0C0C0C", () => {
   expect(palette(REFERENCE).pill).toBe('#00cccc')
-
-  for (const background of [...NAMED, ...MID_GREYS, ...OTHERS]) {
-    const c = contrast(palette(background).pill, background)
-    expect([background, c >= 4.5 ? 'reads' : c]).toEqual([background, 'reads'])
-  }
 })
+
+for (const background of new Set([...NAMED, ...MID_GREYS, ...OTHERS])) {
+  test(`on ${background} the background-tasks pill reads at 4.5:1 or more (#420)`, () => {
+    // The dark theme's `background` key, #00CCCC (PILL_COLOUR), drawn raw on a light terminal reads at about 1.8:1
+    // (the scout's 2026-12-19 note: 1.83:1 on #F6F5F3, 1.91:1 on #FAFAFA); corrected as every word, it reads.
+    const c = contrast(palette(background).pill, background)
+    expect(c >= 4.5 ? 'reads' : c).toBe('reads')
+  })
+}
 
 // The colours the owner picked for a name in a tool row, from samples drawn on #0C0C0C and on #FAFAFA (Doofess/
 // better-tui#112): a link's text and its fill, and a file that runs.
@@ -870,18 +872,20 @@ test("code on #0C0C0C has the colours of Claude Code's previews, and on #FAFAFA 
   expect(codeInk('#FAFAFA').background).toEqual({ ...PICKED_CODE.light, declaration: PICKED_CODE.light.keyword, parameter: palette('#FAFAFA').text })
 })
 
-test("a kind of code with no colour of its own has the keyword's, or plain text's, on all it stands on", () => {
-  for (const background of SWEPT) {
+// A test for each background, here and below, as all of them in one took 2 s of a test's 5 on GitHub's Windows runner
+// (Doofess/better-tui#116).
+for (const background of SWEPT) {
+  test(`on ${background} a kind of code with no colour of its own has the keyword's, or plain text's, on all it stands on`, () => {
     const text = palette(background).text
 
     for (const [ground, kinds] of Object.entries(codeInk(background))) {
       for (const [kind, pick] of Object.entries(PICKED_CODE[kindOf(background)]) as [keyof typeof kinds, string][]) {
         const wanted = pick === 'text' ? text : pick === 'keyword' ? kinds.keyword : kinds[kind]
-        expect([background, ground, kind, kinds[kind]]).toEqual([background, ground, kind, wanted])
+        expect([ground, kind, kinds[kind]]).toEqual([ground, kind, wanted])
       }
     }
-  }
-})
+  })
+}
 
 /** The five things code stands on: the background and a diff's fills, a colour for each. */
 const groundsOn = (background: string) => {
@@ -922,15 +926,15 @@ const nearest = (background: string, code: Readonly<Record<keyof typeof PICKED_C
  */
 const CROWDED: Readonly<Record<string, number>> = { '#636363': 0.041, '#646464': 0.037, '#767676': 0.018, '#808080': 0.037 }
 
-test('the colours of code stand apart from each other and from plain text on all they stand on', () => {
-  for (const background of SWEPT) {
+for (const background of SWEPT) {
+  test(`on ${background} the colours of code stand apart from each other and from plain text on all they stand on`, () => {
     for (const [ground, kinds] of Object.entries(codeInk(background))) {
       const [least, a, b] = nearest(background, kinds)
       const wanted = ground === 'background' ? (CROWDED[background] ?? APART) : APART
-      expect([background, ground, least >= wanted ? 'apart' : [least, a, b]]).toEqual([background, ground, 'apart'])
+      expect([ground, least >= wanted ? 'apart' : [least, a, b]]).toEqual([ground, 'apart'])
     }
-  }
-})
+  })
+}
 
 /** Backgrounds of a strong colour: the six at sRGB's corners and the diff's own fills, on which a fill could be lost. */
 const VIVID = ['#ff0000', '#00ff00', '#0000ff', '#ffff00', '#00ffff', '#ff00ff', ...Object.values(PICKED_FILLS.dark), ...Object.values(PICKED_FILLS.light)]

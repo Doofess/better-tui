@@ -2019,7 +2019,9 @@ test('an emptied state with no SessionStart to say so is filled again at the nex
   expect(plain((await drawn($, 200)).line)).toContain('Doofess/claude-setup │   main │   Opus   high │')
 })
 
-test('a long session keeps the bar\'s state one bounded value', { timeoutMs: 60_000 }, async ($, on) => {
+// Turn by turn, as 2,000 turns took up to 52 s of their 60 on GitHub's Windows runner (Doofess/better-tui#116): each
+// figure keeps its number of digits, so a bar that kept one character of each turn or each minute is longer at the end.
+test("a turn and a minute leave the bar's state as long as it was, however many there are", async ($, on) => {
   const sizes: number[] = []
   on('*', (_, e, next) => {
     if (next.is('state.set', e) && e.key === 'bar') {
@@ -2028,21 +2030,30 @@ test('a long session keeps the bar\'s state one bounded value', { timeoutMs: 60_
 
     return next(e as never)
   })
-  let i = 0
+  let i = 100
   const time = engine(on, { usage: () => usage({ cost: { usd: i }, context: { tokens: 1000 * i, window: 1_000_000 } }) })
   on('turn.step', async function* () {
     return { turnId: 't', index: 0, answer: '', toolUses: [], stopReason: 'end_turn', usage: null } as never
   })
   await start($)
+  const longest: number[] = []
 
-  for (i = 0; i < 2000; i++) {
-    await steps($, i % 2 === 0 ? 'high' : 'low')
-    await measure($)
-    await commandRow($, 'Set effort level to max (this session only)')
-    await time.advance(1000)
+  for (let round = 0; round < 15; round++) {
+    sizes.length = 0
+
+    for (const effort of ['high', 'low']) {
+      await steps($, effort)
+      await measure($)
+      await commandRow($, 'Set effort level to max (this session only)')
+      await time.advance(60_000)
+      i++
+    }
+
+    longest.push(Math.max(...sizes))
   }
 
-  expect(Math.max(...sizes)).toBeLessThan(800)
+  expect(longest).toEqual(longest.map(() => longest[0]))
+  expect(longest[0]).toBeLessThan(800)
 })
 
 // statusbar.py's FormatTest and its short_repo, fmt_elapsed and origin_remote tests, at the helpers register.tsx exports.

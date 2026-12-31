@@ -5,6 +5,8 @@
  */
 import { type CodeRun, splitWhole } from './code'
 import { keeping } from './kept'
+import { fits, lengthOf, type Size } from './limits'
+import { shownPieces } from './shown'
 
 /**
  * One hunk of a patch as an Edit or Write result carries it (d.ts 2.1.352 BuiltinToolResults: Edit's
@@ -226,18 +228,55 @@ function piecesOf(spans: readonly DiffSpan[], runs: readonly CodeRun[]): DiffPie
   return pieces
 }
 
+/** `1 line`, `2 lines`. */
+const lineCount = (n: number) => `${n} ${n === 1 ? 'line' : 'lines'}`
+
+/** What a diff did, as Claude Code's line above its diff says it: `Added 1 line, removed 1 line`. */
+export function summaryOf(rows: readonly DiffRow[]): string {
+  const added = rows.filter(row => row.kind === 'added').length
+  const removed = rows.filter(row => row.kind === 'removed').length
+  const words = [added > 0 ? `added ${lineCount(added)}` : '', removed > 0 ? `removed ${lineCount(removed)}` : ''].filter(w => w !== '').join(', ')
+
+  return `${words.charAt(0).toUpperCase()}${words.slice(1)}`
+}
+
+/** The digits of the highest line number, in which every number of the diff stands. */
+export const digitsOf = (rows: readonly DiffRow[]): number => String(rows.reduce((most, row) => ('number' in row ? Math.max(most, row.number) : most), 1)).length
+
+/** What stands for the lines between two hunks. */
+export const GAP = '...'
+
 /**
- * The most nodes a diff or a preview is drawn with. Claude Code refuses a tree of more than 20,000, each element and each
- * string in it one (2.1.358, observed), and shows the user an error line; the rest is left for what another plugin puts
- * around it.
+ * What `diffTree` (diff.tsx) draws but for the text of the rows: around them, its characters the connector's, with the
+ * summary's to come; for a line without its pieces, its characters the blank after the number and the mark, with the
+ * number's to come; the nodes of a piece, and those of a gap or a note.
  */
-export const NODES_MAX = 19_900
+const FRAME: Size = { nodes: 6, characters: 5 }
+const LINE_AROUND: Size = { nodes: 7, characters: 2 }
+const NODES = { piece: 2, between: 3 }
 
-/** The nodes `diffTree` (diff.tsx) draws: around the rows, for a line without its pieces, for one of those, for a gap or a note. */
-const NODES = { frame: 6, line: 7, piece: 2, between: 3 }
+/** Whether Claude Code draws the whole of a diff, whose characters are those of what `shownPieces` makes of its text. */
+function isDrawnWhole(rows: readonly DiffRow[]): boolean {
+  const digits = digitsOf(rows)
 
-const fits = (rows: readonly DiffRow[]) =>
-  rows.reduce((sum, row) => sum + ('pieces' in row ? NODES.line + NODES.piece * row.pieces.length : NODES.between), NODES.frame) <= NODES_MAX
+  return fits(
+    rows,
+    row => {
+      if (row.kind === 'gap') {
+        return { nodes: NODES.between, characters: GAP.length }
+      }
+
+      if (row.kind === 'note') {
+        return { nodes: NODES.between, characters: lengthOf(shownPieces([row])) }
+      }
+
+      const pieces = shownPieces(row.pieces)
+
+      return { nodes: LINE_AROUND.nodes + NODES.piece * pieces.length, characters: LINE_AROUND.characters + digits + lengthOf(pieces) }
+    },
+    { nodes: FRAME.nodes, characters: FRAME.characters + summaryOf(rows).length },
+  )
+}
 
 /** The rows of the hunks' lines, a gap between two hunks, each line cut into the pieces `cut` gives for it. */
 const rowsOf = (hunks: readonly (readonly HunkRow[])[], cut: (line: Line) => readonly DiffPiece[]): DiffRow[] =>
@@ -261,7 +300,7 @@ function codeOf({ filePath, hunks }: Patch, rowsIn: readonly (readonly HunkRow[]
   return code && new Map(sides.flatMap((lines, s) => lines.map((line, i) => [line, code[s]?.[i] ?? []] as const)))
 }
 
-/** The characters of patches whose rows are kept, the last drawn: some ten of the longest whose code is read. */
+/** The characters of patches whose rows are kept, the last drawn: some ten of the longest drawn. */
 const KEPT_MAX = 1_000_000
 
 const once = keeping<readonly DiffRow[] | undefined>(KEPT_MAX)
@@ -276,7 +315,7 @@ export function diffRows({ filePath, hunks }: Patch): readonly DiffRow[] | undef
     const lines = hunks.map(linesOf)
 
     // Before the words of thousands of pairs are compared for nothing.
-    if (!fits(rowsOf(lines, ({ text }) => [{ text, changed: false, kind: 'plain' }]))) {
+    if (!isDrawnWhole(rowsOf(lines, ({ text }) => [{ text, changed: false, kind: 'plain' }]))) {
       return undefined
     }
 
@@ -284,7 +323,7 @@ export function diffRows({ filePath, hunks }: Patch): readonly DiffRow[] | undef
     const spansIn = (line: Line) => spans.get(line) as DiffSpan[]
     const plain = rowsOf(lines, line => spansIn(line).map(span => ({ ...span, kind: 'plain' })))
 
-    if (!fits(plain)) {
+    if (!isDrawnWhole(plain)) {
       return undefined
     }
 
@@ -293,7 +332,7 @@ export function diffRows({ filePath, hunks }: Patch): readonly DiffRow[] | undef
       const code = codeOf({ filePath, hunks }, lines)
       const coloured = code && rowsOf(lines, line => piecesOf(spansIn(line), code.get(line) as readonly CodeRun[]))
 
-      return coloured && fits(coloured) ? coloured : plain
+      return coloured && isDrawnWhole(coloured) ? coloured : plain
     } catch {
       return plain
     }

@@ -349,7 +349,7 @@ test('rows of one text drawn out of order each take their own time', async ($, o
   expect(await headOf($, second, 'go on')).toBe(`${HEADER} · ${clock(start + 60_000)}`)
 })
 
-test('300 rows of one text, drawn from the first, pair with their own kept times', { timeoutMs: 60_000 }, async ($, on) => {
+test('210 rows of one text, drawn from the first, pair with their own kept times', { timeoutMs: 60_000 }, async ($, on) => {
   const start = new Date(2026, 11, 6, 8, 0).getTime()
   const time = mock.clock(on, { now: start })
   engine(on)
@@ -357,7 +357,7 @@ test('300 rows of one text, drawn from the first, pair with their own kept times
   const rows: string[] = []
 
   // The store keeps the last 200; a hot reload draws the whole transcript again from its first row.
-  for (let i = 0; i < 300; i++) {
+  for (let i = 0; i < 210; i++) {
     rows.push((await typed.idle('go on')).uuid)
     await time.advance(60_000)
   }
@@ -367,11 +367,8 @@ test('300 rows of one text, drawn from the first, pair with their own kept times
     heads.push(await headOf($, row, 'go on'))
   }
 
-  // The first 100 rows' times dropped out: no time, rather than a later row's. The rest are their own.
-  expect(heads[0]).toBe(HEADER)
-  expect(heads[99]).toBe(HEADER)
-  expect(heads[100]).toBe(`${HEADER} · ${clock(start + 100 * 60_000)}`)
-  expect(heads[299]).toBe(`${HEADER} · ${clock(start + 299 * 60_000)}`)
+  // The first ten rows' times dropped out: no time, rather than a later row's. The rest are their own.
+  expect(heads).toEqual(rows.map((_, i) => (i < 10 ? HEADER : `${HEADER} · ${clock(start + i * 60_000)}`)))
 })
 
 test('a row with no submitted prompt behind it (claude --continue, an older store) leaves the next one its time', async ($, on) => {
