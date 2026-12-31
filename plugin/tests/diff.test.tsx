@@ -1,0 +1,200 @@
+import type { RenderElement, RenderNode } from 'claude-code'
+import { expect, test } from 'claude-code/testing'
+
+import { codeInk, diffInk } from '../hooks/register'
+import { engine, LONG, start, type On, type Raise } from './engine'
+
+/**
+ * The code in the plugin's own diff in the colours of its kinds (Doofess/better-tui#118): an Edit's result in, its rows
+ * out. The diff's fills, numbers and shape are tools.test.tsx's; the rows of drawn edits to real files are held outside
+ * Claude Code, by the repository's tests/patch.test.mjs.
+ */
+
+type Hunk = { oldStart: number; oldLines: number; newStart: number; newLines: number; lines: string[] }
+
+/** A hunk of `lines`, each with its mark, from line `at` of both files. */
+const hunkOf = (lines: string[], at = 1): Hunk => ({
+  oldStart: at,
+  oldLines: lines.filter(line => /^[ -]/.test(line)).length,
+  newStart: at,
+  newLines: lines.filter(line => /^[ +]/.test(line)).length,
+  lines,
+})
+
+/**
+ * The ToolResult render of an Edit, or of a Write that updated a file, with the keys of both results (d.ts 2.1.358
+ * ToolResult; BuiltinToolResults.Edit and .Write).
+ */
+const EDITED = (tool: string, name: string, structuredPatch: Hunk[]) =>
+  ({
+    plugin: 'better-tui',
+    surface: 'terminal',
+    component: 'ToolResult',
+    requestId: 'r1',
+    props: {
+      tool_use_id: 'r1',
+      tool,
+      output: { type: 'update', filePath: `C:/dev/${name}`, content: 'b', oldString: 'a', newString: 'b', originalFile: null, structuredPatch, userModified: false, replaceAll: false },
+      isErrored: false,
+      isExpanded: false,
+    },
+    viewport: { columns: 120, rows: 40 },
+  }) as const
+
+/** What the `ui.render` chain answers for it. */
+async function drawn($: Raise, name: string, patch: Hunk[], tool = 'Edit'): Promise<RenderElement> {
+  const ui = await $.ui.mount(EDITED(tool, name, patch))
+  const tree = await ui.drawn()
+  await ui.unmount()
+
+  return tree
+}
+
+type Piece = { text: string; color: unknown; fill: unknown }
+
+const childrenOf = (node: RenderNode | undefined): RenderNode[] => (typeof node === 'object' && 'children' in node ? ((node.children ?? []) as RenderNode[]) : [])
+const textOf = (node: RenderNode | undefined): string => (typeof node === 'string' ? node : childrenOf(node).map(textOf).join(''))
+const pieceOf = (node: RenderNode): Piece => {
+  const { color, backgroundColor } = (node as { props?: { color?: unknown; backgroundColor?: unknown } }).props ?? {}
+
+  return { text: textOf(node), color, fill: backgroundColor }
+}
+
+/** The pieces of each line of a diff, its mark the first: a row is its number beside a Box that holds them in one Text. */
+const linesOf = (tree: RenderElement): Piece[][] =>
+  childrenOf(tree)
+    .slice(1)
+    .map(row => childrenOf(childrenOf(childrenOf(row)[1])[0]).map(pieceOf))
+
+const BACKGROUND = '#0C0C0C'
+const onDark = async ($: Raise, on: On) => {
+  engine(on, { env: { TERMINAL_BACKGROUND: BACKGROUND } })
+  await start($)
+}
+const [INK, CODE] = [diffInk(BACKGROUND), codeInk(BACKGROUND)]
+
+/** The colours of the lines' text, each once, sorted. */
+const coloursOf = (tree: RenderElement) => [...new Set(linesOf(tree).flatMap(pieces => pieces.map(({ color }) => color)))].sort()
+
+/** The nodes of a tree as Claude Code counts them: each element and each string (2.1.358, observed: a mounted tree of 20,000 is drawn, one of 20,001 refused). */
+const nodesOf = (node: RenderNode): number => 1 + childrenOf(node).reduce((sum, child) => sum + nodesOf(child), 0)
+
+// `let a = 1`: a declaration, a number and plain text between, so 13 nodes a row, and 9 in one colour.
+for (const [rows, name, colours] of [
+  [1530, 'a.ts', [CODE.background.declaration, CODE.background.number, INK.text].sort()],
+  [1531, 'a.ts', [INK.text]],
+  [2210, 'a.ts', [INK.text]],
+  [2210, 'a.txt', [INK.text]],
+] as const) {
+  test(`a diff of ${rows} rows in ${name} is drawn, ${colours.length > 1 ? 'its code in colours' : 'all of it in one colour'}`, LONG, async ($, on) => {
+    await onDark($, on)
+    const tree = await drawn($, name, [hunkOf(Array(rows).fill(' let a = 1'))])
+
+    expect(linesOf(tree).length).toBe(rows)
+    expect(coloursOf(tree)).toEqual([...colours])
+    // Near the most a tree may hold where it is at its longest, with room for what another plugin puts around it.
+    expect(nodesOf(tree)).toBeLessThanOrEqual(19_900)
+    expect(rows === 1531 || nodesOf(tree) > 19_880).toBe(true)
+  })
+}
+
+test('a diff too long even in one colour is left to Claude Code, which is handed no tree it refuses', LONG, async ($, on) => {
+  await onDark($, on)
+
+  for (const patch of [[hunkOf(Array(2211).fill(' let a = 1'))], [hunkOf(Array(20_000).fill('+a'))]]) {
+    for (const name of ['a.ts', 'a.txt']) {
+      expect(textOf(await drawn($, name, patch))).toBe('engine')
+    }
+  }
+})
+
+test('a changed word cuts the pieces it starts and ends in: the fill changes there, and the colour with it', async ($, on) => {
+  await onDark($, on)
+  const [short, long] = ['f("ab three)', 'f("ab one", 2 * three)']
+  const [, added] = linesOf(await drawn($, 'a.ts', [hunkOf([`-${short}`, `+${long}`])]))
+  const [removed] = linesOf(await drawn($, 'a.ts', [hunkOf([`-${long}`, `+${short}`])]))
+
+  for (const [mark, pieces, line, word] of [
+    ['+', added, 'added', 'addedWord'],
+    ['-', removed, 'removed', 'removedWord'],
+  ] as const) {
+    expect(pieces).toEqual([
+      { text: mark, color: INK.text, fill: INK[line] },
+      { text: 'f', color: CODE[line].builtin, fill: INK[line] },
+      { text: '(', color: INK.text, fill: INK[line] },
+      { text: '"ab ', color: CODE[line].string, fill: INK[line] },
+      { text: 'one"', color: CODE[word].string, fill: INK[word] },
+      { text: ', ', color: INK.text, fill: INK[word] },
+      { text: '2', color: CODE[word].number, fill: INK[word] },
+      { text: ' * ', color: INK.text, fill: INK[word] },
+      { text: 'three)', color: INK.text, fill: INK[line] },
+    ])
+  }
+})
+
+for (const background of ['#0C0C0C', '#FAFAFA']) {
+  test(`on ${background} every kind of code takes the colour codeInk gives it on what its line stands on`, async ($, on) => {
+    engine(on, { env: { TERMINAL_BACKGROUND: background } })
+    await start($)
+    const [ink, code] = [diffInk(background), codeInk(background)]
+    const line = "return function f(a) { 'b', 1 } // c"
+    const drawnOn = (ground: 'background' | 'added' | 'removed', mark: string) => {
+      const [kinds, fill] = [code[ground], ground === 'background' ? undefined : ink[ground]]
+
+      return [
+        [mark, ink.text],
+        ['return', kinds.keyword],
+        [' ', ink.text],
+        ['function', kinds.declaration],
+        [' ', ink.text],
+        ['f', kinds.builtin],
+        ['(', ink.text],
+        ['a', kinds.parameter],
+        [') { ', ink.text],
+        ["'b'", kinds.string],
+        [', ', ink.text],
+        ['1', kinds.number],
+        [' } ', ink.text],
+        ['// c', kinds.comment],
+      ].map(([text, color]) => ({ text, color, fill }))
+    }
+    // A Write that updated the file is drawn as an Edit is.
+    for (const tool of ['Edit', 'Write']) {
+      const lines = linesOf(await drawn($, 'a.js', [hunkOf([` ${line}`, `-${line}`, ` ${line}`, `+${line}`])], tool))
+      expect(lines).toEqual([drawnOn('background', ' '), drawnOn('removed', '-'), drawnOn('background', ' '), drawnOn('added', '+')])
+    }
+  })
+}
+
+// A drawing waits while its code is read, once: Claude Code asks for it again at each step of a scroll. Beside each bound,
+// what the owner's PC takes with the test's own drawing in it (2.1.358), of which each drawing of a diff in one colour
+// took about as long as the second here; GitHub's Windows runner takes up to three times as long.
+const EDIT = (i: number) => [`-  const value${i} = call(first, "text ${i}", ${i}) // note ${i}`, `+  const value${i} = call(second, "text ${i}", ${i + 1}) // note ${i}`]
+const SHORT = [' {', ' let a = 1', ' ', ' }']
+
+for (const [what, patch, most] of [
+  ['2,000 rows', [hunkOf(Array.from({ length: 2000 }, (_, i) => SHORT[i % 4] as string))], 3000], // 265 ms, then 130
+  ['600 rows, each with changed words', [hunkOf(Array.from({ length: 300 }, (_, i) => EDIT(i)).flat())], 2500], // 265 ms, then 115
+  ['300 hunks', Array.from({ length: 300 }, (_, h) => hunkOf([' {', `-  one(${h}, "a")`, `+  two(${h}, "a")`, ' }'], 1 + h * 20)), 2500], // 240 ms, then 125
+  ['a line of 20,000 characters', [hunkOf([` ${'const a = "b"; '.repeat(1334)}`, '-let a', '+let b'])], 500], // 5 ms, then 3
+  // The slowest of the marks code.test.tsx times, in 50 hunks: together they are read no longer than one text is.
+  ['50 hunks of nothing but `${', Array.from({ length: 50 }, (_, h) => hunkOf(Array(30).fill(`+${'`${'.repeat(13)}`), 1 + h * 50)), 9000], // 1,100 ms, then 100
+] as const) {
+  test(`a diff of ${what} is in its colours in bounded time, and drawn again reads nothing`, LONG, async ($, on) => {
+    await onDark($, on)
+    const timed = async () => {
+      const begin = performance.now()
+      const tree = await drawn($, 'a.ts', [...patch])
+
+      return { tree, took: performance.now() - begin }
+    }
+    const first = await timed()
+    const second = await timed()
+
+    // All but the marks are read to their end, so in colour.
+    expect(coloursOf(first.tree).length > 1).toBe(!what.includes('nothing but'))
+    expect(second.tree).toEqual(first.tree)
+    expect(first.took).toBeLessThan(most)
+    expect(second.took).toBeLessThan(1000)
+  })
+}

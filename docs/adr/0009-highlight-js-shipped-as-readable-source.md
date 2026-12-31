@@ -2,7 +2,7 @@
 
 Status: accepted (2026-12-31; Doofess/better-tui#117, for #105)
 
-better-tui draws code itself: an Edit's diff today with no code colours at all, and later a Write's preview on light. To
+better-tui draws code itself: an Edit's diff, until now with no code colours at all, and later a Write's preview on light. To
 colour code it has to know what each part of a line is. It takes that from highlight.js 11.13.0 (BSD-3-Clause), shipped in
 `plugin/hooks/vendor/highlight/`: its core, 13 grammars and its licence. An install copies `plugin/` and nothing else, and
 a mod has no packages, so what the plugin needs is in it.
@@ -60,7 +60,8 @@ whose previews no longer match.
   minified build would save 5 to 8 of them.
 - It is slow in the mod's runtime, several times slower than Node: 1,000 lines take 120 ms. So what was read is kept, up to
   500,000 characters of code, and one drawing reads about 2,000 lines at most and no line over 2,000 characters. The rest
-  is plain.
+  is plain. A diff, whose two sides are read apart, is held to as much over all its hunks, and past it is plain whole
+  (ADR 0006); its rows are kept as drawn, so a scroll reads nothing again.
 - Its one public answer is HTML, so the mod reads the kinds back from its spans.
 - Its version is ours to follow, and the match to Claude Code's previews is one of 2.1.358, to be looked at again when they
   change.

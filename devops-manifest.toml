@@ -18,15 +18,15 @@ name = "better-tui code kinds"
 status = "being built"
 spec = "#105"
 area = "mod-dev"
-does = "Splits lines of code in 13 languages into their kinds (keyword, declaration, parameter, builtin, string, number, comment), as Claude Code's own previews colour them, with highlight.js shipped in the plugin, for the diff and the previews to be coloured by; nothing on screen uses it yet."
+does = "Splits lines of code in 13 languages into their kinds (keyword, declaration, parameter, builtin, string, number, comment), as Claude Code's own previews colour them, with highlight.js shipped in the plugin: the diff is coloured by them, and the previews are to be."
 decided = "Doofess/better-tui#105, Doofess/better-tui#117 (ADR 0009)"
 
 [feature.better-tui-diff-redraw]
 name = "better-tui diff redraw"
 status = "shipped"
 area = "mod-dev"
-does = "Draws the diff of an Edit or Write in better-tui's own colours, on softer fills than Claude Code's own, so added, removed and changed words read on any terminal background under any theme."
-decided = "Doofess/claude-setup#409 (the owner's Q1–Q31 of 2026-12-18 and 2026-12-19, wiki claude-setup/2026-12-18-better-tui-bundled-font.md), Doofess/better-tui#115 (the softer fills, the owner's Q203 on Doofess/better-tui#105, 2026-12-30)"
+does = "Draws the diff of an Edit or Write in better-tui's own colours, on softer fills than Claude Code's own, so added, removed and changed words read on any terminal background under any theme, and its code in the colours of its kinds; a diff of over about 900 rows, fewer where lines are long, may have its code in one colour, and one of over about 2,200, fewer with changed words, is Claude Code's own."
+decided = "Doofess/claude-setup#409 (the owner's Q1–Q31 of 2026-12-18 and 2026-12-19, wiki claude-setup/2026-12-18-better-tui-bundled-font.md), Doofess/better-tui#115 (the softer fills, the owner's Q203 on Doofess/better-tui#105, 2026-12-30), Doofess/better-tui#118 (the code in its kinds, the owner's Q203 and Q211 on Doofess/better-tui#105; ADR 0006)"
 
 [feature.better-tui-generated-themes]
 name = "better-tui generated themes"

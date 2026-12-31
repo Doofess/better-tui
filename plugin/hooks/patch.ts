@@ -1,0 +1,295 @@
+/**
+ * What the diff the mod draws holds (#416, spec #409), before a colour or an element: the patch of an Edit or Write result
+ * as the rows it is drawn in (`diffRows`), each line cut into pieces where its fill or the kind of its code changes
+ * (Doofess/better-tui#118). diff.tsx draws them.
+ */
+import { type CodeRun, splitWhole } from './code'
+import { keeping } from './kept'
+
+/**
+ * One hunk of a patch as an Edit or Write result carries it (d.ts 2.1.352 BuiltinToolResults: Edit's
+ * `structuredPatch` at 31086, Write's at 32366): where it starts and how many lines it spans in the old file and the
+ * new, and its lines, each a unified diff's (` `, `+` or `-` then the line, or `\ No newline at end of file`).
+ */
+type Hunk = { oldStart: number; oldLines: number; newStart: number; newLines: number; lines: string[] }
+
+/** A result's patch, and the path of the file it changed. */
+export type Patch = { filePath: string; hunks: readonly Hunk[] }
+
+/** A line a hunk may hold: context, added, removed, or the note that a file ends with no newline. */
+const LINE = /^[ +\-\\]/
+
+const isHunk = (hunk: unknown): hunk is Hunk => {
+  const h = hunk as Partial<Record<keyof Hunk, unknown>> | null
+
+  return (
+    typeof h === 'object' &&
+    h !== null &&
+    [h.oldStart, h.oldLines, h.newStart, h.newLines].every(n => Number.isInteger(n)) &&
+    Array.isArray(h.lines) &&
+    h.lines.every(line => typeof line === 'string' && LINE.test(line))
+  )
+}
+
+/**
+ * The patch of a result the mod draws: an Edit's, or a Write's that updated a file, where it is a list of hunks in the
+ * shape above, none empty. Undefined for anything else, which Claude Code draws: another tool's result, a Write that
+ * made a file (Claude Code lists its lines, no diff), one held for review (`staged`), a patch that is empty (nothing
+ * changed, or the diff timed out) or of a shape this does not know.
+ */
+export function patchOf(tool: string, output: unknown): Patch | undefined {
+  if ((tool !== 'Edit' && tool !== 'Write') || typeof output !== 'object' || output === null) {
+    return undefined
+  }
+
+  const { filePath, type, staged, structuredPatch: hunks } = output as { filePath?: unknown; type?: unknown; staged?: unknown; structuredPatch?: unknown }
+
+  if (typeof filePath !== 'string' || staged === true || (tool === 'Write' && type !== 'update')) {
+    return undefined
+  }
+
+  return Array.isArray(hunks) && hunks.length > 0 && hunks.every(isHunk) ? { filePath, hunks } : undefined
+}
+
+/** A run of a diff line's text, and whether it is a changed word, drawn on the word fill. */
+type DiffSpan = { text: string; changed: boolean }
+
+/** A piece of a diff line as it is drawn: a run of one kind of code, on the line's fill or a changed word's. */
+type DiffPiece = CodeRun & DiffSpan
+
+/** A line of the diff: its number, its text, and the line it is paired with (`pair`), whose changed words it shows. */
+type Line = { kind: 'context' | 'added' | 'removed'; number: number; text: string; pair?: string }
+
+/** The note under a file's last line, which is no line of it. */
+type Note = { kind: 'note'; text: string }
+
+/** What a hunk holds. */
+type HunkRow = Line | Note
+
+/** A row of the diff as it is drawn: a line cut into its pieces, a note, or the gap between two hunks. */
+export type DiffRow = { kind: Line['kind']; number: number; pieces: readonly DiffPiece[] } | Note | { kind: 'gap' }
+
+/** The words, the runs of spaces and each other character of a line: what a changed word is made of. */
+const TOKENS = /\s+|[\p{L}\p{N}_]+|[^\s\p{L}\p{N}_]/gu
+
+/** The most token pairs a line pair is compared over; a longer pair is drawn with no changed words. */
+const MOST_PAIRS = 40_000
+
+/**
+ * The share of a line pair's characters past which it has no changed words: lines that different were rewritten, not
+ * edited, and a fill over most of each would hide what stayed. The share is the mod's own.
+ */
+const REWRITTEN = 0.4
+
+/** A line's runs, each changed or not, against the line it replaced or was replaced by (`other`), if any. */
+function spansOf(text: string, other: string | undefined): DiffSpan[] {
+  const whole = [{ text, changed: false }]
+
+  if (other === undefined) {
+    return whole
+  }
+
+  const a = text.match(TOKENS) ?? []
+  const b = other.match(TOKENS) ?? []
+
+  if (a.length * b.length > MOST_PAIRS) {
+    return whole
+  }
+
+  // The most tokens the two share in order, for a's tokens from i and b's from j (`shared(i, j)`).
+  const across = b.length + 1
+  const table = new Array<number>((a.length + 1) * across).fill(0)
+  const shared = (i: number, j: number) => table[i * across + j] ?? 0
+
+  for (let i = a.length - 1; i >= 0; i--) {
+    for (let j = b.length - 1; j >= 0; j--) {
+      table[i * across + j] = a[i] === b[j] ? shared(i + 1, j + 1) + 1 : Math.max(shared(i + 1, j), shared(i, j + 1))
+    }
+  }
+
+  const spans: DiffSpan[] = []
+  const push = (token: string, changed: boolean) => {
+    const last = spans[spans.length - 1]
+
+    if (last !== undefined && last.changed === changed) {
+      last.text += token
+    } else {
+      spans.push({ text: token, changed })
+    }
+  }
+  let [i, j, kept] = [0, 0, 0]
+
+  while (i < a.length) {
+    const token = a[i] as string
+
+    if (j < b.length && token === b[j]) {
+      kept += token.length
+      push(token, false)
+      i++
+      j++
+    } else if (j < b.length && shared(i, j + 1) >= shared(i + 1, j)) {
+      j++
+    } else {
+      push(token, true)
+      i++
+    }
+  }
+
+  const changed = text.length + other.length - 2 * kept
+
+  return changed / Math.max(1, text.length + other.length) > REWRITTEN ? whole : spans
+}
+
+/**
+ * A hunk's rows: each line numbered as Claude Code numbers it (a removed line by the old file, the others by the new),
+ * and each removed line paired with the added line in the same place of the run that follows it, whose changed words
+ * both draw.
+ */
+function linesOf({ oldStart, newStart, lines }: Hunk): HunkRow[] {
+  const rows: HunkRow[] = []
+  let [old, now] = [oldStart, newStart]
+
+  for (let at = 0; at < lines.length; ) {
+    const line = lines[at] as string
+
+    if (line.startsWith('\\')) {
+      rows.push({ kind: 'note', text: line })
+      at++
+      continue
+    }
+
+    if (!line.startsWith('-')) {
+      const added = line.startsWith('+')
+      rows.push({ kind: added ? 'added' : 'context', number: now++, text: line.slice(1) })
+      old += added ? 0 : 1
+      at++
+      continue
+    }
+
+    // A run of removed lines, then the added lines that replace it, notes between them kept in place.
+    const run = (mark: string, from: number) => {
+      let end = from
+
+      while (end < lines.length && ((lines[end] as string).startsWith(mark) || (lines[end] as string).startsWith('\\'))) {
+        end++
+      }
+
+      return end
+    }
+    const removedEnd = run('-', at)
+    const addedEnd = run('+', removedEnd)
+    const texts = (from: number, to: number) => lines.slice(from, to).filter(l => !l.startsWith('\\')).map(l => l.slice(1))
+    const [gone, come] = [texts(at, removedEnd), texts(removedEnd, addedEnd)]
+    let [g, c] = [0, 0]
+
+    for (let k = at; k < addedEnd; k++) {
+      const l = lines[k] as string
+
+      if (l.startsWith('\\')) {
+        rows.push({ kind: 'note', text: l })
+      } else if (k < removedEnd) {
+        rows.push({ kind: 'removed', number: old++, text: l.slice(1), pair: come[g] })
+        g++
+      } else {
+        rows.push({ kind: 'added', number: now++, text: l.slice(1), pair: gone[c] })
+        c++
+      }
+    }
+
+    at = addedEnd
+  }
+
+  return rows
+}
+
+/** A line cut where its changed words start and end and where the kind of its code changes. */
+function piecesOf(spans: readonly DiffSpan[], runs: readonly CodeRun[]): DiffPiece[] {
+  const pieces: DiffPiece[] = []
+  let [run, left] = [0, runs[0]?.text.length ?? 0]
+
+  for (const { text, changed } of spans) {
+    for (let at = 0; at < text.length; ) {
+      while (left === 0) {
+        left = (runs[++run] as CodeRun).text.length
+      }
+
+      const cut = text.slice(at, at + left)
+      pieces.push({ text: cut, changed, kind: (runs[run] as CodeRun).kind })
+      at += cut.length
+      left -= cut.length
+    }
+  }
+
+  return pieces
+}
+
+/**
+ * The most nodes a diff is drawn with. Claude Code refuses a tree of more than 20,000, each element and each string in it
+ * one (2.1.358, observed), and shows the user an error line; the rest is left for what another plugin puts around it.
+ */
+const NODES_MAX = 19_900
+
+/** The nodes `diffTree` (diff.tsx) draws: around the rows, for a line without its pieces, for one of those, for a gap or a note. */
+const NODES = { frame: 6, line: 7, piece: 2, between: 3 }
+
+const fits = (rows: readonly DiffRow[]) =>
+  rows.reduce((sum, row) => sum + ('pieces' in row ? NODES.line + NODES.piece * row.pieces.length : NODES.between), NODES.frame) <= NODES_MAX
+
+/** The rows of the hunks' lines, a gap between two hunks, each line cut into the pieces `cut` gives for it. */
+const rowsOf = (hunks: readonly (readonly HunkRow[])[], cut: (line: Line) => readonly DiffPiece[]): DiffRow[] =>
+  hunks.flatMap((rows, h) => [
+    ...(h === 0 ? [] : [{ kind: 'gap' } as const]),
+    ...rows.map((row): DiffRow => (row.kind === 'note' ? row : { kind: row.kind, number: row.number, pieces: cut(row) })),
+  ])
+
+/** The runs of each line of the hunks by the kind of its code; undefined where the file's is not known, or is too much to read. */
+function codeOf(filePath: string, hunks: readonly (readonly HunkRow[])[]): ReadonlyMap<Line, readonly CodeRun[]> | undefined {
+  // Each hunk's old side, then its new, each a text of its own: a comment over several lines is one on both.
+  const sides = hunks.flatMap(rows => (['added', 'removed'] as const).map(other => rows.filter((row): row is Line => row.kind !== 'note' && row.kind !== other)))
+  const code = splitWhole(
+    filePath,
+    sides.map(lines => lines.map(({ text }) => text)),
+  )
+
+  // The new side stands after the old, so an unchanged line, which is in both, is as the new one reads it.
+  return code && new Map(sides.flatMap((lines, s) => lines.map((line, i) => [line, code[s]?.[i] ?? []] as const)))
+}
+
+/** The characters of patches whose rows are kept, the last drawn: some ten of the longest whose code is read. */
+const KEPT_MAX = 1_000_000
+
+const once = keeping<readonly DiffRow[] | undefined>(KEPT_MAX)
+
+/**
+ * The rows of a patch, worked out once for as long as they are kept. The code is in its kinds in the whole diff or in none
+ * of it: a diff whose code is more than `splitWhole` reads, or whose pieces are more than Claude Code takes, is all plain.
+ * Undefined for one too long even so, which is Claude Code's to draw.
+ */
+export function diffRows({ filePath, hunks }: Patch): readonly DiffRow[] | undefined {
+  return once(JSON.stringify([filePath, hunks]), () => {
+    const lines = hunks.map(linesOf)
+
+    // Before the words of thousands of pairs are compared for nothing.
+    if (!fits(rowsOf(lines, ({ text }) => [{ text, changed: false, kind: 'plain' }]))) {
+      return undefined
+    }
+
+    const spans = new Map(lines.flatMap(rows => rows.flatMap(row => (row.kind === 'note' ? [] : [[row, spansOf(row.text, row.pair)] as const]))))
+    const spansIn = (line: Line) => spans.get(line) as DiffSpan[]
+    const plain = rowsOf(lines, line => spansIn(line).map(span => ({ ...span, kind: 'plain' })))
+
+    if (!fits(plain)) {
+      return undefined
+    }
+
+    // A guard: a fault in the colouring costs the colours, where a hook that fails shows the user an error line.
+    try {
+      const code = codeOf(filePath, lines)
+      const coloured = code && rowsOf(lines, line => piecesOf(spansIn(line), code.get(line) as readonly CodeRun[]))
+
+      return coloured && fits(coloured) ? coloured : plain
+    } catch {
+      return plain
+    }
+  })
+}
