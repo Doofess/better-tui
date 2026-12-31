@@ -531,7 +531,10 @@ export function previewTree(el: El, { filePath, content }: { filePath: string; c
   return (
     <Box flexDirection="column">
       <Box flexDirection="row">
-        <Text color={ink.dim}>{rows.map(({ number }) => `${' '.repeat(NUMBER_AT)}${number.padStart(digits)} `).join('\n')}</Text>
+        {/* Never narrower than the numbers are: one of them on two rows would move all under it off their lines. */}
+        <Box flexShrink={0}>
+          <Text color={ink.dim}>{rows.map(({ number }) => `${' '.repeat(NUMBER_AT)}${number.padStart(digits)} `).join('\n')}</Text>
+        </Box>
         <Box flexDirection="column">
           {rows.map(({ runs }) => (
             // Never of two rows, so that each stands by its number, and never of none.

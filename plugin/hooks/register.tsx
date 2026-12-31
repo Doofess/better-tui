@@ -2615,21 +2615,22 @@ export const register: Register = on => {
     // A new file (`wroteHeading`, Doofess/better-tui#100, #112): in every view, as each has one. On a light background its
     // code is in the owner's colours (`previewTree`, Doofess/better-tui#120); on a dark one he likes Claude Code's.
     const made = madeFile(tool, output)
-    const background = await read($, backgroundAtom)
-    const isLinked = await read($, linksAtom)
-    const preview =
-      made !== undefined && kindOf(background) === 'light'
-        ? previewTree($.ui.resolve(e), made, e.viewport, isExpanded === true, { dim, code: inkFor(background).code.background })
-        : undefined
 
-    if (made !== undefined && (isLinked || preview !== undefined)) {
+    if (made !== undefined) {
       const el = $.ui.resolve(e)
+      const background = await read($, backgroundAtom)
+      const isLinked = await read($, linksAtom)
+      const preview = kindOf(background) === 'light' ? previewTree(el, made, e.viewport, isExpanded === true, { dim, code: inkFor(background).code.background }) : undefined
       let heading: ReturnType<typeof wroteHeading> | undefined
+
+      if (!isLinked && preview === undefined) {
+        return next(e)
+      }
 
       // A guard: whatever fails leaves Claude Code's result whole. So all that can fail stands here, before `next` is
       // handed the stand-in path: a hook that fails after it leaves what `next` answered on screen, `Wrote 2 lines to _.bat`.
       try {
-        const place = isLinked ? await linkTarget($, sources, waiting, made.filePath) : 'unlinked'
+        const place = await linkTarget($, sources, waiting, made.filePath)
         const { home, config } = await folders($)
         const root = await $.session.root()
 
@@ -2638,9 +2639,9 @@ export const register: Register = on => {
         if (place === 'barred' || (place !== undefined && !isPlan(made.filePath, await $.settings.read({ key: 'plansDirectory' }), root, config))) {
           // The full view's heading has the path whole, as given (2.1.358, observed), and this one breaks into its rows.
           const shown = isExpanded === true ? made.filePath : pathShown(made.filePath, root, home)
-          const icon = place === 'unlinked' ? '' : iconText(await drawnIcons($, glyphs, waiting), 'file')
+          const icon = isLinked ? iconText(await drawnIcons($, glyphs, waiting), 'file') : ''
           const names = await namesInk($, colouring)
-          heading = wroteHeading(el, made.content, shown, icon, columns, { ...names, dim }, typeof place === 'string' ? undefined : place.href)
+          heading = wroteHeading(el, made.content, shown, icon, columns, { ...names, dim }, isLinked && place !== 'barred' ? place.href : undefined)
         }
       } catch {
         // Claude Code's.

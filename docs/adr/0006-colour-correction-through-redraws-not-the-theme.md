@@ -63,7 +63,9 @@ colours there are the ones he likes. No mod can change the colours of Claude Cod
 out itself, under the heading it draws already, by what was read from Claude Code's cells (2.1.358, `tests/preview-cells.mjs`),
 to be read again after each engine update: the number, the row a long line breaks at, the fold and its count. All stands
 where Claude Code has it, and only the code's colours differ, and the grey of the line numbers: Claude Code draws those in
-the terminal's own colour, faint, which no mod can, so they have the palette's dim grey. Claude Code's preview stays for
+the terminal's own colour, faint, which no mod can, so they have the palette's dim grey. In a terminal that shows no links,
+where the heading was Claude Code's, the mod draws that too over its preview, in the same words, the path bold. Claude Code's
+preview stays for
 
 - a file of a kind the mod does not know, or with nothing to colour in its first ten rows;
 - a fold that ends inside a line with some 900 characters or more hidden, where Claude Code may add their size (`(~18 KB)`),

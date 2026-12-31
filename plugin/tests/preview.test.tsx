@@ -66,7 +66,7 @@ function partsOf(tree: RenderElement) {
   const [shown, more] = childrenOf(preview)
   const [numbers, code] = childrenOf(shown)
 
-  return textOf(tree).includes('engine') ? undefined : { heading: childrenOf(heading), numbers, code: childrenOf(code), more }
+  return textOf(tree).includes('engine') ? undefined : { heading: childrenOf(heading), numbers: childrenOf(numbers)[0], code: childrenOf(code), more }
 }
 
 /** The preview as the rows of cells it takes. */
@@ -162,8 +162,10 @@ test("where the terminal shows no links the heading is Claude Code's words, the 
   ])
   expect(linkOf(tree)).toBeUndefined()
   expect(headingOf(await drawn($, WROTE(PATH, CODE, { isExpanded: true })))).toEqual([`  ⎿  Wrote 4 lines to ${PATH}`])
-  // With no preview of the plugin's it is all Claude Code's.
-  expect(textOf(await drawn($, WROTE(PATH, 'zz\n')))).toBe('engine')
+  // With no preview of the plugin's it is all Claude Code's, as is a file whose name holds what Claude Code refuses in a tree.
+  for (const target of [WROTE(PATH, 'zz\n'), WROTE(`${CWD}/a\u001b.ts`, CODE), WROTE(`${CWD}/a\nb.ts`, CODE)]) {
+    expect(textOf(await drawn($, target))).toBe('engine')
+  }
 })
 
 for (const [why, path, content, background, env, view] of [
