@@ -220,10 +220,10 @@ export function webLink(address: string, ownGitlab: string | null): Linked | und
 }
 
 /**
- * The one place a link is drawn, on a tool row, in a new file's heading and in a text (Doofess/better-tui#112, #128): all of its text the
- * link, on a soft fill, over a solid line, or over the line alone under NO_COLOR, where `ink` is empty. The line is the
- * terminal's own underline, as a plain one alone takes the place of the dots Windows Terminal draws under each link
- * (2.1.358, observed: agent-wiki shared/notes/claude-code/2026-12-30-look-of-a-link-what-can-be-done-2.1.358.md). It is
+ * The one place a link is drawn, on a tool row, in a new file's heading, among the files a shell command changed and in a
+ * text (Doofess/better-tui#112, #127, #128): all of its text the link, on a soft fill, over a solid line, or over the line
+ * alone under NO_COLOR, where `ink` is empty. The line is the terminal's own underline, as a plain one alone takes the place
+ * of the dots Windows Terminal draws under each link (2.1.358, observed: agent-wiki shared/notes/claude-code/2026-12-30-look-of-a-link-what-can-be-done-2.1.358.md). It is
  * drawn from the left (`dir`), or a Hebrew name with no Nerd Font icon before it has its ending at the left end (observed).
  */
 export function linkTree(el: Pick<Elements['terminal'], 'Text' | 'Link'>, link: Linked, ink: Partial<NameInk>) {

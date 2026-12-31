@@ -8,7 +8,7 @@
 import type { Elements } from 'claude-code'
 
 import type { CodeInk, DiffInk } from './colour'
-import { type DiffRow, diffRows, digitsOf, GAP, type Patch, summaryOf } from './patch'
+import { type DiffRow, diffRows, digitsOf, type Patch, summaryOf, wordsOf } from './patch'
 import { shownPieces } from './shown'
 
 /** Cells before the line under a tool row (the diff's, a result's): `  ⎿  `, its connector, as Claude Code draws it. */
@@ -50,7 +50,8 @@ export function diffTree(el: El, patch: Patch, ink: DiffTreeInk, columns: number
 
 /**
  * The rows of a diff, one under another: each line's number in the gutter colour and its text on its line's fill, its
- * changed words on the word fill, wrapping to the width.
+ * changed words on the word fill, wrapping to the width; what is said of the lines a fold leaves out stands where the
+ * numbers do.
  */
 export function rowTrees({ Box, Text }: El, rows: readonly DiffRow[], ink: DiffTreeInk, columns: number) {
   const digits = digitsOf(rows)
@@ -60,10 +61,10 @@ export function rowTrees({ Box, Text }: El, rows: readonly DiffRow[], ink: DiffT
   const marks = { added: '+', removed: '-', context: ' ' } as const
 
   return rows.map(row => {
-    if (row.kind === 'gap' || row.kind === 'note') {
+    if (!('pieces' in row)) {
       return (
-        <Box paddingLeft={INDENT + digits + 2} width={INDENT + width}>
-          <Text color={ink.gutter}>{row.kind === 'gap' ? GAP : shownPieces([row])[0]?.text}</Text>
+        <Box paddingLeft={INDENT + (row.kind === 'fold' ? 0 : digits + 2)} width={INDENT + width}>
+          <Text color={ink.gutter}>{wordsOf(row)}</Text>
         </Box>
       )
     }

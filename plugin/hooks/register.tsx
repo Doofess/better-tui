@@ -22,10 +22,12 @@ import { envBackground, fragmentFolders, isSettingsText, readBackground, resolve
 import { nerdFont, terminalFont, vscodeFont, vscodeSettings } from './font'
 import { type IconSet, iconAt, iconText, labelIcon, type SymbolSet, type ToolSite } from './icons'
 import { type AgentColour, chipFill, chipOf, type CodeInk, codeInk, conversions, correct, type DiffInk, diffInk, type Kind, kindOf, type NameInk, nameInk, PILL_COLOUR, palette, REFERENCE, REFERENCE_COLOURS, tracks, type Palette, type Role } from './colour'
-import { changedFiles, changedRows, changedTree } from './changed'
+import { changedRows, changedTree, type Name } from './changed'
+import { changedFiles } from './changes'
 import { addPlugin, colourOf, type Definitions, definitions, keptColour, lookedUpBefore } from './definitions'
 import { diffTree } from './diff'
-import { callRow, fetchTree, field, fileOfRow, fileRow, groupTree, isPlan, madeFile, madeTree, noticeTree, previewTree, readTree, SHELL_TOOLS, searchTree, shellTree, wroteHeading, wroteTree } from './results'
+import { field } from './records'
+import { callRow, fetchTree, fileOfRow, fileRow, groupTree, isPlan, madeFile, madeTree, noticeTree, previewTree, readTree, SHELL_TOOLS, searchTree, shellTree, wroteHeading, wroteTree } from './results'
 import { CYCLE_HINT, DEFAULT_HINT, hintLine, type HintPiece } from './hint'
 import { folders, noColourIn } from './home'
 import { cutName, cutTo, type FileAt, fileAt, type Files, isNetwork, type Linked, linkTree, nameIn, outdate, pathShown, placeAt, relative, webLink, whatIsAt } from './links'
@@ -1307,7 +1309,10 @@ async function filesAmong($: EngineInterface, files: Files, paths: readonly stri
   return there
 }
 
-/** What the mod holds for a text with files' names in it: how files open, what was looked up, the colours and the icons. */
+/** The one result of a session, by its call, with Claude Code's note on the files a command changed. */
+type Noted = { session?: string; id?: string }
+
+/** What the mod holds for a text with files' names in it:how files open, what was looked up, the colours and the icons. */
 type Naming = { sources: Sources; files: Files; colouring: Colouring; glyphs: Glyphs; pending: Set<string> }
 
 /**
@@ -1339,27 +1344,45 @@ async function withNames($: EngineInterface, { sources, files, colouring, glyphs
 
 /**
  * The rows of the files a shell command changed (`changedRows`, Doofess/better-tui#127), each name written and looked up as
- * an Edit's row has it, by what the hooks module holds. Not under NO_COLOR, as the fills are a diff's reading.
+ * an Edit's row has it, by what the hooks module holds. Not under NO_COLOR, as the fills are a diff's reading. The note
+ * under them stands where `noted` says, which the first result of a session that is drawn, the call `id`'s, sets.
  */
 async function changedIn(
   $: EngineInterface,
-  { patches, rest }: NonNullable<ReturnType<typeof changedFiles>>,
-  columns: number,
+  { changes, printed }: NonNullable<ReturnType<typeof changedFiles>>,
+  { id, columns }: { id: string; columns: number },
   { sources, files, glyphs, pending }: Naming,
+  noted: Noted,
   el: Parameters<typeof changedRows>[0],
 ) {
   const root = await $.session.root()
-  const named: Parameters<typeof changedRows>[1][number][] = []
+  const named = new Map<string, Name>()
 
-  for (const patch of patches) {
-    const row = describeTool('Edit', { file_path: patch.filePath }, root)
-    named.push({ patch, name: row.detail, found: await linkOf($, files, row, root, path => openingOf($, sources, pending, isScript(path))) })
+  for (const { filePath, what } of [...changes.files, ...changes.others.named]) {
+    const row = describeTool('Edit', { file_path: filePath }, root)
+    // One the command removed is told of as gone, whatever came to its place since.
+    const found = what === 'deleted' ? undefined : await linkOf($, files, row, root, path => openingOf($, sources, pending, isScript(path)))
+    named.set(filePath, { text: row.detail, found })
   }
 
   const { ink, diff, code, names } = inkFor(await read($, backgroundAtom))
   const icon = iconText(await drawnIcons($, glyphs, pending), 'file')
+  const inks = { ...diff, ...names, code, gutter: ink.dim, connector: ink.dim, success: ink.success, error: ink.error }
 
-  return changedRows(el, named, { icon, printed: rest.stdout.length, columns }, { ...diff, ...names, code, gutter: ink.dim, connector: ink.dim, success: ink.success, error: ink.error })
+  const characters = printed === undefined ? 0 : printed.stdout.length + printed.stderr.length
+  const session = await $.session.id()
+
+  // Nothing is waited for from here on, so of results drawn at the same time one alone takes the note, and one that is
+  // Claude Code's to draw after all takes none.
+  const hasNote = noted.session !== session || noted.id === id
+  const rows = changedRows(el, changes, path => named.get(path) as Name, { icon, printed: characters, columns, hasNote }, inks)
+
+  if (hasNote && rows !== undefined) {
+    noted.session = session
+    noted.id = id
+  }
+
+  return rows
 }
 
 /**
@@ -2085,6 +2108,7 @@ export const register: Register = on => {
   const files: Files = { known: new Map(), round: 0, asked: new Map(), wanted: new Map() }
   /** What a text with files' names in it is drawn by (`withNames`). */
   const naming: Naming = { sources, files, colouring, glyphs, pending: waiting }
+  const noted: Noted = {}
 
   // Any tool call may have written, renamed or deleted a file, so once it finishes each is asked for again by the next
   // draw that wants it. Its own file is looked up here, before its finished row is drawn, as a draw reads no file. The
@@ -2712,9 +2736,10 @@ export const register: Register = on => {
     const changed = isExpanded === true ? undefined : changedFiles(tool, output)
 
     if (changed !== undefined) {
-      const rows = await changedIn($, changed, columns, naming, $.ui.resolve(e)).catch(() => undefined)
+      const { printed } = changed
+      const rows = await changedIn($, changed, { id: e.props.tool_use_id, columns }, naming, noted, $.ui.resolve(e)).catch(() => undefined)
 
-      return rows === undefined ? next(e) : changedTree($.ui.resolve(e), await next({ ...e, props: { ...e.props, output: changed.rest } }), rows)
+      return rows === undefined ? next(e) : changedTree($.ui.resolve(e), printed && (await next({ ...e, props: { ...e.props, output: printed } })), rows)
     }
 
     // A new file (`wroteHeading`, Doofess/better-tui#100, #112): in every view, as each has one. On a light background its

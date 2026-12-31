@@ -6,8 +6,8 @@ import { childrenOf, CWD, engine, laidOut, LONG, nodesOf, propsOf, start, textOf
 
 /**
  * The files a shell command changed, under its output (Doofess/better-tui#127): a Bash result in, its rows out. Claude
- * Code's own rows were read cell by cell on 2.1.358, at 130 columns, on the main screen and in fullscreen (agent-wiki
- * shared/notes/claude-code/2026-12-31-every-place-a-file-name-shows-2.1.358.md, folded view row 2):
+ * Code's own rows were read cell by cell on 2.1.358, at 45, 80 and 130 columns (agent-wiki shared/notes/claude-code/
+ * 2027-01-01-how-claude-code-draws-the-files-a-shell-call-changed-2.1.358.md, "the note" below):
  *
  *     ⎿  done
  *     ⎿  Updated new-probe.md +1
@@ -15,6 +15,9 @@ import { childrenOf, CWD, engine, laidOut, LONG, nodesOf, propsOf, start, textOf
  *     ⎿  Updated GLOSSARY.md +1 -1
  *         1 -a
  *         1 +b
+ *     ⎿  … +2 files changed
+ *        f6.txt
+ *        f7.txt (deleted)
  *     ⎿  (files that changed while this command ran, by the command or by another process; a convenience view, not a review or
  *        audit of the command)
  */
@@ -23,13 +26,11 @@ type Hunk = { oldStart: number; oldLines: number; newStart: number; newLines: nu
 type Changed = { filePath: string; hunks: Hunk[]; created?: true; deleted?: true }
 
 /** A hunk of `lines`, each with its mark, from line `at` of both files. */
-const hunkOf = (lines: string[], at = 1): Hunk => ({
-  oldStart: at,
-  oldLines: lines.filter(line => /^[ -]/.test(line)).length,
-  newStart: at,
-  newLines: lines.filter(line => /^[ +]/.test(line)).length,
-  lines,
-})
+function hunkOf(lines: string[], at = 1): Hunk {
+  const [oldLines, newLines] = [/^[ -]/, /^[ +]/].map(side => lines.filter(line => side.test(line)).length) as [number, number]
+
+  return { oldStart: oldLines === 0 ? 0 : at, oldLines, newStart: newLines === 0 ? 0 : at, newLines, lines }
+}
 
 /** A file of the project's folder as Windows writes its path, and what a command changed in it: by default one line, for another. */
 const changed = (name: string, lines: string[] = ['-a', '+b']): Changed => ({ filePath: `${CWD}/${name}`.replace(/\//g, '\\'), hunks: [hunkOf(lines)] })
@@ -116,13 +117,161 @@ test('the files a command changed stand under its output, each with its name as 
   expect(handed.at(-1)).toEqual(rest)
 })
 
+const created = (name: string, lines?: string[]): Changed => ({ ...changed(name, lines), created: true })
+const deleted = (name: string, lines?: string[]): Changed => ({ ...changed(name, lines), deleted: true })
+const noHunks = (file: Changed): Changed => ({ ...file, hunks: [] })
+/** A name that is no link behind its icon. */
+const NAMED = (name: string) => `\u{F15C} ${name}`
+
+// Claude Code's own words, but for the icon (section 1 of the note).
+for (const [what, file, rows] of [
+  ['that was made', created('made.txt', ['+a', '+b']), [`Created ${NAMED('made.txt')} +2`, '1 +a', '2 +b']],
+  ['that was made empty', noHunks(created('empty.txt')), [`Created ${NAMED('empty.txt')}`]],
+  ['that was removed', deleted('gone.txt', ['-a', '-b', '-c']), [`Deleted ${NAMED('gone.txt')} -3`, '1 -a', '2 -b', '3 -c']],
+  ['that was removed with nothing to show', noHunks(deleted('gone.bin')), [`Deleted ${NAMED('gone.bin')}`]],
+  ['that only had lines added', changed('a.txt', ['+a', '+b']), [`Updated ${NAMED('a.txt')} +2`, '1 +a', '2 +b']],
+  ['that only lost lines', changed('a.txt', [' k', '-gone', ' m']), [`Updated ${NAMED('a.txt')} -1`, '1  k', '2 -gone', '2  m']],
+  ['that changed with nothing to show', noHunks(changed('pic.bin')), [`Updated ${NAMED('pic.bin')}`]],
+] as const) {
+  test(`a file ${what} is told as Claude Code tells it`, async ($, on) => {
+    beneath(on)
+    const time = engine(on)
+    await start($)
+    const [head, ...lines] = rows
+    expect(rowsOf(await drawn($, time, RAN([file])))).toEqual(['Claude Code: the output', `  ⎿  ${head}`, ...lines, `  ⎿  ${NOTE}`])
+  })
+}
+
+/** `count` lines, each with `mark` and its number. */
+const lines = (mark: string, count: number) => Array.from({ length: count }, (_, i) => `${mark}line ${i + 1}`)
+/** Eight lines of a hunk that changes one, from line `at`. */
+const eight = (at: number) => hunkOf([' a', ' b', ' c', '-d', '+e', ' f', ' g', ' h'], at)
+
+// As Claude Code folds each of these (section 5 of the note).
+for (const [what, files, heads, last] of [
+  ['of 40 lines is whole', [changed('a.txt', lines('+', 40))], ['Updated a.txt +40'], [' 1 +line 1', '40 +line 40', 40]],
+  ['of 41 is folded', [changed('a.txt', lines('+', 41))], ['Updated a.txt +41'], [' 1 +line 1', '… +1 line', 41]],
+  ['of a file that was made is folded too', [created('a.txt', lines('+', 60))], ['Created a.txt +60'], [' 1 +line 1', '… +20 lines', 41]],
+  ['shows 40 of its removed and added lines together', [changed('a.txt', [...lines('-', 30), ...lines('+', 30)])], ['Updated a.txt +30 -30'], [' 1 -line 1', '… +20 lines', 41]],
+  ['that ends with a hunk has no gap before what it says is left', [{ ...changed('a.txt'), hunks: [1, 30, 60, 90, 120, 150].map(eight) }], ['Updated a.txt +6 -6'], ['  1  a', '… +8 lines', 45]],
+  ['has its line numbers as wide as those left out', [changed('a.txt', lines('+', 399))], ['Updated a.txt +399'], ['  1 +line 1', '… +359 lines', 41]],
+  ['is folded for each file by itself', [changed('a.txt', lines('+', 30)), changed('b.txt', lines('+', 30))], ['Updated a.txt +30', 'Updated b.txt +30'], [' 1 +line 1', '30 +line 30', 61]],
+] as const) {
+  test(`a diff ${what}`, async ($, on) => {
+    beneath(on)
+    const time = engine(on)
+    await start($)
+    const rows = rowsOf(await drawn($, time, RAN(files as unknown as Changed[]))).slice(1, -1)
+    expect(rows.filter(row => row.startsWith('  ⎿  ')).map(row => row.slice(5).replace('\u{F15C} ', ''))).toEqual([...heads])
+    expect([rows[1], rows.at(-1), rows.length - 1]).toEqual([...last])
+  })
+}
+
+test('a folded diff keeps the changed words of a line whose other half is left out', async ($, on) => {
+  beneath(on)
+  const time = engine(on)
+  await start($)
+  const words = (mark: string, word: string) => Array.from({ length: 41 }, () => `${mark}the quick brown ${word} jumps`)
+  const [, , row] = childrenOf(await drawn($, time, RAN([changed('a.txt', [...words('-', 'fox'), ...words('+', 'cat')])])))
+  const [, ...pieces] = childrenOf(childrenOf(childrenOf(row)[1])[0])
+  const ink = diffInk('#0C0C0C')
+  expect(pieces.map(piece => [textOf(piece), propsOf(piece).backgroundColor])).toEqual([['the quick brown ', ink.removed], ['fox', ink.removedWord], [' jumps', ink.removed]])
+})
+
+/** The rows of `count` files that changed past those with a diff, as a result has them: how many, and all by name. */
+const past = (files: Changed[], count: number) => {
+  const names = Array.from({ length: count }, (_, i) => changed(`g${i + 1}.txt`).filePath)
+  return { moreFiles: count, changedFiles: [...files.map(({ filePath }) => filePath), ...names] }
+}
+const ONE = [changed('a.txt', ['+a'])]
+const [ONE_ROWS, OTHERS] = [[`  ⎿  Updated ${NAMED('a.txt')} +1`, '1 +a'], '(binary, mode only, too large, or hidden by a rule or hook)']
+const SHARED = '  ⎿  (another command ran in this repository at the same time; a change made by either may show under either result)'
+const LISTED = (...numbers: number[]) => numbers.map(number => `     ${NAMED(`g${number}.txt`)}`)
+
+// Claude Code's own words, but for the icons (sections 2 and 4 of the note; the name that is not counted was seen in the same
+// probe).
+for (const [what, files, diff, rows] of [
+  ['one more file than has a diff', ONE, past(ONE, 1), [...ONE_ROWS, '  ⎿  … +1 file changed', ...LISTED(1)]],
+  ['three more', ONE, past(ONE, 3), [...ONE_ROWS, '  ⎿  … +3 files changed', ...LISTED(1, 2, 3)]],
+  ['four more', ONE, past(ONE, 4), [...ONE_ROWS, '  ⎿  … +4 files changed', ...LISTED(1, 2, 3), '     +1 more']],
+  ['more that it does not name', ONE, { moreFiles: 3, changedFiles: undefined }, [...ONE_ROWS, '  ⎿  … +3 files changed']],
+  ['one file, with no diff', [], past([], 1), [`  ⎿  1 file changed ${OTHERS}`, ...LISTED(1)]],
+  ['seven, none with a diff', [], past([], 7), [`  ⎿  7 files changed ${OTHERS}`, ...LISTED(1, 2, 3), '     +4 more']],
+  ['a file, shared with another command', ONE, { shared: true }, [...ONE_ROWS, SHARED]],
+  ['more than have a diff, shared', ONE, { ...past(ONE, 2), shared: true }, [...ONE_ROWS, '  ⎿  … +2 files changed', ...LISTED(1, 2), SHARED]],
+  ['two with no diff, shared', [], { ...past([], 2), shared: true }, [`  ⎿  2 files changed ${OTHERS}`, ...LISTED(1, 2), SHARED]],
+  ['a file, and names one more that it does not count', ONE, { ...past(ONE, 1), moreFiles: 0 }, ONE_ROWS],
+  ['more files, a part of the diff not to be had', ONE, { ...past(ONE, 2), unavailable: true }, [...ONE_ROWS, '  ⎿  … +2 files changed (part of the diff is unavailable)', ...LISTED(1, 2)]],
+  ['a file, a part of the diff not to be had', ONE, { unavailable: true }, ONE_ROWS],
+] as const) {
+  test(`a result with ${what} says so as Claude Code does`, async ($, on) => {
+    beneath(on)
+    const time = engine(on)
+    await start($)
+    expect(rowsOf(await drawn($, time, RAN([...files], { diff })))).toEqual(['Claude Code: the output', ...rows, `  ⎿  ${NOTE}`])
+  })
+}
+
+test('a file named with no diff has the look of a tool row, and one that was removed its icon alone, though it is there again', async ($, on) => {
+  beneath(on)
+  const time = engine(on, { files: FILES('a.png', 'run.bat', 'back.txt') })
+  await start($)
+  await laidOut($, 1)
+  const paths = ['a.png', 'run.bat', 'back.txt'].map(name => changed(name).filePath)
+  const tree = await drawn($, time, RAN([], { diff: { moreFiles: 3, changedFiles: paths, deletedFiles: paths.slice(2) } }))
+  const [names, { dim }] = [nameInk('#0C0C0C'), palette('#0C0C0C')]
+  expect((childrenOf(tree) as RenderElement[]).slice(2, 5).map(piecesOf)).toEqual([
+    ['     ', [LINKED('a.png'), 'file:///C:/dev/claude-setup/a.png', names.link, names.fill]],
+    ['     ', [NAMED('run.bat'), undefined, names.runs, undefined]],
+    ['     ', [NAMED('back.txt'), undefined, undefined, undefined], [' (deleted)', undefined, dim, undefined]],
+  ].map(row => row.map(piece => (typeof piece === 'string' ? [piece] : piece))))
+})
+
+test('a deleted file has its icon alone over its diff too, though it is there again', async ($, on) => {
+  beneath(on)
+  const time = engine(on, { files: FILES('back.txt') })
+  await start($)
+  await laidOut($, 1)
+  expect(headsOf(await drawn($, time, RAN([deleted('back.txt', ['-a'])])))[0]?.[2]).toEqual([NAMED('back.txt'), undefined, undefined, undefined])
+})
+
+// Claude Code's folded view has the note under one result alone (section 6 of the note).
+test('the note stands under the first result drawn of a session alone, also when that and others are drawn again', async ($, on) => {
+  beneath(on)
+  let session = 's1'
+  const time = engine(on, { session: () => session })
+  await start($)
+  const hasNote = async (id: string, files: Changed[] = ONE, props: object = {}) => {
+    const target = RAN(files, { props: { tool_use_id: id, ...props } })
+    return rowsOf(await drawn($, time, { ...target, requestId: id } as never)).includes(`  ⎿  ${NOTE}`)
+  }
+
+  // Neither one that is Claude Code's in the full view nor one it draws as it is too long takes the note.
+  expect(await hasNote('full', ONE, { isExpanded: true })).toBe(false)
+  expect(await hasNote('long', [changed('a.txt', [`+${'x'.repeat(100_000)}`])])).toBe(false)
+  expect([await hasNote('b1'), await hasNote('b2'), await hasNote('b1'), await hasNote('b2')]).toEqual([true, false, true, false])
+  session = 's2'
+  expect([await hasNote('b3'), await hasNote('b4'), await hasNote('b3')]).toEqual([true, false, true])
+})
+
+test('of results drawn at the same time one alone has the note', async ($, on) => {
+  beneath(on)
+  const time = engine(on)
+  await start($)
+  const uis = await Promise.all(['b1', 'b2', 'b3'].map(id => $.ui.mount({ ...RAN(ONE, { props: { tool_use_id: id } }), requestId: id } as never)))
+  await time.advance(1)
+  const trees = await Promise.all(uis.map(ui => ui.drawn()))
+  expect(trees.filter(tree => rowsOf(tree).includes(`  ⎿  ${NOTE}`)).length).toBe(1)
+  await Promise.all(uis.map(ui => ui.unmount()))
+})
+
 /** The pieces of a file's row, each with what it is drawn in: `1` a link's address, `2` its colour, `3` its fill. */
 const piecesOf = (row: RenderElement | undefined) =>
   childrenOf(row).map(piece => {
     const [link] = childrenOf(piece).filter(child => propsOf(child).href !== undefined)
     return typeof piece === 'string' ? [piece] : [textOf(piece), propsOf(link).href, propsOf(piece).color, propsOf(piece).backgroundColor]
   })
-const headsOf = (tree: RenderElement) => (childrenOf(tree) as RenderElement[]).filter(row => textOf(row).startsWith('  ⎿  Updated ')).map(piecesOf)
+const headsOf = (tree: RenderElement) => (childrenOf(tree) as RenderElement[]).filter(row => /^ {2}⎿ {2}(?:Created|Updated|Deleted) /.test(textOf(row))).map(piecesOf)
 
 for (const background of ['#0C0C0C', '#FAFAFA']) {
   test(`on ${background} a changed file's name links it on the soft fill, one that runs has its colour alone, and one that is gone is plain`, async ($, on) => {
@@ -223,6 +372,23 @@ for (const [columns, name, isLink] of [
   })
 }
 
+// Five cells stand before a name with no diff, and ` (deleted)` takes 10; the name whole 18, 20 with its icon.
+for (const [columns, name, gone] of [
+  [35, '\u{F15C} docs/a-long-nam.md', '\u{F15C} docs/a-long-nam.md'],
+  [34, '\u{F15C} docs/a-long-nam.md', 'docs/a-long-nam.md'],
+  [32, '\u{F15C} docs/a-long-nam.md', '\u{F15C} docs/a-long-na…'],
+  [22, '\u{F15C} docs/a-long-na…', '\u{F15C} docs…'],
+] as const) {
+  test(`in ${columns} columns a file with no diff is named ${JSON.stringify(name)}, and a deleted one ${JSON.stringify(gone)}`, async ($, on) => {
+    beneath(on)
+    const time = engine(on)
+    await start($)
+    const { filePath } = changed('docs/a-long-nam.md')
+    const rowFor = async (deletedFiles: string[]) => rowsOf(await drawn($, time, RAN([], { diff: { moreFiles: 1, changedFiles: [filePath], deletedFiles }, columns })))[2]
+    expect([await rowFor([]), await rowFor([filePath])]).toEqual([`     ${name}`, `     ${gone} (deleted)`])
+  })
+}
+
 test('a control character in a name is drawn as its picture, where Claude Code would refuse the whole drawing', async ($, on) => {
   beneath(on)
   const time = engine(on)
@@ -235,39 +401,80 @@ const WHOLE = ['Claude Code: the output and the files']
 // What the d.ts has beside the files (31061 to 31085), where it says nothing that the list does not.
 for (const [what, diff] of [
   ['no word on whether its lines were screened', { screened: undefined }],
+  ['lines that were not screened', { screened: false }],
   ['empty lists of the files made and removed', { createdFiles: [], deletedFiles: [] }],
-  ['the counts of the lines, as its patches have them or not counted', { changedLines: [{ added: 1, removed: 1 }, null] }],
+  // Claude Code counts the hunks' lines ("Frame" in the note).
+  ['counts of the lines that are not those of its patches, or not counted', { changedLines: [{ added: 50, removed: 40 }, null] }],
 ] as const) {
   test(`a result with ${what} is drawn as any other`, async ($, on) => {
     beneath(on)
     const time = engine(on)
     await start($)
-    const names = headsOf(await drawn($, time, RAN([changed('a.md'), changed('b.md')], { diff }))).map(row => row[2]?.[0])
-    expect(names).toEqual(['\u{F15C} a.md', '\u{F15C} b.md'])
+    const heads = headsOf(await drawn($, time, RAN([changed('a.md'), changed('b.md')], { diff }))).map(row => row.map(([text]) => text).join(''))
+    expect(heads).toEqual(['a.md', 'b.md'].map(name => `  ⎿  Updated ${NAMED(name)} +1 -1`))
   })
 }
 
-// Each is left to Claude Code whole, as its cells for it are not known, or as the plugin does not draw the diff.
+// What Claude Code draws of each stands above its files (section 3 of the note; a git operation was seen in the same probe).
+// Each field as the d.ts has it (BuiltinToolResults.Bash, 30967 to 31060).
+for (const [what, output] of [
+  ['printed to standard error too', { stderr: 'warn: to stderr' }],
+  ['printed to standard error alone', { stdout: '', stderr: 'warn: to stderr' }],
+  ['printed so much that it was saved to a file', { stdout: 'x\n'.repeat(40), persistedOutputPath: 'C:\\t\\abc.txt', persistedOutputSize: 90_000 }],
+  ['did a git operation', { gitOperation: { branch: { ref: 'main', action: 'merged' } } }],
+  ['had an exit code that means something', { returnCodeInterpretation: 'Files differ' }],
+] as const) {
+  test(`what a command that ${what} says above its files stays Claude Code's`, async ($, on) => {
+    const handed = beneath(on)
+    const time = engine(on)
+    await start($)
+    const target = RAN(ONE, { output })
+    expect(rowsOf(await drawn($, time, target))).toEqual(['Claude Code: the output', ...ONE_ROWS, `  ⎿  ${NOTE}`])
+    const { bashEditDiff, ...rest } = target.props.output
+    expect(handed.at(-1)).toEqual(rest)
+  })
+}
+
+// As in Claude Code (section 3 of the note), which without the files would say `(No output)` or the like there.
+for (const [what, output] of [
+  ['printed nothing', { stdout: '' }],
+  ['was to print nothing', { stdout: '', noOutputExpected: true }],
+  ['printed nothing and had an exit code that means something', { stdout: '', returnCodeInterpretation: 'Files differ' }],
+] as const) {
+  test(`above the files of a command that ${what} stands nothing`, async ($, on) => {
+    const handed = beneath(on)
+    const time = engine(on)
+    await start($)
+    expect(rowsOf(await drawn($, time, RAN(ONE, { output })))).toEqual([...ONE_ROWS, `  ⎿  ${NOTE}`])
+    expect(handed).toEqual([])
+  })
+}
+
+// Each is left to Claude Code whole, as its cells for it are not known, as it names no file, or as the plugin does not draw
+// the diff.
 for (const [what, files, more] of [
-  ['with a file the command made', [changed('a.md'), { ...changed('b.md', ['+b']), created: true }], {}],
-  ['with a file it removed', [{ ...changed('a.md', ['-a']), deleted: true }], {}],
-  ['with a file that only lost lines', [changed('a.md', [' a', '-b'])], {}],
-  ['with more files than it lists', [changed('a.md')], { diff: { moreFiles: 2 } }],
-  ['whose list says that a file was made', [changed('a.md')], { diff: { createdFiles: [changed('a.md').filePath] } }],
-  ['whose counts are not those of its patches', [changed('a.md')], { diff: { changedLines: [{ added: 9, removed: 1 }] } }],
-  ['shared with another command', [changed('a.md')], { diff: { shared: true } }],
-  ['with a part of the diff not to be had', [changed('a.md')], { diff: { unavailable: true } }],
-  ['with no file', [], { diff: { skipped: true } }],
-  ['with a field the plugin does not know', [changed('a.md')], { diff: { renamedFiles: ['a.md'] } }],
-  ['with a file that has no hunks', [changed('a.md'), { ...changed('b.md'), hunks: [] }], {}],
-  ['with a hunk that is cut short', [{ ...changed('a.md'), hunks: [{ ...hunkOf(['-a', '+b']), newLines: 3 }] }], {}],
-  ['with a hunk of another shape', [{ ...changed('a.md'), hunks: [{ lines: ['+a'] }] }], {}],
-  ['with a file that has no path', [{ hunks: changed('a.md').hunks }], { diff: { changedFiles: [] } }],
-  ['with no list of files', [], { diff: { files: 'a.md' } }],
-  ['of a command that printed nothing', [changed('a.md')], { output: { stdout: '\n' } }],
-  ['of one that printed an error', [changed('a.md')], { output: { stderr: 'warning' } }],
-  ['of one whose exit code means something', [changed('a.md')], { output: { returnCodeInterpretation: 'Files differ' } }],
-  ['in the full view', [changed('a.md')], { props: { isExpanded: true } }],
+  ['whose list says that a file was made', ONE, { diff: { createdFiles: [changed('a.txt').filePath] } }],
+  ['whose list says that a deleted file was not', [deleted('a.txt', ['-a'])], { diff: { deletedFiles: [] } }],
+  ['with a file both made and removed', [{ ...created('a.txt', ['+a']), deleted: true }], {}],
+  ['whose list of names is cut short', [], { diff: { ...past([], 200), moreFiles: 250 } }],
+  ['with a list of names that are none', ONE, { diff: { moreFiles: 1, changedFiles: [1] } }],
+  ['with no word on how many files there are more', ONE, { diff: { moreFiles: undefined } }],
+  ['with more files and no name', [], { diff: { moreFiles: 3, changedFiles: undefined } }],
+  ['with no file', [], {}],
+  ['with no file, shared with another command', [], { diff: { shared: true } }],
+  ['of a git command Claude Code takes no diff of', ONE, { diff: { skipped: true } }],
+  ['with no diff to be had', [], { diff: { ...past([], 3), unavailable: true } }],
+  ['with a part of the diff not to be had, shared', ONE, { diff: { unavailable: true, shared: true } }],
+  ['with a field the plugin does not know', ONE, { diff: { renamedFiles: ['a.txt'] } }],
+  ['with a hunk that is cut short', [{ ...changed('a.txt'), hunks: [{ ...hunkOf(['-a', '+b']), newLines: 3 }] }], {}],
+  ['with a hunk of another shape', [{ ...changed('a.txt'), hunks: [{ lines: ['+a'] }] }], {}],
+  ['with a file that has no path', [{ hunks: changed('a.txt').hunks }], { diff: { changedFiles: [] } }],
+  ['with a file that has more to it', [{ ...changed('a.txt'), mode: '755' }], {}],
+  ['with no list of files', [], { diff: { files: 'a.txt' } }],
+  ['of a test run that failed', ONE, { output: { hiddenRunFailure: 'tests' } }],
+  ['of one that was interrupted', ONE, { output: { interrupted: true } }],
+  ['of PowerShell', ONE, { props: { tool: 'PowerShell' } }],
+  ['in the full view', ONE, { props: { isExpanded: true } }],
 ] as const) {
   test(`a result ${what} stays Claude Code's own, whole`, async ($, on) => {
     const handed = beneath(on)
@@ -297,23 +504,25 @@ test("a result whose files cannot be looked into is Claude Code's, whole, and it
   expect(textOf(await drawn($, time, RAN([changed('a.md')])))).toBe(WHOLE[0])
 })
 
-/** `count` rows, each of 13 nodes in its colours and of 9 in one, as diff.test.tsx counts them. */
-const long = (name: string, count: number) => changed(name, [...Array(count - 1).fill(' let a = 1'), '+let a = 1'])
+/** A file with 40 lines, each of `count` declarations: 11 characters each, and 8 nodes in their colours. */
+const long = (name: string, count: number) => changed(name, [...Array(39).fill(` ${'let a = 1; '.repeat(count)}`), `+${'let a = 1; '.repeat(count)}`])
+const five = (count: number) => ['a.ts', 'b.ts', 'c.ts', 'd.ts', 'e.ts'].map(name => long(name, count))
 
-// Claude Code takes 20,000 nodes and 100,000 characters in one drawing (limits.ts), so the diffs are counted together.
-for (const [what, files, printed, wanted] of [
-  ['two diffs in their colours', [long('a.ts', 700), long('b.ts', 700)], 'done', 'colours'],
-  ['two that are too long together in colours', [long('a.ts', 800), long('b.ts', 800)], 'done', 'one colour'],
-  // 2 x 12 nodes for the files' rows, 8 around and 2,207 x 9: 19,895 of the 19,900 the plugin draws at most.
-  ['two that just fit in one colour', [long('a.ts', 1104), long('b.ts', 1103)], 'done', 'one colour'],
-  ['two that are a row too long together', [long('a.ts', 1104), long('b.ts', 1104)], 'done', 'none'],
-  ['one that is too long with what the command printed', [long('a.ts', 1200)], 'x'.repeat(90_000), 'none'],
+// Claude Code takes 20,000 nodes and 100,000 characters in one drawing (limits.ts), so the diffs are counted together: five
+// files, as many as it lists, folded, may still be more.
+for (const [what, files, output, wanted] of [
+  ['five diffs in their colours', five(10), {}, 'colours'],
+  ['five that are too much together in colours', five(12), {}, 'one colour'],
+  ['five of nearly as many characters as fit', five(43), {}, 'one colour'],
+  ['five of more', five(46), {}, 'none'],
+  ['one that is too much with what the command printed', [long('a.ts', 43)], { stdout: 'x'.repeat(85_000) }, 'none'],
+  ['one that is too much with what it printed to standard error', [long('a.ts', 43)], { stderr: 'x'.repeat(85_000) }, 'none'],
 ] as const) {
   test(`${what}: ${wanted === 'none' ? "Claude Code's own drawing" : `drawn in ${wanted}`}`, LONG, async ($, on) => {
     beneath(on)
     const time = engine(on)
     await start($)
-    const tree = await drawn($, time, RAN([...files], { output: { stdout: printed } }))
+    const tree = await drawn($, time, RAN([...files], { output }))
 
     if (wanted === 'none') {
       expect(textOf(tree)).toBe(WHOLE[0])
@@ -321,7 +530,7 @@ for (const [what, files, printed, wanted] of [
     }
 
     const [line] = childrenOf(tree).slice(2)
-    const colours = childrenOf(childrenOf(childrenOf(line)[1])[0]).map(piece => propsOf(piece).color)
+    const colours = childrenOf(childrenOf(childrenOf(line)[1])[0]).slice(0, 4).map(piece => propsOf(piece).color)
     const [ink, code] = [diffInk('#0C0C0C'), codeInk('#0C0C0C')]
     expect(colours).toEqual(wanted === 'colours' ? [ink.text, code.background.declaration, ink.text, code.background.number] : [ink.text, ink.text])
     expect(nodesOf(tree)).toBeLessThanOrEqual(19_900)

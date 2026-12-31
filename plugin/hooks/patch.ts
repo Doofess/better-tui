@@ -6,7 +6,7 @@
 import { type CodeRun, splitWhole } from './code'
 import { keeping } from './kept'
 import { fits, lengthOf, type Size } from './limits'
-import { shownPieces } from './shown'
+import { shownLine, shownPieces } from './shown'
 
 /**
  * One hunk of a patch as an Edit or Write result carries it (d.ts 2.1.352 BuiltinToolResults: Edit's
@@ -50,12 +50,13 @@ export function patchOf(tool: string, output: unknown): Patch | undefined {
     return undefined
   }
 
-  return patchFrom(filePath, hunks)
+  const whole = hunksFrom(hunks)
+
+  return whole === undefined || whole.length === 0 ? undefined : { filePath, hunks: whole }
 }
 
-/** The patch of the file at `filePath`, where `hunks` is a list of them in the shape above, not empty; else undefined. */
-export const patchFrom = (filePath: string, hunks: unknown): Patch | undefined =>
-  Array.isArray(hunks) && hunks.length > 0 && hunks.every(isHunk) ? { filePath, hunks } : undefined
+/** `hunks` where it is a list of them in the shape above, be it an empty one; else undefined. */
+export const hunksFrom = (hunks: unknown): readonly Hunk[] | undefined => (Array.isArray(hunks) && hunks.every(isHunk) ? hunks : undefined)
 
 /** Whether a patch holds each line its hunks say they span, none cut off. */
 export const isUncut = ({ hunks }: Patch): boolean =>
@@ -80,11 +81,20 @@ type Note = { kind: 'note'; text: string }
 /** What a hunk holds. */
 type HunkRow = Line | Note
 
+/** What stands for the lines a folded diff leaves out: how many, and the diff's highest line number, shown or not. */
+type Fold = { kind: 'fold'; lines: number; number: number }
+
+/** What is drawn of a patch: its hunks, and the fold after them where that is not all. */
+type Shown = { hunks: readonly (readonly HunkRow[])[]; fold?: Fold }
+
+/** A row of the diff that is no line of the file. */
+type Between = Note | { kind: 'gap' } | Fold
+
 /**
- * A row of the diff: a line cut into its pieces, a note, or the gap between two hunks. The text of each is the patch's own,
- * and `shownPieces` (shown.ts) says what is drawn for it, in as many pieces or fewer.
+ * A row of the diff: a line cut into its pieces, a note, the gap between two hunks, or the fold. The text of each is the
+ * patch's own, and `shownPieces` (shown.ts) says what is drawn for it, in as many pieces or fewer.
  */
-export type DiffRow = { kind: Line['kind']; number: number; pieces: readonly DiffPiece[] } | Note | { kind: 'gap' }
+export type DiffRow = { kind: Line['kind']; number: number; pieces: readonly DiffPiece[] } | Between
 
 /** The words, the runs of spaces and each other character of a line: what a changed word is made of. */
 const TOKENS = /\s+|[\p{L}\p{N}_]+|[^\s\p{L}\p{N}_]/gu
@@ -219,6 +229,19 @@ function linesOf({ oldStart, newStart, lines }: Hunk): HunkRow[] {
   return rows
 }
 
+/**
+ * The first `most` lines of a patch's hunks, and the fold that stands for the others. A removed line stays paired with the
+ * line that took its place, shown or not.
+ */
+function foldedAt(most: number, hunks: readonly (readonly HunkRow[])[]): Shown {
+  let count = 0
+  // A note is the last line's before it, and no line itself.
+  const shown = hunks.map(rows => rows.filter(row => (row.kind === 'note' ? count : ++count) <= most))
+  const highest = hunks.flat().reduce((high, row) => (row.kind === 'note' ? high : Math.max(high, row.number)), 1)
+
+  return { hunks: shown, ...(count > most ? { fold: { kind: 'fold', lines: count - most, number: highest } } : {}) }
+}
+
 /** A line cut where its changed words start and end and where the kind of its code changes. */
 function piecesOf(spans: readonly DiffSpan[], runs: readonly CodeRun[]): DiffPiece[] {
   const pieces: DiffPiece[] = []
@@ -261,13 +284,15 @@ export function summaryOf(patch: Patch): string {
 /** The digits of the highest line number, in which every number of the diff stands. */
 export const digitsOf = (rows: readonly DiffRow[]): number => String(rows.reduce((most, row) => ('number' in row ? Math.max(most, row.number) : most), 1)).length
 
-/** What stands for the lines between two hunks. */
-export const GAP = '...'
+/** What is said in a row that is no line of the file, a gap and a fold as Claude Code says them. */
+export function wordsOf(row: Between): string {
+  return row.kind === 'gap' ? '...' : row.kind === 'fold' ? `… +${lineCount(row.lines)}` : shownLine(row.text)
+}
 
 /**
  * What `diffTree` (diff.tsx) draws but for the text of the rows: around them, its characters the connector's, with the
  * summary's to come; for a line without its pieces, its characters the blank after the number and the mark, with the
- * number's to come; the nodes of a piece, and those of a gap or a note.
+ * number's to come; the nodes of a piece, and those of a row that is no line.
  */
 const FRAME: Size = { nodes: 6, characters: 5 }
 const LINE_AROUND: Size = { nodes: 7, characters: 2 }
@@ -287,12 +312,8 @@ function areDrawnWhole(diffs: readonly (readonly DiffRow[])[], around: Size): bo
   return fits(
     all,
     ({ row, digits }) => {
-      if (row.kind === 'gap') {
-        return { nodes: NODES.between, characters: GAP.length }
-      }
-
-      if (row.kind === 'note') {
-        return { nodes: NODES.between, characters: lengthOf(shownPieces([row])) }
+      if (!('pieces' in row)) {
+        return { nodes: NODES.between, characters: wordsOf(row).length }
       }
 
       const pieces = shownPieces(row.pieces)
@@ -303,12 +324,14 @@ function areDrawnWhole(diffs: readonly (readonly DiffRow[])[], around: Size): bo
   )
 }
 
-/** The rows of the hunks' lines, a gap between two hunks, each line cut into the pieces `cut` gives for it. */
-const rowsOf = (hunks: readonly (readonly HunkRow[])[], cut: (line: Line) => readonly DiffPiece[]): DiffRow[] =>
-  hunks.flatMap((rows, h) => [
-    ...(h === 0 ? [] : [{ kind: 'gap' } as const]),
+/** The rows of the lines shown, a gap between two hunks, each line cut into the pieces `cut` gives for it, then the fold. */
+const rowsOf = ({ hunks, fold }: Shown, cut: (line: Line) => readonly DiffPiece[]): DiffRow[] => [
+  ...hunks.flatMap((rows, h) => [
+    ...(h === 0 || rows.length === 0 ? [] : [{ kind: 'gap' } as const]),
     ...rows.map((row): DiffRow => (row.kind === 'note' ? row : { kind: row.kind, number: row.number, pieces: cut(row) })),
-  ])
+  ]),
+  ...(fold === undefined ? [] : [fold]),
+]
 
 /** The runs of each line of the hunks by the kind of its code; undefined where the file's is not known, or is too much to read. */
 function codeOf({ filePath, hunks }: Patch, rowsIn: readonly (readonly HunkRow[])[]): ReadonlyMap<Line, readonly CodeRun[]> | undefined {
@@ -331,38 +354,38 @@ const KEPT_MAX = 1_000_000
 const once = keeping<readonly (readonly DiffRow[])[] | undefined>(KEPT_MAX)
 
 /**
- * The rows of each patch of those drawn in one tree with what is `around` them, worked out once for as long as they are
- * kept. The code is in its kinds in the whole of a diff or in none of it: a diff whose code is more than `splitWhole` reads
- * is all plain, and so are all of them where their pieces are more than Claude Code takes. Undefined where they are too long
- * even so, and Claude Code's to draw.
+ * The rows of each patch of those drawn in one tree with what is `around` them, each folded after `most` lines, worked out
+ * once for as long as they are kept. The code is in its kinds in the whole of a diff or in none of it: a diff whose code is
+ * more than `splitWhole` reads is all plain, and so are all of them where their pieces are more than Claude Code takes.
+ * Undefined where they are too long even so, and Claude Code's to draw.
  */
-export function rowsTogether(patches: readonly Patch[], around: Size): readonly (readonly DiffRow[])[] | undefined {
-  const key = JSON.stringify([patches.map(({ filePath, hunks }) => [filePath, hunks]), around.nodes, around.characters])
+export function rowsTogether(patches: readonly Patch[], around: Size, most = Number.POSITIVE_INFINITY): readonly (readonly DiffRow[])[] | undefined {
+  const key = JSON.stringify([patches.map(({ filePath, hunks }) => [filePath, hunks]), around.nodes, around.characters, most])
 
   return once(key, () => {
-    const lines = patches.map(({ hunks }) => hunks.map(linesOf))
+    const shown = patches.map(({ hunks }) => foldedAt(most, hunks.map(linesOf)))
 
     // Before the words of thousands of pairs are compared for nothing.
-    if (!areDrawnWhole(lines.map(hunks => rowsOf(hunks, ({ text }) => [{ text, changed: false, kind: 'plain' }])), around)) {
+    if (!areDrawnWhole(shown.map(each => rowsOf(each, ({ text }) => [{ text, changed: false, kind: 'plain' }])), around)) {
       return undefined
     }
 
-    const spans = new Map(lines.flat(2).flatMap(row => (row.kind === 'note' ? [] : [[row, spansOf(row.text, row.pair)] as const])))
+    const spans = new Map(shown.flatMap(({ hunks }) => hunks.flat()).flatMap(row => (row.kind === 'note' ? [] : [[row, spansOf(row.text, row.pair)] as const])))
     const spansIn = (line: Line) => spans.get(line) as DiffSpan[]
-    const plain = lines.map(hunks => rowsOf(hunks, line => spansIn(line).map(span => ({ ...span, kind: 'plain' }))))
+    const plain = shown.map(each => rowsOf(each, line => spansIn(line).map(span => ({ ...span, kind: 'plain' }))))
 
     if (!areDrawnWhole(plain, around)) {
       return undefined
     }
 
     const coloured = patches.map((patch, p) => {
-      const [hunks, inOneColour] = [lines[p] as HunkRow[][], plain[p] as DiffRow[]]
+      const [each, inOneColour] = [shown[p] as Shown, plain[p] as DiffRow[]]
 
       // A guard: a fault in the colouring costs the colours, where a hook that fails shows the user an error line.
       try {
-        const code = codeOf(patch, hunks)
+        const code = codeOf(patch, each.hunks)
 
-        return code === undefined ? inOneColour : rowsOf(hunks, line => piecesOf(spansIn(line), code.get(line) as readonly CodeRun[]))
+        return code === undefined ? inOneColour : rowsOf(each, line => piecesOf(spansIn(line), code.get(line) as readonly CodeRun[]))
       } catch {
         return inOneColour
       }

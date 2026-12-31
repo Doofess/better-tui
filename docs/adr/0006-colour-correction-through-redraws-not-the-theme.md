@@ -94,6 +94,25 @@ those blanks in a copied text. A card is drawn from the last answers and asks fo
 a prompt never waits for a disk; it asks for 200 files at most. The names stay plain text under `NO_COLOR`, where the terminal
 shows no links, past the 200, and in a prompt that would come to more than Claude Code draws (`plugin/hooks/limits.ts`).
 
+Update (2027-01-01): the files a shell command changed, which Claude Code lists under the command's output, are drawn by the
+mod too, so that a file's name has one look (the same Q218, built in Doofess/better-tui#127): each name as on a tool row, over
+the mod's own diff, in Claude Code's words and places as read from its cells (2.1.358), to be read again after each engine
+update. `plugin/hooks/changes.ts` reads the result and `plugin/hooks/changed.tsx` draws it. What the command printed stays
+Claude Code's: it is handed the result without the list, and nothing is asked of it for a command that printed nothing, which
+it would then say in words. A long diff is folded after 40 lines, as Claude Code folds it there; one under an Edit is folded
+by neither. Claude Code's note on where the list comes from stands under one result of a session: the first the mod draws
+has it, for as long as the mod runs. A result left to Claude Code can have Claude Code's own beside it.
+
+A list is the mod's or Claude Code's as a whole, never some files each, as one hook draws them all. Of the owner's own 1,883
+results that name a file the mod reads all but four. It stays Claude Code's
+
+- where its cells for some part of it were not read: a list of names cut short (at 200), a diff not to be had while another
+  command ran, a field of the result the mod does not know, and what says more than what was printed, as after a test run that
+  failed;
+- where it names no file: a git command it takes no diff of, one with no diff to be had, or none but another command's;
+- where the diffs together are more than Claude Code takes in one drawing, which folded ones seldom are;
+- in the full view (ctrl+o), and under `NO_COLOR`.
+
 The reason (the owner, 2026-12-19): better-tui is built to be fit for Anthropic's official plugin directory. It never
 changes a setting silently and may only encourage a change, and it must look right out of the box with nothing
 changed. A plugin cannot set the theme: its `settings.json` drops `theme`, and `$.config.set` refuses custom themes
