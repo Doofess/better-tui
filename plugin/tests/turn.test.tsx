@@ -543,6 +543,23 @@ test("a logo drawn off the terminal is the engine's", async ($, on) => {
   await desktop.unmount()
 })
 
+// A folder's name may hold a control character on a Mac and on Linux, and a word of the turn-end line and a model's name
+// are the person's own where their settings name them. Claude Code refuses a drawing with one in it (2.1.358, observed), as
+// the harness does, which then draws what stands beneath.
+test('a control character in what the logo or a turn-end line says is drawn as its picture, on the one line it stands on', async ($, on) => {
+  mock.clock(on, { now: AT })
+  turnEngine(on)
+
+  const logo = await $.ui.mount(WELCOME({ version: '2\u00079', model: 'No\u001bva (1M context) with high effort', plan: 'Te\u0000am', cwd: '/home/a\u001b[0m\nb', agent: 're\u007fview' }))
+  expect((await welcomeRuns(logo)).map(({ text }) => text).slice(-3)).toEqual([' v2␇9', 'No␛va with high effort · Te␀am', '@re␡view · /home/a␛[0m␊b'])
+  await logo.unmount()
+
+  await finish($, 5_000)
+  const ended = await $.ui.mount(ROW('r1', { word: 'Bre\u001bw\ned', durationMs: 5_000 }))
+  expect(await line(ended)).toBe('✻Bre␛w␊ed for 5s · done 12:34 PM')
+  await ended.unmount()
+})
+
 test('at start-up, before the model is known, the logo shows the plan alone', async ($, on) => {
   // d.ts `Welcome.model`: "Empty at start-up until the session's model is known".
   turnEngine(on)

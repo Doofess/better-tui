@@ -1071,6 +1071,16 @@ for (const background of ['#0C0C0C', '#f6f5f3']) {
   })
 }
 
+// The model's name in it may be the person's own, from their settings or their environment.
+test('a control character in a notice or its command is drawn as its picture', async ($, on) => {
+  engine(on)
+  await start($)
+
+  const ui = await $.ui.mount(NOTICE('Using No\u001b[1mva\tnow', 'mo\u0007del'))
+  expect((await ui.find({ type: 'Box' }))?.text).toBe('Using No␛[1mva  now · /mo␇del')
+  await ui.unmount()
+})
+
 test("a notice off the terminal or under NO_COLOR is Claude Code's", async ($, on) => {
   engine(on, { env: { TERMINAL_BACKGROUND: '#0C0C0C', NO_COLOR: '1' } })
   await start($)

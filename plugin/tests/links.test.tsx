@@ -664,6 +664,21 @@ test('a control character in the name of a file or in a command is drawn as its 
   expect(await drawn($, ROW('Bash', { command: "printf '\u001b[0m\u009b'" }, {}, 20))).toEqual({ row: "\u{F120} Ran printf '␛[0m<…" })
 })
 
+test('a page whose address holds a control character has no link, and the character its picture; one no one sees is spelled out in the link', async ($, on) => {
+  engine(on, { files: { [`${CWD}/a\u200bb.ts`]: 'x' } })
+  on('tool.call', () => ({ ref: 'r', text: '', result: {} }) as never)
+  await start($)
+  await laidOut($, 1)
+
+  expect(await drawn($, ROW('WebFetch', { url: 'https://a.com/x\u001b[0m\u009b', prompt: 'x' }))).toEqual({ row: '\u{F0AC} Fetched https://a.com/x␛[0m<U+009B>' })
+
+  const link = FILE('a<U+200B>b.ts')
+  await $.tool.call({ tool: 'Edit', tool_use_id: 't1', file_path: `${CWD}/a\u200bb.ts` } as never)
+  expect(await drawn($, ROW('Edit', { file_path: `${CWD}/a\u200bb.ts` }))).toEqual({ row: `\u{F040} Edited ${link}`, link, href: 'file:///C:/dev/claude-setup/a%E2%80%8Bb.ts' })
+  // Cut by the cells it is drawn in: the row leaves 12 for the icon and the name.
+  expect((await drawn($, ROW('Edit', { file_path: `${CWD}/a\u200bb.ts` }, {}, 9 + 12))).row).toBe('\u{F040} Edited \u{F15C} a<U+200B>…')
+})
+
 test('a running or searching call, and a page that is no web address, get no link; a failed fetch keeps its own', async ($, on) => {
   engine(on)
   await start($)
@@ -998,6 +1013,8 @@ for (const env of [{ NO_COLOR: '' }, { NO_COLOR: '1' }]) {
     for (const path of ['C:/dev/a.py', '\\\\server\\share\\a.txt', `C:/dev/${'d'.repeat(130)}.bat`]) {
       expect(await fullRow(FULL('Write', { file_path: path, content: 'x' }))).toBe(`● Write(${path})`)
     }
+    // The one character past the control characters that Claude Code refuses a row for (tests/patch.test.mjs, `REFUSED`).
+    expect(await fullRow(FULL('Write', { file_path: 'C:/dev/a\u{10eeee}.bat', content: 'x' }))).toBe('● Write(C:/dev/a<U+10EEEE>.bat)')
 
     // A file to view; a call still running, or one an abort cut (`output` its text, d.ts 2.1.358 ToolUse at 15429 and
     // 15447), whose bullet no picture shows; an input its row may say more of, a Read's of some lines (d.ts 26683) or an

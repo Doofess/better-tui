@@ -2,7 +2,8 @@
 // `diffRows` as `diffTree` calls it: over edits drawn at random to this repository's own files, whatever kind a line's code
 // is of, its text is what the patch says and its changed words are what they are in one colour. So are the tabs and the
 // characters a terminal does not draw (plugin/hooks/shown.ts, Doofess/better-tui#119), which leave the rest of a line on
-// the fill and in the kind it had. What the rows look like is plugin/tests/diff.test.tsx's.
+// the fill and in the kind it had; and what else shown.ts makes of a text (Doofess/better-tui#123). What the rows look like
+// is plugin/tests/diff.test.tsx's.
 //
 // More edits, or others: `node tests/patch.test.mjs --seed 2 --draws 20000`.
 import assert from "node:assert/strict";
@@ -15,7 +16,7 @@ import { hooksOf } from "./plugin-source.mjs";
 import { randomFrom } from "./reply-cases.mjs";
 
 const { diffRows } = await import(new URL("patch.ts", hooksOf()).href);
-const { shownPieces } = await import(new URL("shown.ts", hooksOf()).href);
+const { shownLine, shownMarkdown, shownPieces, shownText } = await import(new URL("shown.ts", hooksOf()).href);
 const { splitCode } = await import(new URL("code.ts", hooksOf()).href);
 const { default: library } = await import(new URL("vendor/highlight/core.js", hooksOf()).href);
 
@@ -229,6 +230,32 @@ test("what a terminal draws as it is stays: a line with nothing else in it is ha
     const pieces = [{ text }];
     assert.equal(shownPieces(pieces), pieces, JSON.stringify(text));
   }
+});
+
+/**
+ * Every character for one of which Claude Code refuses a text (2.1.358: each code point put to the test harness, 2026-12-31):
+ * the control characters but a tab and the ends of a line, and the place holder of a terminal's pictures.
+ */
+const REFUSED = [...Array.from({ length: 0x20 }, (_, i) => i), ...Array.from({ length: 0x21 }, (_, i) => 0x7f + i), 0x10eeee]
+  .filter((code) => ![0x09, 0x0a, 0x0d].includes(code))
+  .map((code) => String.fromCodePoint(code));
+
+test("no character Claude Code refuses is left in a line, in a text of several lines or in Markdown", () => {
+  const isLeft = (text) => REFUSED.some((character) => text.includes(character));
+  for (const character of REFUSED) {
+    const drawn = shownLine(character);
+    assert.deepEqual([isLeft(drawn), drawn.length > 0], [false, true], JSON.stringify(character));
+    for (const shown of [shownText, shownMarkdown]) {
+      assert.equal(shown(`a${character}\n\tb${character}`), `a${drawn}\n\tb${drawn}`);
+    }
+  }
+  assert.equal(shownAs("a\u{10eeee}b\tc"), "a<U+10EEEE>b    c");
+});
+
+test("a text of several lines keeps its tabs and line breaks, Markdown its carriage returns too, and both what is not seen", () => {
+  const text = "\ta\r\nb\u200b\u200f\rc\r";
+  assert.equal(shownText(text), "\ta\nb\u200b\u200f␍c");
+  assert.equal(shownMarkdown(text), text);
 });
 
 /** Each code unit of a row, with what it is drawn as. */
