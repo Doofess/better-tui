@@ -22,6 +22,7 @@ import { envBackground, fragmentFolders, isSettingsText, readBackground, resolve
 import { nerdFont, terminalFont, vscodeFont, vscodeSettings } from './font'
 import { type IconSet, iconAt, iconText, labelIcon, type SymbolSet, type ToolSite } from './icons'
 import { type AgentColour, chipFill, chipOf, type CodeInk, codeInk, conversions, correct, type DiffInk, diffInk, type Kind, kindOf, type NameInk, nameInk, PILL_COLOUR, palette, REFERENCE, REFERENCE_COLOURS, tracks, type Palette, type Role } from './colour'
+import { changedFiles, changedRows, changedTree } from './changed'
 import { addPlugin, colourOf, type Definitions, definitions, keptColour, lookedUpBefore } from './definitions'
 import { diffTree } from './diff'
 import { callRow, fetchTree, field, fileOfRow, fileRow, groupTree, isPlan, madeFile, madeTree, noticeTree, previewTree, readTree, SHELL_TOOLS, searchTree, shellTree, wroteHeading, wroteTree } from './results'
@@ -1337,7 +1338,32 @@ async function withNames($: EngineInterface, { sources, files, colouring, glyphs
 }
 
 /**
- * Looks `path` up once the draw that asks for it is over,with every other asked for by then (`files.wanted`), side by
+ * The rows of the files a shell command changed (`changedRows`, Doofess/better-tui#127), each name written and looked up as
+ * an Edit's row has it, by what the hooks module holds. Not under NO_COLOR, as the fills are a diff's reading.
+ */
+async function changedIn(
+  $: EngineInterface,
+  { patches, rest }: NonNullable<ReturnType<typeof changedFiles>>,
+  columns: number,
+  { sources, files, glyphs, pending }: Naming,
+  el: Parameters<typeof changedRows>[0],
+) {
+  const root = await $.session.root()
+  const named: Parameters<typeof changedRows>[1][number][] = []
+
+  for (const patch of patches) {
+    const row = describeTool('Edit', { file_path: patch.filePath }, root)
+    named.push({ patch, name: row.detail, found: await linkOf($, files, row, root, path => openingOf($, sources, pending, isScript(path))) })
+  }
+
+  const { ink, diff, code, names } = inkFor(await read($, backgroundAtom))
+  const icon = iconText(await drawnIcons($, glyphs, pending), 'file')
+
+  return changedRows(el, named, { icon, printed: rest.stdout.length, columns }, { ...diff, ...names, code, gutter: ink.dim, connector: ink.dim, success: ink.success, error: ink.error })
+}
+
+/**
+ * Looks `path` up once the draw that asks for it is over, with every other asked for by then (`files.wanted`), side by
  * side, and draws the rows again once where any answer is not what its row was drawn by (`isFile`): a long
  * conversation's rows redraw once, not once a file, and none where nothing changed. By what the row was drawn by, as a
  * reply may have asked since. A clock that refuses the wait leaves the rows as drawn.
@@ -2659,9 +2685,10 @@ export const register: Register = on => {
   // theme: an Edit or Write diff (#416, `diffTree`), and (#419, hooks/results.tsx) a shell's, a whole file's read's and a
   // search's block in the full view and a fetch's line in the folded view. Of a file a Write made, the heading
   // (Doofess/better-tui#100 and #112, `wroteTree`), and on a light background the preview of its code under that
-  // (Doofess/better-tui#120, `previewTree`). Every other result, and one whose shape the mod does not know, stays
-  // the engine's, as do an error's text (the d.ts: an errored result "draws the error text and not `output`", a text no
-  // prop holds), the other surfaces and NO_COLOR, under which a diff's fills are its reading.
+  // (Doofess/better-tui#120, `previewTree`). Of a shell command's, the files it changed (hooks/changed.tsx). Every other
+  // result, and one whose shape the mod does not know, stays the engine's, as do an error's text (the d.ts: an errored
+  // result "draws the error text and not `output`", a text no prop holds), the other surfaces and NO_COLOR, under which a
+  // diff's fills are its reading.
   on('ui.render', { component: 'ToolResult' }, async ($, e, next) => {
     const { tool, output, isErrored, isExpanded } = e.props
     // The palette's dim grey, which NO_COLOR leaves undefined, as it does every colour.
@@ -2678,6 +2705,16 @@ export const register: Register = on => {
       const { diff, code } = inkFor(await read($, backgroundAtom))
 
       return diffTree($.ui.resolve(e), patch, { ...diff, code, gutter: dim, connector: dim }, columns) ?? next(e)
+    }
+
+    // The files a shell command changed, in the folded view (`changedRows`, Doofess/better-tui#127). A guard: whatever fails
+    // stands before `next` is handed the output alone, or the files would be gone from the screen.
+    const changed = isExpanded === true ? undefined : changedFiles(tool, output)
+
+    if (changed !== undefined) {
+      const rows = await changedIn($, changed, columns, naming, $.ui.resolve(e)).catch(() => undefined)
+
+      return rows === undefined ? next(e) : changedTree($.ui.resolve(e), await next({ ...e, props: { ...e.props, output: changed.rest } }), rows)
     }
 
     // A new file (`wroteHeading`, Doofess/better-tui#100, #112): in every view, as each has one. On a light background its

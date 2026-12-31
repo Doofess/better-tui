@@ -129,6 +129,10 @@ A slash command's output, drawn as a violet card of its own.
 **Tool row**:
 A tool call shrunk to one short row: an icon and a few words. The icon and the verb, in bold, are in the text colour, white on dark and black on light. The file icon stands before every file's name, linked or not. What can be clicked, a file link or a web link, stands with its icon on a soft blue fill with a blank at each end, over a solid line, all of it the link; a file that runs is amber on dark and green on light, with no fill and no line. In a narrow row the two blanks go first, then the icon; a name that does not fit whole is no link, and a file's is cut short with its icon before it. Under NO_COLOR the line alone marks a link.
 
+**Changed files**:
+The files a shell command changed, which Claude Code lists under the command's output, each over its diff, with a note on where the list comes from. better-tui draws them, `Updated ▤ config.json +3 -1`, the name as on a tool row and the diff its own, where every one of them is a file that was there before and had a line added, and none is left out of the list; any other list, and one in the full view (ctrl+o) or under NO_COLOR, is Claude Code's own, whole.
+_Avoid_: edited files (an Edit's), file changes
+
 **File link**:
 A file's path, or in one of Claude's replies the description Claude gave it, that opens the file when clicked, an icon before it: in a reply in the blue of Claude Code's own links, on a tool row, in a prompt card and in the heading over a new file's lines (`Wrote 2 lines to ▤ todo.txt`) on a soft fill over a solid line. A label that reads as another path than the file's, or is another file's name, has the file's path beside it: `old.ts (▤ src/bar.ts)`. Only a file that exists gets one, and never one that runs: any where a tool row, backticks or a link names it, and in plain text, a prompt's too, one whose name reads as a path, as `LICENSE` or `notes` may be any word there. In a prompt an `@` stands before the link, and a name with blanks is one in quotes.
 _Avoid_: path link
