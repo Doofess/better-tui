@@ -1,6 +1,7 @@
 /**
- * How much Claude Code takes of what a plugin draws, for the drawings that grow with a file: a diff (patch.ts) and the
- * preview of a new file (preview.ts). One that is too long for it is left to Claude Code to draw.
+ * How much Claude Code takes of what a plugin draws, for the drawings that grow with a file or a prompt: a diff (patch.ts)
+ * and the preview of a new file (preview.ts), left to Claude Code to draw where they are too long for it, and a text with
+ * files' names in it (named.tsx), which then has none.
  */
 
 /** What a drawing, or a part of it, comes to: its nodes, each element and each string in it one, and the characters of its strings. */

@@ -135,8 +135,8 @@ export type What = 'file' | 'folder' | 'none'
  * What the lookups said is at each path (`known`), and in which `round` it was asked. Each tool
  * call that finishes begins a new round (`outdate`), as it may have written, renamed or deleted any file: an answer of an
  * earlier one is asked again by the next draw that wants it, and nothing before. `asked` holds the lookups of this round
- * under way, and `wanted` the paths tool rows wait to have looked up, each with whether the row was drawn as if a file
- * is there.
+ * under way, and `wanted` the paths tool rows and cards wait to have looked up, each with whether it was drawn as if a
+ * file is there.
  */
 export type Files = {
   known: Map<string, { what: What; round: number }>
@@ -220,7 +220,7 @@ export function webLink(address: string, ownGitlab: string | null): Linked | und
 }
 
 /**
- * The one place a link is drawn, on a tool row and in a new file's heading (Doofess/better-tui#112): all of its text the
+ * The one place a link is drawn, on a tool row, in a new file's heading and in a text (Doofess/better-tui#112, #128): all of its text the
  * link, on a soft fill, over a solid line, or over the line alone under NO_COLOR, where `ink` is empty. The line is the
  * terminal's own underline, as a plain one alone takes the place of the dots Windows Terminal draws under each link
  * (2.1.358, observed: agent-wiki shared/notes/claude-code/2026-12-30-look-of-a-link-what-can-be-done-2.1.358.md). It is

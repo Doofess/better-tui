@@ -3,6 +3,7 @@
  * (replies.ts) and every other text share.
  */
 
+import { keeping } from './kept'
 import { type FileAt, fileAt, looksLikePath } from './links'
 
 /** The most files one text asks for, always the same ones, so that a second draw asks for no more. */
@@ -125,11 +126,19 @@ function namedByWord(word: string): Stretch[] {
   return [...mentioned, ...pathsOfWord(said)]
 }
 
+/** The characters of the texts whose names are kept, the last drawn: some ten of the longest Claude Code draws. */
+const KEPT_MAX = 1_000_000
+
+const once = keeping<readonly Found[]>(KEPT_MAX)
+
 /**
  * The names of files a plain text may hold, the likelier first of those that stand in one place: what stands in quotes,
- * then each word that reads as a path (`pathsOfWord`). Of more than `FILES_ASKED` files the names of the first alone.
+ * then each word that reads as a path (`pathsOfWord`). Of more than `FILES_ASKED` files the names of the first alone. A text
+ * is read once for as long as it is kept, as Claude Code asks for a card again at each step of a scroll.
  */
-export function fileNamesIn(text: string, { from, root, home }: Base): Found[] {
+export const fileNamesIn = (text: string, base: Base): readonly Found[] => once(JSON.stringify([base.from, base.root, base.home, text]), () => foundIn(text, base))
+
+function foundIn(text: string, { from, root, home }: Base): Found[] {
   const quoted = QUOTED.flatMap(quotes => [...text.matchAll(quotes)].flatMap(({ 0: said, index }) => (said.length > WORD_MAX ? [] : saidAt(said, index))))
   const words = [...text.matchAll(/\S+/g)].flatMap(({ 0: word, index }) => namedByWord(word).map(name => ({ ...name, start: index + name.start, end: index + name.end })))
   const files = new Set<string>()

@@ -141,6 +141,15 @@ test("a long text is read at once, whatever is in it", () => {
   }
 });
 
+test("a text drawn again, as at each step of a scroll, is not read again, and from another folder it is", () => {
+  const text = "README.md\n".repeat(2000);
+  const at = (from) => fileNamesIn(text, { ...BASE, from });
+
+  assert.equal(at(ROOT), at(ROOT));
+  assert.deepEqual([at(ROOT).length, at(null).length, at("").length], [2000, 0, 0]);
+  assert.equal(at("D:/copy")[0].file.path, "D:/copy/README.md");
+});
+
 test("whatever a text holds, its pieces are all of it in order, and each name is one by its own words", () => {
   const WORDS = [...Object.keys(THERE), "gone.md", "~/todo.md", "D:/old/a.md", "docs/", "https://x.com/README.md", "word", "שלום", "@", "\"", "'", "`", "(", ")", ".", ",", ":12", "#L3", "_", "**", " ", " ", " ", "\n", "\t", "\u001b"];
   const random = randomFrom(1);

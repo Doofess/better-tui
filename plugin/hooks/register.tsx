@@ -969,7 +969,7 @@ async function inkOf($: EngineInterface, colouring: Colouring): Promise<Ink> {
   return colouring.none ? NO_INK : inkFor(await read($, backgroundAtom)).ink
 }
 
-/** The colours of a link and of a file that runs in a tool row and a new file's heading, none under NO_COLOR. */
+/** The colours of a link and of a file that runs in a tool row, a new file's heading and a text, none under NO_COLOR. */
 async function namesInk($: EngineInterface, colouring: Colouring): Promise<Partial<NameInk>> {
   colouring.none ??= await noColourIn($)
 

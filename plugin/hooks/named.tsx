@@ -51,6 +51,13 @@ export function namedText(el: Pick<Elements['terminal'], 'Text' | 'Link'>, piece
       return linkTree(el, { text, href: piece.href }, ink)
     }
 
-    return piece.kind === 'runs' ? <Text color={ink.runs}>{text}</Text> : text
+    // From the left, as a link is.
+    return piece.kind === 'runs' ? (
+      <Text color={ink.runs} dir="ltr">
+        {text}
+      </Text>
+    ) : (
+      text
+    )
   })
 }

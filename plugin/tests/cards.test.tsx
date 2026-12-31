@@ -775,6 +775,12 @@ for (const [what, text, asked, links] of [
     expect(took).toBeLessThan(1500)
     await time.advance(1)
 
+    // Again with its links, as at each step of a scroll (d.ts 2.1.358 UserMessage `onScreen` at 15303, OnScreen at 10230):
+    // at most 100 ms there, and 12 ms for the 2,000 lines, whose words are not read again.
+    const again = performance.now()
+    await ui.redraw({ ...MESSAGE('m1', text).props, onScreen: { first: 0, last: 5, of: 400 } })
+    expect(performance.now() - again).toBeLessThan(1000)
+
     const [body] = await bodyOf(ui)
     const shown = body?.text.replace(/\u00A0(?:\u{F15C}\u00A0)?/gu, '') ?? ''
     // Claude Code cuts what is past 100,000 characters, the head's among them.
