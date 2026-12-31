@@ -1,7 +1,8 @@
 // The rows of the plugin's own diff before a colour or an element (plugin/hooks/patch.ts, Doofess/better-tui#118), through
 // `diffRows` as `diffTree` calls it: over edits drawn at random to this repository's own files, whatever kind a line's code
-// is of, its text is what the patch says and its changed words are what they are in one colour. What the rows look like is
-// plugin/tests/diff.test.tsx's.
+// is of, its text is what the patch says and its changed words are what they are in one colour. So are the tabs and the
+// characters a terminal does not draw (plugin/hooks/shown.ts, Doofess/better-tui#119), which leave the rest of a line on
+// the fill and in the kind it had. What the rows look like is plugin/tests/diff.test.tsx's.
 //
 // More edits, or others: `node tests/patch.test.mjs --seed 2 --draws 20000`.
 import assert from "node:assert/strict";
@@ -14,6 +15,7 @@ import { hooksOf } from "./plugin-source.mjs";
 import { randomFrom } from "./reply-cases.mjs";
 
 const { diffRows } = await import(new URL("patch.ts", hooksOf()).href);
+const { shownPieces } = await import(new URL("shown.ts", hooksOf()).href);
 const { splitCode } = await import(new URL("code.ts", hooksOf()).href);
 const { default: library } = await import(new URL("vendor/highlight/core.js", hooksOf()).href);
 
@@ -29,8 +31,26 @@ const FILES = execFileSync("git", ["-C", ROOT, "ls-files"], { encoding: "utf8" }
   .filter((path) => splitCode(path, []) !== undefined)
   .map((path) => [path, readFileSync(join(ROOT, path), "utf8").split(/\r?\n/)]);
 
-/** What an edit puts into a line: what opens and ends a string or a comment, words, wide characters, Hebrew, marks apart. */
-const WORDS = ['"', "'", "`", "/*", "*/", "//", "#", "${", "}", "(", ") ", " ", "  ", ", ", " = ", "12", "const ", "return", "name", "世界", "שלום", "ש\u05C1", "e\u0301", "👍", "1\uFE0F\u20E3", "\t"];
+/** The same lines indented with tabs, as a Makefile and Go code are. */
+const tabbed = (lines) => lines.map((line) => line.replace(/^(?: {2})+/, (blanks) => "\t".repeat(blanks.length / 2)));
+
+/**
+ * What Claude Code's preview of a new file draws for each character it does not draw as it is (2.1.358, observed:
+ * agent-wiki shared/notes/claude-code/2026-12-31-unnamed-code-blocks-and-the-write-preview-2.1.358.md, section 2).
+ */
+const PICTURES = {
+  "\u0000": "␀", "\u0001": "␁", "\u0007": "␇", "\b": "␈", "\v": "␋", "\f": "␌", "\r": "␍", "\u001b": "␛", "\u007f": "␡",
+  "\u009b": "<U+009B>", "\u200b": "<U+200B>", "\u202e": "<U+202E>", "\ufeff": "<U+FEFF>", "\u2028": "<U+2028>",
+};
+
+/**
+ * What an edit puts into a line: what opens and ends a string or a comment, words, wide characters, Hebrew, marks apart,
+ * tabs and characters drawn as something else.
+ */
+const WORDS = [
+  '"', "'", "`", "/*", "*/", "//", "#", "${", "}", "(", ") ", " ", "  ", ", ", " = ", "12", "const ", "return", "name", "世界", "שלום", "ש\u05C1", "e\u0301", "👍", "1\uFE0F\u20E3",
+  "\t", "\t\t", "\u001b[0m", "\u0000", "\r", "\u009b", "\u200b",
+];
 
 /** `line` with one to three of its stretches gone or replaced, at any character, in a word or not. */
 function edited(line, random) {
@@ -147,14 +167,99 @@ test("where the library fails, and in a file of a kind it does not know, a diff 
   broken.mock.restore();
 });
 
+/** A line as it is drawn, in one piece. */
+const shownAs = (text) => shownPieces([{ text }]).map((piece) => piece.text).join("");
+
+test("a character Claude Code draws as something else is drawn so wherever it stands, on the fill and in the kind it had", () => {
+  for (const [character, picture] of Object.entries(PICTURES)) {
+    const what = JSON.stringify(character);
+    assert.equal(shownAs(`${character}ab`), `${picture}ab`, what);
+    assert.equal(shownAs(`a${character}b`), `a${picture}b`, what);
+    assert.equal(shownAs(`ab${character}`), character === "\r" ? "ab" : `ab${picture}`, what);
+    const rows = diffRows(patchOf("a.ts", ['-say("one two three")', `+say("o${character}ne two three")`]));
+    const drawn = rows.map((row) => ({ ...row, pieces: shownPieces(row.pieces) }));
+    assert.deepEqual(readAs(drawn), [
+      'builtin: say | plain: ( | string: " | string: [one] | string:  two three" | plain: )',
+      `builtin: say | plain: ( | string: " | string: [o${picture}ne] | string:  two three" | plain: )`,
+    ], what);
+  }
+});
+
+test("the carriage returns at a line's end are not drawn, and a changed word of nothing else is gone", () => {
+  assert.equal(shownAs("a\r\r"), "a");
+  assert.equal(shownAs("a\r\rb\r"), "a␍␍b");
+  assert.deepEqual(shownPieces([{ text: "\r" }]), []);
+  const rows = diffRows(patchOf("a.ts", ["-let a\r", "+let a"]));
+  assert.deepEqual(rows.map(({ pieces }) => shownPieces(pieces).map(({ text, changed }) => [text, changed])), [[["let", false], [" a", false]], [["let", false], [" a", false]]]);
+});
+
+test("a tab takes the cells it takes in Claude Code's preview, whichever pieces the line is cut into", () => {
+  // Each as it was read off the screen (the note above, probes T and T2).
+  for (const [line, drawn] of [
+    ["\tone tab", "  one tab"],
+    ["\t\ttwo tabs", "    two tabs"],
+    ["a\tb", "a       b"],
+    ["ab\tc", "ab      c"],
+    ["abcdefg\th", "abcdefg h"],
+    ["abcdefgh\ti", "abcdefgh        i"],
+    ["漢\tj", "漢      j"],
+    ["x\t\ty", "x               y"],
+    ["  \tsp then tab", "        sp then tab"],
+    ["\t  tab then sp", "    tab then sp"],
+    [" a\tb", " a      b"],
+    ["\ta\tb", "  a     b"],
+    ["\t \tmix", "        mix"],
+    [`${"x".repeat(112)}\ty`, `${"x".repeat(112)}        y`],
+  ]) {
+    assert.equal(shownAs(line), drawn, JSON.stringify(line));
+    const apart = shownPieces([...line].map((text, at) => ({ text, at })));
+    assert.equal(apart.map(({ text }) => text).join(""), drawn, `${JSON.stringify(line)}, a piece a character`);
+    assert.deepEqual(apart.map(({ at }) => at), [...line].map((_, at) => at));
+  }
+  // A keycap is two cells, in two pieces too.
+  assert.deepEqual(shownPieces([{ text: "1" }, { text: "\ufe0f\u20e3\tb" }]), [{ text: "1" }, { text: "\ufe0f\u20e3      b" }]);
+  // Behind a character drawn wider than it is, from where that ends on the screen.
+  assert.equal(shownAs("\u001b\tb"), "␛       b");
+  assert.equal(shownAs("\u200b\tb"), `<U+200B>${" ".repeat(8)}b`);
+});
+
+test("what a terminal draws as it is stays: a line with nothing else in it is handed back itself", () => {
+  // Joined emoji, a flag of tags, a selector, Persian and Hindi words with a joiner in them, a blank that does not break, an icon.
+  for (const text of ["", "  let a = 1", "👩\u200d💻 1\ufe0f\u20e3", "🏴\u{e0067}\u{e0062}\u{e0065}\u{e006e}\u{e0067}\u{e007f}", "می\u200cخواهم", "क्\u200dष", "ש\u05c1ל", "a\u00a0b", "\uf07b src"]) {
+    const pieces = [{ text }];
+    assert.equal(shownPieces(pieces), pieces, JSON.stringify(text));
+  }
+});
+
 /** Each code unit of a row, with what it is drawn as. */
 const unitsOf = (pieces, key) => pieces.flatMap((piece) => Array(piece.text.length).fill(piece[key]));
+
+/** Each character of a row but its blanks, with its fill and its kind, one drawn as something else as that where `drawn` says so. */
+const marksOf = (pieces, drawn) =>
+  pieces.flatMap(({ text, kind, changed }) => [...text].flatMap((character) => [...(drawn[character] ?? character)]).filter((character) => !/[ \t]/.test(character)).map((character) => [character, kind, changed]));
+
+/** Holds the pieces a row is drawn in to its own: the same characters on the same fills in the same kinds, drawn as one text is. */
+function checkShown(pieces, what) {
+  const text = pieces.map((piece) => piece.text).join("");
+  const shown = shownPieces(pieces);
+  if (![...text].some((character) => character === "\t" || character in PICTURES)) return assert.equal(shown, pieces, what);
+  assert.equal(shown.map((piece) => piece.text).join(""), shownAs(text), what);
+  assert.ok(shown.every((piece) => piece.text !== "" && !/\p{Cc}/u.test(piece.text)), what);
+  let left = text.replace(/\r+$/, "").length;
+  const kept = pieces.map((piece) => {
+    const own = piece.text.slice(0, left);
+    left -= own.length;
+    return { ...piece, text: own };
+  });
+  assert.deepEqual(marksOf(shown, {}), marksOf(kept, PICTURES), what);
+}
 
 test(`${draws} edits to this repository's files, from seed ${seed}: each row's text, number and changed words are those of the diff in one colour`, () => {
   const random = randomFrom(seed);
   let coloured = 0;
   for (let i = 0; i < draws; i++) {
-    const [path, lines] = FILES[random(FILES.length)];
+    const [path, own] = FILES[random(FILES.length)];
+    const lines = random(4) === 0 ? tabbed(own) : own;
     const end = random(6) === 0 ? "\r" : "";
     const drawn = Array.from({ length: 1 + random(3) }, () => drawnHunk(lines, random(lines.length), random, end));
     const what = `draw ${i}: ${path}\n${drawn.map(({ hunk }) => hunk.lines.join("\n")).join("\n...\n")}`;
@@ -176,6 +281,7 @@ test(`${draws} edits to this repository's files, from seed ${seed}: each row's t
     rows.forEach((row, r) => {
       if (row.kind === "gap") [h, old, now] = [h + 1, 0, 0];
       if (row.pieces === undefined) return;
+      checkShown(row.pieces, what);
       assert.deepEqual(unitsOf(row.pieces, "changed"), unitsOf(plain[r].pieces, "changed"), what);
       const runs = row.kind === "removed" ? sides[h][0][old] : sides[h][1][now];
       if (!isTooLong) assert.deepEqual(unitsOf(row.pieces, "kind"), unitsOf(runs, "kind"), what);

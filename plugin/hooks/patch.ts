@@ -54,7 +54,7 @@ export function patchOf(tool: string, output: unknown): Patch | undefined {
 /** A run of a diff line's text, and whether it is a changed word, drawn on the word fill. */
 type DiffSpan = { text: string; changed: boolean }
 
-/** A piece of a diff line as it is drawn: a run of one kind of code, on the line's fill or a changed word's. */
+/** A piece of a diff line: a run of one kind of code, on the line's fill or a changed word's. */
 type DiffPiece = CodeRun & DiffSpan
 
 /** A line of the diff: its number, its text, and the line it is paired with (`pair`), whose changed words it shows. */
@@ -66,7 +66,10 @@ type Note = { kind: 'note'; text: string }
 /** What a hunk holds. */
 type HunkRow = Line | Note
 
-/** A row of the diff as it is drawn: a line cut into its pieces, a note, or the gap between two hunks. */
+/**
+ * A row of the diff: a line cut into its pieces, a note, or the gap between two hunks. The text of each is the patch's own,
+ * and `shownPieces` (shown.ts) says what is drawn for it, in as many pieces or fewer.
+ */
 export type DiffRow = { kind: Line['kind']; number: number; pieces: readonly DiffPiece[] } | Note | { kind: 'gap' }
 
 /** The words, the runs of spaces and each other character of a line: what a changed word is made of. */

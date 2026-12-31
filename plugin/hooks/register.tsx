@@ -33,6 +33,7 @@ import { patchOf } from './patch'
 import { linkedReply } from './replies'
 import { separatorSpan } from './row'
 import { clickRuns, isScript, namesScript, type Opening, scriptEditors } from './runs'
+import { shownPieces } from './shown'
 import { type Found, themeFor, type Themed } from './theme'
 
 export type { BarData, Overflow, Palette, Role, TurnRecord }
@@ -2555,9 +2556,11 @@ export const register: Register = on => {
     const found = state === 'running' ? undefined : await linkOf($, files, d, root, path => openingOf($, sources, waiting, isScript(path)))
     const icon = iconText(icons, d.site === 'webFetch' ? 'web' : 'file')
     const linked = found === 'runs' ? undefined : found
-    const whole = nameIn(linked?.text ?? d.detail, icon, room, found === 'runs' ? 'runs' : linked === undefined ? 'plain' : 'link')
+    // A control character in a name or a command has Claude Code refuse the row (Doofess/better-tui#119).
+    const detail = shownPieces([{ text: d.detail }])[0]?.text ?? ''
+    const whole = nameIn(linked?.text ?? detail, icon, room, found === 'runs' ? 'runs' : linked === undefined ? 'plain' : 'link')
     const link = linked === undefined || whole === undefined ? undefined : { text: whole, href: linked.href }
-    const plain = FILE_SITES.has(d.site) && d.detail !== '' ? (whole ?? cutName(d.detail, icon, room)) : cutTo(d.detail, room)
+    const plain = FILE_SITES.has(d.site) && detail !== '' ? (whole ?? cutName(detail, icon, room)) : cutTo(detail, room)
     const names = await namesInk($, colouring)
 
     // The icon, the verb and a plain detail in the text colour: a verb in the lavender (`permission`) stood too near the
