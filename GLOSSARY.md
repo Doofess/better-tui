@@ -95,7 +95,7 @@ Moving a reference colour to the current terminal background so it keeps its hue
 _Avoid_: colour mapping, recolouring
 
 **Generated theme**:
-One of the two Claude Code themes better-tui writes from the reference colours, one for dark terminal backgrounds and one for light, each for the latest background of its kind; an optional extra a user may pick, as better-tui colour-corrects without it.
+One of the two Claude Code themes better-tui writes from the reference colours, one for dark terminal backgrounds and one for light, both there from the first session on, each for the latest background of its kind that a session read (until one did, for #0C0C0C or #F6F5F3); an optional extra a user may pick, as better-tui colour-corrects without it.
 _Avoid_: better-tui theme, custom theme (any user can write one)
 
 **Palette**:

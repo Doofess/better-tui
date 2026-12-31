@@ -952,7 +952,7 @@ const hintsWith = (
 }
 
 for (const theme of ['dark', 'light']) {
-  test(`the hint writes no setting and no file: a ${theme} theme on a light terminal writes only the generated theme`, async ($, on) => {
+  test(`the hint writes no setting and no file: a ${theme} theme on a light terminal writes only the generated themes`, async ($, on) => {
     // `config.set` is raised for every `/config` row a plugin's `$.config.set` changes, the theme's too (d.ts 2.1.352
     // 'config.set' at 6420; the 2026-12-16 per-session theme note, section 3).
     const sets: unknown[] = []
@@ -964,10 +964,11 @@ for (const theme of ['dark', 'light']) {
     const hints = hintsWith($, on, theme, { TERMINAL_BACKGROUND: '#f6f5f3' }, undefined, calls)
     await start($)
 
-    // The dark theme is hinted at, the light one not; both write the same: the generated theme of the terminal's kind.
+    // The dark theme is hinted at, the light one not; both write the same: the generated theme of the terminal's kind,
+    // and the other kind's, which is not there yet (theme.test.tsx).
     expect(await hints()).toHaveLength(theme === 'dark' ? 1 : 0)
     expect(sets).toEqual([])
-    expect(calls.filter(call => call.startsWith('fs.write'))).toEqual([`fs.write ${HOME}/.claude/themes/better-tui-light.json`])
+    expect(calls.filter(call => call.startsWith('fs.write'))).toEqual(['light', 'dark'].map(kind => `fs.write ${HOME}/.claude/themes/better-tui-${kind}.json`))
   })
 }
 
