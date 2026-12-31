@@ -65,9 +65,23 @@ const RAN = (files: Changed[], { diff = {}, output = {}, props = {}, columns = 1
     viewport: { columns, rows: 40 },
   }) as const
 
-/** Claude Code's own drawing of a shell's result, beneath the plugin: it says what output it was handed, kept in `handed`. */
-const beneath = (on: On) => {
+/** The calls the tests' results belong to. */
+const CALLS = ['b1', 'b2', 'b3', 'b4', 'full', 'long']
+
+/**
+ * Claude Code's own drawing of a shell's result, beneath the plugin: it says what output it was handed, kept in `handed`.
+ * And the transcript, in which each of the `calls` ran `command` (d.ts 2.1.358: `$.session.messages()` at 3891, a
+ * SessionMessage at 17794, its `toolUses` a ToolUseSummary each at 21850, whose `input` is "the arguments the model gave
+ * it"), as a ToolResult has the call's id alone (15468). Each read of it is kept in `reads`; `transcript` is another answer.
+ */
+const beneath = (on: On, { command = 'node x.mjs', calls = CALLS, reads = [], transcript }: { command?: string; calls?: string[]; reads?: unknown[]; transcript?: object } = {}) => {
   const handed: unknown[] = []
+  const toolUses = calls.map(id => ({ tool_use_id: id, tool: 'Bash', input: { command, description: 'Run x' } }))
+
+  on('session.messages', (_, e) => {
+    reads.push(e)
+    return (transcript ?? { value: [{ role: 'user', text: 'go', toolUses: [] }, { role: 'assistant', text: '', toolUses }] }) as never
+  })
 
   on('ui.render', { component: 'ToolResult' }, ($, e) => {
     const { Text } = $.ui.resolve(e)
@@ -294,6 +308,180 @@ test('of results drawn at the same time one alone has the note', async ($, on) =
   expect(trees.filter(tree => rowsOf(tree).includes(`  ⎿  ${NOTE}`)).length).toBe(1)
   await Promise.all(uis.map(ui => ui.unmount()))
 })
+
+const GIT = '  ⎿  (a git step in this command can move the working tree, so these may be its changes, not edits)'
+
+// Each as it was seen to draw the sentence (section 7 of the note), which reads the command alone.
+for (const command of [
+  'git checkout main -- a.txt',
+  'git checkout other',
+  'git switch other',
+  'git reset --hard HEAD~1',
+  'git pull',
+  'git merge other',
+  'git rebase main',
+  'git stash',
+  'git stash pop',
+  'git restore a.txt',
+  'git cherry-pick abc',
+  'git revert abc',
+  'git clean -fd',
+  'node gen.mjs && git pull',
+]) {
+  test(`under the files of \`${command}\` stands that they may be git's changes`, async ($, on) => {
+    beneath(on, { command })
+    const time = engine(on)
+    await start($)
+    expect(rowsOf(await drawn($, time, RAN(ONE)))).toEqual(['Claude Code: the output', ...ONE_ROWS, GIT, `  ⎿  ${NOTE}`])
+  })
+}
+
+// These two groups were not seen, but follow from what was: the forms above with a word on how git is to do or to tell of
+// them, or among other steps; then, as none of ten others of git's commands draws the sentence, not even those that write
+// files, the ones that write none.
+for (const [command, isSaid] of [
+  ['git pull -q --ff-only', true],
+  ['cd /c/dev/a && git switch -q --detach origin/main; git log --oneline -3 | head', true],
+  ['git fetch -q origin 2>&1 && git merge --no-ff -m "Merge the other; it is done" origin/other', true],
+  ["cat > a.txt <<'EOF' && git checkout -q main\nit's a line\nEOF", true],
+  ['git diff --stat > a.txt', false],
+  ["node x.mjs && git add -A && git commit -q -m 'pull it; merge it' && git push", false],
+  ["git commit -F - <<'EOF'\nIt's a merge\n\nand a pull\nEOF\ngit log -1", false],
+  // Seen (section 7 of the note).
+  ['git apply p.patch', false],
+  ['git am p.mbox', false],
+  ['git status', false],
+  ['git commit -am x', false],
+  ['git mv a b', false],
+  ['git read-tree HEAD', false],
+  ['git checkout-index -a', false],
+  ['git worktree add ../w', false],
+  ['git bisect start', false],
+  ['git submodule update', false],
+  // No step of git's.
+  ['rm -rf .git/x .gitignore && node git-files.mjs', false],
+] as const) {
+  test(`under the files of ${JSON.stringify(command)} it ${isSaid ? 'stands too' : 'does not'}`, async ($, on) => {
+    beneath(on, { command })
+    const time = engine(on)
+    await start($)
+    expect(rowsOf(await drawn($, time, RAN(ONE)))).toEqual(['Claude Code: the output', ...ONE_ROWS, ...(isSaid ? [GIT] : []), `  ⎿  ${NOTE}`])
+  })
+}
+
+// Whether Claude Code draws the sentence for each is not known.
+for (const command of [
+  'git reset HEAD a.txt',
+  'git reset --hard && git reset a.txt',
+  'git stash list',
+  'git stash push -m x',
+  'git checkout -- a.txt',
+  'git checkout -b other',
+  'git checkout --theirs a.txt',
+  'git checkout $(cat ref)',
+  'git switch -c other',
+  'git merge --abort',
+  'git clean -n',
+  'git rm a.txt',
+  'git worktree remove ../w',
+  'git -C ../other pull',
+  'git --no-pager log',
+  'git.exe pull',
+  '/usr/bin/git pull',
+  '"C:/Program Files/Git/cmd/git.exe" pull',
+  'git',
+  'gh pr checkout 12',
+  'echo "git pull"',
+  "bash -c 'git pull'",
+  'git commit -m "after a git pull"',
+  'node x.mjs # git pull',
+  "# it's git pull\nnode x.mjs",
+  'x=$(git rev-parse HEAD) && node x.mjs',
+  'if git pull; then node x.mjs; fi',
+  '(cd a && git pull)',
+  'A=1 git pull',
+  "python - <<'EOF'\ngit pull\nEOF",
+  'python - <<EOF\nrun(["git", "pull"])\nEOF',
+]) {
+  test(`the files of ${JSON.stringify(command)} are Claude Code's to draw, whole`, async ($, on) => {
+    const handed = beneath(on, { command })
+    const time = engine(on)
+    await start($)
+    const target = RAN(ONE)
+    expect(textOf(await drawn($, time, target))).toBe(WHOLE[0])
+    expect(handed.at(-1)).toEqual(target.props.output)
+  })
+}
+
+test("the sentence on git's step stands under each result it is true of, after the names and before what else is said", async ($, on) => {
+  beneath(on, { command: 'git pull' })
+  const time = engine(on)
+  await start($)
+  const target = (id: string) => ({ ...RAN(ONE, { diff: { ...past(ONE, 4), shared: true }, props: { tool_use_id: id } }), requestId: id }) as never
+  const rows = [...ONE_ROWS, '  ⎿  … +4 files changed', ...LISTED(1, 2, 3), '     +1 more', GIT, SHARED]
+  expect(rowsOf(await drawn($, time, target('b1')))).toEqual(['Claude Code: the output', ...rows, `  ⎿  ${NOTE}`])
+  expect(rowsOf(await drawn($, time, target('b2')))).toEqual(['Claude Code: the output', ...rows])
+})
+
+test('the sentence stands under files that have no diff too', async ($, on) => {
+  beneath(on, { command: 'git pull' })
+  const time = engine(on)
+  await start($)
+  expect(rowsOf(await drawn($, time, RAN([], { diff: past([], 1) })))).toEqual(['Claude Code: the output', `  ⎿  1 file changed ${OTHERS}`, ...LISTED(1), GIT, `  ⎿  ${NOTE}`])
+})
+
+/** A shell call's row (d.ts 2.1.358 ToolUse at 15400), which holds what the model asked for. */
+const ROW = (id: string, command: string) =>
+  ({
+    plugin: 'better-tui',
+    surface: 'terminal',
+    component: 'ToolUse',
+    requestId: id,
+    props: { tool_use_id: id, tool: 'Bash', input: { command, description: 'Run x' }, isRunning: true, isErrored: false, isInterrupted: false, isExpanded: false },
+    viewport: { columns: 130, rows: 40 },
+  }) as never
+
+test("a command is known by its call's row, and the transcript read only for one whose row was not drawn, once for all drawn together", async ($, on) => {
+  const reads: unknown[] = []
+  beneath(on, { command: 'git pull', reads })
+  const time = engine(on)
+  await start($)
+  const result = (id: string) => ({ ...RAN(ONE, { props: { tool_use_id: id } }), requestId: id }) as never
+  const isSaid = (tree: RenderElement) => rowsOf(tree).includes(GIT)
+
+  // The row's word stands, whatever the transcript has.
+  await (await $.ui.mount(ROW('b1', 'node x.mjs'))).unmount()
+  expect([isSaid(await drawn($, time, result('b1'))), reads.length]).toEqual([false, 0])
+
+  const uis = await Promise.all(['b2', 'b3', 'b4'].map(id => $.ui.mount(result(id))))
+  await time.advance(1)
+  expect((await Promise.all(uis.map(ui => ui.drawn()))).map(isSaid)).toEqual([true, true, true])
+  await Promise.all(uis.map(ui => ui.unmount()))
+  expect(reads.length).toBe(1)
+})
+
+test("a result whose command is nowhere to be read is Claude Code's, whole, takes no note, and has the transcript read once", async ($, on) => {
+  const reads: unknown[] = []
+  beneath(on, { calls: ['b2'], reads })
+  const time = engine(on)
+  await start($)
+  const result = (id: string) => ({ ...RAN(ONE, { props: { tool_use_id: id } }), requestId: id }) as never
+  expect([textOf(await drawn($, time, result('b1'))), textOf(await drawn($, time, result('b1')))]).toEqual([WHOLE[0], WHOLE[0]])
+  expect(reads.length).toBe(1)
+  expect(rowsOf(await drawn($, time, result('b2'))).at(-1)).toBe(`  ⎿  ${NOTE}`)
+})
+
+for (const [what, transcript] of [
+  ['the transcript cannot be read', { deny: 'refused by the test' }],
+  ['the call has no command', { value: [{ role: 'assistant', text: '', toolUses: [{ tool_use_id: 'b1', tool: 'Bash', input: {} }] }] }],
+] as const) {
+  test(`where ${what} a result is Claude Code's, whole`, async ($, on) => {
+    beneath(on, { transcript })
+    const time = engine(on)
+    await start($)
+    expect(textOf(await drawn($, time, RAN(ONE)))).toBe(WHOLE[0])
+  })
+}
 
 /** The pieces of a file's row, each with what it is drawn in: `1` a link's address, `2` its colour, `3` its fill. */
 const piecesOf = (row: RenderElement | undefined) =>

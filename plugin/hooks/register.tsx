@@ -26,6 +26,7 @@ import { changedRows, changedTree, type Name } from './changed'
 import { changedFiles } from './changes'
 import { addPlugin, colourOf, type Definitions, definitions, keptColour, lookedUpBefore } from './definitions'
 import { diffTree } from './diff'
+import { movesTree } from './gitstep'
 import { field } from './records'
 import { callRow, fetchTree, fileOfRow, fileRow, groupTree, isPlan, madeFile, madeTree, noticeTree, previewTree, readTree, SHELL_TOOLS, searchTree, shellTree, wroteHeading, wroteTree } from './results'
 import { CYCLE_HINT, DEFAULT_HINT, hintLine, type HintPiece } from './hint'
@@ -1312,7 +1313,55 @@ async function filesAmong($: EngineInterface, files: Files, paths: readonly stri
 /** The one result of a session, by its call, with Claude Code's note on the files a command changed. */
 type Noted = { session?: string; id?: string }
 
-/** What the mod holds for a text with files' names in it:how files open, what was looked up, the colours and the icons. */
+/**
+ * Whether each Bash call's command has a git step that can move the working tree (`movesTree`), by the call's id: undefined
+ * where that is not known, or no command was found for the id. `reading` is a read of the transcript under way.
+ */
+type GitSteps = { known: Map<string, boolean | undefined>; reading?: Promise<void> }
+
+/**
+ * The most calls kept: more than the transcript's rows that one read gives (4096, d.ts 2.1.358, 3862), or the oldest would
+ * have it read at each draw.
+ */
+const STEPS_KEPT = 10_000
+
+/** Keeps what the `input` of the Bash call `id` says of its git steps. */
+function keepSteps({ known }: GitSteps, id: string, input: unknown): void {
+  const command = field(input, 'command')
+  known.set(id, typeof command === 'string' ? movesTree(command) : undefined)
+  capMap(known, STEPS_KEPT)
+}
+
+/**
+ * What is known of the git steps of the Bash call `id`, whose result has no command (d.ts 2.1.358 ToolResult, 15468). The
+ * call's row has told it (`keepSteps`), but for a result drawn before its row, as a resumed session's may be, or after a hot
+ * reload: then the transcript is read, once for all the results drawn meanwhile. Rejects where it cannot be.
+ */
+async function stepsOf($: EngineInterface, steps: GitSteps, id: string): Promise<boolean | undefined> {
+  if (!steps.known.has(id)) {
+    const readAll = async () => {
+      for (const { tool_use_id, tool, input } of (await $.session.messages()).flatMap(({ toolUses }) => toolUses)) {
+        if (tool === 'Bash' && !steps.known.has(tool_use_id)) {
+          keepSteps(steps, tool_use_id, input)
+        }
+      }
+    }
+
+    steps.reading ??= readAll().finally(() => {
+      steps.reading = undefined
+    })
+    await steps.reading
+
+    // One the transcript does not hold is not looked for again at each draw.
+    if (!steps.known.has(id)) {
+      steps.known.set(id, undefined)
+    }
+  }
+
+  return steps.known.get(id)
+}
+
+/** What the mod holds for a text with files' names in it: how files open, what was looked up, the colours and the icons. */
 type Naming = { sources: Sources; files: Files; colouring: Colouring; glyphs: Glyphs; pending: Set<string> }
 
 /**
@@ -1345,16 +1394,23 @@ async function withNames($: EngineInterface, { sources, files, colouring, glyphs
 /**
  * The rows of the files a shell command changed (`changedRows`, Doofess/better-tui#127), each name written and looked up as
  * an Edit's row has it, by what the hooks module holds. Not under NO_COLOR, as the fills are a diff's reading. The note
- * under them stands where `noted` says, which the first result of a session that is drawn, the call `id`'s, sets.
+ * under them stands where `noted` says, which the first result of a session that is drawn, the call `id`'s, sets. Undefined
+ * for a result that is Claude Code's to draw: too long a one, and one whose git steps (`steps`) it may tell of or not.
  */
 async function changedIn(
   $: EngineInterface,
   { changes, printed }: NonNullable<ReturnType<typeof changedFiles>>,
   { id, columns }: { id: string; columns: number },
   { sources, files, glyphs, pending }: Naming,
-  noted: Noted,
+  { noted, steps }: { noted: Noted; steps: GitSteps },
   el: Parameters<typeof changedRows>[0],
 ) {
+  const isGits = await stepsOf($, steps, id)
+
+  if (isGits === undefined) {
+    return undefined
+  }
+
   const root = await $.session.root()
   const named = new Map<string, Name>()
 
@@ -1375,7 +1431,7 @@ async function changedIn(
   // Nothing is waited for from here on, so of results drawn at the same time one alone takes the note, and one that is
   // Claude Code's to draw after all takes none.
   const hasNote = noted.session !== session || noted.id === id
-  const rows = changedRows(el, changes, path => named.get(path) as Name, { icon, printed: characters, columns, hasNote }, inks)
+  const rows = changedRows(el, changes, path => named.get(path) as Name, { icon, printed: characters, columns, isGits, hasNote }, inks)
 
   if (hasNote && rows !== undefined) {
     noted.session = session
@@ -2109,6 +2165,7 @@ export const register: Register = on => {
   /** What a text with files' names in it is drawn by (`withNames`). */
   const naming: Naming = { sources, files, colouring, glyphs, pending: waiting }
   const noted: Noted = {}
+  const steps: GitSteps = { known: new Map() }
 
   // Any tool call may have written, renamed or deleted a file, so once it finishes each is asked for again by the next
   // draw that wants it. Its own file is looked up here, before its finished row is drawn, as a draw reads no file. The
@@ -2537,6 +2594,12 @@ export const register: Register = on => {
 
   on('ui.render', { component: 'ToolUse' }, async ($, e, next) => {
     const { tool, input, isErrored, isInterrupted, isExpanded } = e.props
+
+    // For its result, which has no command (`stepsOf`): here, whoever draws the row.
+    if (tool === 'Bash') {
+      keepSteps(steps, e.props.tool_use_id, input)
+    }
+
     // A call with its output is finished (d.ts: undefined while it runs): any plugin's session.append hook leaves
     // `isRunning` true on a finished call (2.1.353, agent-wiki
     // shared/notes/claude-code/2026-12-20-q419-group-lines-verbose-webfetch-2.1.353.md, #443).
@@ -2737,7 +2800,7 @@ export const register: Register = on => {
 
     if (changed !== undefined) {
       const { printed } = changed
-      const rows = await changedIn($, changed, { id: e.props.tool_use_id, columns }, naming, noted, $.ui.resolve(e)).catch(() => undefined)
+      const rows = await changedIn($, changed, { id: e.props.tool_use_id, columns }, naming, { noted, steps }, $.ui.resolve(e)).catch(() => undefined)
 
       return rows === undefined ? next(e) : changedTree($.ui.resolve(e), printed && (await next({ ...e, props: { ...e.props, output: printed } })), rows)
     }

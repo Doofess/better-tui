@@ -103,9 +103,19 @@ it would then say in words. A long diff is folded after 40 lines, as Claude Code
 by neither. Claude Code's note on where the list comes from stands under one result of a session: the first the mod draws
 has it, for as long as the mod runs. A result left to Claude Code can have Claude Code's own beside it.
 
-A list is the mod's or Claude Code's as a whole, never some files each, as one hook draws them all. Of the owner's own 1,883
-results that name a file the mod reads all but four. It stays Claude Code's
+Under each result of a command with a git step that can move the working tree Claude Code says that the changes may be git's.
+It finds the step in the command's text, which a result does not hold: the mod has it from the call's own row, or from the
+transcript where the result is drawn first. How Claude Code reads the text is not known, only what it said of 24 commands. So
+`plugin/hooks/gitstep.ts` holds the forms seen, and two groups that follow from them: a step seen, with an option that leaves
+it what it is (`git pull -q --ff-only`), has the sentence; a git command that writes no file of the working tree (`git log`)
+has none. Read by the forms seen alone, a third of the results would be Claude Code's, among them nearly all that have the
+sentence.
 
+A list is the mod's or Claude Code's as a whole, never some files each, as one hook draws them all. Of the owner's own 1,885
+results that name a file the mod draws about ten in eleven. It stays Claude Code's
+
+- where the command has a git step of any other form (`git reset` with no `--hard`, `git -C`, `git switch -c`), or the word
+  `git` where no step begins, as in quotes, a comment or `$(git …)`: 166 of them; and where no command is found for the call;
 - where its cells for some part of it were not read: a list of names cut short (at 200), a diff not to be had while another
   command ran, a field of the result the mod does not know, and what says more than what was printed, as after a test run that
   failed;

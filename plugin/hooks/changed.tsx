@@ -20,7 +20,11 @@ import { shownLine } from './shown'
 /** The terminal's Box, Text and Link. */
 type El = Pick<Elements['terminal'], 'Box' | 'Text' | 'Link'>
 
-/** What Claude Code says under the files of a result that another command may share, and last, under one result of a session. */
+/**
+ * What Claude Code says under the files, in this order: of a command with a git step that can move the working tree, of a
+ * result that another command may share, and under one result of a session.
+ */
+const GIT = '(a git step in this command can move the working tree, so these may be its changes, not edits)'
 const SHARED = '(another command ran in this repository at the same time; a change made by either may show under either result)'
 const NOTE = '(files that changed while this command ran, by the command or by another process; a convenience view, not a review or audit of the command)'
 
@@ -108,24 +112,24 @@ const ROW = { nodes: 12, characters: 200 }
 
 /**
  * The rows of the changed files: each file's with its diff under it, the names of those that have none, then what Claude
- * Code says under them, its note where this result is the one that has it (`hasNote`). `nameOf` gives a file's name by its
- * path. Undefined where they are more than Claude Code takes from a plugin in one drawing, whose characters are `printed`
- * already.
+ * Code says under them: of git, where a step of the command's can move the working tree (`isGits`), and its note, where this
+ * result is the one that has it (`hasNote`). `nameOf` gives a file's name by its path. Undefined where they are more than
+ * Claude Code takes from a plugin in one drawing, whose characters are `printed` already.
  */
 export function changedRows(
   el: El,
   changes: Changes,
   nameOf: (filePath: string) => Name,
-  { icon, printed, columns, hasNote }: { icon: string; printed: number; columns: number; hasNote: boolean },
+  { icon, printed, columns, isGits, hasNote }: { icon: string; printed: number; columns: number; isGits: boolean; hasNote: boolean },
   ink: ChangedInk,
 ): RenderElement[] | undefined {
   const { Text } = el
   const { files, others, isShared } = changes
   // By the most the rows may take, so that the diffs are not worked out again where a name is found or a window resized. The
-  // five more are the words and the count of the files with no diff, the two sentences, and the Box around all with Claude
+  // six more are the words and the count of the files with no diff, the three sentences, and the Box around all with Claude
   // Code's drawing of the output.
   const names = [...files, ...others.named].map(({ filePath }) => shownLine(nameOf(filePath).text))
-  const rows = names.length + 5
+  const rows = names.length + 6
   const around = { nodes: rows * ROW.nodes, characters: printed + rows * ROW.characters + names.join('').length }
   const diffs = rowsTogether(files, around, LINES)
 
@@ -135,6 +139,7 @@ export function changedRows(
       ...(others.count === 0 ? [] : [wordsTree(el, othersWords(changes), columns, ink)]),
       ...others.named.map(({ filePath, what }) => listedTree(el, nameOf(filePath), what === 'deleted', icon, columns, ink)),
       ...(others.unnamed === 0 ? [] : [<Text color={ink.connector}>{`${' '.repeat(CONNECTOR.length)}+${others.unnamed} more`}</Text>]),
+      ...(isGits ? [wordsTree(el, GIT, columns, ink)] : []),
       ...(isShared ? [wordsTree(el, SHARED, columns, ink)] : []),
       ...(hasNote ? [wordsTree(el, NOTE, columns, ink)] : []),
     ]
