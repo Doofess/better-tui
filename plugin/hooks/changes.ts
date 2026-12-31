@@ -82,8 +82,9 @@ function changesIn(diff: unknown): Changes | undefined {
 /**
  * The fields of a shell's result that may be set beside its files (d.ts 2.1.358, BuiltinToolResults Bash at 30967): what the
  * command printed, whole or the start of what was saved to a file, notes only the model reads, and three that say nothing
- * where files stand under the row (section 3 of the note above; `gitOperation` was seen in the same probe, for a merge). A
- * result with any other, such as a failed test run's (`hiddenRunFailure`), may be drawn with more than these.
+ * where files stand under the row (section 3 of the note above; of `gitOperation` a merge's was seen in the same probe, under
+ * a command that was none). A result with any other, such as a failed test run's (`hiddenRunFailure`), may be drawn with
+ * more than these.
  */
 const BESIDE = new Set([
   'stdout',

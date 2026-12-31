@@ -178,6 +178,36 @@ test('a folded diff keeps the changed words of a line whose other half is left o
   expect(pieces.map(piece => [textOf(piece), propsOf(piece).backgroundColor])).toEqual([['the quick brown ', ink.removed], ['fox', ink.removedWord], [' jumps', ink.removed]])
 })
 
+// Line 38 of 60 opens it and line 45 ends it; an Edit's diff is not folded.
+for (const [what, name, open, more, close] of [
+  ['a string', 'a.ts', 'const text = `one', 'more', 'last` + 1'],
+  ['a comment', 'a.ts', 'let a = 1 /* one', 'let more = 1', 'last */ let b = 2'],
+  ['a string', 'a.py', 'text = """one', 'more = 1', 'last""" + 1'],
+] as const) {
+  test(`${what} that ends past the fold has the colours it has unfolded, in ${name}`, async ($, on) => {
+    beneath(on)
+    const time = engine(on)
+    await start($)
+    const text = Array.from({ length: 60 }, (_, i) => `+${i === 37 ? open : i === 44 ? close : i > 37 && i < 44 ? more : `x${i} = ${i}`}`)
+    const file = changed(name, text)
+    const { props, ...target } = RAN([])
+    const edit = { filePath: file.filePath, oldString: 'a', newString: 'b', originalFile: null, structuredPatch: file.hunks, userModified: false, replaceAll: false }
+    const [, , ...folded] = childrenOf(await drawn($, time, RAN([file])))
+    const [, ...whole] = childrenOf(await drawn($, time, { ...target, props: { ...props, tool: 'Edit', output: edit } } as never))
+    expect(folded.slice(0, 40)).toEqual(whole.slice(0, 40))
+  })
+}
+
+test('what is too long to read past the fold costs the lines above it no colours', async ($, on) => {
+  beneath(on)
+  const time = engine(on)
+  await start($)
+  const above = Array.from({ length: 40 }, () => "+const x = 'one'")
+  const [, , ...short] = childrenOf(await drawn($, time, RAN([changed('a.ts', [...above, '+let y = 1'])])))
+  const [, , ...long] = childrenOf(await drawn($, time, RAN([changed('a.ts', [...above, ...Array.from({ length: 50 }, () => `+${'y'.repeat(2000)}`)])])))
+  expect(long.slice(0, 40)).toEqual(short.slice(0, 40))
+})
+
 /** The rows of `count` files that changed past those with a diff, as a result has them: how many, and all by name. */
 const past = (files: Changed[], count: number) => {
   const names = Array.from({ length: count }, (_, i) => changed(`g${i + 1}.txt`).filePath)

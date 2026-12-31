@@ -84,8 +84,14 @@ type HunkRow = Line | Note
 /** What stands for the lines a folded diff leaves out: how many, and the diff's highest line number, shown or not. */
 type Fold = { kind: 'fold'; lines: number; number: number }
 
-/** What is drawn of a patch: its hunks, and the fold after them where that is not all. */
-type Shown = { hunks: readonly (readonly HunkRow[])[]; fold?: Fold }
+/**
+ * What is drawn of a patch: its hunks, and the fold after them where that is not all; and what is `read` of it for the kinds
+ * of its code, a little more where it is folded.
+ */
+type Shown = { hunks: readonly (readonly HunkRow[])[]; read: readonly (readonly HunkRow[])[]; fold?: Fold }
+
+/** The lines read past a fold, as past a preview's (preview.ts): a string that ends there is one, as it is unfolded. */
+const AHEAD = 50
 
 /** A row of the diff that is no line of the file. */
 type Between = Note | { kind: 'gap' } | Fold
@@ -234,12 +240,20 @@ function linesOf({ oldStart, newStart, lines }: Hunk): HunkRow[] {
  * line that took its place, shown or not.
  */
 function foldedAt(most: number, hunks: readonly (readonly HunkRow[])[]): Shown {
-  let count = 0
-  // A note is the last line's before it, and no line itself.
-  const shown = hunks.map(rows => rows.filter(row => (row.kind === 'note' ? count : ++count) <= most))
-  const highest = hunks.flat().reduce((high, row) => (row.kind === 'note' ? high : Math.max(high, row.number)), 1)
+  const lines = hunks.flat().filter(row => row.kind !== 'note')
 
-  return { hunks: shown, ...(count > most ? { fold: { kind: 'fold', lines: count - most, number: highest } } : {}) }
+  if (lines.length <= most) {
+    return { hunks, read: hunks }
+  }
+
+  // A note is the last line's before it, and no line itself.
+  const upTo = (end: number) => {
+    let count = 0
+    return hunks.map(rows => rows.filter(row => (row.kind === 'note' ? count : ++count) <= end))
+  }
+  const highest = lines.reduce((high, { number }) => Math.max(high, number), 1)
+
+  return { hunks: upTo(most), read: upTo(most + AHEAD), fold: { kind: 'fold', lines: lines.length - most, number: highest } }
 }
 
 /** A line cut where its changed words start and end and where the kind of its code changes. */
@@ -383,7 +397,8 @@ export function rowsTogether(patches: readonly Patch[], around: Size, most = Num
 
       // A guard: a fault in the colouring costs the colours, where a hook that fails shows the user an error line.
       try {
-        const code = codeOf(patch, each.hunks)
+        // Lines past the fold that are too much to read cost the ones above it no colours.
+        const code = codeOf(patch, each.read) ?? (each.fold && codeOf(patch, each.hunks))
 
         return code === undefined ? inOneColour : rowsOf(each, line => piecesOf(spansIn(line), code.get(line) as readonly CodeRun[]))
       } catch {
