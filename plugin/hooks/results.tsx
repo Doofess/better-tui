@@ -92,16 +92,15 @@ function block(el: El, head: readonly Run[], lines: readonly string[], ink: DimI
 }
 
 /**
- * Whether a shell result is plain: its output and flags alone (PLAIN), no standard error, run whole, not a command
- * expected to print nothing, no files changed.
+ * Whether a shell result is plain but for the files it may have changed: its output and flags alone (PLAIN), no standard
+ * error, run whole, not a command expected to print nothing.
  */
-function plainShell(output: unknown): output is { stdout: string } {
+export function ranPlain(output: unknown): output is { stdout: string; bashEditDiff?: unknown } {
   if (typeof output !== 'object' || output === null) {
     return false
   }
 
   const result = output as Record<string, unknown>
-  const edits = result.bashEditDiff as { files?: unknown; moreFiles?: unknown } | undefined
 
   // A flag stored false (`isImage: false`, on most stored results of 2.1.351 to 2.1.353) is no flag.
   return (
@@ -109,9 +108,19 @@ function plainShell(output: unknown): output is { stdout: string } {
     typeof result.stdout === 'string' &&
     result.stderr === '' &&
     result.interrupted === false &&
-    result.noOutputExpected !== true &&
-    (edits === undefined || (Array.isArray(edits.files) && edits.files.length === 0 && edits.moreFiles === 0 && Object.keys(edits).length === 2))
+    result.noOutputExpected !== true
   )
+}
+
+/** Whether a shell result is plain (`ranPlain`), with no files changed. */
+function plainShell(output: unknown): output is { stdout: string } {
+  if (!ranPlain(output)) {
+    return false
+  }
+
+  const edits = output.bashEditDiff as { files?: unknown; moreFiles?: unknown } | undefined
+
+  return edits === undefined || (Array.isArray(edits.files) && edits.files.length === 0 && edits.moreFiles === 0 && Object.keys(edits).length === 2)
 }
 
 /**
@@ -138,7 +147,7 @@ export function shellTree(el: El, output: unknown, columns: number, ink: DimInk)
 }
 
 /** Whether a value is a record whose keys are all among `keys`. */
-const only = (value: unknown, keys: readonly string[]): value is Record<string, unknown> =>
+export const only = (value: unknown, keys: readonly string[]): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value) && Object.keys(value).every(key => keys.includes(key))
 
 /**
@@ -336,8 +345,11 @@ export function isPlan(path: string, setting: unknown, root: string, config: str
  */
 const RIGHT = 5
 
-/** The cells of a row for the words of those two, which begin where the heading's do after the connector. */
-const besideConnector = (columns: number) => Math.max(1, columns - CONNECTOR.length - RIGHT)
+/**
+ * The cells of a row for the words of those two, which begin where the heading's do after the connector, and for the note
+ * under the files a command changed (changed.tsx).
+ */
+export const besideConnector =(columns: number) => Math.max(1, columns - CONNECTOR.length - RIGHT)
 
 /** What Claude Code says of a new file, in a heading `wroteHeading` draws, before the file's path. */
 function wroteWords(content: string): Run[] {

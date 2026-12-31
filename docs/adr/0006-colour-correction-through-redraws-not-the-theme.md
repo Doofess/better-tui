@@ -85,6 +85,16 @@ the key that shows the rest. Claude Code's preview stays for
   lines are short; 10 of the 160) or whose pieces are more than Claude Code takes nodes for. Folded, its first rows are in
   colour.
 
+Update (2026-12-31): the files a shell command changed, which Claude Code lists under the command's output, are drawn by
+the mod too, so that a file's name has one look (the owner's Q218 on Doofess/better-tui#124, built in
+Doofess/better-tui#127): each name as on a tool row, over the mod's own diff, in Claude Code's words and places as read
+from its cells (2.1.358). What the command printed stays Claude Code's: it is handed the result without the list. A list
+is the mod's or Claude Code's as a whole, never some files each, as one hook draws them all. It stays Claude Code's where
+its cells for some part of it have not been read (a file made, removed or that only lost lines, files past those it lists,
+a list it marks as shared, skipped or not to be had, a command that printed nothing or more than plain output); where the
+diffs together are more than Claude Code takes in one drawing; in the full view (ctrl+o); and under `NO_COLOR`. Of the
+owner's own 1,801 such results until then the mod draws about 1,200. A long diff is not folded there, as under an Edit.
+
 The reason (the owner, 2026-12-19): better-tui is built to be fit for Anthropic's official plugin directory. It never
 changes a setting silently and may only encourage a change, and it must look right out of the box with nothing
 changed. A plugin cannot set the theme: its `settings.json` drops `theme`, and `$.config.set` refuses custom themes

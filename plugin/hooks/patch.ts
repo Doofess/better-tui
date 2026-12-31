@@ -1,7 +1,7 @@
 /**
  * What the diff the mod draws holds (#416, spec #409), before a colour or an element: the patch of an Edit or Write result
- * as the rows it is drawn in (`diffRows`), each line cut into pieces where its fill or the kind of its code changes
- * (Doofess/better-tui#118). diff.tsx draws them.
+ * (`diffRows`), or of each file a shell command changed (`rowsTogether`, Doofess/better-tui#127), as the rows it is drawn
+ * in, each line cut into pieces where its fill or the kind of its code changes (Doofess/better-tui#118). diff.tsx draws them.
  */
 import { type CodeRun, splitWhole } from './code'
 import { keeping } from './kept'
@@ -50,8 +50,20 @@ export function patchOf(tool: string, output: unknown): Patch | undefined {
     return undefined
   }
 
-  return Array.isArray(hunks) && hunks.length > 0 && hunks.every(isHunk) ? { filePath, hunks } : undefined
+  return patchFrom(filePath, hunks)
 }
+
+/** The patch of the file at `filePath`, where `hunks` is a list of them in the shape above, not empty; else undefined. */
+export const patchFrom = (filePath: string, hunks: unknown): Patch | undefined =>
+  Array.isArray(hunks) && hunks.length > 0 && hunks.every(isHunk) ? { filePath, hunks } : undefined
+
+/** Whether a patch holds each line its hunks say they span, none cut off. */
+export const isUncut = ({ hunks }: Patch): boolean =>
+  hunks.every(({ oldLines, newLines, lines }) => {
+    const spanned = (other: string) => lines.filter(line => !line.startsWith(other) && !line.startsWith('\\')).length
+
+    return spanned('+') === oldLines && spanned('-') === newLines
+  })
 
 /** A run of a diff line's text, and whether it is a changed word, drawn on the word fill. */
 type DiffSpan = { text: string; changed: boolean }
@@ -231,10 +243,16 @@ function piecesOf(spans: readonly DiffSpan[], runs: readonly CodeRun[]): DiffPie
 /** `1 line`, `2 lines`. */
 const lineCount = (n: number) => `${n} ${n === 1 ? 'line' : 'lines'}`
 
+/** The lines a patch added, and those it removed. */
+export function countsOf({ hunks }: Patch): { added: number; removed: number } {
+  const marked = (mark: string) => hunks.reduce((sum, { lines }) => sum + lines.filter(line => line.startsWith(mark)).length, 0)
+
+  return { added: marked('+'), removed: marked('-') }
+}
+
 /** What a diff did, as Claude Code's line above its diff says it: `Added 1 line, removed 1 line`. */
-export function summaryOf(rows: readonly DiffRow[]): string {
-  const added = rows.filter(row => row.kind === 'added').length
-  const removed = rows.filter(row => row.kind === 'removed').length
+export function summaryOf(patch: Patch): string {
+  const { added, removed } = countsOf(patch)
   const words = [added > 0 ? `added ${lineCount(added)}` : '', removed > 0 ? `removed ${lineCount(removed)}` : ''].filter(w => w !== '').join(', ')
 
   return `${words.charAt(0).toUpperCase()}${words.slice(1)}`
@@ -255,13 +273,20 @@ const FRAME: Size = { nodes: 6, characters: 5 }
 const LINE_AROUND: Size = { nodes: 7, characters: 2 }
 const NODES = { piece: 2, between: 3 }
 
-/** Whether Claude Code draws the whole of a diff, whose characters are those of what `shownPieces` makes of its text. */
-function isDrawnWhole(rows: readonly DiffRow[]): boolean {
-  const digits = digitsOf(rows)
+/**
+ * Whether Claude Code draws the whole of `diffs` in one tree with what is `around` them, their characters those of what
+ * `shownPieces` makes of their text.
+ */
+function areDrawnWhole(diffs: readonly (readonly DiffRow[])[], around: Size): boolean {
+  const all = diffs.flatMap(rows => {
+    const digits = digitsOf(rows)
+
+    return rows.map(row => ({ row, digits }))
+  })
 
   return fits(
-    rows,
-    row => {
+    all,
+    ({ row, digits }) => {
       if (row.kind === 'gap') {
         return { nodes: NODES.between, characters: GAP.length }
       }
@@ -274,7 +299,7 @@ function isDrawnWhole(rows: readonly DiffRow[]): boolean {
 
       return { nodes: LINE_AROUND.nodes + NODES.piece * pieces.length, characters: LINE_AROUND.characters + digits + lengthOf(pieces) }
     },
-    { nodes: FRAME.nodes, characters: FRAME.characters + summaryOf(rows).length },
+    around,
   )
 }
 
@@ -303,38 +328,50 @@ function codeOf({ filePath, hunks }: Patch, rowsIn: readonly (readonly HunkRow[]
 /** The characters of patches whose rows are kept, the last drawn: some ten of the longest drawn. */
 const KEPT_MAX = 1_000_000
 
-const once = keeping<readonly DiffRow[] | undefined>(KEPT_MAX)
+const once = keeping<readonly (readonly DiffRow[])[] | undefined>(KEPT_MAX)
 
 /**
- * The rows of a patch, worked out once for as long as they are kept. The code is in its kinds in the whole diff or in none
- * of it: a diff whose code is more than `splitWhole` reads, or whose pieces are more than Claude Code takes, is all plain.
- * Undefined for one too long even so, which is Claude Code's to draw.
+ * The rows of each patch of those drawn in one tree with what is `around` them, worked out once for as long as they are
+ * kept. The code is in its kinds in the whole of a diff or in none of it: a diff whose code is more than `splitWhole` reads
+ * is all plain, and so are all of them where their pieces are more than Claude Code takes. Undefined where they are too long
+ * even so, and Claude Code's to draw.
  */
-export function diffRows({ filePath, hunks }: Patch): readonly DiffRow[] | undefined {
-  return once(JSON.stringify([filePath, hunks]), () => {
-    const lines = hunks.map(linesOf)
+export function rowsTogether(patches: readonly Patch[], around: Size): readonly (readonly DiffRow[])[] | undefined {
+  const key = JSON.stringify([patches.map(({ filePath, hunks }) => [filePath, hunks]), around.nodes, around.characters])
+
+  return once(key, () => {
+    const lines = patches.map(({ hunks }) => hunks.map(linesOf))
 
     // Before the words of thousands of pairs are compared for nothing.
-    if (!isDrawnWhole(rowsOf(lines, ({ text }) => [{ text, changed: false, kind: 'plain' }]))) {
+    if (!areDrawnWhole(lines.map(hunks => rowsOf(hunks, ({ text }) => [{ text, changed: false, kind: 'plain' }])), around)) {
       return undefined
     }
 
-    const spans = new Map(lines.flatMap(rows => rows.flatMap(row => (row.kind === 'note' ? [] : [[row, spansOf(row.text, row.pair)] as const]))))
+    const spans = new Map(lines.flat(2).flatMap(row => (row.kind === 'note' ? [] : [[row, spansOf(row.text, row.pair)] as const])))
     const spansIn = (line: Line) => spans.get(line) as DiffSpan[]
-    const plain = rowsOf(lines, line => spansIn(line).map(span => ({ ...span, kind: 'plain' })))
+    const plain = lines.map(hunks => rowsOf(hunks, line => spansIn(line).map(span => ({ ...span, kind: 'plain' }))))
 
-    if (!isDrawnWhole(plain)) {
+    if (!areDrawnWhole(plain, around)) {
       return undefined
     }
 
-    // A guard: a fault in the colouring costs the colours, where a hook that fails shows the user an error line.
-    try {
-      const code = codeOf({ filePath, hunks }, lines)
-      const coloured = code && rowsOf(lines, line => piecesOf(spansIn(line), code.get(line) as readonly CodeRun[]))
+    const coloured = patches.map((patch, p) => {
+      const [hunks, inOneColour] = [lines[p] as HunkRow[][], plain[p] as DiffRow[]]
 
-      return coloured && isDrawnWhole(coloured) ? coloured : plain
-    } catch {
-      return plain
-    }
+      // A guard: a fault in the colouring costs the colours, where a hook that fails shows the user an error line.
+      try {
+        const code = codeOf(patch, hunks)
+
+        return code === undefined ? inOneColour : rowsOf(hunks, line => piecesOf(spansIn(line), code.get(line) as readonly CodeRun[]))
+      } catch {
+        return inOneColour
+      }
+    })
+
+    return areDrawnWhole(coloured, around) ? coloured : plain
   })
 }
+
+/** The rows of a patch that `diffTree` (diff.tsx) draws alone (`rowsTogether`). */
+export const diffRows = (patch: Patch): readonly DiffRow[] | undefined =>
+  rowsTogether([patch], { nodes: FRAME.nodes, characters: FRAME.characters + summaryOf(patch).length })?.[0]
