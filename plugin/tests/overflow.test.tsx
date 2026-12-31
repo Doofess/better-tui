@@ -364,7 +364,9 @@ const SETUPS = [
   ["the Symbol icons of VS Code's terminal on Windows", { env: IN_VSCODE }, 'vscodeWindows', '⛊  ', COMMON],
   ['the word labels', {}, 'words', '⛊ ', COMMON],
   ['no colour', { env: { BETTER_TUI_NERD_FONT: '0', NO_COLOR: '1' } }, 'symbols', '⛊ ', COMMON],
-  ['the modes acceptEdits, auto and dontAsk', {}, 'symbols', '⛊ ', [['acceptEdits', BYPASS], ['auto', BYPASS], ['dontAsk', BYPASS]]],
+  // At most two modes in one, as three took over two seconds on GitHub's Windows runner (Doofess/better-tui#116).
+  ['the mode acceptEdits', {}, 'symbols', '⛊ ', [['acceptEdits', BYPASS]]],
+  ['the modes auto and dontAsk', {}, 'symbols', '⛊ ', [['auto', BYPASS], ['dontAsk', BYPASS]]],
   ['the mode plan, and a pill behind the default mode\'s label', {}, 'symbols', '⛊ ', [['plan', BYPASS], ['default', '1 shell · ↓ to manage']]],
 ] as const
 /** The cells of a mode's label, what the row has of `hint` before the pieces, and the line with no piece, behind the shield `mark`. */

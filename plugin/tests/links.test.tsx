@@ -595,17 +595,24 @@ for (const [name, options, file, page] of [
 /** The Text that holds a row's Hebrew name, and the direction it is drawn in. */
 const HEBREW = /[\u05d0-\u05ea]/
 
-for (const [name, env] of [['Nerd Font icons', {}], ['Symbol icons', { BETTER_TUI_NERD_FONT: '0' }]] as const) {
-  test(`a tool row's Hebrew name is drawn from the left, so its ending stays at the right end, linked or not, whole or cut, with ${name}`, async ($, on) => {
-    // Observed on 2.1.358 without `dir`: `▤ ` counts for no direction, so the row of `רשימה.txt` had `.txt` at the left
-    // end of the name and the icon at the right, as had one without its icon in a narrow window, whatever the icon.
-    const there = ['רשימת קניות לשבת.txt', 'דוח 2026 report סופי.txt', 'התקנה של התוכנה.bat']
-    engine(on, { files: Object.fromEntries(there.map(file => [`${CWD}/${file}`, 'x'])), env })
-    runsTools(on)
-    await start($)
-    await laidOut($, 1)
+/** Files with Hebrew names: what each is, its name, and whether it is there. */
+const HEBREW_FILES = [
+  ['a linked file', 'רשימת קניות לשבת.txt', true],
+  ['a linked file with a number and an English word in it', 'דוח 2026 report סופי.txt', true],
+  ['a file that runs', 'התקנה של התוכנה.bat', true],
+  ['a file that is gone', 'אין קובץ כזה.txt', false],
+] as const
 
-    for (const file of [...there, 'אין קובץ כזה.txt']) {
+// A test for each file, as all four in one took five seconds on GitHub's Windows runner (Doofess/better-tui#116).
+for (const [name, env] of [['Nerd Font icons', {}], ['Symbol icons', { BETTER_TUI_NERD_FONT: '0' }]] as const) {
+  for (const [kind, file, isThere] of HEBREW_FILES) {
+    test(`a tool row's Hebrew name is drawn from the left, so its ending stays at the right end, whole or cut, of ${kind}, with ${name}`, async ($, on) => {
+      // Observed on 2.1.358 without `dir`: `▤ ` counts for no direction, so the row of `רשימה.txt` had `.txt` at the left
+      // end of the name and the icon at the right, as had one without its icon in a narrow window, whatever the icon.
+      engine(on, { files: isThere ? { [`${CWD}/${file}`]: 'x' } : {}, env })
+      runsTools(on)
+      await start($)
+      await laidOut($, 1)
       const input = { file_path: `${CWD}/${file}` }
       await $.tool.call({ tool: 'Write', tool_use_id: 't1', ...input } as never)
 
@@ -618,8 +625,8 @@ for (const [name, env] of [['Nerd Font icons', {}], ['Symbol icons', { BETTER_TU
           expect([file, columns, texts.length > 0, texts.map(text => text.props.dir)]).toEqual([file, columns, true, texts.map(() => 'ltr')])
         }
       }
-    }
-  })
+    })
+  }
 }
 
 test("a cut file name goes without its icon only where a row has no room for the icon and a letter, and a name that fits whole is never cut for its icon", async ($, on) => {
