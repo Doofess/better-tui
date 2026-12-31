@@ -8,8 +8,10 @@ colour code it has to know what each part of a line is. It takes that from highl
 a mod has no packages, so what the plugin needs is in it.
 
 `plugin/hooks/highlighting.ts` maps the library's scopes to the kinds of code Claude Code's own previews colour, and
-`plugin/hooks/code.ts` (`splitCode`) reads lines with it: each by itself, as those previews are read, but a comment or a
-string over several lines stays one to its end, which they lose.
+`plugin/hooks/code.ts` (`splitWhole`) reads lines with it: each by itself, as those previews are read, but a comment or a
+string over several lines stays one to its end, which they lose. A diff's lines may start in the middle of one. Its end
+shows that, where nothing above it in the lines opened what it ends; where that cannot be told, the lines are read as they
+stand, as one line in a wrong colour is less than a whole hunk. A preview, and a hunk at the top of its file, start in none.
 
 The reasons:
 
@@ -58,10 +60,10 @@ whose previews no longer match.
 - The plugin grows by 253 KB (75 KB packed), 214 KB of it code that nobody here reads line by line.
 - It loads 25 ms later at a session's start (78 ms with an empty module, 104 with this one; the owner's PC, 2.1.358). The
   minified build would save 5 to 8 of them.
-- It is slow in the mod's runtime, several times slower than Node: 1,000 lines take 120 ms. So what was read is kept, up to
-  500,000 characters of code, and one drawing reads about 2,000 lines at most and no line over 2,000 characters. The rest
-  is plain. A diff, whose two sides are read apart, is held to as much over all its hunks, and past it is plain whole
-  (ADR 0006); its rows are kept as drawn, so a scroll reads nothing again.
+- It is slow in the mod's runtime, several times slower than Node: 1,000 lines take 120 ms. So one drawing reads
+  about 2,000 lines at most, both sides of all a diff's hunks together, and past that none of them; a line over 2,000
+  characters is plain among the others. A diff that is too much is in one colour (ADR 0006), and a preview is left to
+  Claude Code. The rows of both are kept as drawn, so a scroll reads nothing again.
 - Its one public answer is HTML, so the mod reads the kinds back from its spans.
 - Its version is ours to follow, and the match to Claude Code's previews is one of 2.1.358, to be looked at again when they
   change.

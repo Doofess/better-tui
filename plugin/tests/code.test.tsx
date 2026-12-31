@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 
-import { splitCode } from '../hooks/code'
+import { splitWhole } from '../hooks/code'
 
 /**
  * Code split into its kinds in the mod's own runtime (Doofess/better-tui#117), which has no Node and no DOM and is several
@@ -8,12 +8,14 @@ import { splitCode } from '../hooks/code'
  * held by the repository's tests/code.test.mjs and tests/code-bounds.test.mjs.
  */
 
-/** How long `splitCode` takes over `lines`, in ms, and that it does read them. */
-const timeOf = (name: string, lines: string[]) => {
+const splitCode = (name: string, lines: string[]) => splitWhole(name, [{ lines, isTop: false }])?.[0]
+
+/** How long `splitWhole` takes over `lines`, in ms, and that it does read them, or that they are too much for it. */
+const timeOf = (name: string, lines: string[], isRead = true) => {
   const start = performance.now()
   const all = splitCode(name, lines)
   const took = performance.now() - start
-  expect(all?.length).toBe(lines.length)
+  expect(all?.length).toBe(isRead ? lines.length : undefined)
 
   return took
 }
@@ -39,7 +41,8 @@ const CODE = [
   '  <Text color={ink.dim} bold={isOpen}>{label}</Text>',
   '</Box>',
 ]
-const linesOf = (count: number, mark: string) => Array.from({ length: count }, (_, i) => (i % 40 === 0 ? `// ${mark} ${i}` : (CODE[i % CODE.length] as string)))
+// Each line with its number at its end, as the same line again is not read again.
+const linesOf = (count: number) => Array.from({ length: count }, (_, i) => `${CODE[i % CODE.length]} // ${i}`)
 
 test('code is split into its kinds in the mod itself', () => {
   expect(splitCode('a.ts', ['const a = "b" // c'])).toEqual([
@@ -55,25 +58,24 @@ test('code is split into its kinds in the mod itself', () => {
 
 // A drawing waits while its code is read. Beside each bound, what the owner's PC takes (2.1.358); GitHub's Windows runner,
 // where a test has 5 s, takes up to three times as long. So each input has a test of its own.
-test('a screenful is read at once, 1,000 lines in a blink, and the same lines again in no time', () => {
-  const lines = linesOf(1000, 'a')
-  expect(timeOf('a.tsx', linesOf(40, 'b'))).toBeLessThan(200) // 7 ms
-  expect(timeOf('a.tsx', lines)).toBeLessThan(1500) // 120 ms
-  expect(timeOf('a.tsx', [...lines])).toBeLessThan(50) // 0.1 ms
+test('a screenful is read at once, and 1,000 lines in a blink', () => {
+  expect(timeOf('a.tsx', linesOf(40))).toBeLessThan(200) // 7 ms
+  expect(timeOf('a.tsx', linesOf(1000))).toBeLessThan(1500) // 120 ms
 })
 
-test('10,000 lines, and a line of 20,000 characters, take no longer than what is read of them', () => {
-  expect(timeOf('a.tsx', linesOf(10_000, 'c'))).toBeLessThan(2500) // 235 ms
-  expect(timeOf('a.ts', ['const a = b("c", 1);'.repeat(1000)])).toBeLessThan(50) // 0.1 ms, as none of it is read
+test('10,000 lines, and a line of 20,000 characters, take no time, as none of them is read', () => {
+  expect(timeOf('a.tsx', linesOf(10_000), false)).toBeLessThan(50) // 0.1 ms
+  expect(timeOf('a.ts', ['const a = b("c", 1);'.repeat(1000)])).toBeLessThan(50) // 0.1 ms
 })
 
 // The two slowest of 70 marks, brackets, quotes and words, each alone on its lines, in all 13 languages and at four lengths of
-// line (a sweep of this runtime, 2026-12-31): each about 1,100 ms.
-for (const [name, unit] of [
-  ['a.md', '['],
-  ['a.js', '`${'],
+// line (a sweep of this runtime, 2026-12-31): each about 1,000 ms. The second turns out too much on the way.
+for (const [name, unit, isRead] of [
+  ['a.md', '[', true],
+  ['a.js', '`${', false],
 ] as const) {
   test(`lines of nothing but ${unit} in ${name} end in bounded time`, { timeoutMs: 20_000 }, () => {
-    expect(timeOf(name, Array.from({ length: 2000 }, () => unit.repeat(40).slice(0, 40)))).toBeLessThan(8000)
+    // As many as one call reads, each with its number at its end, as the same line again is not read again.
+    expect(timeOf(name, Array.from({ length: 1600 }, (_, i) => unit.repeat(40).slice(0, 35) + String(i).padStart(5)), isRead)).toBeLessThan(8000)
   })
 }

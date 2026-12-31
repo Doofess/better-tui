@@ -238,7 +238,7 @@ export function previewOf(path: string, content: string, columns: number, isExpa
   }
 
   return once(JSON.stringify([path, columns, isExpanded, content]), () => {
-    const preview = laidOut(content, columns, isExpanded, lines => splitWhole(path, [lines])?.[0]?.map(onLight))
+    const preview = laidOut(content, columns, isExpanded, lines => splitWhole(path, [{ lines, isTop: true }])?.[0]?.map(onLight))
     const isColoured = preview?.rows.some(({ runs }) => runs.some(({ kind }) => kind !== 'plain'))
 
     return preview !== undefined && isColoured && isDrawnWhole(preview) ? preview : undefined

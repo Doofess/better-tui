@@ -9,7 +9,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
 const LIBRARY = join(import.meta.dirname, "..", "plugin", "hooks", "vendor", "highlight");
-/** The grammars `plugin/hooks/code.ts` registers: a new one goes in both. */
+/** The grammars `plugin/hooks/highlighting.ts` registers: a new one goes in both. */
 const LANGUAGES = ["bash", "css", "dos", "ini", "javascript", "json", "markdown", "powershell", "python", "rust", "typescript", "xml", "yaml"];
 const FROM = { LICENSE: "LICENSE", "core.js": "lib/core.js", ...Object.fromEntries(LANGUAGES.map((name) => [`languages/${name}.js`, `lib/languages/${name}.js`])) };
 

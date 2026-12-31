@@ -1,6 +1,7 @@
-// What `splitCode` (plugin/hooks/code.ts, Doofess/better-tui#117) keeps to on any input: every character of a line comes back,
-// and a drawing neither waits long for it nor fails with it. The characters go over this repository's own files, as text
-// drawn at random has only the shapes its writer thought of; the draws are beside them.
+// What `splitWhole` (plugin/hooks/code.ts, Doofess/better-tui#117) keeps to on any input: every character of a line comes
+// back, a drawing neither waits long for it nor fails with it, and lines from the middle of a file are read as the file is.
+// The characters go over this repository's own files, as text drawn at random has only the shapes its writer thought of;
+// the draws are beside them.
 //
 // More of both, or others: `node tests/code-bounds.test.mjs --seed 2 --draws 100000`.
 import assert from "node:assert/strict";
@@ -12,7 +13,8 @@ import { parseArgs } from "node:util";
 import { hooksOf } from "./plugin-source.mjs";
 import { randomFrom } from "./reply-cases.mjs";
 
-const { splitCode } = await import(new URL("code.ts", hooksOf()).href);
+const { splitWhole } = await import(new URL("code.ts", hooksOf()).href);
+const { keeping } = await import(new URL("kept.ts", hooksOf()).href);
 const { default: library } = await import(new URL("vendor/highlight/core.js", hooksOf()).href);
 
 const { values: options } = parseArgs({ options: { seed: { type: "string", default: "1" }, draws: { type: "string", default: "4000" } } });
@@ -29,9 +31,20 @@ const FILES = execFileSync("git", ["-C", ROOT, "ls-files"], { encoding: "utf8" }
 const LANGUAGES = ["ts", "js", "rs", "py", "ps1", "toml", "css", "json", "sh", "bat", "yaml", "html", "md"];
 const KINDS = ["keyword", "declaration", "parameter", "builtin", "string", "number", "comment", "plain"];
 
+/** The runs of one text's lines: from anywhere in a file, as most of a diff's are, or with `isTop` from its first line. */
+const splitCode = (name, lines, isTop = false) => splitWhole(name, [{ lines, isTop }])?.[0];
+
+/** The same for lines that may be more than one call reads, in halves until each is not. */
+function splitAll(name, lines) {
+  const all = splitCode(name, lines);
+  if (all !== undefined || lines.length < 2) return all;
+  const half = lines.length >> 1;
+  return [...splitAll(name, lines.slice(0, half)), ...splitAll(name, lines.slice(half))];
+}
+
 /** Asserts that the runs of each of `lines` joined are the line, that none is empty and that none is of its neighbour's kind. */
 function assertWhole(name, lines, what) {
-  const all = splitCode(name, lines);
+  const all = splitAll(name, lines);
   assert.equal(all.length, lines.length, what);
   all.forEach((runs, i) => {
     assert.equal(runs.map(({ text }) => text).join(""), lines[i], what);
@@ -102,33 +115,45 @@ test("no character is cut in two: it is all of the kind it starts as", () => {
   }
 });
 
-test("the same lines are read once, and other lines anew", (t) => {
-  const reads = t.mock.method(library, "highlight");
-  const lines = () => ["const once = 1", "/* a", "b */"]; // a new list each time, as a drawing makes one
-  const first = splitCode("ts", lines());
-  assert.ok(reads.mock.callCount() > 0);
-  reads.mock.resetCalls();
-  assert.equal(splitCode("src/a.tsx", lines()), first);
-  assert.equal(reads.mock.callCount(), 0);
-  // The same characters cut into other lines, or in another language, are others.
-  assert.deepEqual(splitCode("ts", ["const once = 1\n/* a", "b */"]).length, 2);
-  assert.notDeepEqual(splitCode("py", lines()), first);
-  assert.equal(splitCode("ts", lines()).length, 3);
+test("lines from the middle of a file are read as the whole of it is, wherever they show what they stand in", () => {
+  const seen = { right: 0, plain: 0, wrong: 0 };
+  for (const [path, text] of FILES) {
+    if (splitCode(path, []) === undefined) continue;
+    const lines = text.split(/\r?\n/);
+    // As much of the file's top as one call reads.
+    let whole = splitCode(path, lines, true);
+    for (; whole === undefined && lines.length > 1; whole = splitCode(path, lines, true)) lines.length = Math.floor(lines.length * 0.8);
+    if (whole === undefined) continue;
+    // With nothing open above its first line, no mark in it is taken for the end of anything there.
+    assert.deepEqual(splitCode(path, lines), whole, `${path}, its first ${lines.length} lines`);
+    for (const [size, step] of [[8, 13], [30, 29]]) {
+      for (let from = 5; from < lines.length; from += step) {
+        splitCode(path, lines.slice(from, from + size)).forEach((runs, i) => {
+          const isRight = JSON.stringify(runs) === JSON.stringify(whole[from + i]);
+          seen[isRight ? "right" : allPlain(runs) ? "plain" : "wrong"]++;
+        });
+      }
+    }
+  }
+  // Those left over stand in a string that nothing in the piece shows: a docstring, a here-string, a test's code. 0.5% of them.
+  assert.ok(seen.right > 50_000, JSON.stringify(seen));
+  assert.ok(seen.wrong < 0.01 * seen.right, JSON.stringify(seen));
 });
 
-test("what is kept is bounded: the oldest lines are read again once enough others were read", (t) => {
-  const lines = ["const oldest = 1"];
-  splitCode("ts", lines);
-  const other = (i) => [`// ${i} ${"x".repeat(1900)}`];
-  const reads = t.mock.method(library, "highlight");
-  for (let i = 0; i < 100; i++) splitCode("ts", other(i));
-  assert.equal(reads.mock.callCount(), 100);
-  splitCode("ts", lines);
-  assert.equal(reads.mock.callCount(), 100, "200,000 characters are still kept, and drawing lines again keeps them");
-  for (let i = 100; i < 400; i++) splitCode("ts", other(i));
-  reads.mock.resetCalls();
-  splitCode("ts", lines);
-  assert.equal(reads.mock.callCount(), 1);
+test("what is kept is made once, and bounded: the oldest is made again once enough others were", () => {
+  const made = [];
+  const once = keeping(100);
+  const ask = (key) => once(key, () => made.push(key));
+  const others = Array.from({ length: 12 }, (_, i) => `${i}`.padEnd(10));
+  ask("oldest");
+  for (const other of others.slice(0, 9)) ask(other);
+  ask("oldest");
+  assert.deepEqual(made, ["oldest", ...others.slice(0, 9)], "96 characters are kept, and what is asked for again last of all");
+  for (const other of others.slice(9)) ask(other);
+  ask("oldest");
+  assert.equal(made.length, 13);
+  ask(others[0]);
+  assert.equal(made.length, 14);
 });
 
 test("an error in the library gives plain lines", (t) => {
@@ -139,24 +164,27 @@ test("an error in the library gives plain lines", (t) => {
   assert.deepEqual(splitCode("ts", ["const thrown = 1", "", "/* a"]), [plain("const thrown = 1"), [], plain("/* a")]);
   thrown.mock.restore();
   // What it answers where its safe mode caught an error, and an answer that is not the text.
-  for (const answer of [{ value: "", errorRaised: new Error("broken") }, { value: "const" }, {}]) {
+  for (const answer of [{ value: "", errorRaised: new Error("broken") }, { value: "const" }]) {
     const mocked = t.mock.method(library, "highlight", () => answer);
-    const line = `const answered = ${JSON.stringify(answer)}`;
-    assert.deepEqual(splitCode("ts", [line]), [plain(line)]);
+    assert.deepEqual(splitCode("ts", ["const a"]), [plain("const a")]);
     mocked.mock.restore();
   }
+  // What the reading itself fails on leaves the text to be drawn as one in no language is.
+  t.mock.method(library, "highlight", () => ({}));
+  assert.equal(splitCode("ts", ["const a"]), undefined);
 });
 
-test("a line too long, and the lines past what one call reads, come back plain", () => {
+test("a line too long comes back plain, and lines that are more than one call reads not at all", () => {
   const long = "const a = 1;".repeat(1700); // 20,400 characters
   const [before, line, after] = assertWhole("ts", ["let b", long, "let c"], "a long line");
   assert.ok(!allPlain(before) && allPlain(line) && !allPlain(after));
   const many = Array.from({ length: 10_000 }, (_, i) => `const a${i} = "b" // c`);
-  const all = assertWhole("ts", many, "10,000 lines");
-  assert.ok(!allPlain(all[0]) && !allPlain(all[1999]) && allPlain(all.at(-1)));
-  // Plain from one line on, and not here and there.
-  const from = all.findIndex(allPlain);
-  assert.ok(all.slice(from).every(allPlain));
+  assert.equal(splitCode("ts", many), undefined);
+  assert.ok(splitCode("ts", many.slice(0, 2000)).every((runs) => !allPlain(runs)));
+  // All of the texts or none, however few lines the others have.
+  const text = (lines) => ({ lines, isTop: false });
+  assert.equal(splitWhole("ts", [text(["let a"]), text(many)]), undefined);
+  assert.equal(splitWhole("ts", [text(["let a"]), text(["let b", "let c"])]).flat().filter(allPlain).length, 0);
 });
 
 /** Lines that a grammar or the reading over several lines may take long over, each up to the longest line read. */
@@ -167,20 +195,24 @@ const HOSTILE = [
 ];
 
 test("no input takes long, in any language: lines of nothing but quotes, brackets, marks or words", () => {
-  let [worst, what] = [0, ""];
+  let [worst, what, read, tried] = [0, "", 0, 0];
   for (const name of LANGUAGES) {
     for (const unit of HOSTILE) {
-      // More of each than one call reads: the longest lines it does read, and those of a usual length.
-      for (const [length, count] of [[1999, 20], [40, 2000]]) {
-        const lines = Array(count).fill(unit.repeat(Math.ceil(length / unit.length)).slice(0, length));
+      // As much of each as one call reads: the longest lines it does read, and those of a usual length.
+      for (const [length, count] of [[1999, 16], [40, 1600]]) {
+        // Each with its number at its end, as the same line again is not read again.
+        const lines = Array.from({ length: count }, (_, i) => unit.repeat(length).slice(0, length - 5) + String(i).padStart(5));
         const start = performance.now();
         const all = splitCode(name, lines);
         const took = performance.now() - start;
-        assert.equal(all.length, count);
+        // None is too much to begin with; some turn out so on the way, where lines are read again and again.
+        assert.ok(all === undefined || all.length === count);
+        [read, tried] = [read + (all === undefined ? 0 : 1), tried + 1];
         if (took > worst) [worst, what] = [took, `${name}, ${count} lines of ${length} characters of ${JSON.stringify(unit)}`];
       }
     }
   }
+  assert.ok(read > 0.8 * tried, `${read} of ${tried} read to the end`);
   // 135 ms on the owner's PC, and up to three times that on GitHub's Windows runner. The mod's own runtime is slower, and not
   // evenly so: plugin/tests/code.test.tsx times what takes longest there.
   assert.ok(worst < 2000, `${worst.toFixed(0)} ms: ${what}`);

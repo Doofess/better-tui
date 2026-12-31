@@ -286,12 +286,14 @@ const rowsOf = (hunks: readonly (readonly HunkRow[])[], cut: (line: Line) => rea
   ])
 
 /** The runs of each line of the hunks by the kind of its code; undefined where the file's is not known, or is too much to read. */
-function codeOf(filePath: string, hunks: readonly (readonly HunkRow[])[]): ReadonlyMap<Line, readonly CodeRun[]> | undefined {
+function codeOf({ filePath, hunks }: Patch, rowsIn: readonly (readonly HunkRow[])[]): ReadonlyMap<Line, readonly CodeRun[]> | undefined {
   // Each hunk's old side, then its new, each a text of its own: a comment over several lines is one on both.
-  const sides = hunks.flatMap(rows => (['added', 'removed'] as const).map(other => rows.filter((row): row is Line => row.kind !== 'note' && row.kind !== other)))
+  const sides = rowsIn.flatMap(rows => (['added', 'removed'] as const).map(other => rows.filter((row): row is Line => row.kind !== 'note' && row.kind !== other)))
+  // Where each side starts in its file; one with no line in it starts at 0.
+  const starts = hunks.flatMap(({ oldStart, newStart }) => [oldStart, newStart])
   const code = splitWhole(
     filePath,
-    sides.map(lines => lines.map(({ text }) => text)),
+    sides.map((lines, s) => ({ lines: lines.map(({ text }) => text), isTop: (starts[s] as number) <= 1 })),
   )
 
   // The new side stands after the old, so an unchanged line, which is in both, is as the new one reads it.
@@ -327,7 +329,7 @@ export function diffRows({ filePath, hunks }: Patch): readonly DiffRow[] | undef
 
     // A guard: a fault in the colouring costs the colours, where a hook that fails shows the user an error line.
     try {
-      const code = codeOf(filePath, lines)
+      const code = codeOf({ filePath, hunks }, lines)
       const coloured = code && rowsOf(lines, line => piecesOf(spansIn(line), code.get(line) as readonly CodeRun[]))
 
       return coloured && isDrawnWhole(coloured) ? coloured : plain

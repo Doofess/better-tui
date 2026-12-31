@@ -18,7 +18,7 @@ import { randomFrom } from "./reply-cases.mjs";
 const { diffRows } = await import(new URL("patch.ts", hooksOf()).href);
 const { keeping } = await import(new URL("kept.ts", hooksOf()).href);
 const { shownLine, shownMarkdown, shownPieces, shownText } = await import(new URL("shown.ts", hooksOf()).href);
-const { splitCode } = await import(new URL("code.ts", hooksOf()).href);
+const { splitWhole } = await import(new URL("code.ts", hooksOf()).href);
 const { default: library } = await import(new URL("vendor/highlight/core.js", hooksOf()).href);
 
 const { values: options } = parseArgs({ options: { seed: { type: "string", default: "1" }, draws: { type: "string", default: "1000" } } });
@@ -30,7 +30,7 @@ const ROOT = join(import.meta.dirname, "..");
 const FILES = execFileSync("git", ["-C", ROOT, "ls-files"], { encoding: "utf8" })
   .trim()
   .split("\n")
-  .filter((path) => splitCode(path, []) !== undefined)
+  .filter((path) => splitWhole(path, []) !== undefined)
   .map((path) => [path, readFileSync(join(ROOT, path), "utf8").split(/\r?\n/)]);
 
 /** The same lines indented with tabs, as a Makefile and Go code are. */
@@ -143,9 +143,19 @@ test("code past what one drawing reads leaves the whole diff in one colour, over
   assert.ok(isPlain(rowsOf(55)));
 });
 
+test("a hunk at its file's top starts in no comment, on either side, and one below it may", () => {
+  const { hunks } = patchOf("a.ts", ["- * 1", "+ * 2", "  * 3"]);
+  const lastKinds = (oldStart, newStart) => diffRows({ filePath: "a.ts", hunks: [{ ...hunks[0], oldStart, newStart }] }).map(({ pieces }) => pieces.at(-1).kind);
+  assert.deepEqual(lastKinds(1, 1), ["number", "number", "number"]);
+  assert.deepEqual(lastKinds(8, 8), ["comment", "comment", "comment"]);
+  // Each side by its own place: the removed line is the old side's, the others are the new side's.
+  assert.deepEqual(lastKinds(1, 8), ["number", "comment", "comment"]);
+  assert.deepEqual(lastKinds(8, 1), ["comment", "number", "number"]);
+});
+
 test("a diff drawn again reads nothing again, one left in one colour too", (t) => {
   const reads = t.mock.method(library, "highlight");
-  const patches = () => [patchOf("a.ts", ["-let once = 1", "+let once = 2", " /* a", " b */"]), patchOf("a.js", Array(1700).fill("+let a = 1"))];
+  const patches = () => [patchOf("a.ts", ["-let once = 1", "+let once = 2", " /* a", " b */"]), patchOf("a.js", Array.from({ length: 1700 }, (_, i) => `+let a${i} = 1`))];
   const first = patches().map(diffRows);
   assert.ok(reads.mock.callCount() > 1700);
   assert.deepEqual(first.map(isPlain), [false, true]);
@@ -322,8 +332,9 @@ test(`${draws} edits to this repository's files, from seed ${seed}: each row's t
     assert.deepEqual(shown(rows), expected, what);
     assert.deepEqual(shown(plain), expected, what);
 
-    // Each side of each hunk as the reader reads it by itself; an unchanged line is as on the new side.
-    const sides = drawn.map(({ rows: own }) => ["added", "removed"].map((other) => splitCode(path, own.filter(({ kind }) => kind !== "note" && kind !== other).map(({ text }) => text))));
+    // Each side of each hunk as the reader reads it by itself, from its file's top or not; an unchanged line is as on the new side.
+    const sideOf = (own, other, start) => splitWhole(path, [{ lines: own.filter(({ kind }) => kind !== "note" && kind !== other).map(({ text }) => text), isTop: start === 1 }])?.[0];
+    const sides = drawn.map(({ rows: own, hunk }) => [sideOf(own, "added", hunk.oldStart), sideOf(own, "removed", hunk.newStart)]);
     const isColoured = rows.some(({ pieces }) => pieces?.some(({ kind }) => kind !== "plain"));
     // Only code too long to read, a long line more so than its length, leaves a diff in one colour.
     const length = expected.reduce((sum, { kind, text = "" }) => sum + (kind === "context" ? 2 : 1) * (text.length + text.length ** 2 / 1000), 0);

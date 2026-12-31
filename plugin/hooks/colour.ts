@@ -30,6 +30,7 @@
  * Building a palette converts colours; asking again for the one built converts nothing, and a draw reads the one
  * the hooks module built when it found the background. `conversions` counts each conversion, so a test can see it.
  */
+import type { CodeKind as AnyCodeKind } from './highlighting'
 
 /**
  * The background today's colours were drawn on, Windows Terminal's Campbell: the mod draws on it until it finds the
@@ -727,7 +728,7 @@ export function diffInk(background: string): DiffInk {
  * `class`), a `parameter`, a `builtin` (and the name of a type or a function), a `string`, a `number` (and any other
  * literal) and a `comment`. All else is plain text, in the palette's.
  */
-export type CodeKind = 'keyword' | 'declaration' | 'parameter' | 'builtin' | 'string' | 'number' | 'comment'
+type CodeKind = Exclude<AnyCodeKind, 'plain'>
 
 /** What code stands on: the background, or one of a diff's fills. */
 export type CodeGround = 'background' | Exclude<keyof DiffInk, 'text'>

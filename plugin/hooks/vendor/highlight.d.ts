@@ -1,7 +1,7 @@
 /**
- * The types of highlight.js as code.ts uses it (highlight/, ADR 0009): it is JavaScript, and `claude plugin validate
- * --strict` refuses a module with no declaration. TypeScript takes the first pattern that matches: the core's, then, for
- * every other file, a grammar's.
+ * The types of highlight.js as highlighting.ts uses it (highlight/, ADR 0009): it is JavaScript, and `claude plugin
+ * validate --strict` refuses a module with no declaration. TypeScript takes the first pattern that matches: the core's,
+ * then, for every other file, a grammar's.
  */
 
 /** A language as highlight.js's grammars give it: only the core looks inside. */

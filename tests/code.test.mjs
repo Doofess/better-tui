@@ -1,9 +1,12 @@
-// Code split into its kinds (plugin/hooks/code.ts, Doofess/better-tui#117), through `splitCode` as the plugin calls it.
+// Code split into its kinds (plugin/hooks/code.ts, Doofess/better-tui#117), through `splitWhole` as the plugin calls it.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { hooksOf } from "./plugin-source.mjs";
 
-const { splitCode } = await import(new URL("code.ts", hooksOf()).href);
+const { splitWhole } = await import(new URL("code.ts", hooksOf()).href);
+
+/** The runs of one text's lines: from anywhere in a file, as most of a diff's are, or with `isTop` from its first line. */
+const splitCode = (name, lines, isTop = false) => splitWhole(name, [{ lines, isTop }])?.[0];
 
 /** A line's runs that are not plain, as `kind:text`, the blanks at a run's ends left out. */
 const kindsIn = (runs) => runs.filter(({ kind }) => kind !== "plain").map(({ kind, text }) => `${kind}:${text.trim()}`);
@@ -108,9 +111,9 @@ const LETTERS = { keyword: "k", declaration: "d", parameter: "a", builtin: "b", 
  * `text`, each of its lines with its kinds under it, a letter for each character and a blank for a blank: how the lines of
  * a construct over several of them are written out here, and how a failure shows them.
  */
-const drawn = (name, text) => {
+const drawn = (name, text, isTop) => {
   const lines = text.split("\n");
-  return splitCode(name, lines)
+  return splitCode(name, lines, isTop)
     .map((runs, i) => {
       const letters = runs.map(({ text: t, kind }) => t.replace(/\S/g, LETTERS[kind])).join("");
       return `${lines[i]}\n${letters}`.trimEnd();
@@ -118,11 +121,13 @@ const drawn = (name, text) => {
     .join("\n");
 };
 /** `rows` as `drawn` writes them: each odd line of code, the even one under it its letters. */
-const holds = (name, rows, what = name) => {
+const holds = (name, rows, isTop = false) => {
   const lines = rows.replace(/^\n/, "").trimEnd().split("\n");
   const code = lines.filter((_, i) => i % 2 === 0).join("\n");
-  assert.equal(drawn(name, code), lines.map((line) => line.trimEnd()).join("\n"), what);
+  assert.equal(drawn(name, code, isTop), lines.map((line) => line.trimEnd()).join("\n"), name);
 };
+/** The same from anywhere in a file and from its top: nothing in the lines shows, or seems to, that they start in a comment or a string. */
+const holdsAnywhere = (name, rows) => [false, true].forEach((isTop) => holds(name, rows, isTop));
 
 test("a comment over several lines is a comment to its end, and the code after it is code", () => {
   holds("ts", `
@@ -442,6 +447,30 @@ sssss s s ....
 `);
 });
 
+test("a code fence in a comment that starts above the lines is no string that goes on past its end", () => {
+  holds("ts", `
+let a
+ccc c
+\`\`\`
+ccc
+ */
+ cc
+let b
+ddd .
+`);
+  // One that does go on, with a comment in it.
+  holds("ts", `
+const a = \`
+ddddd . . s
+a { /* b
+s s ss s
+*/ }
+ss s
+c
+s
+`);
+});
+
 test("what only looks like the end or the start of a comment is none", () => {
   holds("ts", `
 const a = 'src/**/*.ts'
@@ -493,6 +522,161 @@ bbbb ss ssssss ... sss
 if c
 kk .
 `);
+});
+
+test("a mark that ends a comment or a string is judged by what the lines above it opened", () => {
+  // In a comment a quote is none, however like the end of a string it stands.
+  holdsAnywhere("ts", `
+/**
+ccc
+ * Runs the checks.
+ c cccc ccc ccccccc
+ * Use \`--watch\` to keep on.
+ c ccc ccccccccc cc cccc ccc
+ */
+ cc
+const a = 1
+ddddd . . n
+`);
+  // In a string a pattern of files ends no comment, and opens none.
+  holdsAnywhere("ts", `
+import fs from 'node:fs'
+kkkkkk .. kkkk sssssssss
+const a = 1
+ddddd . . n
+const USAGE = \`Usage: lint [files]
+ddddd ..... . sssssss ssss sssssss
+  lint **/*.ts
+  ssss sssssss
+\`
+s
+export const b = 2
+kkkkkk ddddd . . n
+`);
+  holdsAnywhere("rs", `
+use std::fs;
+kkk ........
+fn main() {
+dd bbbb.. .
+  println!("usage:
+  bbbbbbbb.sssssss
+   **/*.rs
+   sssssss
+  ");
+  s..
+}
+.
+`);
+  holdsAnywhere("ps1", `
+$a = @'
+.. . ss
+if #> b
+ss ss s
+'@
+ss
+if
+kk
+`);
+  // After the end of a string its line is code, and a mark there is judged as any other.
+  holds("ts", `
+see \`a
+ccc cc
+b\` */ let c
+cc cc ddd .
+`);
+});
+
+test("where it cannot be told that a mark ends what is open above the lines, they are read as they stand", () => {
+  // From the middle of the string above. A line by itself is as highlight.js reads it, a comment in the pattern with it.
+  holds("ts", `
+import a from 'b'
+kkkkkk . kkkk sss
+  lint **/*.ts
+  .... ..ccccc
+const b = 2
+ddddd . . n
+`);
+  // The string's end is past the lines, or it has none.
+  holdsAnywhere("rs", `
+let a = 1;
+ddd . . n.
+  println!("usage:
+  bbbbbbbb.sssssss
+   **/*.rs
+   ..ccccc
+let b = 2;
+ddd . . n.
+`);
+  holds("html", `
+<b a="c">Next --></b>
+.. b.sss..... .......
+`);
+  // The first mark ended what may have been open: the second is no end of the lines above both.
+  holds("md", `
+a --> b
+. ... .
+-->
+...
+> c
+c c
+`);
+});
+
+test("lines from the top of their file have nothing open above them, whatever they look like", () => {
+  holds(
+    "ts",
+    `
+ * 2
+ . n
+ * 3
+ . n
+`,
+    true,
+  );
+  holds(
+    "ps1",
+    `
+if #> 1
+kk cc c
+`,
+    true,
+  );
+  holds(
+    "md",
+    `
+\`\`\`
+...
+\`\`\`ts
+.....
+let a
+... .
+`,
+    true,
+  );
+  // The lines of a code block are from the top of their own.
+  holds("md", `
+\`\`\`ts
+.....
+ * 2
+ . n
+ * 3
+ . n
+\`\`\`
+...
+`);
+});
+
+test("a here-document is a string to its end word, however that is written, and a shift opens none", () => {
+  for (const word of ["END-USAGE", "'END-USAGE'", '"END USAGE"', "\\EOF", "E.O.F", "-'EOF'", " EOF", "-\tEOF"]) {
+    const end = word.replace(/^-|[\\'"]/g, "").replace(/['"\s]+$|^['"\s]+/g, "");
+    const [, body, last, after] = splitCode("sh", [`cat <<${word}`, "it's if", end, "if x; then"]);
+    assert.deepEqual([body, last, after].map(kindsIn), [["string:it's if"], [`string:${end}`], ["keyword:if", "keyword:then"]], word);
+  }
+  // Its end word may stand past the lines.
+  assert.deepEqual(splitCode("sh", ["x=$((1 + 2)); cat <<EOF", "if"]).map(kindsIn).at(-1), ["string:if"]);
+  for (const shift of ["let y=1<<N", "x; let y=1<<N", "y=$[1<<N]", "y=$((1<<N))", "((y = 1 << N))"]) {
+    assert.deepEqual(splitCode("sh", ["x=1", shift, 'echo "a"', "foo --bar"]).slice(2).map(kindsIn), [["builtin:echo", 'string:"a"'], ["builtin:--bar"]], shift);
+  }
 });
 
 test("one stray quote costs its own line and no more", () => {
@@ -580,6 +764,29 @@ let d
 ..........
 let e
 ... .
+`);
+  // A longer mark holds blocks of a shorter one, and ends at one as long as it.
+  holdsAnywhere("md", `
+# Doc
+. ...
+\`\`\`\`
+....
+\`\`\`ts
+.....
+let a = 1
+... . . .
+\`\`\`
+...
+\`\`\`\`
+....
+text
+....
+\`\`\`ts
+.....
+let b = 1
+ddd . . n
+\`\`\`
+...
 `);
   // The first mark ends a block that starts above the lines, as the next one opens one.
   holds("md", `
