@@ -1,5 +1,5 @@
 import { atom, derive, read, update } from 'claude-code'
-import type { EngineInterface, Register, SessionContextBreakdown, Timer } from 'claude-code'
+import type { Elements, EngineInterface, Register, SessionContextBreakdown, Timer } from 'claude-code'
 
 import type { BarData, PromptTimes, TurnRecord } from '../types'
 import {
@@ -24,12 +24,12 @@ import { type IconSet, iconAt, iconText, labelIcon, type SymbolSet, type ToolSit
 import { type AgentColour, chipFill, chipOf, type CodeInk, codeInk, conversions, correct, type DiffInk, diffInk, type Kind, kindOf, type NameInk, nameInk, PILL_COLOUR, palette, REFERENCE, REFERENCE_COLOURS, tracks, type Palette, type Role } from './colour'
 import { addPlugin, colourOf, type Definitions, definitions, keptColour, lookedUpBefore } from './definitions'
 import { diffTree } from './diff'
-import { callRow, fetchTree, field, fileOfRow, fileRow, groupTree, isPlan, madeFile, madeTree, noticeTree, previewTree, readTree, SHELL_TOOLS, searchTree, shellTree, wroteHeading, wroteTree } from './results'
+import { answerLine, answerTree, callRow, commandDoneTree, fetchTree, field, fileOfRow, fileRow, groupTree, isCommandDone, isPlan, madeFile, madeTree, noticeTree, previewTree, readTree, SHELL_TOOLS, searchTree, shellTree, wroteHeading, wroteTree } from './results'
 import { CYCLE_HINT, DEFAULT_HINT, hintLine, type HintPiece } from './hint'
 import { folders, noColourIn } from './home'
 import { cutName, cutTo, type FileAt, fileAt, type Files, isNetwork, type Linked, linkTree, nameIn, outdate, pathShown, placeAt, relative, webLink, whatIsAt } from './links'
-import { namedText } from './named'
-import { fileNamesIn, piecesOf } from './names'
+import { type Named, namedPieces, namedText, plainText } from './named'
+import { fileGiven, fileNamesIn, inOneLine, piecesOf, piecesOfFile, type TextPiece } from './names'
 import { badgeLinks, gitlabHost, remoteRepo } from './remotes'
 import { patchOf } from './patch'
 import { linkedReply } from './replies'
@@ -152,8 +152,8 @@ type AgentRowParts = {
   cutHead: (nameCut: number) => Promise<Run[]>
   /** The agent's type, the name the head shows. */
   type: string
-  /** What the agent does now. */
-  activity: string
+  /** What the agent does now, the files it names among it. */
+  activity: Named
   /** Its elapsed time; undefined where it has none to keep (a finished agent the mod never saw), its tokens alone. */
   time: string | undefined
   /** Its token figure (`72k`). */
@@ -165,10 +165,10 @@ type AgentRowParts = {
 /**
  * An agent row laid out to its columns, the transcript's and the task list's (#408, the owner's Q30 and Q31): the
  * activity cut first, then, with no cell left for it, dropped with its gap, then the gap before the figures narrowed,
- * then the name cut, then last of all the tokens dropped (`narrowFit`), so the row stays one line. `activity` comes
- * with its gap, empty when dropped; `gap` is the spaces before `figures`.
+ * then the name cut, then last of all the tokens dropped (`narrowFit`), so the row stays one line. `activity` is as the row
+ * draws it (`inOneLine`), undefined when dropped; `gap` is the spaces before `figures`.
  */
-async function fitAgentRow(parts: AgentRowParts): Promise<{ head: Run[]; activity: string; gap: number; figures: string }> {
+async function fitAgentRow(parts: AgentRowParts): Promise<{ head: Run[]; activity?: readonly TextPiece[]; gap: number; figures: string }> {
   const tokenText = parts.time === undefined ? parts.tokens : ` · ${parts.tokens}`
   const whole = `${parts.time ?? ''}${tokenText}`
   // The row's cells but for the activity, its gap and the gap before the figures.
@@ -176,21 +176,28 @@ async function fitAgentRow(parts: AgentRowParts): Promise<{ head: Run[]; activit
   const room = spare - ACTION_GAP - TAIL_GAP
 
   if (room >= 1) {
-    const activity = `${' '.repeat(ACTION_GAP)}${cut(parts.activity, room)}`
-    const gap = parts.toEdge && Number.isFinite(spare) ? Math.max(TAIL_GAP, spare - [...activity].length) : TAIL_GAP
+    const { pieces, cells } = inOneLine(parts.activity.pieces, parts.activity.icon, room)
+    const gap = parts.toEdge && Number.isFinite(spare) ? Math.max(TAIL_GAP, spare - ACTION_GAP - cells) : TAIL_GAP
 
-    return { head: parts.head, activity, gap, figures: whole }
+    return { head: parts.head, activity: pieces, gap, figures: whole }
   }
 
   const fit = narrowFit(spare, parts.toEdge ? Number.POSITIVE_INFINITY : TAIL_GAP, parts.type.length - 1, parts.time === undefined ? 0 : tokenText.length)
 
   return {
     head: fit.nameCut > 0 ? await parts.cutHead(fit.nameCut) : parts.head,
-    activity: '',
     gap: fit.gap,
     figures: fit.keepTokens ? whole : (parts.time ?? ''),
   }
 }
+
+/** What an agent row draws of what the agent does, its pieces as the row has room for them, after the gap. */
+const activityTree = (el: Pick<Elements['terminal'], 'Text' | 'Link'>, pieces: readonly TextPiece[], text: string | undefined, names: Partial<NameInk>) => (
+  <el.Text color={text}>
+    {' '.repeat(ACTION_GAP)}
+    {namedPieces(el, pieces, names)}
+  </el.Text>
+)
 
 /** Where an agent row is drawn: the transcript's tool row, or the task list under the hint line. */
 type AgentPlace = 'transcript' | 'taskList'
@@ -307,6 +314,9 @@ export function capMap(map: Map<string, unknown> | Set<string>, cap: number, liv
 
   return dropped
 }
+
+/** The path a call that works on one file was given: a notebook's, or any other file's. */
+const givenPath = (input: unknown): string => asString(field(input, 'file_path') ?? field(input, 'notebook_path'))
 
 /** The place in the icon set (icons.ts), a verb pair (present, past) and a detail for one tool call, in plain words. */
 export function describeTool(tool: string, input: unknown, cwd: string): Described {
@@ -457,6 +467,13 @@ export type AgentRecord = {
   finishedAt?: number
   tokens: number
   action?: string
+  /** The file `action` ends with, for a tool that takes one. */
+  file?: GivenFile
+  /**
+   * The folder it works in, its own copy of the project's or the session's, as the session said at its last step; none
+   * where that is not known.
+   */
+  cwd?: string
   /** The id of the agent whose loop spawned it (agent.spawn's `parentAgentId`); absent when the main loop did. */
   parent?: string
   /** Ended by a stop, not by its own answer (TaskStop, a kill): its rows read `(stopped)` (#424). */
@@ -487,6 +504,7 @@ export function agentRow(a: AgentRecord, now: number) {
     model: a.model === undefined ? undefined : shownLine(modelName(a.model)),
     effort: a.effort,
     action: finished ? (a.action === 'remote' ? 'remote' : 'done') : shownLine(a.action ?? a.description),
+    file: finished || a.action === undefined ? undefined : a.file,
     elapsed: fmtElapsed((a.finishedAt ?? now) - a.startedAt),
     tokens: fmtTokens(a.tokens),
   }
@@ -574,6 +592,12 @@ async function bump($: Parameters<typeof update>[0], record: AgentRecord): Promi
     await update($, agentChange, n => n + 1)
   }
 }
+
+/**
+ * The folder the agent `id` works in (d.ts 2.1.358 AgentInfo.cwd at 277: "The directory it works in: its own (a worktree),
+ * else the session's"), undefined where the session's list refuses or does not hold it.
+ */
+const folderOf = async ($: EngineInterface, id: string): Promise<string | undefined> => (await $.agent.list().catch(() => [])).find(agent => agent.id === id)?.cwd
 
 /** Ends a record that still runs, as of now. */
 async function end($: EngineInterface, record: AgentRecord): Promise<void> {
@@ -1309,30 +1333,36 @@ async function filesAmong($: EngineInterface, files: Files, paths: readonly stri
 /** What the mod holds for a text with files' names in it: how files open, what was looked up, the colours and the icons. */
 type Naming = { sources: Sources; files: Files; colouring: Colouring; glyphs: Glyphs; pending: Set<string> }
 
+/** The file a tool was given, by its path as given, where a text ends with its name, which stands from `at` on. */
+type GivenFile = { path: string; at: number }
+
 /**
- * What a Text whose lines are `room` cells wide draws for `text`, plain and as it is shown (shown.ts), the files it names
- * in the look of a tool row's (`fileNamesIn`, `namedText`, Doofess/better-tui#128): a relative path from the folder `from`,
- * the session's with none given, null for one not known. A file is there by the last answer, as for a tool row
+ * `text`, plain and as it is shown (shown.ts), with the files it names in the look of a tool row's (`fileNamesIn`,
+ * Doofess/better-tui#128): a relative path from the folder `from`, the session's with none given, null for one not known. The
+ * one at its end is a tool's own where `given` says so. A file is there by the last answer, as for a tool row
  * (`filesAmong`). The text alone under NO_COLOR, where the terminal shows no links, and where anything fails.
  */
-async function withNames($: EngineInterface, { sources, files, colouring, glyphs, pending }: Naming, el: Parameters<typeof namedText>[0], text: string, room: number, from?: string | null) {
+async function namesIn($: EngineInterface, { sources, files, colouring, glyphs, pending }: Naming, text: string, from?: string | null, given?: GivenFile): Promise<Named> {
   try {
     const ink = await namesInk($, colouring)
 
     if (colouring.none || !(await read($, linksAtom))) {
-      return [text]
+      return plainText(text)
     }
 
     const root = await $.session.root()
-    const found = fileNamesIn(text, { from: from === undefined ? root : from, root, home: text.includes('~') ? (await folders($)).home : '' })
-    const there = await filesAmong($, files, [...new Set(found.map(({ file }) => file.path))])
+    const base = { from: from === undefined ? root : from, root, home: (given?.path ?? text).includes('~') ? (await folders($)).home : '' }
+    const own = given && fileGiven(given.path, base)
+    const found = given === undefined ? fileNamesIn(text, base) : []
+    const there = await filesAmong($, files, [...new Set([...found.map(({ file }) => file.path), ...(own === undefined ? [] : [own.path])])])
     const opening = await openingOf($, sources, pending, [...there].some(isScript))
-    const pieces = piecesOf(text, found, path => (there.has(path) ? (clickRuns(path, opening) ? 'runs' : 'link') : undefined))
+    const kindAt = (path: string) => (there.has(path) ? (clickRuns(path, opening) ? 'runs' : 'link') : undefined)
+    const pieces = given === undefined ? piecesOf(text, found, kindAt) : piecesOfFile(text, given.at, own, kindAt)
 
-    return namedText(el, pieces, labelIcon(await drawnIcons($, glyphs, pending), 'file'), ink, room)
+    return { pieces, icon: labelIcon(await drawnIcons($, glyphs, pending), 'file'), ink }
   } catch {
     // A guard: a hook that fails shows the user an error line, and costs the whole card.
-    return [text]
+    return plainText(text)
   }
 }
 
@@ -1929,10 +1959,20 @@ export const register: Register = on => {
       await keepTicking($, seconds, 1000, () => any(runs), () => update($, agentTick, n => n + 1))
     }
 
-    // The effort is the step's own, known before it streams: the row shows it from the first step's start.
-    if (record !== undefined && e.effort !== undefined && record.effort !== String(e.effort)) {
-      record.effort = String(e.effort)
-      await bump($, record)
+    // The effort is the step's own, known before it streams: the row shows it from the first step's start, and from then on
+    // the files it names in the agent's own folder. The tools of the step before have run, and may have changed files: those
+    // of an agent in the foreground raise no tool.call here (below).
+    if (record !== undefined) {
+      const effort = e.effort === undefined ? record.effort : String(e.effort)
+      const cwd = await folderOf($, e.agentId)
+      const isNews = record.effort !== effort || record.cwd !== cwd
+      record.effort = effort
+      record.cwd = cwd
+      outdate(files)
+
+      if (isNews) {
+        await bump($, record)
+      }
     }
 
     const result = yield* next(e)
@@ -1954,8 +1994,9 @@ export const register: Register = on => {
     const last = result.toolUses.at(-1)
 
     if (last !== undefined) {
-      const d = describeTool(last.name, last.input as Record<string, unknown>, await $.session.cwd())
+      const d = describeTool(last.name, last.input as Record<string, unknown>, record.cwd ?? (await $.session.cwd()))
       record.action = `${d.verb[0]} ${d.detail}`
+      record.file = FILE_SITES.has(d.site) && d.detail !== '' ? { path: givenPath(last.input), at: d.verb[0].length + 1 } : undefined
     }
 
     // One bump when the step ends, and none when it changed nothing the row shows.
@@ -2057,7 +2098,7 @@ export const register: Register = on => {
 
   // The files the tool rows (`linkOf`), the cards and the replies link, as last looked up.
   const files: Files = { known: new Map(), round: 0, asked: new Map(), wanted: new Map() }
-  /** What a text with files' names in it is drawn by (`withNames`). */
+  /** What a text with files' names in it is drawn by (`namesIn`). */
   const naming: Naming = { sources, files, colouring, glyphs, pending: waiting }
 
   // Any tool call may have written, renamed or deleted a file, so once it finishes each is asked for again by the next
@@ -2409,6 +2450,12 @@ export const register: Register = on => {
       shells.delete(ended)
     }
 
+    if (e.surface === 'terminal' && isCommandDone(e.props)) {
+      const { successMark } = await inkOf($, colouring)
+
+      return commandDoneTree($.ui.resolve(e), await namesIn($, naming, e.props.text), e.viewport?.columns ?? 120, successMark) ?? next(e)
+    }
+
     if (e.surface !== 'terminal' || e.props.origin.kind !== 'composer') {
       return next(e)
     }
@@ -2444,7 +2491,7 @@ export const register: Register = on => {
     const header = `${iconText(icons, 'prompt')}You prompted${at === null ? '' : ` · ${clock(at)}`}`
     // Between the card's bars and the blank beside each.
     const room = (e.viewport?.columns ?? 120) - 4
-    const body = await withNames($, naming, $.ui.resolve(e), shownText(promptText(text)), room)
+    const body = namedText($.ui.resolve(e), await namesIn($, naming, shownText(promptText(text))), room)
 
     return (
       <Box flexDirection="column" borderStyle="round" borderColor={ink.claudeMark} paddingX={1}>
@@ -2558,6 +2605,9 @@ export const register: Register = on => {
         // With no cell left for the description, it drops whole with its gap, then the name shortens (#408, Q30), as on
         // a seen agent's row.
         const name = agentName(ink, colour, type, Math.max(0, full - columns))
+        // The call says a folder only where it kept the agent's own (d.ts 2.1.358 BuiltinToolResults Agent `worktreePath` at
+        // 27200): with none, the agent may have worked in the session's, or in a copy since removed.
+        const asked = await namesIn($, naming, shownLine(asString(field(input, 'description'))), asString(field(e.props.output, 'worktreePath')) || null)
 
         return (
           <Box flexDirection="row">
@@ -2566,7 +2616,7 @@ export const register: Register = on => {
               {verb}
             </Text>
             {name.map(run => <Text color={run.color} backgroundColor={run.backgroundColor}>{run.text}</Text>)}
-            {room >= 1 && <Text color={ink.text}>{`${' '.repeat(ACTION_GAP)}${cut(shownLine(asString(field(input, 'description'))), room)}`}</Text>}
+            {room >= 1 && activityTree($.ui.resolve(e), inOneLine(asked.pieces, asked.icon, room).pieces, ink.text, asked.ink)}
           </Box>
         )
       }
@@ -2583,6 +2633,7 @@ export const register: Register = on => {
       // The agent's name on a chip of the colour its definition sets (#331, #348), else in the text colour.
       // A background agent's row never stops running by interruption: its stop is the record's (#424).
       const mark = isInterrupted || record.stopped === true ? ' (stopped)' : isErrored ? ' ✗' : ''
+      const activity = await namesIn($, naming, row.action, record.cwd ?? null, row.file)
       // Laid out to the row's columns, so it stays one line (`fitAgentRow`: the engine wraps a row wider than its
       // columns, and puts nothing before a ToolUse tree, 2.1.353).
       const fit = await fitAgentRow({
@@ -2591,7 +2642,7 @@ export const register: Register = on => {
         head: await drawnHead($, ink, defs, waiting, row, icons, 'transcript'),
         cutHead: nameCut => drawnHead($, ink, defs, waiting, row, icons, 'transcript', nameCut),
         type: row.type,
-        activity: row.action,
+        activity,
         time: row.elapsed,
         tokens: row.tokens,
         toEdge: false,
@@ -2601,7 +2652,7 @@ export const register: Register = on => {
         <Box flexDirection="row">
           <Text color={ink.text}>{agentIcon}</Text>
           {fit.head.map(run => <Text color={run.color} backgroundColor={run.backgroundColor} bold={run.bold}>{run.text}</Text>)}
-          {fit.activity !== '' && <Text color={ink.text}>{fit.activity}</Text>}
+          {fit.activity !== undefined && activityTree($.ui.resolve(e), fit.activity, ink.text, activity.ink)}
           {mark === ' ✗' && <Text color={ink.errorMark}>{mark}</Text>}
           {mark === ' (stopped)' && <Text color={ink.text}>{mark}</Text>}
           <Text color={ink.text}>{`${' '.repeat(fit.gap)}${fit.figures}`}</Text>
@@ -2659,7 +2710,8 @@ export const register: Register = on => {
   // theme: an Edit or Write diff (#416, `diffTree`), and (#419, hooks/results.tsx) a shell's, a whole file's read's and a
   // search's block in the full view and a fetch's line in the folded view. Of a file a Write made, the heading
   // (Doofess/better-tui#100 and #112, `wroteTree`), and on a light background the preview of its code under that
-  // (Doofess/better-tui#120, `previewTree`). Every other result, and one whose shape the mod does not know, stays
+  // (Doofess/better-tui#120, `previewTree`). An answer to Claude's question that names a file (Doofess/better-tui#130,
+  // `answerTree`), in the folded view. Every other result, and one whose shape the mod does not know, stays
   // the engine's, as do an error's text (the d.ts: an errored result "draws the error text and not `output`", a text no
   // prop holds), the other surfaces and NO_COLOR, under which a diff's fills are its reading.
   on('ui.render', { component: 'ToolResult' }, async ($, e, next) => {
@@ -2725,6 +2777,13 @@ export const register: Register = on => {
       if (heading !== undefined) {
         return wroteTree(el, await next({ ...e, props: { ...e.props, output: { ...made, filePath: heading.path } } }), heading)
       }
+    }
+
+    // An answer to Claude's question, the files it names in the look of a tool row's (Doofess/better-tui#130).
+    const answer = isExpanded === true ? undefined : answerLine(tool, output)
+
+    if (answer !== undefined) {
+      return answerTree($.ui.resolve(e), await namesIn($, naming, answer), columns, { dim }) ?? next(e)
     }
 
     // Every picture of Claude Code's blocks was taken in the fullscreen layout, where its full view (ctrl+o) draws each
@@ -2871,6 +2930,7 @@ export const register: Register = on => {
     // A stopped agent reads `(stopped)` after its activity, as on its transcript row (#424): its record's stop, or the
     // task's own status, `killed` (d.ts 2.1.352, AgentInfo.taskStatus), for one the mod never saw or whose stop it missed.
     const mark = record?.stopped === true || props.taskStatus === KILLED ? ' (stopped)' : ''
+    const activity = await namesIn($, naming, row.action, props.cwd, row.file)
     // Laid out as the transcript's row (`fitAgentRow`), but that the gap before the time and tokens reaches the body's
     // right edge. A finished agent the mod never saw has no time to keep: its tokens alone, which then never drop.
     const fit = await fitAgentRow({
@@ -2879,7 +2939,7 @@ export const register: Register = on => {
       head: await drawnHead($, ink, defs, waiting, row, icons, 'taskList'),
       cutHead: nameCut => drawnHead($, ink, defs, waiting, row, icons, 'taskList', nameCut),
       type: row.type,
-      activity: row.action,
+      activity,
       time: record === undefined && !running ? undefined : row.elapsed,
       tokens: row.tokens,
       toEdge: true,
@@ -2888,7 +2948,7 @@ export const register: Register = on => {
     return (
       <Box flexDirection="row">
         {fit.head.map(run => <Text color={run.color} backgroundColor={run.backgroundColor} bold={run.bold}>{run.text}</Text>)}
-        {fit.activity !== '' && <Text color={ink.text}>{fit.activity}</Text>}
+        {fit.activity !== undefined && activityTree($.ui.resolve(e), fit.activity, ink.text, activity.ink)}
         {mark !== '' && <Text color={ink.text}>{mark}</Text>}
         <Text color={ink.text}>{`${' '.repeat(fit.gap)}${fit.figures}`}</Text>
       </Box>

@@ -1,7 +1,7 @@
 import { expect, mock, test, type TestBody } from 'claude-code/testing'
 
 import { agentRow, effortColour, effortLetters, fmtElapsed, fmtTokens, modelColour, palette, REFERENCE } from '../hooks/register'
-import { faked, ICONS, IN_VSCODE, LONG, runsOn } from './engine'
+import { CWD, faked, ICONS, IN_VSCODE, laidOut, LONG, runsOn, start, engine as world } from './engine'
 
 type On = Parameters<TestBody>[1]
 
@@ -2176,3 +2176,177 @@ test('past a thousand agent types only the newest thousand keep their colour: an
   expect(await nameLook($, type(0), 'tu-0')).toEqual(chip('chipGreen'))
   expect([read(0), read(1000)]).toEqual([2, 1])
 })
+
+/** The folder of an agent that works in a git worktree of its own, where it holds another copy of the project's files. */
+const COPY = `${CWD}/.claude/worktrees/agent-a1`
+
+/**
+ * An agent at work in a project with `files`, the terminal showing links: `does` is what its next step ends with, and
+ * `folder` where `$.agent.list()` says it works (d.ts 2.1.358 AgentInfo.cwd at 277: "The directory it works in: its own (a
+ * worktree), else the session's"), undefined for an agent the list does not hold.
+ */
+const atWork = async ($: Raise, on: On, files: readonly string[], options: Parameters<typeof world>[1] = {}) => {
+  const time = world(on, { files: Object.fromEntries(files.map(path => [path, 'x'])), ...options })
+  const agent: { does?: { name: string; input: unknown }; folder?: string } = { folder: CWD }
+  on('agent.spawn', () => ({ model: 'claude-sonnet-5-5', agentId: 'a1' }))
+  on('agent.list', () => ({ value: agent.folder === undefined ? [] : [{ ...listed('a1', 'running'), cwd: agent.folder }] }) as never)
+  on('turn.step', async function* () {
+    return { turnId: 'u1', index: 0, answer: '', toolUses: agent.does === undefined ? [] : [agent.does], stopReason: 'tool_use', usage: null } as never
+  })
+  on('turn.complete', () => ({ text: '' }))
+  await start($)
+  await laidOut($, 1)
+
+  return {
+    time,
+    /** The agent spawned to do `description`, and a step of it that ends with each of `calls` in turn. */
+    spawned: (description: string) => $.agent.spawn({ prompt: 'x', description, subagentType: 'worker', tool_use_id: TU, background: true } as never),
+    steps: async (name: string, input: unknown) => {
+      agent.does = { name, input }
+      await step($, 'a1')
+    },
+    worksIn: (folder: string | undefined) => {
+      agent.folder = folder
+    },
+  }
+}
+
+/** An agent's row as drawn once its files are looked up: what stands after its head, less the time and tokens, and each link's address. */
+const doing = async ($: Raise, time: ReturnType<typeof world>, target: ReturnType<typeof ROW> | ReturnType<typeof TASK>) => {
+  const ui = await $.ui.mount(target as ReturnType<typeof ROW>)
+  await time.advance(1)
+  const row = (await ui.find({ type: 'Box' }))?.text ?? ''
+  const links = (await ui.findAll({ type: 'Link' })).map(each => [each.text, each.props.href])
+  const looks = (await ui.findAll({ type: 'Text' })).filter(each => /^\u00A0?\u{F15C}/u.test(each.text)).map(each => [each.props.color, each.props.backgroundColor])
+  await ui.unmount()
+
+  return { row, does: /worker(?: · \u{F06A9} Sonnet)?(?: \u{F0E7} high)? {2}(.*?) *(?:\d+s · \d+)?$/u.exec(row)?.[1], links, looks }
+}
+
+/** A link in a row, and a name with its icon alone or of a file that runs. */
+const LINKED = (name: string) => `\u00A0\u{F15C}\u00A0${name}\u00A0`
+const NAMED = (name: string) => `\u{F15C}\u00A0${name}`
+
+for (const [background, link, runs] of [
+  ['#0c0c0c', ['#6cb8d8', '#092936'], '#ffb000'],
+  ['#fafafa', ['#2e5ec7', '#dbe5fb'], '#00853b'],
+] as const) {
+  test(`on ${background} the file an agent works on is drawn as in a tool row, in the conversation and in the task list`, async ($, on) => {
+    const { time, spawned, steps } = await atWork($, on, [`${CWD}/plugin/links.tsx`, `${CWD}/LICENSE`, `${CWD}/setup.exe`, `${CWD}/my notes/n.ipynb`], { env: { TERMINAL_BACKGROUND: background } })
+    await spawned('Implement Task 1')
+
+    for (const [name, input, does, address, look] of [
+      ['Read', { file_path: 'C:\\dev\\claude-setup\\plugin\\links.tsx' }, `Reading ${LINKED('plugin/links.tsx')}`, 'plugin/links.tsx', link],
+      ['Edit', { file_path: `${CWD}/LICENSE` }, `Editing ${LINKED('LICENSE')}`, 'LICENSE', link],
+      ['NotebookEdit', { notebook_path: `${CWD}/my notes/n.ipynb` }, `Editing ${LINKED('my notes/n.ipynb')}`, 'my%20notes/n.ipynb', link],
+      ['Read', { file_path: `${CWD}/setup.exe` }, `Reading ${NAMED('setup.exe')}`, undefined, [runs, undefined]],
+      // Not there yet: its icon, as a tool row has it.
+      ['Write', { file_path: `${CWD}/new.md` }, `Writing ${NAMED('new.md')}`, undefined, [undefined, undefined]],
+    ] as const) {
+      await steps(name, input)
+
+      for (const target of [ROW(TU), TASK('a1', { cwd: CWD })]) {
+        const drawn = await doing($, time, target)
+        expect([drawn.does, drawn.links.map(([, href]) => href), drawn.looks]).toEqual([does, address === undefined ? [] : [`file:///${CWD}/${address}`], [look]])
+      }
+    }
+  })
+}
+
+test("a name in what an agent is asked to do, or in what it runs, is drawn from the agent's own folder", async ($, on) => {
+  const { time, spawned, steps, worksIn } = await atWork($, on, [`${CWD}/README.md`, `${COPY}/README.md`, `${COPY}/src/new.md`])
+  worksIn(COPY)
+  await spawned('Check README.md, src/new.md and gone.md')
+
+  // The task list's row knows the folder from the start (d.ts 2.1.358 AgentRow: AgentInfo's own `cwd`).
+  const listedRow = await doing($, time, TASK('a1', { cwd: COPY }, 160))
+  expect(listedRow.does).toBe(`Check ${LINKED('README.md')}, ${LINKED('src/new.md')} and gone.md`)
+  expect(listedRow.links.map(([, href]) => href)).toEqual([`file:///${COPY}/README.md`, `file:///${COPY}/src/new.md`])
+
+  await steps('Bash', { command: 'x', description: 'Check README.md' })
+  const ran = await doing($, time, ROW(TU))
+  expect([ran.does, ran.links]).toEqual([`Running Check ${LINKED('README.md')}`, [[LINKED('README.md'), `file:///${COPY}/README.md`]]])
+  // A file of its copy reads from there, as the session's files read from the session's folder.
+  await steps('Read', { file_path: `${COPY}/src/new.md` })
+  const read = await doing($, time, ROW(TU))
+  expect([read.does, read.links]).toEqual([`Reading ${LINKED('src/new.md')}`, [[LINKED('src/new.md'), `file:///${COPY}/src/new.md`]]])
+})
+
+test("where an agent's folder is not known a relative name has its icon alone and no link, and a whole path its link", async ($, on) => {
+  const { time, spawned, steps, worksIn } = await atWork($, on, [`${CWD}/README.md`, `${CWD}/setup.exe`, `${COPY}/README.md`])
+  await spawned('Check README.md, setup.exe and/or gone.md')
+
+  // Before its first step no one has said where it works.
+  const before = await doing($, time, ROW(TU))
+  expect([before.does, before.links, before.looks]).toEqual([`Check ${NAMED('README.md')}, ${NAMED('setup.exe')} and/or gone.md`, [], [[undefined, undefined], [undefined, undefined]]])
+
+  // The list does not hold it.
+  worksIn(undefined)
+  await steps('Read', { file_path: 'README.md' })
+  const relative = await doing($, time, ROW(TU))
+  expect([relative.does, relative.links]).toEqual([`Reading ${NAMED('README.md')}`, []])
+  await steps('Read', { file_path: `${COPY}/README.md` })
+  expect((await doing($, time, ROW(TU))).links.map(([, href]) => href)).toEqual([`file:///${COPY}/README.md`])
+
+  // One the mod never saw spawn: its call says no folder, but for a copy that was kept (d.ts 2.1.358 Agent `worktreePath` at 27200).
+  const input = { description: 'Check README.md', subagent_type: 'worker' }
+  const unseen = await doing($, time, ROW('never-seen', { input }))
+  expect([unseen.does, unseen.links]).toEqual([`Check ${NAMED('README.md')}`, []])
+  const kept = await doing($, time, ROW('never-seen', { input, isRunning: false, output: { ...AGENT_OUTPUT, worktreePath: COPY } }))
+  expect(kept.links.map(([, href]) => href)).toEqual([`file:///${COPY}/README.md`])
+})
+
+test('a file an agent wrote is a link at its next step, though the plugin heard of no tool call', async ($, on) => {
+  const files: Record<string, string> = {}
+  const { time, spawned, steps } = await atWork($, on, [], { files })
+  await spawned('x')
+  await steps('Write', { file_path: `${CWD}/new.md` })
+  expect((await doing($, time, ROW(TU))).does).toBe(`Writing ${NAMED('new.md')}`)
+  files[`${CWD}/new.md`] = 'x'
+  await steps('Edit', { file_path: `${CWD}/new.md` })
+  expect((await doing($, time, ROW(TU))).does).toBe(`Editing ${LINKED('new.md')}`)
+})
+
+test("at every width an agent's row stays one line, its name cut as in a tool row and its time and tokens in their place", LONG, async ($, on) => {
+  const { time, spawned, steps } = await atWork($, on, [`${CWD}/plugin/links.tsx`])
+  await spawned('Read plugin/links.tsx and more')
+  await doing($, time, ROW(TU))
+  await steps('Read', { file_path: `${CWD}/plugin/links.tsx` })
+  await doing($, time, ROW(TU))
+
+  const seen = new Set<string>()
+
+  // The head and the time take 43 cells with the agent's name at its shortest.
+  for (let columns = 44; columns <= 90; columns++) {
+    const row = await doing($, time, ROW(TU, {}, { viewport: { columns, rows: 30 } }))
+    const task = await doing($, time, TASK('a1', { cwd: CWD }, columns))
+    expect(cells(row.row) <= columns).toBe(true)
+    // The time and tokens end at the task list's right edge; the last to go in a narrow one are the tokens.
+    expect(cells(task.row)).toBe(columns)
+    expect(row.row).toMatch(columns < 54 ? / \d+s(?: · 0)?$/ : / {3}\d+s · 0$/)
+    seen.add(`${row.does ?? ''}${row.links.length}`)
+  }
+
+  expect([...seen].slice(-5)).toEqual([`Reading ${NAMED('plugin/link…')}0`, `Reading ${NAMED('plugin/links…')}0`, 'Reading plugin/links.tsx1', `Reading ${NAMED('plugin/links.tsx')}1`, `Reading ${LINKED('plugin/links.tsx')}1`])
+})
+
+for (const [what, columns, env] of [
+  ['where the terminal shows no links', 44, {}],
+  ['under NO_COLOR', 1, { NO_COLOR: '1' }],
+] as const) {
+  test(`${what} an agent's row reads as before, and no file is asked for`, async ($, on) => {
+    const calls: string[] = []
+    const { time, spawned, steps } = await atWork($, on, [`${CWD}/README.md`], { env, calls })
+    await laidOut($, columns)
+    await spawned('Check README.md')
+    expect((await doing($, time, ROW(TU))).does).toBe('Check README.md')
+    await steps('Read', { file_path: `${CWD}/README.md` })
+
+    for (const target of [ROW(TU), TASK('a1', { cwd: CWD })]) {
+      const drawn = await doing($, time, target)
+      expect([drawn.does, drawn.links]).toEqual(['Reading README.md', []])
+    }
+
+    expect(calls.filter(call => call.startsWith('fs.stat'))).toEqual([])
+  })
+}

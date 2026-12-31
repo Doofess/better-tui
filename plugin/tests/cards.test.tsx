@@ -1004,6 +1004,168 @@ test('with the Nerd Font, every card keeps its glyph', async ($, on) => {
   expect(command).toStartWith('\u{F120}  /review ultra')
 })
 
+/**
+ * A finished background task's row: its summary, and the task it names (d.ts 2.1.358 UserMessageTask at 23695), which for a
+ * shell has no type and no duration.
+ */
+const NOTICE = (text: string, { task = {}, props = {}, columns = 130 }: { task?: object; props?: object; columns?: number } = {}) => ({
+  ...MESSAGE('n1', text, { kind: 'task-notification' }),
+  props: { text, origin: { kind: 'task-notification' }, isExpanded: false, task: { id: 'b1', status: 'completed', toolUseId: 't1', ...task }, ...props },
+  viewport: { columns, rows: 30 },
+}) as ReturnType<typeof MESSAGE>
+
+/** A row of two lines or one, as drawn once its files are looked up: `engine` for Claude Code's own. */
+const drawnRow = async ($: Parameters<TestBody>[0], time: ReturnType<typeof world>, target: Parameters<typeof $.ui.mount>[0]) => {
+  const ui = await $.ui.mount(target)
+  await time.advance(1)
+  const boxes = await ui.findAll({ type: 'Box' })
+  const texts = await ui.findAll({ type: 'Text' })
+  const links = (await ui.findAll({ type: 'Link' })).map(each => each.props.href)
+  await ui.unmount()
+
+  return { row: boxes[0]?.text ?? texts[0]?.text, margin: boxes[0]?.props.marginTop, texts, links }
+}
+
+const DONE = 'Background command "Read README.md and setup.exe" completed'
+
+for (const [background, dot, link, runs] of [
+  ['#0c0c0c', palette('#0c0c0c').successMark, '#6cb8d8', '#ffb000'],
+  ['#fafafa', palette('#fafafa').successMark, '#2e5ec7', '#00853b'],
+] as const) {
+  test(`on ${background} a finished background command's row names its files as a tool row does, its dot and words Claude Code's`, async ($, on) => {
+    const { time } = await project($, on, ['README.md', 'setup.exe'], { env: { TERMINAL_BACKGROUND: background } })
+
+    // Read off 2.1.358's screen cell by cell (agent-wiki shared/notes/claude-code/
+    // 2026-12-31-every-place-a-file-name-shows-2.1.358.md, row 9): the dot in the theme's success, the words in no colour.
+    for (const text of [DONE, `${DONE} (exit code 0)`]) {
+      const { row, margin, texts, links } = await drawnRow($, time, NOTICE(text))
+      expect(row).toBe(`● ${text.replace('README.md', FILE('README.md')).replace('setup.exe', RUNS('setup.exe'))}`)
+      expect([margin, links]).toEqual([1, [`file:///${CWD}/README.md`]])
+      expect(texts.map(each => each.props.color)).toEqual([dot, undefined, link, runs])
+    }
+  })
+}
+
+test("any other notice, and one the plugin would change nothing in, is Claude Code's own", async ($, on) => {
+  const { time } = await project($, on, ['README.md'])
+  const named = 'Background command "Read README.md" completed'
+
+  for (const target of [
+    NOTICE('Background command "Run the tests" completed'),
+    NOTICE('Background command "Read gone.md" completed'),
+    NOTICE('Background command "Read README.md" failed with exit code 1', { task: { status: 'failed' } }),
+    NOTICE('Background command "Read README.md" completed (exit code 1)'),
+    NOTICE('Background command "Read README.md" was stopped', { task: { status: 'killed' } }),
+    NOTICE('Agent "Read README.md" finished'),
+    NOTICE(`${named}\nmore`),
+    NOTICE(named.replace('Read', 'Re\u001bad')),
+    // It draws a duration after the words, and a task of a kind of its own is no shell.
+    NOTICE(named, { task: { durationMs: 1200 } }),
+    NOTICE(named, { task: { type: 'monitor' } }),
+    NOTICE(named, { task: { status: 'failed' } }),
+    NOTICE(named, { props: { task: undefined } }),
+    // The full view, and a row it would break in two.
+    NOTICE(named, { props: { isExpanded: true } }),
+    NOTICE(named, { columns: 49 }),
+  ]) {
+    expect((await drawnRow($, time, target)).row).toBe('engine')
+  }
+
+  // 2 for the dot, 45 for its words, and 4 for the name's icon and blanks.
+  expect((await drawnRow($, time, NOTICE(named, { columns: 51 }))).row).toBe(`● ${named.replace('README.md', FILE('README.md'))}`)
+})
+
+/** The result of a call that asked `question`, its answers and options as a probe logged them on 2.1.358 (d.ts AskUserQuestion at 30921). */
+const ANSWERED = (question: string, answer: string, { output = {}, props = {}, columns = 130, asked = {} }: { output?: object; props?: object; columns?: number; asked?: object } = {}) =>
+  ({
+    plugin: 'better-tui',
+    surface: 'terminal',
+    component: 'ToolResult',
+    requestId: 'q1',
+    props: {
+      tool_use_id: 'q1',
+      tool: 'AskUserQuestion',
+      output: {
+        questions: [{ question, header: 'h', options: [{ label: 'Yes', description: 'd' }, { label: 'Only setup.exe', description: 'd' }], multiSelect: false, ...asked }],
+        answers: { [question]: answer },
+        ...output,
+      },
+      isErrored: false,
+      isExpanded: false,
+      ...props,
+    },
+    viewport: { columns, rows: 30 },
+  }) as const
+
+for (const [background, link, runs] of [
+  ['#0c0c0c', '#6cb8d8', '#ffb000'],
+  ['#fafafa', '#2e5ec7', '#00853b'],
+] as const) {
+  test(`on ${background} an answer to Claude's question names the files in both as a tool row does, the rest as Claude Code draws it`, async ($, on) => {
+    const { time } = await project($, on, ['README.md', 'setup.exe'], { env: { TERMINAL_BACKGROUND: background } })
+    const { dim } = palette(background)
+
+    // Read off 2.1.358's screen cell by cell (the same note, row 3): the dot and the line dim, the heading in no colour.
+    const { row, margin, texts, links } = await drawnRow($, time, ANSWERED('Keep README.md?', 'Only setup.exe'))
+    expect(row).toBe(`● Answered Claude's questions:  \u23BF  · Keep ${FILE('README.md')}? → Only ${RUNS('setup.exe')}`)
+    expect([margin, links]).toEqual([1, [`file:///${CWD}/README.md`]])
+    expect(texts.map(each => each.props.color)).toEqual([dim, undefined, dim, dim, link, runs])
+
+    // Empty notes are none, and so is a field set to nothing.
+    expect((await drawnRow($, time, ANSWERED('Keep README.md?', 'Yes', { output: { annotations: {}, response: undefined } }))).row).toContain('→ Yes')
+  })
+}
+
+test("answers of any other shape, and one that names no file, are Claude Code's own", async ($, on) => {
+  const { time } = await project($, on, ['README.md'])
+  const asked = 'Keep README.md?'
+  const two = ANSWERED(asked, 'Yes').props.output
+
+  for (const target of [
+    ANSWERED('Keep it?', 'Yes'),
+    // Typed, several of one question, of several questions, none.
+    ANSWERED(asked, 'No, move it'),
+    ANSWERED(asked, 'Yes', { asked: { multiSelect: true } }),
+    ANSWERED(asked, 'Yes, Only setup.exe', { asked: { multiSelect: true } }),
+    ANSWERED(asked, 'Yes', { output: { questions: [...two.questions, { ...two.questions[0], question: 'And?' }], answers: { ...two.answers, 'And?': 'Yes' } } }),
+    ANSWERED(asked, 'Yes', { output: { answers: {} } }),
+    ANSWERED(asked, 'Yes', { output: { answers: { 'Another?': 'Yes' } } }),
+    // Notes, words instead of an answer, a time-out, another round.
+    ANSWERED(asked, 'Yes', { output: { annotations: { [asked]: { notes: 'n' } } } }),
+    ANSWERED(asked, 'Yes', { output: { response: 'x' } }),
+    ANSWERED(asked, 'Yes', { output: { afkTimeoutMs: 60_000 } }),
+    ANSWERED(asked, 'Yes', { output: { followUp: true } }),
+    // Over two lines, by a line's end or the window's.
+    ANSWERED('Keep\nREADME.md?', 'Yes'),
+    ANSWERED(asked, 'Yes', { columns: 36 }),
+    // Refused, and the full view.
+    ANSWERED(asked, 'Yes', { props: { isErrored: true, output: undefined } }),
+    ANSWERED(asked, 'Yes', { props: { output: 'The user did not answer' } }),
+    ANSWERED(asked, 'Yes', { props: { isExpanded: true } }),
+  ]) {
+    expect((await drawnRow($, time, target)).row).toBe('engine')
+  }
+
+  // 10 cells that Claude Code's own line leaves, 23 for its words, and 4 for the name's icon and blanks.
+  expect((await drawnRow($, time, ANSWERED(asked, 'Yes', { columns: 37 }))).row).toContain(FILE('README.md'))
+})
+
+for (const [what, columns, env] of [
+  ['where the terminal shows no links', 44, {}],
+  ['under NO_COLOR', 1, { NO_COLOR: '1' }],
+] as const) {
+  test(`${what} a finished command's row and an answer are Claude Code's own, and no file is asked for`, async ($, on) => {
+    const { time, stats } = await project($, on, ['README.md'], { env })
+    await laidOut($, columns)
+
+    for (const target of [NOTICE('Background command "Read README.md" completed'), ANSWERED('Keep README.md?', 'Yes')]) {
+      expect((await drawnRow($, time, target)).row).toBe('engine')
+    }
+
+    expect(stats()).toEqual([])
+  })
+}
+
 // A Symbol icon is in its card's head, so it takes the head's colour, the Nerd Font icon's own; NO_COLOR takes it away.
 for (const [name, env, ink] of [
   ['on a dark background', {}, INK],

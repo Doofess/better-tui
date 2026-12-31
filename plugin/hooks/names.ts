@@ -3,8 +3,10 @@
  * (replies.ts) and every other text share.
  */
 
+import { cellsOf } from './bar'
 import { keeping } from './kept'
-import { type FileAt, fileAt, looksLikePath } from './links'
+import { cutName, cutTo, type FileAt, fileAt, looksLikePath, nameIn } from './links'
+import { shownLine } from './shown'
 
 /** The most files one text asks for, always the same ones, so that a second draw asks for no more. */
 export const FILES_ASKED = 200
@@ -96,8 +98,26 @@ export type Base = { from: string | null; root: string; home: string }
 /** A path that says itself where it starts. */
 const WHOLE = /^(?:[a-z]:|~)?[\\/]/i
 
-/** A place in a text that may be a file's name, from its `start` to its `end`, and the file it is one of where that is there. */
-export type Found = { start: number; end: number; file: FileAt }
+/**
+ * A place in a text that may be a file's name, from its `start` to its `end`, and the file it is one of where that is there.
+ * Where the folder it starts from is not known (`isPlaced` false) that is the session's file of the name: it says that the
+ * name is a file's, and not which, so no click may lead to it.
+ */
+export type Found = { start: number; end: number; file: FileAt; isPlaced: boolean }
+
+/** The file at `path` by a text's folders, and whether it is known to be that one. */
+function placed(path: string, { from, root, home }: Base): { file: FileAt | undefined; isPlaced: boolean } {
+  const isWhole = WHOLE.test(path)
+
+  return { file: fileAt(path, isWhole ? root : (from ?? root), home), isPlaced: isWhole || from !== null }
+}
+
+/** The file a tool was given, whatever its name (`fileAt`); undefined for a relative path from a folder no one knows too. */
+export function fileGiven(path: string, base: Base): FileAt | undefined {
+  const { file, isPlaced } = placed(path, base)
+
+  return isPlaced ? file : undefined
+}
 
 /** What stands between two quotes of one kind on one line, neither of them an apostrophe or a Hebrew `"` in a word. */
 const QUOTED = ['"', "'", '`'].map(mark => new RegExp(`(?<=(?<![\\p{L}\\p{N}])${mark})(?=\\S)[^${mark}\\r\\n]+(?<=\\S)(?=${mark}(?![\\p{L}\\p{N}]))`, 'gu'))
@@ -138,29 +158,38 @@ const once = keeping<readonly Found[]>(KEPT_MAX)
  */
 export const fileNamesIn = (text: string, base: Base): readonly Found[] => once(JSON.stringify([base.from, base.root, base.home, text]), () => foundIn(text, base))
 
-function foundIn(text: string, { from, root, home }: Base): Found[] {
+function foundIn(text: string, base: Base): Found[] {
   const quoted = QUOTED.flatMap(quotes => [...text.matchAll(quotes)].flatMap(({ 0: said, index }) => (said.length > WORD_MAX ? [] : saidAt(said, index))))
   const words = [...text.matchAll(/\S+/g)].flatMap(({ 0: word, index }) => namedByWord(word).map(name => ({ ...name, start: index + name.start, end: index + name.end })))
   const files = new Set<string>()
 
   return [...quoted, ...words].flatMap(({ path, start, end }) => {
-    const base = WHOLE.test(path) ? root : from
-    const file = base === null ? undefined : fileAt(path, base, home)
+    const { file, isPlaced } = placed(path, base)
 
     if (file === undefined || (files.size === FILES_ASKED && !files.has(file.path))) {
       return []
     }
 
     files.add(file.path)
-    return [{ start, end, file }]
+    return [{ start, end, file, isPlaced }]
   })
 }
 
-/** What a file's name in a text is drawn as: a `link`, or as one of a file that `runs` when it is clicked. */
+/** What a file that is there is drawn as: a `link`, or as one that `runs` when it is clicked. */
 export type NameKind = 'link' | 'runs'
 
-/** A piece of a text, as written: words, or the name of a file, and a link's address. */
-export type TextPiece = { kind: 'text' | 'runs'; text: string } | { kind: 'link'; text: string; href: string }
+/** A piece of a text, as written: words, or a file's name, a link's with its address; `name` is one with its icon alone. */
+export type TextPiece = { kind: 'text' | 'runs' | 'name'; text: string } | { kind: 'link'; text: string; href: string }
+
+/** The name `text` of `file`, which is what `kind` says, undefined for a name alone. */
+const nameOf = (text: string, file: FileAt | undefined, kind: NameKind | undefined): TextPiece =>
+  file === undefined || kind === undefined ? { kind: 'name', text } : kind === 'link' ? { kind, text, href: file.href } : { kind, text }
+
+/** `text` in pieces, where the file `file` that a tool was given stands from `at` to the end, there or not. */
+export const piecesOfFile = (text: string, at: number, file: FileAt | undefined, kindAt: (path: string) => NameKind | undefined): TextPiece[] => [
+  { kind: 'text', text: text.slice(0, at) },
+  nameOf(text.slice(at), file, file && kindAt(file.path)),
+]
 
 /**
  * `text` in pieces, all of it in order: each name of `found` whose file is there, which `kindAt` says of its path, and what
@@ -183,11 +212,57 @@ export function piecesOf(text: string, found: readonly Found[], kindAt: (path: s
   const pieces: TextPiece[] = []
   let at = 0
 
-  for (const { start, end, file, kind } of names.sort((a, b) => a.start - b.start)) {
-    const name = text.slice(start, end)
-    pieces.push({ kind: 'text', text: text.slice(at, start) }, kind === 'link' ? { kind, text: name, href: file.href } : { kind, text: name })
+  for (const { start, end, file, isPlaced, kind } of names.sort((a, b) => a.start - b.start)) {
+    pieces.push({ kind: 'text', text: text.slice(at, start) }, nameOf(text.slice(start, end), file, isPlaced ? kind : undefined))
     at = end
   }
 
   return [...pieces, { kind: 'text' as const, text: text.slice(at) }].filter(piece => piece.text !== '')
+}
+
+/**
+ * A name whole after its `icon` in `room` cells (`nameIn`), undefined where it is wider. The blanks at the ends of a link's
+ * fill are U+00A0, as those in `icon` are: no line ends at one, so a name moves to the next line whole, with its icon and the
+ * comma after it, and no filled blank stays behind (2.1.358, observed: agent-wiki shared/notes/claude-code/
+ * 2026-12-31-a-name-that-wraps-and-a-live-reply-drawn-by-the-plugin-2.1.358.md, section 1). The name's own blanks stay, as
+ * a copied name is to be the file's.
+ */
+const wholeName = ({ kind, text }: TextPiece, icon: string, room: number): string | undefined =>
+  nameIn(shownLine(text), icon, room, kind === 'link' || kind === 'runs' ? kind : 'plain')?.replace(/^ | $/g, '\u00A0')
+
+/**
+ * `pieces` as running text draws them in lines of `room` cells. A name wider than a line gives up what `nameIn` says, and is
+ * then Claude Code's to break: it is never cut short.
+ */
+export const inLines = (pieces: readonly TextPiece[], icon: string, room: number): TextPiece[] =>
+  pieces.map(piece => (piece.kind === 'text' ? piece : { ...piece, text: wholeName(piece, icon, room) ?? `${piece.kind === 'runs' ? icon : ''}${shownLine(piece.text)}` }))
+
+/**
+ * `pieces` as a row of one line draws them in `room` cells, and the cells they take. What stands last is cut first, and an
+ * ellipsis always says so. The name it is cut at gives up what a tool row's does (`nameIn`, `cutName`): cut short it is no
+ * link.
+ */
+export function inOneLine(pieces: readonly TextPiece[], icon: string, room: number): { pieces: TextPiece[]; cells: number } {
+  const drawn: TextPiece[] = []
+  let left = room
+
+  for (const [i, piece] of pieces.entries()) {
+    const isLast = i === pieces.length - 1
+    // One cell for the ellipsis, where the rest does not fit.
+    const most = isLast ? left : left - 1
+    const whole = piece.kind === 'text' ? (cellsOf(piece.text) <= most ? piece.text : undefined) : wholeName(piece, icon, most)
+
+    if (whole === undefined) {
+      const rest = `${piece.kind === 'text' ? piece.text : shownLine(piece.text)}${isLast ? '' : '…'}`
+      drawn.push(piece.kind === 'text' ? { kind: 'text', text: cutTo(rest, left) } : { kind: piece.kind === 'runs' ? 'runs' : 'name', text: cutName(rest, icon, left) })
+      break
+    }
+
+    drawn.push({ ...piece, text: whole })
+    left -= cellsOf(whole)
+  }
+
+  const shown = drawn.filter(({ text }) => text !== '')
+
+  return { pieces: shown, cells: shown.reduce((sum, { text }) => sum + cellsOf(text), 0) }
 }

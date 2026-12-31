@@ -94,6 +94,19 @@ those blanks in a copied text. A card is drawn from the last answers and asks fo
 a prompt never waits for a disk; it asks for 200 files at most. The names stay plain text under `NO_COLOR`, where the terminal
 shows no links, past the 200, and in a prompt that would come to more than Claude Code draws (`plugin/hooks/limits.ts`).
 
+Update (2027-01-01): three rows of one line share the two (Doofess/better-tui#130).
+
+- An agent's row, in the conversation and in the task list. The time and tokens keep their place, so its line gives up what a
+  tool row does: the blanks of the fill, the icon, then the link and the name's end. A name is looked for in the agent's own
+  folder, which may be a worktree, as the session's list of agents says it at each of its steps. Where that is not known the
+  name has its icon alone, no link: the session's folder may hold another copy of the file. That a word names a file at all
+  is then taken from the session's folder, as a worktree holds the same names.
+- The row of a finished background command, in the one shape seen on Claude Code's screen: ended well, with no duration.
+- The answer to a question of Claude's, in the one shape seen: one question, answered by one of its options.
+
+The mod draws the last two in Claude Code's words, marks and place, and only where they name a file and stand in one line. How
+Claude Code breaks a longer one, or draws several answers, a typed one or notes, no picture shows, so those stay its own.
+
 The reason (the owner, 2026-12-19): better-tui is built to be fit for Anthropic's official plugin directory. It never
 changes a setting silently and may only encourage a change, and it must look right out of the box with nothing
 changed. A plugin cannot set the theme: its `settings.json` drops `theme`, and `$.config.set` refuses custom themes

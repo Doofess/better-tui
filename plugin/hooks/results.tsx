@@ -10,7 +10,10 @@ import { cellsOf, charactersOf } from './bar'
 import type { CodeInk, NameInk } from './colour'
 import { CONNECTOR } from './diff'
 import { fileAt, linkTree } from './links'
+import { type Named, namedPieces } from './named'
+import { inOneLine } from './names'
 import { BLANK, NUMBER_AT, type Preview, previewOf } from './preview'
+import { shownLine } from './shown'
 
 /**
  * The colours these draw in: the palette's dim grey, where Claude Code draws its theme's `inactive`. The words Claude
@@ -137,9 +140,9 @@ export function shellTree(el: El, output: unknown, columns: number, ink: DimInk)
   return block(el, [{ text: first }], rest, ink)
 }
 
-/** Whether a value is a record whose keys are all among `keys`. */
+/** Whether a value is a record whose keys are all among `keys`, one of no value aside: a stored record leaves it out. */
 const only = (value: unknown, keys: readonly string[]): value is Record<string, unknown> =>
-  typeof value === 'object' && value !== null && !Array.isArray(value) && Object.keys(value).every(key => keys.includes(key))
+  typeof value === 'object' && value !== null && !Array.isArray(value) && Object.entries(value).every(([key, set]) => keys.includes(key) || set === undefined)
 
 /**
  * A Read's result in the full view, as Claude Code draws a whole text file's (2.1.353, read-dark-ctrlo.png and
@@ -582,6 +585,102 @@ export function noticeTree(el: El, text: string, command: string | null, ink: Di
     <Box flexDirection="row">
       <Text color={ink.dim}>{command === null ? text : `${text} · /${command.replace(/^\//, '')}`}</Text>
     </Box>
+  )
+}
+
+/**
+ * The line a file's name in it is drawn in, whole and with all a name has: undefined where it holds no name, so that nothing
+ * is the mod's to change, and where it takes more than `room` cells, as how Claude Code breaks it no picture shows.
+ */
+function namedLine(el: LinkEl, { pieces, icon, ink }: Named, room: number) {
+  const line = inOneLine(pieces, icon, Number.POSITIVE_INFINITY)
+
+  return pieces.every(({ kind }) => kind === 'text') || line.cells > room ? undefined : namedPieces(el, line.pieces, ink)
+}
+
+/** The dot before a row of Claude Code's own words. */
+const DOT = '● '
+
+/**
+ * Whether a message is the notice of a background command that ended well, in the words and with the task Claude Code gives it
+ * (2.1.358, observed: agent-wiki shared/notes/claude-code/2026-12-31-every-place-a-file-name-shows-2.1.358.md, row 9; d.ts
+ * 2.1.358 UserMessageTask at 23695: a shell's leaves out `type`, and a `durationMs` is drawn after the words). Every other
+ * notice, and the full view's, is Claude Code's.
+ */
+export const isCommandDone = ({ text, origin, isExpanded, task }: { text: string; origin: { kind: string }; isExpanded?: boolean; task?: { status?: string; type?: string; durationMs?: number } }) =>
+  origin.kind === 'task-notification' &&
+  isExpanded !== true &&
+  task?.status === 'completed' &&
+  task.type === undefined &&
+  task.durationMs === undefined &&
+  /^Background command ".+" completed(?: \(exit code 0\))?$/.test(text) &&
+  shownLine(text) === text
+
+/**
+ * The row of that notice as Claude Code draws it (the same note): a blank line, the dot in its `success`, here the palette's,
+ * and its words in no colour, the files they name in the look of a tool row's (Doofess/better-tui#130). Undefined where the
+ * row is Claude Code's (`namedLine`).
+ */
+export function commandDoneTree(el: El & LinkEl, named: Named, columns: number, success: string | undefined) {
+  const { Box, Text } = el
+  const line = namedLine(el, named, columns - DOT.length)
+
+  return (
+    line && (
+      <Box flexDirection="row" marginTop={1}>
+        <Text color={success}>{DOT}</Text>
+        <Text>{line}</Text>
+      </Box>
+    )
+  )
+}
+
+/**
+ * What Claude Code writes under its heading for one question answered by one of the options it gave (2.1.358, observed: the
+ * same note, row 3; d.ts 2.1.358 BuiltinToolResults AskUserQuestion at 30921). Undefined for any other result: several
+ * questions or answers, a typed one, notes, words in place of an answer, a time-out, another round, a line's end in either.
+ */
+export function answerLine(tool: string, output: unknown): string | undefined {
+  if (tool !== 'AskUserQuestion' || !only(output, ['questions', 'answers', 'annotations']) || !only(output.annotations ?? {}, []) || !Array.isArray(output.questions)) {
+    return undefined
+  }
+
+  const [asked, ...others] = output.questions
+  const question = field(asked, 'question')
+  const options = field(asked, 'options')
+
+  if (others.length > 0 || typeof question !== 'string' || field(asked, 'multiSelect') !== false || !Array.isArray(options) || !only(output.answers, [question])) {
+    return undefined
+  }
+
+  const answer = output.answers[question]
+  const line = `· ${question} → ${answer}`
+
+  return typeof answer === 'string' && options.some(option => field(option, 'label') === answer) && shownLine(line) === line ? line : undefined
+}
+
+/**
+ * The result of that question as Claude Code draws it (the same note): a blank line, its dot and the answer's line in the dim
+ * grey, its heading in no colour, the files the line names in the look of a tool row's (Doofess/better-tui#130). Undefined
+ * where it is Claude Code's (`namedLine`).
+ */
+export function answerTree(el: El & LinkEl, named: Named, columns: number, ink: DimInk) {
+  const { Box, Text } = el
+  const line = namedLine(el, named, besideConnector(columns))
+
+  return (
+    line && (
+      <Box flexDirection="column" marginTop={1}>
+        <Box flexDirection="row">
+          <Text color={ink.dim}>{DOT}</Text>
+          <Text>Answered Claude's questions:</Text>
+        </Box>
+        <Box flexDirection="row">
+          <Text color={ink.dim}>{CONNECTOR}</Text>
+          <Text color={ink.dim}>{line}</Text>
+        </Box>
+      </Box>
+    )
   )
 }
 
