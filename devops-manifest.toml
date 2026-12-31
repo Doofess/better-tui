@@ -13,12 +13,19 @@ does = "Was to move Fable's gradient, xhigh's shimmer and max's rainbow while a 
 decided = "Never built: planned by the owner's Q73 and Q74 of 2026-12-23 and dropped by him on 2026-12-24 as too much CPU for what it gives, since Claude Code redraws a mod's whole status line on every frame and 8 frames a second measured 4.7% of one core against 0.6% for the still bar (wiki better-tui/2026-12-23-first-lead-session.md)"
 replaced_by = "the still effects the status bar and the agent rows already draw: Fable's gold gradient, xhigh's lighter middle letter and max's colours"
 
+[feature.better-tui-code-kinds]
+name = "better-tui code kinds"
+status = "shipped"
+area = "mod-dev"
+does = "Splits lines of code in 13 languages into their kinds (keyword, declaration, parameter, builtin, string, number, comment), as Claude Code's own previews colour them, with highlight.js shipped in the plugin: the diff is coloured by them, and on a light background the preview of a new file."
+decided = "Doofess/better-tui#105, Doofess/better-tui#117 (ADR 0009)"
+
 [feature.better-tui-diff-redraw]
 name = "better-tui diff redraw"
 status = "shipped"
 area = "mod-dev"
-does = "Draws the diff of an Edit or Write in better-tui's own colours, so added, removed and changed words read on any terminal background under any theme."
-decided = "Doofess/claude-setup#409 (the owner's Q1–Q31 of 2026-12-18 and 2026-12-19, wiki claude-setup/2026-12-18-better-tui-bundled-font.md)"
+does = "Draws the diff of an Edit or Write in better-tui's own colours, on softer fills than Claude Code's own, so added, removed and changed words read on any terminal background under any theme, and its code in the colours of its kinds, with tabs, control characters and characters no one sees as Claude Code's preview of a new file shows them (`␛`, `<U+200B>`); a diff of over about 900 rows, fewer where lines are long, may have its code in one colour, and one of over about 2,200, fewer with changed words, or of over 99,900 characters as drawn, is Claude Code's own."
+decided = "Doofess/claude-setup#409 (the owner's Q1–Q31 of 2026-12-18 and 2026-12-19, wiki claude-setup/2026-12-18-better-tui-bundled-font.md), Doofess/better-tui#115 (the softer fills, the owner's Q203 on Doofess/better-tui#105, 2026-12-30), Doofess/better-tui#118 (the code in its kinds, the owner's Q203 and Q211 on Doofess/better-tui#105; ADR 0006), Doofess/better-tui#119 (tabs and control characters)"
 
 [feature.better-tui-generated-themes]
 name = "better-tui generated themes"
@@ -41,19 +48,26 @@ area = "mod-dev"
 does = "Will suggest a Nerd Font in one line at a session's start, once per PC, where the terminal's font can be read and is no Nerd Font, and install nothing."
 decided = "Doofess/better-tui#28 (its Out of Scope; the plan the owner confirmed on 2026-12-23, points 1 and 2, wiki better-tui/2026-12-23-first-lead-session.md)"
 
+[feature.better-tui-new-file-preview]
+name = "better-tui preview of a new file"
+status = "shipped"
+area = "mod-dev"
+does = "On a light background, draws the lines of a new file under its heading with the code in the owner's colours, row for row where Claude Code's own preview has them, folded to ten rows or whole (ctrl+o); with the size of what a fold hides (`(~18 KB)`, at most 1 off); Claude Code's own stays on a dark background, under NO_COLOR, for a plan, in a window under 24 columns, for a file of a kind better-tui does not read or with nothing to colour in the rows that show, and unfolded for one too long to be read or drawn in colour."
+decided = "Doofess/better-tui#120 (the owner's Q201 and Q211 on Doofess/better-tui#105; ADR 0006)"
+
 [feature.better-tui-orange-redraw]
 name = "better-tui welcome orange"
 status = "shipped"
 area = "mod-dev"
-does = "Draws Claude Code's welcome logo with its mascot in a Claude orange that reads on the terminal's background, beside the same version, model, plan, folder and agent lines."
-decided = "Doofess/claude-setup#409 (the owner's Q1–Q31 of 2026-12-18 and 2026-12-19, and Q7 of 2026-12-19 on Doofess/claude-setup#419, wiki claude-setup/2026-12-18-better-tui-bundled-font.md)"
+does = "Draws Claude Code's welcome logo with its mascot in a Claude orange that reads on the terminal's background, beside the same version, model, plan, folder and agent lines, a control character in one, as a folder's name may hold, as its picture (`␛`)."
+decided = "Doofess/claude-setup#409 (the owner's Q1–Q31 of 2026-12-18 and 2026-12-19, and Q7 of 2026-12-19 on Doofess/claude-setup#419, wiki claude-setup/2026-12-18-better-tui-bundled-font.md), Doofess/better-tui#123 (control characters)"
 
 [feature.better-tui-recolours]
 name = "better-tui tool result and notice recolours"
 status = "shipped"
 area = "mod-dev"
-does = "Draws the tool results, notices and folded lines whose shape it knows in better-tui's own colours, keeping Claude Code's text and layout and leaving every other one to Claude Code."
-decided = "Doofess/claude-setup#409 (the owner's Q1–Q31 of 2026-12-18 and 2026-12-19, wiki claude-setup/2026-12-18-better-tui-bundled-font.md)"
+does = "Draws the tool results, notices and folded lines whose shape it knows in better-tui's own colours, keeping Claude Code's text and layout, but for a control character in a notice, drawn as its picture (`␛`), and leaving every other one to Claude Code."
+decided = "Doofess/claude-setup#409 (the owner's Q1–Q31 of 2026-12-18 and 2026-12-19, wiki claude-setup/2026-12-18-better-tui-bundled-font.md), Doofess/better-tui#123 (control characters)"
 
 [feature.better-tui-reference-colours]
 name = "better-tui reference colours"
@@ -186,7 +200,7 @@ name = "Architecture decision records"
 status = "shipped"
 area = "mod-dev"
 does = "docs/adr/ records the mod's main decisions, each with its reasons and the options weighed."
-decided = "Doofess/claude-setup#317, Doofess/claude-setup#334, Doofess/claude-setup#353, Doofess/claude-setup#409, Doofess/claude-setup#480, Doofess/better-tui#28"
+decided = "Doofess/claude-setup#317, Doofess/claude-setup#334, Doofess/claude-setup#353, Doofess/claude-setup#409, Doofess/claude-setup#480, Doofess/better-tui#28, Doofess/better-tui#117"
 
 [feature.docs-agents-config]
 name = "Matt's per-repo setup docs"
@@ -241,15 +255,15 @@ decided = "Doofess/claude-setup#17, Doofess/claude-setup#27, Doofess/claude-setu
 name = "Session cards agent rows"
 status = "shipped"
 area = "mod-dev"
-does = "Draws each subagent as one row, in the conversation and in the task list, with its type, what it is doing now, how long it has run, its tokens and whether it was stopped, its icon and its state in the text colour."
-decided = "Doofess/claude-setup#17, Doofess/claude-setup#21, Doofess/claude-setup#231, Doofess/claude-setup#234, Doofess/claude-setup#235, Doofess/claude-setup#317, Doofess/claude-setup#322, Doofess/claude-setup#340, Doofess/claude-setup#348, Doofess/claude-setup#356, Doofess/claude-setup#363, Doofess/claude-setup#369, Doofess/claude-setup#389, Doofess/claude-setup#408, Doofess/claude-setup#424, Doofess/claude-setup#443, Doofess/better-tui#108 (the transcript row's icon and state in the text colour, the owner's Q202, 2026-12-30)"
+does = "Draws each subagent as one row, in the conversation and in the task list, with its type, what it is doing now, how long it has run, its tokens and whether it was stopped, its icon and its state in the text colour, and a control character in what it does as its picture (`␛`)."
+decided = "Doofess/claude-setup#17, Doofess/claude-setup#21, Doofess/claude-setup#231, Doofess/claude-setup#234, Doofess/claude-setup#235, Doofess/claude-setup#317, Doofess/claude-setup#322, Doofess/claude-setup#340, Doofess/claude-setup#348, Doofess/claude-setup#356, Doofess/claude-setup#363, Doofess/claude-setup#369, Doofess/claude-setup#389, Doofess/claude-setup#408, Doofess/claude-setup#424, Doofess/claude-setup#443, Doofess/better-tui#108 (the transcript row's icon and state in the text colour, the owner's Q202, 2026-12-30), Doofess/better-tui#123 (control characters)"
 
 [feature.session-cards-bar-branch]
 name = "Session cards status bar branch"
 status = "shipped"
 area = "mod-dev"
-does = "Shows the git branch on the status bar, or the first 7 characters of a detached commit, in a linked worktree too; in a narrow window its end is cut, and it stays there, never on the hint line, until its first letter has no room."
-decided = "Doofess/claude-setup#317, Doofess/claude-setup#322, Doofess/claude-setup#414, Doofess/claude-setup#437, Doofess/claude-setup#466, Doofess/better-tui#81 (never on the hint line, the owner, 2026-12-28)"
+does = "Shows the git branch on the status bar, or the first 7 characters of a detached commit, in a linked worktree too; in a narrow window its end is cut, and it stays there, never on the hint line, until its first letter has no room; a control character in its name is drawn as its picture (`␛`)."
+decided = "Doofess/claude-setup#317, Doofess/claude-setup#322, Doofess/claude-setup#414, Doofess/claude-setup#437, Doofess/claude-setup#466, Doofess/better-tui#81 (never on the hint line, the owner, 2026-12-28), Doofess/better-tui#123 (control characters)"
 
 [feature.session-cards-bar-cache-meter]
 name = "Session cards status bar cache meter"
@@ -290,8 +304,8 @@ decided = "Doofess/claude-setup#317, Doofess/claude-setup#322, Doofess/claude-se
 name = "Session cards status bar model"
 status = "shipped"
 area = "mod-dev"
-does = "Shows the session's model in bold in its family's colour, without a `(…)` at the end of its name, and a model switch at once; on the hint line its name stands right under the context meter's tokens, where the cells for it are blank, and a long one is cut before the model or a plan meter goes."
-decided = "Doofess/claude-setup#317, Doofess/claude-setup#322, Doofess/claude-setup#414, Doofess/better-tui#84 (its place on the hint line, and no `(1M context)`, the owner, 2026-12-29), Doofess/better-tui#85 (the shorter name, 2026-12-29)"
+does = "Shows the session's model in bold in its family's colour, without a `(…)` at the end of its name, and a model switch at once; on the hint line its name stands right under the context meter's tokens, where the cells for it are blank, and a long one is cut before the model or a plan meter goes; a control character in its name is drawn as its picture (`␛`)."
+decided = "Doofess/claude-setup#317, Doofess/claude-setup#322, Doofess/claude-setup#414, Doofess/better-tui#84 (its place on the hint line, and no `(1M context)`, the owner, 2026-12-29), Doofess/better-tui#85 (the shorter name, 2026-12-29), Doofess/better-tui#123 (control characters)"
 
 [feature.session-cards-bar-plan-meters]
 name = "Session cards status bar plan meters"
@@ -304,8 +318,8 @@ decided = "Doofess/claude-setup#317, Doofess/claude-setup#322, Doofess/claude-se
 name = "Session cards status bar repo"
 status = "shipped"
 area = "mod-dev"
-does = "Opens the status bar with the repo as owner/name, after its host's icon where a Nerd Font is recognised and after one plain symbol, or a word label on Linux, elsewhere; in a narrow window the name alone, then only the icon, or the word `Git` in the host's colour where there is no Nerd Font, which stays at every width that holds it and the context meter."
-decided = "Doofess/claude-setup#317, Doofess/claude-setup#322, Doofess/claude-setup#414, Doofess/claude-setup#437, Doofess/claude-setup#466, Doofess/better-tui#76 (its shorter forms, the owner, 2026-12-28), Doofess/better-tui#79 (always on the bar, and `Git` in the host's colour, the owner, 2026-12-28)"
+does = "Opens the status bar with the repo as owner/name, after its host's icon where a Nerd Font is recognised and after one plain symbol, or a word label on Linux, elsewhere; in a narrow window the name alone, then only the icon, or the word `Git` in the host's colour where there is no Nerd Font, which stays at every width that holds it and the context meter; a character no one sees in its name is drawn as its code (`<U+200B>`)."
+decided = "Doofess/claude-setup#317, Doofess/claude-setup#322, Doofess/claude-setup#414, Doofess/claude-setup#437, Doofess/claude-setup#466, Doofess/better-tui#76 (its shorter forms, the owner, 2026-12-28), Doofess/better-tui#79 (always on the bar, and `Git` in the host's colour, the owner, 2026-12-28), Doofess/better-tui#123 (characters no one sees)"
 
 [feature.session-cards-bar-session-time]
 name = "Session cards status bar session time"
@@ -332,8 +346,8 @@ decided = "Doofess/claude-setup#317, Doofess/claude-setup#322, Doofess/claude-se
 name = "Session cards command output card"
 status = "shipped"
 area = "mod-dev"
-does = "Puts a slash command's output in a card headed with the command, violet, or red when it failed."
-decided = "Doofess/claude-setup#17, Doofess/claude-setup#317, Doofess/claude-setup#321"
+does = "Puts a slash command's output in a card headed with the command, violet, or red when it failed, a control character in the command as its picture (`␛`)."
+decided = "Doofess/claude-setup#17, Doofess/claude-setup#317, Doofess/claude-setup#321, Doofess/better-tui#123 (control characters)"
 
 [feature.session-cards-computed-colours]
 name = "Session cards computed colours"
@@ -354,8 +368,8 @@ replaced_by = "feature:session-cards-agent-model-effort"
 name = "Session cards status bar overflow on the hint line"
 status = "shipped"
 area = "mod-dev"
-does = "Shows the cache meter, the cost and the pieces a narrow status bar had no room for on Claude Code's hint line, in place of its key hints, lined up with the status bar above and the most important first where they do not all fit; the number of background sessions waiting for an answer (`← 2 agents`) stays beside them only where no piece is missing and there are blank cells for it."
-decided = "Doofess/claude-setup#17, Doofess/claude-setup#24, Doofess/claude-setup#25, Doofess/claude-setup#40, Doofess/claude-setup#42, Doofess/claude-setup#317, Doofess/claude-setup#322, Doofess/better-tui#42 (the owner's Q103 and Q104, 2026-12-24), Doofess/better-tui#52, Doofess/better-tui#55 (the owner's Q124, 2026-12-26), Doofess/better-tui#60 (the owner, 2026-12-26; its shortened hint replaced by Doofess/better-tui#67), Doofess/better-tui#30 (the cache meter's place, 2026-12-26), Doofess/better-tui#67 (the owner, 2026-12-27), Doofess/better-tui#56, Doofess/better-tui#71 (the cache meter's icon not again under itself, the owner, 2026-12-27), Doofess/better-tui#73 (the owner, 2026-12-27: where each piece stands, in place of Doofess/better-tui#42's, Doofess/better-tui#55's, Doofess/better-tui#30's and Doofess/better-tui#71's places; 2026-12-28: the cost before every other piece, and the hints beside a `$ 0.00` alone), Doofess/better-tui#79 (the effort gives way before any meter, 2026-12-28), Doofess/better-tui#80 (the cache meter's name gives way to every piece, the owner, 2026-12-28, replaced by Doofess/better-tui#93: the meter goes rather than its name, the owner, 2026-12-29), Doofess/better-tui#81 (the branch never moves here, the owner, 2026-12-28), Doofess/better-tui#82 (the cache meter gives way to a plan meter, the owner, 2026-12-28), Doofess/better-tui#84 (nothing stands in for a missing model, and the model's place, the owner, 2026-12-29), Doofess/better-tui#85 (the row lines up with the top row, the owner, 2026-12-29), Doofess/better-tui#92 (the hints go whatever else is on the line, and the waiting sessions' number first of all, the owner's Q181, 2026-12-29)"
+does = "Shows the cache meter, the cost and the pieces a narrow status bar had no room for on Claude Code's hint line, in place of its key hints, lined up with the status bar above and the most important first where they do not all fit; the number of background sessions waiting for an answer (`← 2 agents`) stays beside them only where no piece is missing and there are blank cells for it; a control character in Claude Code's own words on the line is drawn as its picture (`␛`)."
+decided = "Doofess/claude-setup#17, Doofess/claude-setup#24, Doofess/claude-setup#25, Doofess/claude-setup#40, Doofess/claude-setup#42, Doofess/claude-setup#317, Doofess/claude-setup#322, Doofess/better-tui#42 (the owner's Q103 and Q104, 2026-12-24), Doofess/better-tui#52, Doofess/better-tui#55 (the owner's Q124, 2026-12-26), Doofess/better-tui#60 (the owner, 2026-12-26; its shortened hint replaced by Doofess/better-tui#67), Doofess/better-tui#30 (the cache meter's place, 2026-12-26), Doofess/better-tui#67 (the owner, 2026-12-27), Doofess/better-tui#56, Doofess/better-tui#71 (the cache meter's icon not again under itself, the owner, 2026-12-27), Doofess/better-tui#73 (the owner, 2026-12-27: where each piece stands, in place of Doofess/better-tui#42's, Doofess/better-tui#55's, Doofess/better-tui#30's and Doofess/better-tui#71's places; 2026-12-28: the cost before every other piece, and the hints beside a `$ 0.00` alone), Doofess/better-tui#79 (the effort gives way before any meter, 2026-12-28), Doofess/better-tui#80 (the cache meter's name gives way to every piece, the owner, 2026-12-28, replaced by Doofess/better-tui#93: the meter goes rather than its name, the owner, 2026-12-29), Doofess/better-tui#81 (the branch never moves here, the owner, 2026-12-28), Doofess/better-tui#82 (the cache meter gives way to a plan meter, the owner, 2026-12-28), Doofess/better-tui#84 (nothing stands in for a missing model, and the model's place, the owner, 2026-12-29), Doofess/better-tui#85 (the row lines up with the top row, the owner, 2026-12-29), Doofess/better-tui#92 (the hints go whatever else is on the line, and the waiting sessions' number first of all, the owner's Q181, 2026-12-29), Doofess/better-tui#123 (control characters)"
 
 [feature.session-cards-hint-pill]
 name = "Session cards background-tasks pill"
@@ -375,8 +389,8 @@ decided = "Doofess/claude-setup#34, Doofess/claude-setup#317, Doofess/claude-set
 name = "Session cards links and files"
 status = "shipped"
 area = "mod-dev"
-does = "Makes the file or page a finished tool row names, and the file in the heading of the result that made it (`Wrote 2 lines to ...`; a new plan keeps Claude Code's own result, `/plan to preview`), a link with its icon on a soft fill over a solid line, in colours worked out for the terminal background, and gives each web link and file in Claude's replies an icon and the blue of Claude Code's own links, code blocks left as written; a file that a click would run or install, a script among them unless Windows says that a known editor opens it, and on a Mac a file whose name has no ending, has the icon and its name highlighted where it exists, in a reply in the colour of inline code and in a tool row and that heading in amber on dark or green on light, and never a link, not one Claude wrote either, there or not, nor has a network or device path one; any other file only where it exists, whatever its name in a tool row, in backticks or in a link and in plain text where the word reads as a path, a file link with a description under the description alone, a page with no label under a short address (`better-tui#55` on GitHub, `tool#12` and `tool!12` on gitlab.com and the session's own GitLab server), wherever Claude Code itself shows links in the terminal."
-decided = "Doofess/better-tui#65 (the owner's Q126 to Q130, Q134 and Q145 to Q147, 2026-12-26; the replies' contract, 2026-12-27), Doofess/better-tui#66, Doofess/better-tui#70 (which files count, the owner's Q151, 2026-12-27), Doofess/better-tui#74 (a described file link, the owner's Q152, 2026-12-27), Doofess/better-tui#77 (GitLab's short addresses, the owner's Q157, 2026-12-28), Doofess/better-tui#86 (a file that runs is highlighted alone, the owner's Q169, 2026-12-29), Doofess/better-tui#100 (in a new file's result too, the owner's Q188, 2026-12-30), Doofess/better-tui#107 (in each spelling of a reply that Claude Code or a terminal links, the owner's Q204, 2026-12-30), Doofess/better-tui#111 (a good link in a reply leads where Claude leads it, 2026-12-30), Doofess/better-tui#112 (the look in a tool row and in every new file's heading, the owner's Q206 to Q208, 2026-12-30; a Hebrew name drawn from the left, his Q210, 2026-12-31)"
+does = "Makes the file or page a finished tool row names, and the file in the heading of the result that made it (`Wrote 2 lines to ...`; a new plan keeps Claude Code's own result, `/plan to preview`), a link with its icon on a soft fill over a solid line, in colours worked out for the terminal background, and gives each web link and file in Claude's replies an icon and the blue of Claude Code's own links, code blocks left as written; a file that a click would run or install, a script among them unless Windows says that a known editor opens it, and on a Mac a file whose name has no ending, has the icon and its name highlighted where it exists, in a reply in the colour of inline code and in a tool row and that heading in amber on dark or green on light, and never a link, not one Claude wrote either, there or not, nor has a network or device path one; any other file only where it exists, whatever its name in a tool row, in backticks or in a link and in plain text where the word reads as a path, a file link with a description under the description alone, a page with no label under a short address (`better-tui#55` on GitHub, `tool#12` and `tool!12` on gitlab.com and the session's own GitLab server), wherever Claude Code itself shows links in the terminal; a control character in a reply it changes is drawn as its picture (`␛`)."
+decided = "Doofess/better-tui#65 (the owner's Q126 to Q130, Q134 and Q145 to Q147, 2026-12-26; the replies' contract, 2026-12-27), Doofess/better-tui#66, Doofess/better-tui#70 (which files count, the owner's Q151, 2026-12-27), Doofess/better-tui#74 (a described file link, the owner's Q152, 2026-12-27), Doofess/better-tui#77 (GitLab's short addresses, the owner's Q157, 2026-12-28), Doofess/better-tui#86 (a file that runs is highlighted alone, the owner's Q169, 2026-12-29), Doofess/better-tui#100 (in a new file's result too, the owner's Q188, 2026-12-30), Doofess/better-tui#107 (in each spelling of a reply that Claude Code or a terminal links, the owner's Q204, 2026-12-30), Doofess/better-tui#111 (a good link in a reply leads where Claude leads it, 2026-12-30), Doofess/better-tui#112 (the look in a tool row and in every new file's heading, the owner's Q206 to Q208, 2026-12-30; a Hebrew name drawn from the left, his Q210, 2026-12-31), Doofess/better-tui#123 (control characters)"
 
 [feature.session-cards-nerd-font-detection]
 name = "Session cards Nerd Font recognition"
@@ -404,15 +418,15 @@ decided = "Doofess/claude-setup#55, Doofess/claude-setup#231, Doofess/claude-set
 name = "Session cards prompt card"
 status = "shipped"
 area = "mod-dev"
-does = "Puts each prompt the user typed in an orange card headed with the time it was sent, so it is easy to find again."
-decided = "Doofess/claude-setup#9, Doofess/claude-setup#17, Doofess/claude-setup#231, Doofess/claude-setup#235, Doofess/claude-setup#317, Doofess/claude-setup#321"
+does = "Puts each prompt the user typed in an orange card headed with the time it was sent, so it is easy to find again, a control character in it, as in a pasted log, as its picture (`␛`)."
+decided = "Doofess/claude-setup#9, Doofess/claude-setup#17, Doofess/claude-setup#231, Doofess/claude-setup#235, Doofess/claude-setup#317, Doofess/claude-setup#321, Doofess/better-tui#123 (control characters)"
 
 [feature.session-cards-queued-command-card]
 name = "Session cards You ran card"
 status = "shipped"
 area = "mod-dev"
-does = "Shows a slash command queued while Claude works as a one-line violet `You ran` card instead of a prompt card."
-decided = "Doofess/claude-setup#24, Doofess/claude-setup#26, Doofess/claude-setup#53, Doofess/claude-setup#317, Doofess/claude-setup#321"
+does = "Shows a slash command queued while Claude works as a one-line violet `You ran` card instead of a prompt card, a control character in it as its picture (`␛`)."
+decided = "Doofess/claude-setup#24, Doofess/claude-setup#26, Doofess/claude-setup#53, Doofess/claude-setup#317, Doofess/claude-setup#321, Doofess/better-tui#123 (control characters)"
 
 [feature.session-cards-shell-count]
 name = "Session cards shells still running"
@@ -440,15 +454,15 @@ replaced_by = "the mod's own prompt card, which draws no grey bar under Claude C
 name = "Session cards tool rows"
 status = "shipped"
 area = "mod-dev"
-does = "Shrinks each tool call to one row with an icon for its kind of tool, whether or not a Nerd Font is recognised, a verb and a short detail, the icon and the verb in the text colour, the file icon before every file's name, the detail a link where it names a file or a page that opens and in a colour of its own where it names a file a click would run, marked when it failed or was stopped."
-decided = "Doofess/claude-setup#17, Doofess/claude-setup#231, Doofess/claude-setup#317, Doofess/claude-setup#321, Doofess/claude-setup#443, Doofess/better-tui#28, Doofess/better-tui#66, Doofess/better-tui#86, Doofess/better-tui#108 (the verb and its icon in the text colour, the owner's Q202, 2026-12-30), Doofess/better-tui#112 (the file icon before every file, the owner's Q206 to Q208, 2026-12-30)"
+does = "Shrinks each tool call to one row with an icon for its kind of tool, whether or not a Nerd Font is recognised, a verb and a short detail, the icon and the verb in the text colour, the file icon before every file's name, the detail a link where it names a file or a page that opens and in a colour of its own where it names a file a click would run, a control character in it as its picture (`␛`), marked when it failed or was stopped."
+decided = "Doofess/claude-setup#17, Doofess/claude-setup#231, Doofess/claude-setup#317, Doofess/claude-setup#321, Doofess/claude-setup#443, Doofess/better-tui#28, Doofess/better-tui#66, Doofess/better-tui#86, Doofess/better-tui#108 (the verb and its icon in the text colour, the owner's Q202, 2026-12-30), Doofess/better-tui#112 (the file icon before every file, the owner's Q206 to Q208, 2026-12-30), Doofess/better-tui#119 (control characters), Doofess/better-tui#123 (in a page's address too)"
 
 [feature.session-cards-turn-line]
 name = "Session cards turn-end line"
 status = "shipped"
 area = "mod-dev"
-does = "Ends each turn with a coloured line that says how long it took and when it finished."
-decided = "Doofess/claude-setup#24, Doofess/claude-setup#26, Doofess/claude-setup#317, Doofess/claude-setup#321"
+does = "Ends each turn with a coloured line that says how long it took and when it finished, a control character in the user's own word for it as its picture (`␛`)."
+decided = "Doofess/claude-setup#24, Doofess/claude-setup#26, Doofess/claude-setup#317, Doofess/claude-setup#321, Doofess/better-tui#123 (control characters)"
 
 [feature.statusbar-branch]
 name = "Status bar branch"

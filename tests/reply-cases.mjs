@@ -46,7 +46,7 @@ const TAGS = [["<b>", "</b>"], ["<kbd>", "</kbd>"], ['<a href="setup.exe">', "</
 const ELEMENTS = [["<details>\n", "\n</details>"], ["<div>\n\n", "\n\n</div>"], ["<!-- ", " -->"], ["<pre>\n", "\n</pre>"]];
 
 /** Whole numbers below `n` from `seed`, the same ones each time (mulberry32). */
-function randomFrom(seed) {
+export function randomFrom(seed) {
   let state = seed | 0;
   return (n) => {
     state = (state + 0x6d2b79f5) | 0;

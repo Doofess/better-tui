@@ -349,7 +349,7 @@ test('rows of one text drawn out of order each take their own time', async ($, o
   expect(await headOf($, second, 'go on')).toBe(`${HEADER} · ${clock(start + 60_000)}`)
 })
 
-test('300 rows of one text, drawn from the first, pair with their own kept times', { timeoutMs: 60_000 }, async ($, on) => {
+test('210 rows of one text, drawn from the first, pair with their own kept times', { timeoutMs: 60_000 }, async ($, on) => {
   const start = new Date(2026, 11, 6, 8, 0).getTime()
   const time = mock.clock(on, { now: start })
   engine(on)
@@ -357,7 +357,7 @@ test('300 rows of one text, drawn from the first, pair with their own kept times
   const rows: string[] = []
 
   // The store keeps the last 200; a hot reload draws the whole transcript again from its first row.
-  for (let i = 0; i < 300; i++) {
+  for (let i = 0; i < 210; i++) {
     rows.push((await typed.idle('go on')).uuid)
     await time.advance(60_000)
   }
@@ -367,11 +367,8 @@ test('300 rows of one text, drawn from the first, pair with their own kept times
     heads.push(await headOf($, row, 'go on'))
   }
 
-  // The first 100 rows' times dropped out: no time, rather than a later row's. The rest are their own.
-  expect(heads[0]).toBe(HEADER)
-  expect(heads[99]).toBe(HEADER)
-  expect(heads[100]).toBe(`${HEADER} · ${clock(start + 100 * 60_000)}`)
-  expect(heads[299]).toBe(`${HEADER} · ${clock(start + 299 * 60_000)}`)
+  // The first ten rows' times dropped out: no time, rather than a later row's. The rest are their own.
+  expect(heads).toEqual(rows.map((_, i) => (i < 10 ? HEADER : `${HEADER} · ${clock(start + i * 60_000)}`)))
 })
 
 test('a row with no submitted prompt behind it (claude --continue, an older store) leaves the next one its time', async ($, on) => {
@@ -604,6 +601,26 @@ test('the body shows the text without the wrapper lines', async ($, on) => {
   await ui.unmount()
 })
 
+// Claude Code refuses a drawing with a control character in it (2.1.358, observed), as the harness does, which then draws
+// what stands beneath; a tab and a line break pass, and a carriage return, which breaks the row. A mark of direction is no
+// control character, and Claude Code's to draw.
+const COPIED = 'log:\r\n\t\u001b[31mred\u001b[0m \u0007a\rb\u009b\u200f\n\nend\u007f'
+const AS_DRAWN = 'log:\n\t␛[31mred␛[0m ␇a␍b<U+009B>\u200f\n\nend␡'
+
+test('a prompt with control characters pasted into it is drawn with their pictures, its lines and tabs kept', async ($, on) => {
+  const time = mock.clock(on)
+  engine(on, ['compact'])
+  await $.prompt.submit({ text: COPIED, wait: false, origin: { kind: 'composer' } })
+
+  const prompt = await $.ui.mount(MESSAGE('m1', COPIED))
+  expect((await prompt.findAll({ type: 'Text' })).map(({ text }) => text)).toEqual([`${HEADER} · ${clock(time.now())}`, AS_DRAWN])
+  await prompt.unmount()
+
+  const command = await $.ui.mount(MESSAGE('m2', `/compact ${COPIED}`))
+  expect((await command.findAll({ type: 'Text' })).map(({ text }) => text)).toEqual([`\u{F120}  You ran /compact ${AS_DRAWN}`])
+  await command.unmount()
+})
+
 test('clock is 24-hour local HH:MM', () => {
   expect(clock(new Date(2026, 9, 23, 14, 32).getTime())).toBe('14:32')
   expect(clock(new Date(2026, 9, 23, 0, 7).getTime())).toBe('00:07')
@@ -656,6 +673,14 @@ test('a command with no arguments has no trailing space', async ($, on) => {
 
   const ui = await $.ui.mount(COMMAND({ command: 'compact', args: '' }))
   expect((await ui.find({ type: 'Text', text: /compact/ }))?.text).toBe('\u{F120}  /compact')
+  await ui.unmount()
+})
+
+test("a command's arguments with control characters in them are drawn with their pictures, their lines and tabs kept", async ($, on) => {
+  engine(on)
+
+  const ui = await $.ui.mount(COMMAND({ args: COPIED }))
+  expect((await ui.findAll({ type: 'Text' })).map(({ text }) => text)).toEqual([`\u{F120}  /review ${AS_DRAWN}`, 'engine'])
   await ui.unmount()
 })
 

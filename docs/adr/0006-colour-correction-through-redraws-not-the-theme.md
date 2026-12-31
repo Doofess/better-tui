@@ -33,6 +33,58 @@ in the default plans folder or the one the `plansDirectory` setting names, keeps
 `/plan to preview` (2.1.358, observed). The links and the inline code in Claude's
 replies keep Claude Code's colours: no mod can give them others short of drawing the whole reply.
 
+Update (2026-12-31): the diff the mod draws has fills of its own, softer than Claude Code's, so that code can be coloured
+on them (the owner's Q203 of 2026-12-30 on Doofess/better-tui#105, built in Doofess/better-tui#115). The owner picked the
+four fills on `#0C0C0C` and `#FAFAFA`. The colours of code are those of Claude Code's own previews on the first (2.1.358,
+seven kinds) and the owner's on the second (his Q201 there), where a declaration takes the keyword's and a parameter
+plain text's. On any other background a fill keeps the contrast it has there, and gives way where the background is
+greyer: a changed word's until plain text reads on it at 6.4:1 on dark and 7.6:1 on light, not 4.5:1, as at 4.5:1 every
+colour of code would turn as white or as black as the text; a line's until it is in sight on the background and the word
+on it. A colour of code stays as picked wherever it reads at 4.5:1 on what it stands on, and else moves no further than
+that takes. What it cannot give: on a bare mid-tone background, where plain text itself reads at about 6:1 or less
+(`#636363`, `#808080`), the colours read but crowd together, as readable comes first; on the diff's fills they stand
+apart there too. The generated themes keep the dark theme's fills,
+so Claude Code's own diffs do not change, and the two now differ on every background.
+
+Update (2026-12-31): the code in the diff the mod draws is in the colours of its kinds (the owner's Q203 and Q211 on
+Doofess/better-tui#105, built in Doofess/better-tui#118; ADR 0009 says what reads it), each on what it stands on: the
+background, a line's fill or a changed word's. The old side of each hunk and the new are read apart, and an unchanged line
+is as the new side reads it. The code is coloured in the whole diff or in none of it, never up to some row. It stays in
+one colour, as before, in a file of a kind the mod does not know; where its hunks' two sides come to more than the reader
+takes for one text, as a drawing waits for it (0.1 s for 1,000 lines, and at most about 1 s for the slowest text found);
+and where its pieces are more than Claude Code takes: it refuses a tree of more than 20,000 nodes, shows the user an error
+line and draws its own diff (2.1.358, observed). By the two bounds a diff of this repository's code is coloured up to
+about 900 rows, fewer where lines are long. In one colour a diff reaches the second at about 2,200 rows, fewer with changed
+words, and is then left to Claude Code without a try, so the error line, which 1.2.15 showed there, is gone. A
+diff of more than 99,900 characters is left to it too, its numbers and marks counted and a tab or a control character as it
+is drawn, in colours or not: of a drawing of more than 100,000 Claude Code leaves out the end (2.1.358, observed). That is
+about 1,500 rows of 60 characters. A new file's preview is held to the same two bounds (`plugin/hooks/limits.ts`).
+
+Update (2026-12-31): on a light background the mod draws the preview of a new file too, its code in the owner's colours
+(his Q201 and Q211 on Doofess/better-tui#105, built in Doofess/better-tui#120). On a dark one Claude Code's own stays, as its
+colours there are the ones he likes. No mod can change the colours of Claude Code's preview, so the mod lays the whole of it
+out itself, under the heading it draws already, by what was read from Claude Code's cells (2.1.358, `tests/preview-cells.mjs`),
+to be read again after each engine update: the number, the row a long line breaks at, the fold and its count. All stands
+where Claude Code has it, and only the code's colours differ, and the grey of the line numbers: Claude Code draws those in
+the terminal's own colour, faint, which no mod can, so they have the palette's dim grey. In a terminal that shows no links,
+and for a file that has no address, where the heading was Claude Code's, the mod draws that too over its preview, in the same
+words, the path bold.
+
+A cell not known is no reason to leave a file to Claude Code: two new files one after the other in two styles of colour, with
+nothing to say why, are worse than a line that breaks a cell elsewhere than there (the owner's ticket, 2026-12-31; until then
+23 of this repository's 160 files of a known kind stayed for one at 130 columns, and 44 at 80). So the mod draws, by its own
+count, the size a fold may add (`(~18 KB)`: by a rule that fits all 214 captured folds, though why is not known), a line that holds a
+character of several parts (a joined emoji, a flag, a mark on a letter), and, on the main screen, a fold with both a size and
+the key that shows the rest. Claude Code's preview stays for
+
+- a file of a kind the mod does not know, and an empty one;
+- one with nothing to colour in the rows that show, whose two previews look the same: of those 160 files 20, all Markdown;
+- a window under 24 columns, where Claude Code's breaks its rows by another rule;
+- a plan, and `NO_COLOR`;
+- unfolded, a file of more code than the reader takes for one text (1,000 to 1,400 lines of this repository's code, more where
+  lines are short; 10 of the 160) or whose pieces are more than Claude Code takes nodes for. Folded, its first rows are in
+  colour.
+
 The reason (the owner, 2026-12-19): better-tui is built to be fit for Anthropic's official plugin directory. It never
 changes a setting silently and may only encourage a change, and it must look right out of the box with nothing
 changed. A plugin cannot set the theme: its `settings.json` drops `theme`, and `$.config.set` refuses custom themes
@@ -49,8 +101,8 @@ test.
 
 ## Consequences
 
-- What a mod cannot draw stays theme-coloured: the input box, dialogs, thinking, system and error rows, toasts and
-  syntax colours. So does what it can draw but not whole, the spinner among it. Built-in `auto` reads well there
+- What a mod cannot draw stays theme-coloured: the input box, dialogs, thinking, system and error rows, toasts and the
+  syntax colours outside the mod's diff and its preview of a new file. So does what it can draw but not whole, the spinner among it. Built-in `auto` reads well there
   whenever its kind matches the terminal.
 - This supersedes ADR 0004's core, colour correction through a generated theme. The generated themes stay as an
   optional extra; whether to retire them is decided later.

@@ -627,10 +627,10 @@ const RESULT = (tool: string, output: unknown, props: object = {}, extra: object
     ...extra,
   }) as const
 
-/** The dark theme's diff fills as Claude Code draws them on #0C0C0C (2.1.352, palette.test.tsx's MEASURED). */
-const DARK_FILLS = { added: '#184c19', removed: '#7a2936', addedWord: '#147d19', removedWord: '#a53c4b' }
+/** The diff's fills the owner picked on #0C0C0C, softer than the dark theme's (Doofess/better-tui#115). */
+const DARK_FILLS = { added: '#133414', removed: '#501e26', addedWord: '#136917', removedWord: '#893340' }
 
-test('on #0C0C0C an Edit diff draws its changed line on the dark theme fills, the changed word on its word fill', async ($, on) => {
+test("on #0C0C0C an Edit diff draws its changed line on the owner's line fills, the changed word on its word fill", async ($, on) => {
   engine(on, { env: { TERMINAL_BACKGROUND: '#0C0C0C' } })
   await start($)
 
@@ -1071,6 +1071,16 @@ for (const background of ['#0C0C0C', '#f6f5f3']) {
   })
 }
 
+// The model's name in it may be the person's own, from their settings or their environment.
+test('a control character in a notice or its command is drawn as its picture', async ($, on) => {
+  engine(on)
+  await start($)
+
+  const ui = await $.ui.mount(NOTICE('Using No\u001b[1mva\tnow', 'mo\u0007del'))
+  expect((await ui.find({ type: 'Box' }))?.text).toBe('Using No␛[1mva  now · /mo␇del')
+  await ui.unmount()
+})
+
 test("a notice off the terminal or under NO_COLOR is Claude Code's", async ($, on) => {
   engine(on, { env: { TERMINAL_BACKGROUND: '#0C0C0C', NO_COLOR: '1' } })
   await start($)
@@ -1424,24 +1434,14 @@ async function drawnFills($: Parameters<TestBody>[0], on: Parameters<TestBody>[1
   return drawn
 }
 
-/**
- * better-tui-light's four diff fills, which 1.1.6 worked out in Python from the published formulas, apart from the mod
- * (theme.test.tsx's DIFF_WORDS_ON and LINES_ON, the line fills as drawn): the redraw draws the same on light.
- */
-const LIGHT_FILLS = {
-  '#f6f5f3': { added: '#89c087', removed: '#f3969d', addedWord: '#4eae4d', removedWord: '#e97884' },
-  '#FAFAFA': { added: '#8dc48b', removed: '#f598a0', addedWord: '#4fae4e', removedWord: '#e87983' },
-  '#d0d0d0': { added: '#79af77', removed: '#f3969e', addedWord: '#4fae4d', removedWord: '#e97884' },
-  '#d5ccba': { added: '#79ad76', removed: '#f3969e', addedWord: '#4fae4d', removedWord: '#e97983' },
-} as const
+test("on #FAFAFA an Edit diff draws the fills the owner picked there, not the generated light theme's", async ($, on) => {
+  const drawn = await drawnFills($, on, '#FAFAFA')
 
-for (const [background, fills] of Object.entries(LIGHT_FILLS)) {
-  test(`on ${background} the diff's fills are 1.1.6's, the generated light theme's`, async ($, on) => {
-    const drawn = await drawnFills($, on, background)
-
-    expect(Object.fromEntries(Object.entries(drawn).map(([name, { fill }]) => [name, fill]))).toEqual(fills)
+  // The theme's stay #8dc48b, #f598a0, #4fae4e and #e87983 (theme.test.tsx's DIFF_WORDS_ON and LINES_ON).
+  expect(Object.fromEntries(Object.entries(drawn).map(([name, { fill }]) => [name, fill]))).toEqual({
+    added: '#b6d9b5', removed: '#f7bdc2', addedWord: '#64b763', removedWord: '#ea8891',
   })
-}
+})
 
 for (const background of ['#0C0C0C', '#1e1e1e', '#002b36', '#3a3a3a', '#f6f5f3', '#FAFAFA', '#ffffff', '#e0e0e0', '#d0d0d0', '#c8c8c8', '#d5ccba']) {
   test(`on ${background} the diff text reads at 4.5:1 on all four fills, each word fill further from the background than its line, ${WORD_STEP} or more from it`, async ($, on) => {

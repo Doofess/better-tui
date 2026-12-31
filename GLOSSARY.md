@@ -102,6 +102,14 @@ _Avoid_: better-tui theme, custom theme (any user can write one)
 The reference colours after colour correction, which better-tui draws its own rows in.
 _Avoid_: theme, colour scheme
 
+**Code kind**:
+What a run of characters in a line of code is, by which it gets its colour: keyword, declaration (a word that declares, such as `const`, `fn`, `def` or `class`, which Claude Code gives a colour of its own on dark), parameter, builtin (types and functions with it), string, number (literals such as `true` with it) or comment. What is none of them is plain. The diff better-tui draws has its code in these colours, in the whole diff or in none of it, and so has its preview of a new file.
+_Avoid_: token type, scope (highlight.js's own word for its finer kinds), syntax class
+
+**Preview**:
+The lines of a new file under its heading (`Wrote 40 lines to ▤ job.ts`), numbered: the first ten rows, then `… +30 lines`, or all of them unfolded (ctrl+o). On a light background better-tui draws it, row for row as Claude Code does and with the code in the owner's colours; on a dark one, and for a file it does not read, has nothing to colour in or that is too long, it is Claude Code's own.
+_Avoid_: listing, snippet, code block (a reply's)
+
 **Colour scheme**:
 The terminal's 16 colours.
 _Avoid_: theme (that is Claude Code's)

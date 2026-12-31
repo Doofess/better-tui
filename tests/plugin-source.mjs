@@ -37,20 +37,23 @@ export const isThere = (url) => sourceAt(url) !== undefined;
 /** The one tree `links.tsx` draws (`linkTree`): Node strips types and not JSX, and nothing loaded here draws. */
 const TREE = /return \(\s*<Text\b[\s\S]*?<\/Text>\s*\)/;
 
+/** How Node reads a file: the library the plugin ships (hooks/vendor) is JavaScript, with no types to strip. */
+const formatOf = (name) => (/\.js(?:\?|$)/.test(name) ? "module" : "module-typescript");
+
 // Node strips the types itself, but resolves no import without its extension, which is how the plugin's sources, and
 // Claude Code, spell them. So the ending is added here, for the plugin's files alone.
 registerHooks({
   resolve(specifier, context, next) {
     if (!/^\.\.?\//.test(specifier) || !/\/hooks\/[^/]+\.tsx?(?:\?|$)/.test(context.parentURL ?? "")) return next(specifier, context);
     const [url, other] = /\.\w+$/.test(specifier) ? [new URL(specifier, context.parentURL)] : [".ts", ".tsx"].map((ending) => new URL(`${specifier}${ending}`, context.parentURL));
-    return { url: (other !== undefined && !isThere(url) ? other : url).href, format: "module-typescript", shortCircuit: true };
+    return { url: (other !== undefined && !isThere(url) ? other : url).href, format: formatOf(specifier), shortCircuit: true };
   },
   load(href, context, next) {
     const isLinks = /\/hooks\/links\.tsx$/.test(href);
     if (!href.startsWith(COMMIT) && !isLinks) return next(href, context);
     const source = sourceAt(new URL(href));
     if (source === undefined) throw new Error(`no ${href}`);
-    return { format: "module-typescript", source: isLinks ? source.replace(TREE, "return null") : source, shortCircuit: true };
+    return { format: formatOf(href), source: isLinks ? source.replace(TREE, "return null") : source, shortCircuit: true };
   },
 });
 

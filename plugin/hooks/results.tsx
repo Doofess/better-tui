@@ -7,9 +7,10 @@
 import type { Elements, RenderElement } from 'claude-code'
 
 import { cellsOf, charactersOf } from './bar'
-import type { NameInk } from './colour'
+import type { CodeInk, NameInk } from './colour'
 import { CONNECTOR } from './diff'
-import { fileAt, isNetwork, linkTree } from './links'
+import { fileAt, linkTree } from './links'
+import { BLANK, NUMBER_AT, type Preview, previewOf } from './preview'
 
 /**
  * The colours these draw in: the palette's dim grey, where Claude Code draws its theme's `inactive`. The words Claude
@@ -304,14 +305,14 @@ export function fileRow(el: El, tool: string, path: string, isErrored: boolean, 
 }
 
 /**
- * A `Write`'s output (d.ts 2.1.358 BuiltinToolResults Write at 32517) where Claude Code draws it under a heading that links
- * the file: one that made a file, not held for review. A file on another PC has no link there (2.1.358, observed).
+ * A `Write`'s output (d.ts 2.1.358 BuiltinToolResults Write at 32517) where Claude Code draws it under a heading that names
+ * the file, over its preview: one that made a file, not held for review.
  */
 export function madeFile(tool: string, output: unknown): { filePath: string; content: string } | undefined {
   const { type, filePath, content, staged } = (output ?? {}) as Record<string, unknown>
   const isMade = tool === 'Write' && type === 'create' && staged !== true && typeof filePath === 'string' && typeof content === 'string'
 
-  return isMade && !isNetwork(filePath) ? { ...(output as object), filePath, content } : undefined
+  return isMade ? { ...(output as object), filePath, content } : undefined
 }
 
 /**
@@ -329,8 +330,14 @@ export function isPlan(path: string, setting: unknown, root: string, config: str
   return plans !== undefined && path.startsWith(/^[A-Za-z]:/.test(plans) ? plans.replace(/\//g, '\\') : plans)
 }
 
-/** The cells at a row's right end that Claude Code leaves blank past a heading's words (2.1.358, observed at 20 to 130 columns). */
-const HEADING_RIGHT = 5
+/**
+ * The cells at a row's right end that Claude Code leaves blank past a new file's heading, and past what stands under a fold of
+ * its preview (2.1.358, observed at 20 to 130 columns).
+ */
+const RIGHT = 5
+
+/** The cells of a row for the words of those two, which begin where the heading's do after the connector. */
+const besideConnector = (columns: number) => Math.max(1, columns - CONNECTOR.length - RIGHT)
 
 /** What Claude Code says of a new file, in a heading `wroteHeading` draws, before the file's path. */
 function wroteWords(content: string): Run[] {
@@ -437,13 +444,16 @@ function runsOf(runs: readonly Run[], from: number, to: number): Run[] {
  * The rows break where Claude Code's own heading for the file breaks, so that nothing under them moves; the icon and the
  * blanks at the two ends of a link's fill break none, as they stand in the blank cells at a row's end. In a window too
  * narrow for that the blanks go, then the icon.
+ *
+ * With no icon it is Claude Code's own heading in a terminal that shows no links, the path bold: for over a preview of the
+ * mod's there, and over one of a file that has no address.
  */
 export function wroteHeading(el: LinkEl, content: string, shown: string, icon: string, columns: number, ink: DimInk & Partial<NameInk>, href?: string) {
   const { Text } = el
   const words = wroteWords(content)
   const before = words.map(run => run.text).join('')
   const pathStart = before.length
-  const rowsFor = (path: string) => wrapped(`${before}${path}`, Math.max(1, columns - CONNECTOR.length - HEADING_RIGHT))
+  const rowsFor = (path: string) => wrapped(`${before}${path}`, besideConnector(columns))
   const path = standIn(shown, href === undefined)
   let at = 0
 
@@ -468,7 +478,7 @@ export function wroteHeading(el: LinkEl, content: string, shown: string, icon: s
     <Text wrap="truncate-end" dir="ltr">
       <Text color={ink.dim}>{i === 0 ? CONNECTOR : ' '.repeat(CONNECTOR.length)}</Text>
       {said.map(run => (run.bold ? <Text bold>{run.text}</Text> : run.text))}
-      {label !== '' && (href === undefined ? <Text color={ink.runs}>{label}</Text> : linkTree(el, { text: label, href }, ink))}
+      {label !== '' && (href !== undefined ? linkTree(el, { text: label, href }, ink) : icon === '' ? <Text bold>{label}</Text> : <Text color={ink.runs}>{label}</Text>)}
       {' '.repeat(Math.max(0, columns - cells))}
     </Text>
   ))
@@ -479,7 +489,7 @@ export function wroteHeading(el: LinkEl, content: string, shown: string, icon: s
 /**
  * The result of a `Write` that made a file: Claude Code's own block, `beneath`, drawn for the heading's `path`, with its
  * heading covered by this one. No tree can take the link off Claude Code's heading or change its look, and it alone draws
- * the preview.
+ * the preview, but for the mod's own on a light background (`previewTree`, `madeTree`).
  *
  * The heading covers the other as it stands later in the tree and each of its rows is blank to the end; `beneath` is pulled
  * up under it, by layout. An absolute Box would cover it too, but paints over the preview once its top has scrolled away
@@ -492,6 +502,68 @@ export function wroteTree({ Box }: El, beneath: RenderElement, { covers, rows }:
         {beneath}
       </Box>
       <Box flexDirection="column">{rows}</Box>
+    </Box>
+  )
+}
+
+/** The preview of a new file, as `previewTree` draws it. */
+type PreviewInk = DimInk & { code: CodeInk['background'] }
+
+/**
+ * The preview under a new file's heading in the owner's colours of code (Doofess/better-tui#120), where preview.ts has one.
+ * The line numbers have the palette's dim grey, as a plugin has no way to draw the terminal's own colour faint; plain text
+ * has none, as Claude Code's. Undefined where Claude Code draws it, as it does where nothing says how wide the window is.
+ *
+ * On the main screen Claude Code's is the same, but for what a fold says last (2.1.358, observed at 90 and 130 columns).
+ * No prop says which key shows the rest there, so a person who has bound another reads Claude Code's own default.
+ */
+export function previewTree(el: El, { filePath, content }: { filePath: string; content: string }, viewport: { columns: number; isFullscreen?: boolean } | undefined, isExpanded: boolean, ink: PreviewInk) {
+  const { Box, Text } = el
+  let preview: Preview | undefined
+
+  // A guard: a fault here costs the colours alone, where a hook that fails shows the user an error line.
+  try {
+    preview = viewport && previewOf(filePath, content, viewport.columns, isExpanded)
+  } catch {
+    return undefined
+  }
+
+  if (viewport === undefined || preview === undefined) {
+    return undefined
+  }
+
+  const { digits, rows, more } = preview
+  const under = more === undefined ? [] : wrapped(`${more}${viewport.isFullscreen === true ? '' : ' (ctrl+o to expand)'}`, besideConnector(viewport.columns))
+
+  // The numbers stand apart from the code, as a row with Hebrew in it is ordered from the right (2.1.358, observed), and in one
+  // Text, as Claude Code takes only so many nodes: what a row is made of is counted in preview.ts (`NODES`).
+  return (
+    <Box flexDirection="column">
+      <Box flexDirection="row">
+        {/* Never narrower than the numbers are: one of them on two rows would move all under it off their lines. */}
+        <Box flexShrink={0}>
+          <Text color={ink.dim}>{rows.map(({ number }) => `${' '.repeat(NUMBER_AT)}${number.padStart(digits)} `).join('\n')}</Text>
+        </Box>
+        <Box flexDirection="column">
+          {rows.map(({ runs }) => (
+            // Never of two rows, so that each stands by its number, and never of none.
+            <Text wrap="truncate-end">
+              {runs.length === 0 ? BLANK : runs.map(({ text, kind }) => (kind === 'plain' ? text : <Text color={ink.code[kind]}>{text}</Text>))}
+            </Text>
+          ))}
+        </Box>
+      </Box>
+      {under.length > 0 && <Text color={ink.dim}>{under.map(row => `${' '.repeat(CONNECTOR.length)}${row.trim()}`).join('\n')}</Text>}
+    </Box>
+  )
+}
+
+/** The result of a `Write` that made a file where all of it is the mod's: the heading's `rows`, then the `preview`. */
+export function madeTree({ Box }: El, { rows }: Pick<ReturnType<typeof wroteHeading>, 'rows'>, preview: RenderElement) {
+  return (
+    <Box flexDirection="column">
+      <Box flexDirection="column">{rows}</Box>
+      {preview}
     </Box>
   )
 }

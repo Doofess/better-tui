@@ -595,17 +595,24 @@ for (const [name, options, file, page] of [
 /** The Text that holds a row's Hebrew name, and the direction it is drawn in. */
 const HEBREW = /[\u05d0-\u05ea]/
 
-for (const [name, env] of [['Nerd Font icons', {}], ['Symbol icons', { BETTER_TUI_NERD_FONT: '0' }]] as const) {
-  test(`a tool row's Hebrew name is drawn from the left, so its ending stays at the right end, linked or not, whole or cut, with ${name}`, async ($, on) => {
-    // Observed on 2.1.358 without `dir`: `▤ ` counts for no direction, so the row of `רשימה.txt` had `.txt` at the left
-    // end of the name and the icon at the right, as had one without its icon in a narrow window, whatever the icon.
-    const there = ['רשימת קניות לשבת.txt', 'דוח 2026 report סופי.txt', 'התקנה של התוכנה.bat']
-    engine(on, { files: Object.fromEntries(there.map(file => [`${CWD}/${file}`, 'x'])), env })
-    runsTools(on)
-    await start($)
-    await laidOut($, 1)
+/** Files with Hebrew names: what each is, its name, and whether it is there. */
+const HEBREW_FILES = [
+  ['a linked file', 'רשימת קניות לשבת.txt', true],
+  ['a linked file with a number and an English word in it', 'דוח 2026 report סופי.txt', true],
+  ['a file that runs', 'התקנה של התוכנה.bat', true],
+  ['a file that is gone', 'אין קובץ כזה.txt', false],
+] as const
 
-    for (const file of [...there, 'אין קובץ כזה.txt']) {
+// A test for each file, as all four in one took five seconds on GitHub's Windows runner (Doofess/better-tui#116).
+for (const [name, env] of [['Nerd Font icons', {}], ['Symbol icons', { BETTER_TUI_NERD_FONT: '0' }]] as const) {
+  for (const [kind, file, isThere] of HEBREW_FILES) {
+    test(`a tool row's Hebrew name is drawn from the left, so its ending stays at the right end, whole or cut, of ${kind}, with ${name}`, async ($, on) => {
+      // Observed on 2.1.358 without `dir`: `▤ ` counts for no direction, so the row of `רשימה.txt` had `.txt` at the left
+      // end of the name and the icon at the right, as had one without its icon in a narrow window, whatever the icon.
+      engine(on, { files: isThere ? { [`${CWD}/${file}`]: 'x' } : {}, env })
+      runsTools(on)
+      await start($)
+      await laidOut($, 1)
       const input = { file_path: `${CWD}/${file}` }
       await $.tool.call({ tool: 'Write', tool_use_id: 't1', ...input } as never)
 
@@ -618,8 +625,8 @@ for (const [name, env] of [['Nerd Font icons', {}], ['Symbol icons', { BETTER_TU
           expect([file, columns, texts.length > 0, texts.map(text => text.props.dir)]).toEqual([file, columns, true, texts.map(() => 'ltr')])
         }
       }
-    }
-  })
+    })
+  }
 }
 
 test("a cut file name goes without its icon only where a row has no room for the icon and a letter, and a name that fits whole is never cut for its icon", async ($, on) => {
@@ -643,6 +650,33 @@ test("a cut file name goes without its icon only where a row has no room for the
       expect([row, href]).toEqual([`${lead}${name}`, name.endsWith('a.c') ? 'file:///C:/dev/claude-setup/a.c' : undefined])
     }
   }
+})
+
+// A file's name may hold any on a Mac and on Linux, and a command may anywhere; Claude Code refuses a row with one in it.
+test('a control character in the name of a file or in a command is drawn as its picture, running or done, and counts in the cut', async ($, on) => {
+  engine(on)
+  await start($)
+  await laidOut($, 1)
+
+  expect(await drawn($, ROW('Edit', { file_path: `${CWD}/a\u001bb.ts` }))).toEqual({ row: '\u{F040} Edited \u{F15C} a␛b.ts' })
+  expect(await drawn($, ROW('Edit', { file_path: `${CWD}/a\u001bb.ts` }, { isRunning: true }))).toEqual({ row: '\u{F040} Editing \u{F15C} a␛b.ts' })
+  expect(await drawn($, ROW('Bash', { command: "printf '\u001b[0m\u009b'" }))).toEqual({ row: "\u{F120} Ran printf '␛[0m<U+009B>'" })
+  expect(await drawn($, ROW('Bash', { command: "printf '\u001b[0m\u009b'" }, {}, 20))).toEqual({ row: "\u{F120} Ran printf '␛[0m<…" })
+})
+
+test('a page whose address holds a control character has no link, and the character its picture; one no one sees is spelled out in the link', async ($, on) => {
+  engine(on, { files: { [`${CWD}/a\u200bb.ts`]: 'x' } })
+  on('tool.call', () => ({ ref: 'r', text: '', result: {} }) as never)
+  await start($)
+  await laidOut($, 1)
+
+  expect(await drawn($, ROW('WebFetch', { url: 'https://a.com/x\u001b[0m\u009b', prompt: 'x' }))).toEqual({ row: '\u{F0AC} Fetched https://a.com/x␛[0m<U+009B>' })
+
+  const link = FILE('a<U+200B>b.ts')
+  await $.tool.call({ tool: 'Edit', tool_use_id: 't1', file_path: `${CWD}/a\u200bb.ts` } as never)
+  expect(await drawn($, ROW('Edit', { file_path: `${CWD}/a\u200bb.ts` }))).toEqual({ row: `\u{F040} Edited ${link}`, link, href: 'file:///C:/dev/claude-setup/a%E2%80%8Bb.ts' })
+  // Cut by the cells it is drawn in: the row leaves 12 for the icon and the name.
+  expect((await drawn($, ROW('Edit', { file_path: `${CWD}/a\u200bb.ts` }, {}, 9 + 12))).row).toBe('\u{F040} Edited \u{F15C} a<U+200B>…')
 })
 
 test('a running or searching call, and a page that is no web address, get no link; a failed fetch keeps its own', async ($, on) => {
@@ -979,6 +1013,8 @@ for (const env of [{ NO_COLOR: '' }, { NO_COLOR: '1' }]) {
     for (const path of ['C:/dev/a.py', '\\\\server\\share\\a.txt', `C:/dev/${'d'.repeat(130)}.bat`]) {
       expect(await fullRow(FULL('Write', { file_path: path, content: 'x' }))).toBe(`● Write(${path})`)
     }
+    // The one character past the control characters that Claude Code refuses a row for (tests/patch.test.mjs, `REFUSED`).
+    expect(await fullRow(FULL('Write', { file_path: 'C:/dev/a\u{10eeee}.bat', content: 'x' }))).toBe('● Write(C:/dev/a<U+10EEEE>.bat)')
 
     // A file to view; a call still running, or one an abort cut (`output` its text, d.ts 2.1.358 ToolUse at 15429 and
     // 15447), whose bullet no picture shows; an input its row may say more of, a Read's of some lines (d.ts 26683) or an
@@ -1052,12 +1088,18 @@ const WROTE = (filePath: string, content: string, columns = 130, { output = {}, 
 /** The result as drawn: the plugin's heading row by row, what lies beneath it, how far that is pulled up, and its link. */
 const wrote = async ($: Raise, target: ReturnType<typeof WROTE>) => {
   const ui = await $.ui.mount(target)
+  const drawing = await wroteIn(ui)
+  await ui.unmount()
+  return drawing
+}
+
+/** `wrote` of a result that is mounted. */
+const wroteIn = async (ui: Pick<Awaited<ReturnType<Raise['ui']['mount']>>, 'find' | 'findAll'>) => {
   const texts = await ui.findAll({ type: 'Text' })
   const rows = texts.filter(({ props }) => props.wrap === 'truncate-end').map(({ text }) => text)
   const beneath = texts.filter(({ text }) => /^(?:Claude Code wrote|preview:) /.test(text)).map(({ text }) => text)
   const pulled = (await ui.findAll({ type: 'Box' })).map(({ props }) => props.marginTop).find(margin => margin !== undefined)
   const link = await ui.find({ type: 'Link' })
-  await ui.unmount()
   return { rows, beneath, pulled, href: link?.props.href }
 }
 
@@ -1202,26 +1244,36 @@ for (const [columns, rows, covered] of [
   })
 }
 
-test("at every width the heading is at least as tall as Claude Code's own beneath it, and each of its rows is blank to the end", LONG, async ($, on) => {
-  wroteBeneath(on)
-  engine(on)
-  await start($)
-  await laidOut($, 1)
+/**
+ * The widths at which a heading that is one row from `oneRow` columns on can differ: each up to there, and a wide one, as
+ * between them a wider window only adds blanks. One past 140 is several rows at every width here, its breaks at other
+ * characters at each: from 60 on, where its rows are few and long, every fifth width stands for those between. Drawing
+ * each width of all the paths in one took the two sweeps below 21 s on GitHub's Windows runner (Doofess/better-tui#116).
+ * Each checks `oneRow` itself, so that no width a row more or less begins at is passed over.
+ */
+const widthsTo = (oneRow: number) =>
+  Array.from({ length: 130 }, (_, i) => 11 + i).filter(columns => columns === 140 || (oneRow <= 140 ? columns <= oneRow : columns <= 60 || columns % 5 === 0))
 
-  for (const [path, content] of [
-    [`${CWD}/a.bat`, 'x\n'.repeat(12_345)],
-    [`${CWD}/x.settingcontent-ms`, FORTY],
-    ['C:/.bat', TWO],
-    ['C:/a b/c d.command', ''],
-    [LONG_PATH, FORTY],
-    ['C:/dev/文档 資料/很长的文件夹名字 很长的文件夹名字/安装.bat', TWO],
-  ] as const) {
-    for (let columns = 11; columns <= 140; columns++) {
+for (const [path, content, oneRow] of [
+  [`${CWD}/a.bat`, 'x\n'.repeat(12_345), 36],
+  [`${CWD}/x.settingcontent-ms`, FORTY, 47],
+  ['C:/.bat', TWO, 34],
+  ['C:/a b/c d.command', '', 45],
+  [LONG_PATH, FORTY, 1000],
+  ['C:/dev/文档 資料/很长的文件夹名字 很长的文件夹名字/安装.bat', TWO, 86],
+] as const) {
+  test(`as a window widens the heading of ${path.slice(-30)} is at least as tall as Claude Code's own beneath it, and each of its rows is blank to the end`, LONG, async ($, on) => {
+    wroteBeneath(on)
+    engine(on)
+    await start($)
+    await laidOut($, 1)
+
+    for (const columns of widthsTo(oneRow)) {
       const { rows, pulled } = await wrote($, WROTE(path, content, columns))
-      expect([path, columns, rows.length + (pulled as number) >= 0, rows.filter(row => cellsOf(row) !== columns)]).toEqual([path, columns, true, []])
+      expect([columns, rows.length === 1, rows.length + (pulled as number) >= 0, rows.filter(row => cellsOf(row) !== columns)]).toEqual([columns, columns >= oneRow, true, []])
     }
-  }
-})
+  })
+}
 
 // Names that Claude Code's own heading could break where the longer path does not: with blanks in them, with wide
 // characters, with a mark that takes no cell. On a Mac, where a name with no ending may be a program's. At 45 columns the
@@ -1475,38 +1527,40 @@ test("Claude Code's own heading beneath a link has the file's whole name, as it 
   }
 })
 
-test("at every width a linked heading breaks where a running file's does, each row's part of the name a link to the whole file, blank at the name's two ends alone", LONG, async ($, on) => {
-  wroteBeneath(on)
-  engine(on, { env: { BETTER_TUI_NERD_FONT: '0' }, platform: () => 'linux' })
-  await start($)
-  await laidOut($, 1)
+for (const [path, runs, oneRow] of [
+  [`${CWD}/a.txt`, `${CWD}/a.bat`, 33],
+  [`${CWD}/my notes/setup file.txt`, `${CWD}/my notes/setup file.bat`, 51],
+  [LONG_PATH.replace('.bat', '.txt'), LONG_PATH, 1000],
+  ['C:/dev/文档 資料/很长的文件夹名字 很长的文件夹名字/安装.txt', 'C:/dev/文档 資料/很长的文件夹名字 很长的文件夹名字/安装.bat', 87],
+] as const) {
+  test(`as a window widens the linked heading of ${path.slice(-30)} breaks where a running file's does, each row's part of the name a link to the whole file, blank at the name's two ends alone`, LONG, async ($, on) => {
+    wroteBeneath(on)
+    engine(on, { env: { BETTER_TUI_NERD_FONT: '0' }, platform: () => 'linux' })
+    await start($)
+    await laidOut($, 1)
 
-  for (const [path, runs] of [
-    [`${CWD}/a.txt`, `${CWD}/a.bat`],
-    [`${CWD}/my notes/setup file.txt`, `${CWD}/my notes/setup file.bat`],
-    [LONG_PATH.replace('.bat', '.txt'), LONG_PATH],
-    ['C:/dev/文档 資料/很长的文件夹名字 很长的文件夹名字/安装.txt', 'C:/dev/文档 資料/很长的文件夹名字 很长的文件夹名字/安装.bat'],
-  ] as const) {
-    for (let columns = 11; columns <= 140; columns++) {
-      const target = WROTE(path, FORTY, columns)
-      const { rows, pulled } = await wrote($, target)
+    for (const columns of widthsTo(oneRow)) {
+      const ui = await $.ui.mount(WROTE(path, FORTY, columns))
+      const { rows, pulled } = await wroteIn(ui)
+      const links = (await ui.findAll({ type: 'Link' })).map(({ text, props }) => ({ text, href: props.href }))
+      await ui.unmount()
       const other = await wrote($, WROTE(runs, FORTY, columns))
-      const links = await linksIn($, target)
       // Less the icon and the blanks, and with the letters of the two endings, which a row may part, as one.
       const bare = (lines: string[]) => lines.map(line => line.replace('▤  ', '').replace(/\s+/g, ' ').trim().replace(/[abtx]/g, '-'))
       const label = links.map(({ text }) => text).join('')
       expect([
         columns,
+        rows.length === 1,
         rows.filter(row => cellsOf(row) !== columns),
         rows.length + (pulled as number) >= 0,
         new Set(links.map(({ href }) => href)).size,
         links.some(({ text }) => text === ''),
-      ]).toEqual([columns, [], true, 1, false])
+      ]).toEqual([columns, columns >= oneRow, [], true, 1, false])
       expect([columns, bare(rows)]).toEqual([columns, bare(other.rows)])
       expect([columns, label.startsWith(' ▤  '), label.endsWith('.txt '), label.slice(4, -1).replaceAll(' ', '')]).toEqual([columns, true, true, pathOf(path).replaceAll(' ', '')])
     }
-  }
-})
+  })
+}
 
 test("where the session's folder cannot be read the result is Claude Code's", async ($, on) => {
   wroteBeneath(on)

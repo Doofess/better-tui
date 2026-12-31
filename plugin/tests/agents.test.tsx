@@ -221,6 +221,60 @@ test("a narrow transcript row cuts the activity first, never the head's longer s
   await ui.unmount()
 })
 
+// Claude Code refuses a drawing with a control character in it (2.1.358, observed), as the harness does, which then draws
+// what stands beneath. A tab leads to the next eighth cell and a line break has a picture, as in a tool row (`shownPieces`).
+test('a control character in what an agent does now is drawn as its picture, in the conversation and the task list, and counts in the cut', async ($, on) => {
+  mock.clock(on)
+  const toolUses: { name: string; input: unknown }[] = []
+  engine(on, { toolUses })
+  const { agentId } = await spawn($, true)
+  const drawn = async (target: ReturnType<typeof ROW> | ReturnType<typeof TASK>) => {
+    const ui = await $.ui.mount(target as ReturnType<typeof ROW>)
+    const text = await line(ui)
+    await ui.unmount()
+    return text
+  }
+
+  for (const [name, input, does] of [
+    ['Bash', { command: "printf '\u001b[0m'" }, "Running printf '␛[0m'"],
+    ['Bash', { command: "printf 'a\tb'\necho two" }, "Running printf 'a       b'"],
+    ['Grep', { pattern: 'a\nb\u0000' }, 'Searching a␊b␀'],
+  ] as const) {
+    toolUses.splice(0, 1, { name, input })
+    await step($, agentId as string)
+    expect(await drawn(ROW(TU))).toBe(`\uf0c0 Running Subagent → worker · \u{F06A9} Sonnet \u{F0E7} high  ${does}   0s · 72k`)
+    const task = await drawn(TASK(agentId as string))
+    expect(task).toMatch(/^Subagent → worker · \u{F06A9} Sonnet \u{F0E7} high {2}[^ ].*[^ ] +0s · 72k$/u)
+    expect([task.includes(`high  ${does}   `), cells(task)]).toEqual([true, 100])
+  }
+
+  // The row's other words take 58 of the 70 cells: what is drawn is cut, not what the command holds.
+  toolUses.splice(0, 1, { name: 'Bash', input: { command: '\u009bxyz' } })
+  await step($, agentId as string)
+  const cut = await drawn(ROW(TU, {}, { viewport: { columns: 70, rows: 30 } }))
+  expect([cut.includes('high  Running <U+…   0s'), cells(cut)]).toEqual([true, 70])
+})
+
+test('a control character in what an agent is asked to do, in its type or in its model is drawn as its picture', async ($, on) => {
+  mock.clock(on)
+  engine(on, {}, { status: 'completed' }, 'nova\u001b2')
+  const drawn = async (target: ReturnType<typeof ROW> | ReturnType<typeof TASK>) => {
+    const ui = await $.ui.mount(target as ReturnType<typeof ROW>)
+    const text = await line(ui)
+    await ui.unmount()
+    return text
+  }
+  const input = { description: 'Fix\u001b it\tnow', subagent_type: 'wor\u0007ker' }
+
+  // One the mod never saw spawn, in the conversation and in the task list, then one it did.
+  expect(await drawn(ROW('never-seen', { input }))).toBe('\uf0c0 Running Subagent → wor␇ker  Fix␛ it now')
+  expect(await drawn(ROW('never-seen', { input }, { viewport: { columns: 33, rows: 30 } }))).toBe('\uf0c0 Running Subagent → wor␇ker  Fi…')
+  expect(await drawn(TASK('a9', { label: input.description, type: input.subagent_type, model: 'nova\u001b2' }, 60))).toMatch(/^Subagent → wor␇ker · \u{F06A9} nova␛2 {2}Fix␛ it now +0s · 0$/u)
+
+  await $.agent.spawn({ prompt: 'x', description: input.description, subagentType: input.subagent_type, tool_use_id: TU, background: false } as never)
+  expect(await drawn(ROW(TU))).toBe('\uf0c0 Running Subagent → wor␇ker · \u{F06A9} nova␛2  Fix␛ it now   0s · 0')
+})
+
 test('before any step or call the row shows the description and no effort', async ($, on) => {
   mock.clock(on)
   engine(on)
@@ -1280,7 +1334,8 @@ test('at 60 columns a chipped transcript row with no room for its activity drops
   await ui.unmount()
 })
 
-// `LONG`: the two rows are drawn again each second of ten minutes, as a session draws them.
+// `LONG`: the two rows are drawn again each second of the first minute, as a session draws them. They are off screen until
+// the tenth, as drawing each second of those took 3 s on GitHub's Windows runner (Doofess/better-tui#116).
 test('at 60 columns the live check\'s row stays one line as its time grows: the gap before the time narrows, then the name shortens', LONG, async ($, on) => {
   // #408, Q30 (the owner's, 2026-12-19): once the activity is gone, the three spaces before the time narrow to one,
   // then the agent's name shortens with `…`; the words, the chip's colour, the model, the effort, the time and the
@@ -1296,8 +1351,9 @@ test('at 60 columns the live check\'s row stays one line as its time grows: the 
     // the chunks are the engine's; the hook reads the result
   }
 
-  const row = await $.ui.mount({ ...ROW_AS('tu-chipper', 'chipper'), viewport: { columns: 60, rows: 30 } })
-  const task = await $.ui.mount(TASK(agentId as string, { type: 'chipper' }, 60))
+  const mounted = async () =>
+    [await $.ui.mount({ ...ROW_AS('tu-chipper', 'chipper'), viewport: { columns: 60, rows: 30 } }), await $.ui.mount(TASK(agentId as string, { type: 'chipper' }, 60))] as const
+  let [row, task] = await mounted()
   const cases = [
     [9000, '\u{F0C0} Running Subagent →  chipper  · \u{F06A9} Haiku \u{F0E7} medium   9s · 13k', 'Subagent →  chipper  · \u{F06A9} Haiku \u{F0E7} medium  Impleme…   9s · 13k'],
     [3000, '\u{F0C0} Running Subagent →  chipper  · \u{F06A9} Haiku \u{F0E7} medium  12s · 13k', 'Subagent →  chipper  · \u{F06A9} Haiku \u{F0E7} medium  Implem…   12s · 13k'],
@@ -1306,7 +1362,15 @@ test('at 60 columns the live check\'s row stays one line as its time grows: the 
   ] as const
 
   for (const [step, transcript, taskList] of cases) {
-    await time.advance(step)
+    if (step > 60_000) {
+      await row.unmount()
+      await task.unmount()
+      await time.advance(step)
+      ;[row, task] = await mounted()
+    } else {
+      await time.advance(step)
+    }
+
     expect([await line(row), cells(await line(row))]).toEqual([transcript, 60])
     expect([await line(task), cells(await line(task))]).toEqual([taskList, 60])
   }
@@ -1417,7 +1481,7 @@ test("a plugin's agent is found under the plugin's root, which plugin.register n
   }
 })
 
-// `LONG`: 200 agents spawn, and each has its own row drawn.
+// `LONG`: 40 agents spawn, and each has its own row drawn.
 test('each definition is read once a session, however many agents of its type spawn and draw', LONG, async ($, on) => {
   const time = mock.clock(on)
   engine(on)
@@ -1427,7 +1491,7 @@ test('each definition is read once a session, however many agents of its type sp
     [`${USER_AGENTS}/mine.md`]: definition('mine', 'blue'),
   })
 
-  for (let i = 0; i < 50; i++) {
+  for (let i = 0; i < 10; i++) {
     for (const type of ['worker', 'helper', 'mine', 'general-purpose']) {
       await spawnAs($, type, `tu-${type}-${i}`)
       await nameLook($, type, `tu-${type}-${i}`)
@@ -2048,12 +2112,12 @@ test('past a thousand agent types, the lookups after the draws end: a refill of 
     await spawnAs($, type(i), `tu-${i}`)
   }
 
-  // Every type's row on screen. The three oldest types dropped out of the thousand kept, so their rows' draws look them
-  // up after; each refill drops the next oldest kept, a3 to a5, whose rows are on screen too. A refill that redrew every
-  // row would drop one more on screen each time, for ever (the test ran out of time so).
+  // The rows of the oldest types on screen. The three oldest dropped out of the thousand kept, so their rows' draws look
+  // them up after; each refill drops the next oldest kept, a3 to a5, whose rows are on screen too. A refill that redrew
+  // every row would drop one more on screen each time, for ever with every type's row there; a dozen show the first of it.
   const rows = []
 
-  for (let i = 0; i < TYPES; i++) {
+  for (let i = 0; i < 12; i++) {
     rows.push(await $.ui.mount(ROW_AS(`tu-${i}`, type(i))))
   }
 

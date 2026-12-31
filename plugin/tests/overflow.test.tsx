@@ -364,8 +364,12 @@ const SETUPS = [
   ["the Symbol icons of VS Code's terminal on Windows", { env: IN_VSCODE }, 'vscodeWindows', '⛊  ', COMMON],
   ['the word labels', {}, 'words', '⛊ ', COMMON],
   ['no colour', { env: { BETTER_TUI_NERD_FONT: '0', NO_COLOR: '1' } }, 'symbols', '⛊ ', COMMON],
-  ['the modes acceptEdits, auto and dontAsk', {}, 'symbols', '⛊ ', [['acceptEdits', BYPASS], ['auto', BYPASS], ['dontAsk', BYPASS]]],
-  ['the mode plan, and a pill behind the default mode\'s label', {}, 'symbols', '⛊ ', [['plan', BYPASS], ['default', '1 shell · ↓ to manage']]],
+  // One mode in one, as three took over two seconds on GitHub's Windows runner (Doofess/better-tui#116).
+  ['the mode acceptEdits', {}, 'symbols', '⛊ ', [['acceptEdits', BYPASS]]],
+  ['the mode auto', {}, 'symbols', '⛊ ', [['auto', BYPASS]]],
+  ['the mode dontAsk', {}, 'symbols', '⛊ ', [['dontAsk', BYPASS]]],
+  ['the mode plan', {}, 'symbols', '⛊ ', [['plan', BYPASS]]],
+  ["a pill behind the default mode's label", {}, 'symbols', '⛊ ', [['default', '1 shell · ↓ to manage']]],
 ] as const
 /** The cells of a mode's label, what the row has of `hint` before the pieces, and the line with no piece, behind the shield `mark`. */
 const drawnBehind = (mode: keyof typeof LABELS, hint: string, mark: string) => ({
@@ -640,19 +644,24 @@ for (const [name, font, columns, windows, bar, row] of [
 // The owner, 2026-12-29 (Doofess/better-tui#84: "when they have these brackets with 1 million context, just don't draw the
 // brackets"): a name with a `(…)` at its end draws the rows of the name without it, at every width. The engine names a model
 // so (`Opus 4.6 (1M context)`, 2.1.358's binary at byte 109201205; d.ts SessionContextBreakdown.modelLabel at 17291).
-test('a model\'s name with a "(…)" at its end draws the rows of the name without it, at every width', LONG, async ($, on) => {
+// A draw is handed one name, whatever its width, so every fifth width shows each form of the rows that holds it
+// (Doofess/better-tui#116).
+test('a model\'s name with a "(…)" at its end draws the rows of the name without it, in wide windows and narrow ones', LONG, async ($, on) => {
   let label: string | undefined = 'Fable 5.2'
   const isRefused = () => label === undefined
   const time = owners(on, { usage: () => ({ ...twoWindows(), promptCache: WARM }), model: () => 'claude-fable-5-2', label: () => label, breakdown: () => (isRefused() ? undefined : breakdown(400_000, 367_000)) })
   await opened($, time, 'Fable 5.2 with high effort')
   const rowsAt = async () => {
     await measure($)
-    const rows: Record<number, object> = {}
-    for (let columns = 150; columns >= 40; columns--) rows[columns] = await stacked($, time, columns)
+    const rows: Record<number, { bar: string; row: string }> = {}
+    for (let columns = 150; columns >= 40; columns -= 5) rows[columns] = await stacked($, time, columns)
     return rows
   }
   const plain = await rowsAt()
   expect(JSON.stringify(plain[120])).toContain('Fable 5.2 ↯')
+  // On the bar with its effort, on the bar without it, on the row under it, and on neither.
+  const forms = Object.values(plain).map(({ bar, row }) => (bar.includes('Fable 5.2 ↯') ? 'effort' : bar.includes('Fable 5.2') ? 'name' : row.includes('Fable 5.2') ? 'row' : 'none'))
+  expect([...new Set(forms)].sort()).toEqual(['effort', 'name', 'none', 'row'])
 
   label = 'Fable 5.2 (1M context)'
   expect(await rowsAt()).toEqual(plain)
@@ -1205,6 +1214,38 @@ test('while a pill is selected the engine\'s line stays and the pieces go in its
   expect(tail).toStartWith(`engine ${SELECTED} · `)
   expect(tail).toContain('7D 41%')
   expect(tail).not.toContain('█')
+})
+
+// Claude Code refuses a drawing, or a hint and a tail handed on, with a control character in it (2.1.358, observed), as the
+// harness does, which then draws what stands beneath. A branch's name is any text to `vcs.detect` (d.ts 2.1.358
+// VcsWorkingCopy, "one line each but `branch`"): git takes U+0080 to U+009F in one, and another system may take any. A
+// model's name is what the person's settings say. The engine takes none in a remote, but does take a character no one sees.
+test('a control character in the branch, the model or the hint is drawn as its picture on both rows, and counts in the cut, as does one no one sees in the repo', async ($, on) => {
+  const time = engine(on, {
+    usage: () => usage({ rateLimits: [], cost: undefined }),
+    vcs: () => copy('https://github.com/Doofess/claude\u200b-setup.git', 'fix/\u009b\u001b1'),
+    label: () => 'Op\u001bus',
+    mode: () => 'default',
+  })
+  await start($)
+  expect(await drawnLine($, STATUS(200))).toStartWith('\u{F09B} Doofess/claude<U+200B>-setup │ \u{E0A0} fix/<U+009B>␛1 │ \u{F06A9} Op␛us │ ')
+
+  // Whole the row takes 90 cells. Each width's bar ends at its last cell with the session time.
+  for (const [columns, before] of [
+    [90, '\u{F09B} Doofess/claude<U+200B>-setup │ '],
+    [89, '\u{F09B} claude<U+200B>-setup │ \u{E0A0} fix/<U+009B>␛1 │ \u{F06A9} Op␛us │ '],
+    [48, '\u{F09B} │ \u{E0A0} fix/<U+009… │ '],
+  ] as const) {
+    const bar = await drawnLine($, STATUS(columns))
+    expect(bar).toStartWith(before)
+    expect([columns, cellsOf(bar), bar.endsWith('1h33m')]).toEqual([columns, columns, true])
+  }
+
+  // Off the bar the model is on the second row, or in the grey tail behind a line that stays Claude Code's.
+  await time.advance(100)
+  expect(await rowText($, HINT_ROW('1 shell · ◉ clo\u001bud', 90))).toMatch(/^1 shell · ◉ clo␛ud +\u{F06A9} Op␛us$/u)
+  expect(await drawnLine($, TAILED(90))).toBe(`engine ${SELECTED} · \u{F06A9} Op␛us`)
+  expect(await drawnLine($, HINT_ROW(`${SELECTED} · clo\u001bud`, 90))).toBe(`engine ${SELECTED} · clo␛ud · \u{F06A9} Op␛us`)
 })
 
 // Claude Code draws the tail itself, so one cell follows a symbol there, as after the shield before its hint, where the
