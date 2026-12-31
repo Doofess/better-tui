@@ -1,0 +1,3 @@
+# highlight.js as npm has it: tests/highlight.test.mjs holds each file to its checksum, which a Windows checkout's line
+# ends would break.
+plugin/hooks/vendor/** -text
