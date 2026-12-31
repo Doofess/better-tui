@@ -34,10 +34,50 @@ export const FILES = {
   "code.ts": "// a comment\nexport const total = 12\nfunction run(name: string) {\n  return name.length + total\n}\nplainWord another_word\n",
   "l2000.txt": `${"y".repeat(2000)}\n`,
   "two3000.txt": `${"y".repeat(3000)}\n${"q".repeat(3000)}\nend\n`,
+  "new.bat": `@echo off\nrem a comment\nset NAME=world\nif "%NAME%"=="world" echo hello %NAME%\necho\ta tab here\necho ${"long ".repeat(53)}end\n${Array.from({ length: 34 }, (_, i) => `echo line ${String(i + 7).padStart(2, "0")}\n`).join("")}`,
+  "short.ps1": '$name = "world" # a comment\nif ($name -eq "world") { Write-Host "hello $name" 42 }\n',
 };
 
-/** The rows Claude Code drew for a file, folded or not (`isExpanded`: ctrl+o). */
+/** What stands after a fold's count on the main screen alone. */
+export const MAIN_HINT = " (ctrl+o to expand)";
+
+/** The rows Claude Code drew for a file, folded or not (`isExpanded`: ctrl+o), in the fullscreen layout or on the main screen. */
 export const SEEN = [
+  {
+    file: "new.bat", columns: 90, isExpanded: false, isMain: true,
+    rows: [
+      "       1 @echo off", "       2 rem a comment", "       3 set NAME=world", '       4 if "%NAME%"=="world" echo hello %NAME%', "       5 echo    a tab here",
+      "       6 echo long long long long long long long long long long long long long long",
+      "          long long long long long long long long long long long long long long lon",
+      "         g long long long long long long long long long long long long long long lo",
+      "         ng long long long long long long long long long end", "       7 echo line 07", `     … +33 lines${MAIN_HINT}`,
+    ],
+  },
+  {
+    file: "new.bat", columns: 90, isExpanded: true, isMain: true,
+    rows: [
+      "       1 @echo off", "       2 rem a comment", "       3 set NAME=world", '       4 if "%NAME%"=="world" echo hello %NAME%', "       5 echo    a tab here",
+      "       6 echo long long long long long long long long long long long long long long",
+      "          long long long long long long long long long long long long long long lon",
+      "         g long long long long long long long long long long long long long long lo",
+      "         ng long long long long long long long long long end", "       7 echo line 07", "       8 echo line 08", "       9 echo line 09",
+      ...Array.from({ length: 31 }, (_, i) => `      ${i + 10} echo line ${i + 10}`),
+    ],
+  },
+  {
+    file: "new.bat", columns: 24, isExpanded: false,
+    rows: [
+      "      1 @echo off", "      2 rem a com", "        ment", "      3 set NAME=", "        world", '      4 if "%NAME', '        %"=="worl', '        d" echo h',
+      "        ello %NAM", "        E%", "     … +36 lines",
+    ],
+  },
+  {
+    file: "short.ps1", columns: 24, isExpanded: true,
+    rows: [
+      '      1 $name = "', '        world" #', "        a comment", "      2 if ($name", '         -eq "wor', '        ld") { Wr', "        ite-Host",
+      '        "hello $n', '        ame" 42 }',
+    ],
+  },
   {
     file: "n10.txt", columns: 130, isExpanded: false,
     rows: [
@@ -227,7 +267,9 @@ export const SEEN = [
 
 /**
  * The fold of files whose lines are all of one length: the columns, the characters of a line, the lines, and what stood
- * there, the digits the line numbers have room for and the row after the ten. A size in it (`~18 KB`) is Claude Code's own.
+ * there, the digits the line numbers have room for and what stands under the ten rows. The size in it (`~18 KB`) is on both
+ * sides of where it begins, and of where it rounds up. In 30 columns the longest of them stands in two rows, which are
+ * plugin/tests/preview.test.tsx's.
  */
 export const FOLDS = [
   [130, 110, 200, 2, "… +190 lines"], [130, 129, 200, 2, "… +195 lines"], [130, 132, 200, 1, "… +195 lines"], [130, 230, 200, 1, "… +195 lines"],
@@ -237,4 +279,8 @@ export const FOLDS = [
   [60, 200, 200, 1, "… +198 lines"], [60, 226, 200, 1, "… +199 lines (~45 KB)"], [60, 116, 11, 1, "… +8 lines"], [60, 116, 30, 1, "… +27 lines (~3 KB)"],
   [60, 100, 20, 1, "… +17 lines (~2 KB)"], [30, 18, 200, 2, "… +195 lines"], [30, 20, 200, 2, "… +195 lines"], [30, 30, 200, 1, "… +195 lines"],
   [30, 32, 200, 1, "… +197 lines (~6 KB)"], [30, 116, 10, 1, "… +9 lines (~1 KB)"], [30, 230, 200, 1, "… +200 lines (~46 KB)"],
+  [130, 2001, 1, 1, "… +1 line"], [130, 2150, 1, 1, "… +1 line (~1 KB)"], [130, 2300, 1, 1, "… +1 line (~1 KB)"], [130, 2600, 1, 1, "… +1 line (~2 KB)"],
+  [130, 5000, 1, 1, "… +1 line (~4 KB)"], [130, 1000, 11, 1, "… +10 lines (~10 KB)"], [130, 300, 200, 1, "… +197 lines (~59 KB)"],
+  [60, 1999, 1, 1, "… +1 line (~2 KB)"], [60, 3000, 1, 1, "… +1 line (~3 KB)"], [60, 92, 200, 1, "… +197 lines (~18 KB)"], [60, 108, 200, 1, "… +197 lines (~21 KB)"],
+  [30, 52, 200, 1, "… +198 lines (~10 KB)"], [30, 108, 200, 1, "… +199 lines (~22 KB)"], [30, 116, 30, 1, "… +29 lines (~3 KB)"], [30, 2001, 1, 1, "… +1 line (~2 KB)"],
 ];

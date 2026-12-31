@@ -64,16 +64,23 @@ out itself, under the heading it draws already, by what was read from Claude Cod
 to be read again after each engine update: the number, the row a long line breaks at, the fold and its count. All stands
 where Claude Code has it, and only the code's colours differ, and the grey of the line numbers: Claude Code draws those in
 the terminal's own colour, faint, which no mod can, so they have the palette's dim grey. In a terminal that shows no links,
-where the heading was Claude Code's, the mod draws that too over its preview, in the same words, the path bold. Claude Code's
-preview stays for
+and for a file that has no address, where the heading was Claude Code's, the mod draws that too over its preview, in the same
+words, the path bold.
 
-- a file of a kind the mod does not know, or with nothing to colour in its first ten rows;
-- a fold that ends inside a line with some 900 characters or more hidden, where Claude Code may add their size (`(~18 KB)`),
-  by a rule not fully known: of this repository's 156 files of a known kind, 22 at 130 columns and 59 at 60;
-- what no capture shows: the main screen, a window under 30 columns, a line that breaks and holds a character of several
-  parts (a joined emoji, a flag, a mark on a letter) or a row that reads from the other side than its line;
+A cell not known is no reason to leave a file to Claude Code: two new files one after the other in two styles of colour, with
+nothing to say why, are worse than a line that breaks a cell elsewhere than there (the owner's ticket, 2026-12-31; until then
+23 of this repository's 160 files of a known kind stayed for one at 130 columns, and 44 at 80). So the mod draws, by its own
+count, the size a fold may add (`(~18 KB)`: by a rule that fits all 214 captured folds, though why is not known), a line that holds a
+character of several parts (a joined emoji, a flag, a mark on a letter), and, on the main screen, a fold with both a size and
+the key that shows the rest. Claude Code's preview stays for
+
+- a file of a kind the mod does not know, and an empty one;
+- one with nothing to colour in the rows that show, whose two previews look the same: of those 160 files 20, all Markdown;
+- a window under 24 columns, where Claude Code's breaks its rows by another rule;
+- a plan, and `NO_COLOR`;
 - unfolded, a file of more code than the reader takes for one text (1,000 to 1,400 lines of this repository's code, more where
-  lines are short) or whose pieces are more than Claude Code takes nodes for. Folded, its first rows are in colour.
+  lines are short; 10 of the 160) or whose pieces are more than Claude Code takes nodes for. Folded, its first rows are in
+  colour.
 
 The reason (the owner, 2026-12-19): better-tui is built to be fit for Anthropic's official plugin directory. It never
 changes a setting silently and may only encourage a change, and it must look right out of the box with nothing

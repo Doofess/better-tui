@@ -7,7 +7,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { hooksOf } from "./plugin-source.mjs";
-import { FILES, FOLDS, SEEN } from "./preview-cells.mjs";
+import { FILES, FOLDS, MAIN_HINT, SEEN } from "./preview-cells.mjs";
 
 const { laidOut, previewOf } = await import(new URL("preview.ts", hooksOf()).href);
 const { default: library } = await import(new URL("vendor/highlight/core.js", hooksOf()).href);
@@ -35,62 +35,86 @@ const comparable = (row) => {
   return HEBREW.test(seen) ? [...seen.replaceAll(" ", "")].sort().join("") : seen;
 };
 
-for (const { file, columns, isExpanded, rows } of SEEN) {
-  test(`${file} at ${columns} columns, ${isExpanded ? "unfolded" : "folded"}, stands where Claude Code's preview does`, () => {
+/** Ten lines of one row each. */
+const HEAD = FILES["n10.txt"];
+
+for (const { file, columns, isExpanded, isMain = false, rows } of SEEN) {
+  test(`${file} at ${columns} columns, ${isExpanded ? "unfolded" : "folded"}${isMain ? " on the main screen" : ""}, stands where Claude Code's preview does`, () => {
     const preview = laidOut(FILES[file], columns, isExpanded, plain);
 
-    assert.deepEqual(cellsOf(preview).map(comparable), rows.map(comparable));
+    // What the main screen adds to a fold is drawn, not laid out: plugin/tests/preview.test.tsx's.
+    assert.deepEqual(cellsOf(preview).map(comparable), rows.map((row) => comparable(isMain ? row.replace(MAIN_HINT, "") : row)));
   });
 }
 
-test("a fold has Claude Code's rows, line numbers and count, and is left to it where it adds the size", () => {
+test("a fold has Claude Code's rows, line numbers and count, and the size of what it hides where and as Claude Code adds it", () => {
   for (const [columns, length, count, digits, more] of FOLDS) {
-    const what = `${count} lines of ${length} at ${columns} columns`;
     const preview = laidOut(`${"y".repeat(length)}\n`.repeat(count), columns, false, plain);
 
-    if (more.includes("KB")) {
-      assert.equal(preview, undefined, what);
-    } else {
-      assert.deepEqual([preview.digits, preview.more, preview.rows.length], [digits, more, 10], what);
-    }
+    assert.deepEqual([preview?.digits, preview?.more, preview?.rows.length], [digits, more, 10], `${count} lines of ${length} at ${columns} columns`);
   }
+
+  // One that ends with a line has none, whatever it hides.
+  assert.equal(laidOut(`${HEAD}${"y".repeat(20_000)}\n`, 130, false, plain).more, "… +1 line");
 });
 
-test("a file whose rows would be a guess is left to Claude Code", () => {
-  const long = (text) => `${text.repeat(60)}\n`;
-  const folded = (content, columns = 130) => laidOut(content, columns, false, plain);
-  const unfolded = (content, columns = 130) => laidOut(content, columns, true, plain);
+/** The cells a terminal draws a text in, as unicode says: by the character, whatever it is made of. */
+const widthOf = (text) =>
+  [...new Intl.Segmenter().segment(text)].reduce(
+    (sum, { segment }) => sum + (/[\p{EPres}\p{RI}\uFE0F\u20E3\p{Script=Han}]/u.test(segment) ? 2 : /^\p{M}+$/u.test(segment) ? 0 : 1),
+    0,
+  );
 
-  for (const [what, content] of [
+// Cells Claude Code was not seen to count: it may break such a line a cell or two elsewhere, which is no reason to hand it the
+// file and its colours (Doofess/better-tui#120), so long as nothing of the line is lost and it stands by its number.
+test("a rare line that may stand a cell off is drawn whole, in rows that fit, by its number", () => {
+  for (const [what, text] of [
     ["a joined emoji", "👩\u200D💻 "],
     ["a flag", "🇮🇱 "],
     ["a keycap", "1\uFE0F\u20E3 "],
     ["a mark on a letter", "e\u0301 a "],
+    ["a row that reads from the other side than its line", "abc abc שלום שלום 1234 "],
   ]) {
-    assert.equal(folded(long(content)), undefined, `${what} in a line of several rows`);
-    assert.equal(cellsOf(folded(`${content}b\n`))[0], `      1 ${content}b`, `${what} in a line of one row`);
-    assert.equal(folded(`${content}\tb\n`), undefined, `${what} before a tab`);
+    const line = text.repeat(60).trimEnd();
+
+    for (const columns of [130, 80, 60, 24]) {
+      const { rows, digits } = laidOut(`one\n${line}\nthree\n`, columns, true, plain);
+      const [first, ...rest] = rows.slice(1, -1);
+
+      assert.deepEqual([rows[0].number, first.number, rows.at(-1).number], ["1", "2", "3"], what);
+      assert.ok(rest.every(({ number }) => number === ""), what);
+      assert.equal([first, ...rest].map(({ runs }) => textOf(runs)).join(""), line, what);
+      assert.ok(rows.every(({ runs }) => widthOf(textOf(runs)) <= columns - 14 - digits), `${what} at ${columns} columns`);
+    }
   }
 
-  // A row that reads from the other side than its line does.
-  assert.equal(folded(`${"abc ".repeat(30)}${"שלום ".repeat(30)}\n`), undefined);
-  assert.equal(folded(`${"שלום ".repeat(23)}${"1234 ".repeat(30)}\n`), undefined);
-  assert.notEqual(folded(`${"abc ".repeat(30)}שלום abc\n`), undefined);
+  assert.equal(cellsOf(laidOut("👩\u200D💻\tb\n", 130, false, plain))[0], "      1 👩\u200D💻      b");
+});
 
-  // A line cut at 2,000 characters, seen where it is all ASCII and unfolded.
-  assert.equal(folded(`${"y".repeat(2001)}\n`, 300), undefined);
-  assert.equal(unfolded(`${"y".repeat(1990)}漢${"y".repeat(20)}\n`), undefined);
-  assert.equal(unfolded(`${"\t".repeat(1100)}y\n`), undefined);
+test("a line of more than 2,000 characters is cut there and says how many are left out, folded or not, whatever it is made of", () => {
+  const rowsOf = (content, isExpanded) => laidOut(content, 300, isExpanded, plain).rows.map(({ runs }) => textOf(runs)).join("");
 
-  assert.equal(folded("a\n", 29), undefined, "a window narrower than any seen");
-  assert.equal(folded(""), undefined, "an empty file, of which Claude Code says `(No content)`");
-  // Ten lines, the last of which starts right where the line numbers get a second digit's room: 1,190 characters in.
-  assert.equal(folded(`${"y".repeat(221)}\n${`${"y".repeat(120)}\n`.repeat(9)}`), undefined);
+  for (const isExpanded of [false, true]) {
+    assert.equal(rowsOf(`${"y".repeat(2001)}\n`, isExpanded), `${"y".repeat(2000)} … [+1 chars]`);
+    assert.equal(rowsOf(`${"y".repeat(1990)}漢${"y".repeat(20)}\n`, isExpanded), `${"y".repeat(1990)}漢${"y".repeat(9)} … [+11 chars]`);
+    // The 2,000th is half of an emoji, which is left out whole: no half of a character is one.
+    assert.equal(rowsOf(`${"y".repeat(1999)}🚀yy\n`, isExpanded), `${"y".repeat(1999)} … [+4 chars]`);
+  }
+
+  // Tabs are counted as they are written: the blanks they take are more.
+  assert.equal(rowsOf(`${"\t".repeat(1100)}y\n`, true), `${" ".repeat(2200)}y`);
+});
+
+test("an empty file and a window too narrow are left to Claude Code", () => {
+  for (const isExpanded of [false, true]) {
+    assert.equal(laidOut("a\n", 23, isExpanded, plain), undefined, "it breaks its rows elsewhere in one of 20 columns");
+    assert.equal(laidOut("", 130, isExpanded, plain), undefined, "it says `(No content)`");
+  }
 });
 
 const CODE = "// a comment\nexport const total = 12\n";
 
-test("only a file of a kind the plugin reads, with a colour in the ten rows a fold shows, has a preview", () => {
+test("only a file of a kind the plugin reads, with a colour in the rows that show, has a preview", () => {
   const drawn = (path, content, isExpanded = false) => previewOf(path, content, 130, isExpanded) !== undefined;
   const late = `${"a\n".repeat(10)}${CODE}`;
 
@@ -100,7 +124,8 @@ test("only a file of a kind the plugin reads, with a colour in the ten rows a fo
       [true, true, false, false],
     );
     assert.equal(drawn("a.ts", "alpha beta\n", isExpanded), false);
-    assert.equal(drawn("a.ts", late, isExpanded), false);
+    // Its colour stands past the ten rows of a fold, whose rows are in no colour in either's hands; unfolded, it shows.
+    assert.equal(drawn("a.ts", late, isExpanded), isExpanded);
     assert.equal(drawn("a.ts", late.slice(2), isExpanded), true);
   }
 });

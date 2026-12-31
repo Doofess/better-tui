@@ -107,7 +107,7 @@ What a run of characters in a line of code is, by which it gets its colour: keyw
 _Avoid_: token type, scope (highlight.js's own word for its finer kinds), syntax class
 
 **Preview**:
-The lines of a new file under its heading (`Wrote 40 lines to ▤ job.ts`), numbered: the first ten rows, then `… +30 lines`, or all of them unfolded (ctrl+o). On a light background better-tui draws it, row for row as Claude Code does and with the code in the owner's colours; on a dark one, and for a file it does not read or cannot lay out as Claude Code would, it is Claude Code's own.
+The lines of a new file under its heading (`Wrote 40 lines to ▤ job.ts`), numbered: the first ten rows, then `… +30 lines`, or all of them unfolded (ctrl+o). On a light background better-tui draws it, row for row as Claude Code does and with the code in the owner's colours; on a dark one, and for a file it does not read, has nothing to colour in or that is too long, it is Claude Code's own.
 _Avoid_: listing, snippet, code block (a reply's)
 
 **Colour scheme**:

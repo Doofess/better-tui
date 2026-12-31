@@ -120,6 +120,34 @@ test('a fold shows ten rows and says in the dim grey how many lines it leaves ou
   expect(rowsOf(await drawn($, WROTE(PATH, `let a = "${'b'.repeat(30)}"\n`, { columns: 30 })))).toEqual(['      1 let a = "bbbbbb', '        bbbbbbbbbbbbbbb', '        bbbbbbbbb"'])
 })
 
+// The rows Claude Code drew under such files (2.1.358, observed: agent-wiki, the note tests/preview-cells.mjs is from), the
+// characters of a line, the lines, and the columns.
+for (const [length, lines, columns, more] of [
+  [231, 200, 130, ['     … +197 lines (~46 KB)']],
+  [51, 200, 30, ['     … +198 lines (~10', '     KB)']],
+  [1000, 11, 30, ['     … +11 lines (~11 KB)']],
+] as const) {
+  test(`under a fold of ${lines} lines of ${length} at ${columns} columns stands the size of what it hides, broken where Claude Code breaks it`, async ($, on) => {
+    await begin($, on)
+    const parts = partsOf(await drawn($, WROTE(PATH, `// ${'y'.repeat(length - 3)}\n`.repeat(lines), { columns })))
+
+    expect(textOf(parts?.more).split('\n')).toEqual([...more])
+    expect(propsOf(parts?.more).color).toBe(palette(LIGHT).dim)
+  })
+}
+
+test('on the main screen it is the same, and a fold says how to see the rest, as Claude Code does there', async ($, on) => {
+  await begin($, on)
+  const at = async (isFullscreen: boolean, isExpanded = false, columns = 90) => rowsOf(await drawn($, WROTE(PATH, 'let a = 1\n'.repeat(25), { isFullscreen, isExpanded, columns })))
+  const fold = (await at(true)) ?? []
+
+  expect(fold.length).toBe(11)
+  expect(await at(false)).toEqual([...fold.slice(0, 10), '     … +15 lines (ctrl+o to expand)'])
+  expect(await at(false, true)).toEqual(await at(true, true))
+  // No word of it is cut at the window's edge.
+  expect(((await at(false, false, 30)) ?? []).slice(10).join('\n')).toBe('     … +15 lines (ctrl+o\n     to expand)')
+})
+
 test('the heading over it is the one over a preview of Claude Code, its link too, and a file that runs has none', async ($, on) => {
   await begin($, on)
 
@@ -146,6 +174,45 @@ test('the heading over it is the one over a preview of Claude Code, its link too
   }
 })
 
+// Claude Code refuses a whole tree for one of these characters (tests/patch.test.mjs, `REFUSED`). Two reach the heading over
+// Claude Code's own preview too: a program's folder is looked at before a name's characters are, and U+10EEEE has a link.
+for (const [path, said, before] of [
+  [`${CWD}/x\u001b.app/`, 'x␛.app\\', `to ${FILE_ICON} `],
+  [`${CWD}/a\u{10EEEE}.ts`, 'a<U+10EEEE>.ts', `to  ${FILE_ICON} `],
+  [`${CWD}/a\u001b.ts`, 'a␛.ts', 'to '],
+  [`${CWD}/a\nb.ts`, 'a␊b.ts', 'to '],
+  ['//srv/share/a\u009b.ts', '//srv/share/a<U+009B>.ts', 'to '],
+] as const) {
+  test(`a new file named ${JSON.stringify(said)} has each character of its name in the heading as it can be drawn`, async ($, on) => {
+    await begin($, on)
+
+    for (const content of before === 'to ' ? [CODE] : [CODE, 'zz\n']) {
+      const tree = await drawn($, WROTE(path, content))
+      const whole = textOf(await drawn($, WROTE(path, content, { columns: 40, isExpanded: true })))
+
+      expect(textOf(tree)).toContain(`${before}${said}`)
+      expect(whole.replace(/\s+/g, '')).toContain(said.replace(/^.*[\\/](?=.)/, '').replace('\\', '/'))
+      expect(/[^\P{Cc}\n]|\u{10EEEE}/u.test(textOf(tree) + whole)).toBe(false)
+    }
+  })
+}
+
+test('a new file with no address for a link has the heading in the words of Claude Code over its preview, the path bold', async ($, on) => {
+  await begin($, on)
+
+  // One on another PC has no link in Claude Code's either (2.1.358, observed: links.test.tsx).
+  for (const path of ['//srv/share/a.ts', `${CWD}/${'a/'.repeat(1100)}b.ts`]) {
+    const [heading] = partsOf(await drawn($, WROTE(path, CODE)))?.heading ?? []
+
+    expect(textOf(heading)).toContain('  ⎿  Wrote 4 lines to ')
+    expect(linkOf(heading)).toBeUndefined()
+    expect(childrenOf(heading).filter(node => propsOf(node).bold === true).length).toBeGreaterThan(0)
+    expect(textOf(heading)).not.toContain(FILE_ICON)
+    // With no preview of the plugin's all is Claude Code's.
+    expect(textOf(await drawn($, WROTE(path, 'zz\n')))).toBe('engine')
+  }
+})
+
 test("where the terminal shows no links the heading is Claude Code's words, the path bold and no link", async ($, on) => {
   await begin($, on, LIGHT, {}, false)
   const tree = await drawn($, WROTE(PATH, CODE))
@@ -162,10 +229,9 @@ test("where the terminal shows no links the heading is Claude Code's words, the 
   ])
   expect(linkOf(tree)).toBeUndefined()
   expect(headingOf(await drawn($, WROTE(PATH, CODE, { isExpanded: true })))).toEqual([`  ⎿  Wrote 4 lines to ${PATH}`])
-  // With no preview of the plugin's it is all Claude Code's, as is a file whose name holds what Claude Code refuses in a tree.
-  for (const target of [WROTE(PATH, 'zz\n'), WROTE(`${CWD}/a\u001b.ts`, CODE), WROTE(`${CWD}/a\nb.ts`, CODE)]) {
-    expect(textOf(await drawn($, target))).toBe('engine')
-  }
+  expect(headingOf(await drawn($, WROTE(`${CWD}/a\u001b.ts`, CODE)))).toEqual(['  ⎿  Wrote 4 lines to a␛.ts'])
+  // With no preview of the plugin's it is all Claude Code's.
+  expect(textOf(await drawn($, WROTE(PATH, 'zz\n')))).toBe('engine')
 })
 
 for (const [why, path, content, background, env, view] of [
@@ -175,9 +241,7 @@ for (const [why, path, content, background, env, view] of [
   ['for a file with nothing to colour in its first rows', PATH, `${'a\n'.repeat(10)}let a = 1\n`, LIGHT, {}, {}],
   ['for an empty file', PATH, '', LIGHT, {}, {}],
   ['for a plan', `${HOME.replaceAll('/', '\\')}\\.claude\\plans\\a.md`, '`one`\n<!-- two -->\n', LIGHT, {}, {}],
-  ['where it may say the size of what is hidden', PATH, `let a = "${'b'.repeat(3000)}"\n`, LIGHT, {}, {}],
-  ["on the main screen, whose preview was not seen", PATH, CODE, LIGHT, {}, { isFullscreen: false }],
-  ['in a window narrower than any it was seen in', PATH, CODE, LIGHT, {}, { columns: 29 }],
+  ['in a window too narrow, where it breaks its rows elsewhere', PATH, CODE, LIGHT, {}, { columns: 23 }],
 ] as const) {
   test(`Claude Code's own preview stays ${why}`, async ($, on) => {
     await begin($, on, background, env)

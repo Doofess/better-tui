@@ -27,7 +27,7 @@ import { diffTree } from './diff'
 import { callRow, fetchTree, field, fileOfRow, fileRow, groupTree, isPlan, madeFile, madeTree, noticeTree, previewTree, readTree, SHELL_TOOLS, searchTree, shellTree, wroteHeading, wroteTree } from './results'
 import { CYCLE_HINT, DEFAULT_HINT, hintLine, type HintPiece } from './hint'
 import { folders, noColourIn } from './home'
-import { cutName, cutTo, type FileAt, fileAt, type Files, type Linked, linkTree, nameIn, outdate, pathShown, placeAt, relative, webLink, whatIsAt } from './links'
+import { cutName, cutTo, type FileAt, fileAt, type Files, isNetwork, type Linked, linkTree, nameIn, outdate, pathShown, placeAt, relative, webLink, whatIsAt } from './links'
 import { badgeLinks, gitlabHost, remoteRepo } from './remotes'
 import { patchOf } from './patch'
 import { linkedReply } from './replies'
@@ -2630,18 +2630,21 @@ export const register: Register = on => {
       // A guard: whatever fails leaves Claude Code's result whole. So all that can fail stands here, before `next` is
       // handed the stand-in path: a hook that fails after it leaves what `next` answered on screen, `Wrote 2 lines to _.bat`.
       try {
-        const place = await linkTarget($, sources, waiting, made.filePath)
+        // Where a link to it leads, undefined for one that has none: a file with no address, or one on another PC, which has
+        // none in Claude Code's heading either (2.1.358, observed). That heading then stays, but over the plugin's preview.
+        const place = isNetwork(made.filePath) ? undefined : await linkTarget($, sources, waiting, made.filePath)
         const { home, config } = await folders($)
         const root = await $.session.root()
 
         // A guard: Claude Code has a result of its own for a new plan (`isPlan`), and a stand-in path would hide that it is
         // one. A file that runs is asked no setting, as one that cannot be read would give it Claude Code's link.
-        if (place === 'barred' || (place !== undefined && !isPlan(made.filePath, await $.settings.read({ key: 'plansDirectory' }), root, config))) {
-          // The full view's heading has the path whole, as given (2.1.358, observed), and this one breaks into its rows.
-          const shown = isExpanded === true ? made.filePath : pathShown(made.filePath, root, home)
-          const icon = isLinked ? iconText(await drawnIcons($, glyphs, waiting), 'file') : ''
+        if (place === 'barred' || ((place ?? preview) !== undefined && !isPlan(made.filePath, await $.settings.read({ key: 'plansDirectory' }), root, config))) {
+          // The full view's heading has the path whole, as given (2.1.358, observed), and this one breaks into its rows. A
+          // guard: a control character in the name costs the whole result.
+          const shown = shownPieces([{ text: isExpanded === true ? made.filePath : pathShown(made.filePath, root, home) }])[0]?.text ?? ''
+          const icon = isLinked && place !== undefined ? iconText(await drawnIcons($, glyphs, waiting), 'file') : ''
           const names = await namesInk($, colouring)
-          heading = wroteHeading(el, made.content, shown, icon, columns, { ...names, dim }, isLinked && place !== 'barred' ? place.href : undefined)
+          heading = wroteHeading(el, made.content, shown, icon, columns, { ...names, dim }, isLinked && typeof place === 'object' ? place.href : undefined)
         }
       } catch {
         // Claude Code's.
