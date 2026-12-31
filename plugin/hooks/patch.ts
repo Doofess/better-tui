@@ -227,10 +227,11 @@ function piecesOf(spans: readonly DiffSpan[], runs: readonly CodeRun[]): DiffPie
 }
 
 /**
- * The most nodes a diff is drawn with. Claude Code refuses a tree of more than 20,000, each element and each string in it
- * one (2.1.358, observed), and shows the user an error line; the rest is left for what another plugin puts around it.
+ * The most nodes a diff or a preview is drawn with. Claude Code refuses a tree of more than 20,000, each element and each
+ * string in it one (2.1.358, observed), and shows the user an error line; the rest is left for what another plugin puts
+ * around it.
  */
-const NODES_MAX = 19_900
+export const NODES_MAX = 19_900
 
 /** The nodes `diffTree` (diff.tsx) draws: around the rows, for a line without its pieces, for one of those, for a gap or a note. */
 const NODES = { frame: 6, line: 7, piece: 2, between: 3 }

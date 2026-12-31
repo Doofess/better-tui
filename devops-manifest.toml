@@ -18,7 +18,7 @@ name = "better-tui code kinds"
 status = "being built"
 spec = "#105"
 area = "mod-dev"
-does = "Splits lines of code in 13 languages into their kinds (keyword, declaration, parameter, builtin, string, number, comment), as Claude Code's own previews colour them, with highlight.js shipped in the plugin: the diff is coloured by them, and the previews are to be."
+does = "Splits lines of code in 13 languages into their kinds (keyword, declaration, parameter, builtin, string, number, comment), as Claude Code's own previews colour them, with highlight.js shipped in the plugin: the diff is coloured by them, and on a light background the preview of a new file."
 decided = "Doofess/better-tui#105, Doofess/better-tui#117 (ADR 0009)"
 
 [feature.better-tui-diff-redraw]
@@ -48,6 +48,13 @@ status = "planned"
 area = "mod-dev"
 does = "Will suggest a Nerd Font in one line at a session's start, once per PC, where the terminal's font can be read and is no Nerd Font, and install nothing."
 decided = "Doofess/better-tui#28 (its Out of Scope; the plan the owner confirmed on 2026-12-23, points 1 and 2, wiki better-tui/2026-12-23-first-lead-session.md)"
+
+[feature.better-tui-new-file-preview]
+name = "better-tui preview of a new file"
+status = "shipped"
+area = "mod-dev"
+does = "On a light background, draws the lines of a new file under its heading with the code in the owner's colours, row for row where Claude Code's own preview has them, folded to ten rows or whole (ctrl+o); with the size of what a fold hides (`(~18 KB)`, at most 1 off); Claude Code's own stays on a dark background, under NO_COLOR, for a plan, in a window under 24 columns, for a file of a kind better-tui does not read or with nothing to colour in the rows that show, and unfolded for one too long to be read or drawn in colour."
+decided = "Doofess/better-tui#120 (the owner's Q201 and Q211 on Doofess/better-tui#105; ADR 0006)"
 
 [feature.better-tui-orange-redraw]
 name = "better-tui welcome orange"
