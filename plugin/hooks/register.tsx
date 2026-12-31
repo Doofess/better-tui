@@ -1768,8 +1768,14 @@ export const register: Register = on => {
   // (2.1.346, observed: agent-wiki shared/notes/claude-code/2026-12-14-mod-effort-model-live-signals-2.1.346.md, A2).
   // Only the main conversation's own output row, a user row at the door `command` whose text is the output's
   // (observed there: no agentId, door `command`): a response, a tool result or a prompt that quotes one sets nothing.
+  // A notice an agent's own conversation keeps, that of a command it ran, is that agent's (`noticeAgents`).
   on('session.append', async ($, e, next) => {
     const text = e.message.content.map(block => (block.type === 'text' ? block.text : '')).join('')
+
+    if (e.agentId !== undefined && text.includes('<task-notification>')) {
+      noticeAgents.set(e.uuid, e.agentId)
+      capMap(noticeAgents, ROW_RESULTS_KEPT)
+    }
 
     if (e.agentId === undefined && (e.door === 'prompt' || e.door === 'delivery')) {
       const row = { uuid: e.uuid, door: e.door, name: e.message.name, origin: e.origin.kind, text }
@@ -2089,6 +2095,10 @@ export const register: Register = on => {
   // The input of each call that asks Claude's questions, by its id, as its row was last drawn: a refused call's result holds
   // no question (`refusedOf`), and is drawn after the row (2.1.358, observed). A hot reload empties it, and draws both again.
   const asked = new Map<string, unknown>()
+
+  // The agent whose conversation keeps a notice, by the row's id, as nothing the row is drawn from says it: a file the notice
+  // names is one of that agent's folder. No row says it in a conversation that was resumed.
+  const noticeAgents = new Map<string, string>()
 
   // A call that went to the background (run_in_background, ctrl+b, a timeout) answers with the task's id.
   const backgrounded = (answer: { result?: unknown }) => {
@@ -2458,8 +2468,9 @@ export const register: Register = on => {
     const notice = e.surface === 'terminal' ? noticeOf(e.props) : undefined
 
     if (e.surface === 'terminal' && notice !== undefined) {
-      // An agent's words are of its own folder (`AgentRecord.cwd`), which is not known for one the mod never saw at work.
-      const named = await namesIn($, naming, notice.text, notice.isAgent ? (known(ended)?.cwd ?? null) : undefined)
+      // What an agent did, or ran, is of its own folder (`AgentRecord.cwd`), not known for one the mod never saw at work.
+      const worker = notice.isAgent ? ended : noticeAgents.get(e.requestId)
+      const named = await namesIn($, naming, notice.text, notice.isAgent || worker !== undefined ? (known(worker)?.cwd ?? null) : undefined)
 
       return taskNoticeTree($.ui.resolve(e), notice, named, e.viewport?.columns ?? 120, await inkOf($, colouring)) ?? next(e)
     }
@@ -2728,8 +2739,8 @@ export const register: Register = on => {
   // (Doofess/better-tui#100 and #112, `wroteTree`), and on a light background the preview of its code under that
   // (Doofess/better-tui#120, `previewTree`). Of Claude's questions, answered or refused, one that names a file, in the
   // folded view (Doofess/better-tui#130, `saidTree`). Every other result, and one whose shape the mod does not know, stays
-  // the engine's, as do an error's text (the d.ts: an errored result "draws the error text and not `output`", a text no
-  // prop holds), the other surfaces and NO_COLOR, under which a diff's fills are its reading.
+  // the engine's, as do any other error's text (the d.ts: an errored result "draws the error text and not `output`"), the
+  // other surfaces and NO_COLOR, under which a diff's fills are its reading.
   on('ui.render', { component: 'ToolResult' }, async ($, e, next) => {
     const { tool, output, isErrored, isExpanded } = e.props
     const columns = e.viewport?.columns ?? 120

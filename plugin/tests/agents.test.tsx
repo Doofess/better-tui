@@ -2274,28 +2274,48 @@ test("a name in what an agent is asked to do, or in what it runs, is drawn from 
   expect([read.does, read.links]).toEqual([`Reading ${LINKED('src/new.md')}`, [[LINKED('src/new.md'), `file:///${COPY}/src/new.md`]]])
 })
 
-test("the notice of an agent's end links a name of its own folder's, and none where the agent is not known", async ($, on) => {
+test("a notice links a name of the folder its agent works in, or the agent that ran its command, and none where the agent is not known", async ($, on) => {
   const { time, spawned, steps, worksIn } = await atWork($, on, [`${CWD}/README.md`, `${COPY}/README.md`])
   worksIn(COPY)
   await spawned('Check README.md')
   await steps('Bash', { command: 'x', description: 'x' })
 
-  // Its task's id is the agent's (d.ts 2.1.358 UserMessageTask at 23695).
-  for (const [id, name, href] of [
-    ['a1', LINKED('README.md'), [`file:///${COPY}/README.md`]],
-    ['a2', NAMED('README.md'), []],
+  // A row of an agent's own conversation says whose it is as it is stored, by the id it is drawn by (d.ts 2.1.358
+  // SessionAppendInput at 16873); that a command's notice is such a row there: agent-wiki shared/notes/claude-code/
+  // 2027-01-01-how-claude-code-draws-question-answers-and-task-notices-2.1.358.md, "Counts".
+  for (const [row, agentId] of [
+    ['c1', 'a1'],
+    ['c2', 'a2'],
+    ['c3', undefined],
+  ] as const) {
+    await $.session.append({
+      message: { type: 'user', role: 'user', content: [{ type: 'text', text: '<task-notification>\n<task-id>b1</task-id>\n</task-notification>' }] },
+      door: 'prompt',
+      origin: { kind: 'task-notification' },
+      uuid: row,
+      ...(agentId === undefined ? {} : { agentId }),
+    } as never)
+  }
+
+  // An agent's task has the agent's id (d.ts 2.1.358 UserMessageTask at 23695).
+  for (const [row, id, words, name, ...links] of [
+    ['r1', 'a1', 'Agent "Check %" finished', LINKED('README.md'), `file:///${COPY}/README.md`],
+    ['r2', 'a2', 'Agent "Check %" finished', NAMED('README.md')],
+    ['c1', 'b1', 'Background command "Check %" completed', LINKED('README.md'), `file:///${COPY}/README.md`],
+    ['c2', 'b1', 'Background command "Check %" completed', NAMED('README.md')],
+    ['c3', 'b1', 'Background command "Check %" completed', LINKED('README.md'), `file:///${CWD}/README.md`],
   ] as const) {
     const ui = await $.ui.mount({
       plugin: 'better-tui',
       surface: 'terminal',
       component: 'UserMessage',
-      requestId: id,
-      props: { text: 'Agent "Check README.md" finished', origin: { kind: 'task-notification' }, isExpanded: false, task: { id, status: 'completed', toolUseId: TU, durationMs: 1000 } },
+      requestId: row,
+      props: { text: words.replace('%', 'README.md'), origin: { kind: 'task-notification' }, isExpanded: false, task: { id, status: 'completed', toolUseId: TU } },
       viewport: { columns: 130, rows: 30 },
     } as never)
     await time.advance(1)
-    expect((await ui.find({ type: 'Box' }))?.text).toBe(`● Agent "Check ${name}" finished · 1s`)
-    expect((await ui.findAll({ type: 'Link' })).map(each => each.props.href)).toEqual([...href])
+    expect([row, (await ui.find({ type: 'Box' }))?.text]).toEqual([row, `● ${words.replace('%', name)}`])
+    expect((await ui.findAll({ type: 'Link' })).map(each => each.props.href)).toEqual([...links])
     await ui.unmount()
   }
 })

@@ -102,8 +102,8 @@ Update (2027-01-01): more rows share the two (Doofess/better-tui#130).
   name has its icon alone, no link: the session's folder may hold another copy of the file. That a word names a file at all
   is then taken from the session's folder, as a worktree holds the same names.
 - The row of a question Claude asked, `Asked you Keep README.md?`, a line of the same kind, from the session's folder.
-- The notice of an agent or a background command that finished, waits, failed or was stopped. An agent's is read from its own
-  folder, as its row is.
+- The notice of an agent or a background command that finished, waits, failed or was stopped. An agent's, and that of a
+  command an agent ran, is read from the agent's own folder, as its row is.
 - The result of Claude's questions, answered or refused. A refused call's result holds no question, so the mod keeps those of
   the call as its row is drawn.
 
