@@ -1147,7 +1147,9 @@ function inTurn(places: Change[][]): Change[] {
  * click would run the icon and its name, highlighted, with no link (Doofess/better-tui#86). The files are looked up side by
  * side, those of links and paths before those of mere words in backticks, and past `FILES_ASKED` of them none is. Itself,
  * byte for byte, where it holds no such place. And the same `reply` as `blocks`, for the plugin to draw itself, read as they
- * are asked for from that Markdown and the places it was changed at, so that the two never tell a link differently.
+ * are asked for from that Markdown and the places it was changed at, so that the two never tell a link differently. They are
+ * of the very text given here: a caller that reads a reply twice, as it is and as it is shown (`shownMarkdown`), draws the
+ * blocks of the reading whose Markdown it uses.
  */
 export async function readReply(reply: string, linking: Linking): Promise<{ markdown: string; blocks: () => ReplyBlock[] }> {
   const blocks = blocksOf(reply)
@@ -1194,7 +1196,13 @@ export async function readReply(reply: string, linking: Linking): Promise<{ mark
 
   const markdown = `${drawn}${reply.slice(at)}`
 
-  return { markdown, blocks: () => blocksWith(blocks.tops, written, markdown, address => barTo(address, linking) !== undefined) }
+  /** Whether no link may lead to `address`, by what was looked up: one still there is one the places above miss. */
+  const isBarred = (address: string): boolean => {
+    const bar = barTo(address, linking)
+    return bar !== undefined && !bar.asWritten.some(isAsItSays)
+  }
+
+  return { markdown, blocks: () => blocksWith(blocks.tops, written, markdown, isBarred) }
 }
 
 /** `readReply`'s Markdown alone. */

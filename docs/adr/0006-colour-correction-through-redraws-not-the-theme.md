@@ -101,7 +101,7 @@ so there is one finding of links and not two. They say what Claude Code 2.1.358 
 engine update. What is not known to be drawn so is said for its block, which stays Claude Code's: a quote in a list, a block
 that some readers end elsewhere, a text whose marks of emphasis cross or are left over, a web address in inline code or one
 whose end is not plain, a link in a link's label, HTML with marks or links in it, a tab, a line that ends in a `\`, and a link
-left as written to what by its name may run. The tests hold every block told to `marked`'s reading
+to a file that runs that the rewriting misses. The tests hold every block told to `marked`'s reading
 (`tests/reply-pieces.test.mjs`), with no exceptions.
 
 The reason (the owner, 2026-12-19): better-tui is built to be fit for Anthropic's official plugin directory. It never

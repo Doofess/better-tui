@@ -46,7 +46,7 @@ const MARKED = /[\\`*_~[<\t]|:\/\/|www\.|#\d| {2}\n/i
 const ADDRESS = /(?:https?|ftp):\/\/|www\./i
 /** One that surely ends where this does, before what ends a sentence or wraps it. */
 const PLAIN_ADDRESS = /(?:https?:\/\/|www\.)[a-z\d][\w./:?=&#%+@,;!-]*[a-z\d/#=%+-](?=[?!.,:;)"'\]]*(?:\s|$))/iy
-/** A GitHub issue or pull request in short, which Claude Code links (observed of `owner/repo#12`, its exact rule not known). */
+/** A GitHub issue or pull request in short, `owner/repo#12`, which Claude Code links by this rule (2.1.358's binary, offset 117217283). */
 const ISSUE = /(?<![\w./-])([a-z\d][\w-]*\/[a-z\d][\w.-]*)#(\d+)\b/gi
 /** In brackets after brackets, words that are no target for any reader: `[1](see below)`. */
 const NO_TARGET = /\([^\s()<>"'`\\[\]]+[ \t]+[^\s()<>"'`\\[\]][^()<>"'`\\[\]]*\)/y
@@ -128,12 +128,12 @@ function joined(pieces: Piece[]): Piece[] {
   return kept
 }
 
-/** Whether a click on a link to `address` could run something, whatever is there. */
+/** Whether no link may lead to `address`: a click could run something, by what was looked up there. */
 type IsBarred = (address: string) => boolean
 
 /**
- * The pieces of one text of the Markdown Claude Code is handed, in order, undefined where they cannot be told, or a link left
- * as written is one the plugin would make none (`isBarred`): to a folder named as a script is, or one it missed.
+ * The pieces of one text of the Markdown Claude Code is handed, in order, undefined where they cannot be told, or where a
+ * link in it is `isBarred`: one the plugin missed, which no piece is to make a link of too.
  */
 function piecesOf(text: string, puts: Put[], isBarred: IsBarred): Piece[] | undefined {
   if (!MARKED.test(text) && puts.length === 0) {

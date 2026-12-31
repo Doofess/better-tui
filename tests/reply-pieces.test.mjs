@@ -117,7 +117,6 @@ test("what cannot be told exactly is not, and its block says that it may hold a 
     // What is drawn of a text: an address that may end elsewhere or stands in code, a link in a link, marks that cross.
     "see https://x.com/a_(b)_c|d", "`curl https://x.com/a b`", "[a [x](https://x.com/b) c](https://x.com/a)", "*a **[x](src/a.ts)* b**", "[x](src/a.ts) a\\\nb",
     "see <kbd>[x](setup.exe)</kbd>",
-    // A link left as written to what by its name may run.
     MISSED,
   ]) {
     const blocks = await blocksOf(reply);
@@ -158,8 +157,19 @@ test(`of ${count} replies drawn from seed ${seed}, each block told is what marke
   if (count >= 1000) assert.ok(told / named > 0.5, `${told} of ${named} blocks that hold a name are told`);
 });
 
+test("a link left as written by what is there is told, though its name is one that may run", async () => {
+  // A folder, which on a Mac may be named as a program is, and a site.
+  for (const target of ["bin", "vendor/next.js/", "example.com"]) {
+    for (const world of Object.values(WORLDS)) {
+      const [block] = await blocksOf(`[x](${target})`, world);
+      const drawn = block.drawn();
+      assert.deepEqual([world.name, drawn && inLine(drawn.text)], [world.name, `<x -> ${target}>`]);
+    }
+  }
+});
+
 test("a link to a file that runs that today's Markdown leaves is in no piece", async () => {
-  for (const { reply, what } of [...LEFT, ...KNOWN]) {
+  for (const { reply, what } of [...LEFT, ...KNOWN, { reply: MISSED, what: "missed" }]) {
     for (const world of Object.values(WORLDS)) {
       assert.deepEqual(runsIn(await blocksOf(reply, world), world), [], `${JSON.stringify(reply)} (${world.name}): ${what}`);
     }
