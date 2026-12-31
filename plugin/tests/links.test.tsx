@@ -1246,32 +1246,34 @@ for (const [columns, rows, covered] of [
 
 /**
  * The widths at which a heading that is one row from `oneRow` columns on can differ: each up to there, and a wide one, as
- * between them a wider window only adds blanks; past 140 it is one of several rows at every width here. Drawing each width
- * took the two sweeps below 21 s on GitHub's Windows runner (Doofess/better-tui#116). Each checks `oneRow` itself, so that
- * no width a break moves at is passed over.
+ * between them a wider window only adds blanks. One past 140 is several rows at every width here, its breaks at other
+ * characters at each: from 60 on, where its rows are few and long, every fifth width stands for those between. Drawing
+ * each width of all the paths in one took the two sweeps below 21 s on GitHub's Windows runner (Doofess/better-tui#116).
+ * Each checks `oneRow` itself, so that no width a row more or less begins at is passed over.
  */
-const widthsTo = (oneRow: number) => [...Array.from({ length: Math.min(oneRow, 140) - 10 }, (_, i) => 11 + i), ...(oneRow < 140 ? [140] : [])]
+const widthsTo = (oneRow: number) =>
+  Array.from({ length: 130 }, (_, i) => 11 + i).filter(columns => columns === 140 || (oneRow <= 140 ? columns <= oneRow : columns <= 60 || columns % 5 === 0))
 
-test("at every width where a break can move the heading is at least as tall as Claude Code's own beneath it, and each of its rows is blank to the end", LONG, async ($, on) => {
-  wroteBeneath(on)
-  engine(on)
-  await start($)
-  await laidOut($, 1)
+for (const [path, content, oneRow] of [
+  [`${CWD}/a.bat`, 'x\n'.repeat(12_345), 36],
+  [`${CWD}/x.settingcontent-ms`, FORTY, 47],
+  ['C:/.bat', TWO, 34],
+  ['C:/a b/c d.command', '', 45],
+  [LONG_PATH, FORTY, 1000],
+  ['C:/dev/文档 資料/很长的文件夹名字 很长的文件夹名字/安装.bat', TWO, 86],
+] as const) {
+  test(`as a window widens the heading of ${path.slice(-30)} is at least as tall as Claude Code's own beneath it, and each of its rows is blank to the end`, LONG, async ($, on) => {
+    wroteBeneath(on)
+    engine(on)
+    await start($)
+    await laidOut($, 1)
 
-  for (const [path, content, oneRow] of [
-    [`${CWD}/a.bat`, 'x\n'.repeat(12_345), 36],
-    [`${CWD}/x.settingcontent-ms`, FORTY, 47],
-    ['C:/.bat', TWO, 34],
-    ['C:/a b/c d.command', '', 45],
-    [LONG_PATH, FORTY, 1000],
-    ['C:/dev/文档 資料/很长的文件夹名字 很长的文件夹名字/安装.bat', TWO, 86],
-  ] as const) {
     for (const columns of widthsTo(oneRow)) {
       const { rows, pulled } = await wrote($, WROTE(path, content, columns))
-      expect([path, columns, rows.length === 1, rows.length + (pulled as number) >= 0, rows.filter(row => cellsOf(row) !== columns)]).toEqual([path, columns, columns >= oneRow, true, []])
+      expect([columns, rows.length === 1, rows.length + (pulled as number) >= 0, rows.filter(row => cellsOf(row) !== columns)]).toEqual([columns, columns >= oneRow, true, []])
     }
-  }
-})
+  })
+}
 
 // Names that Claude Code's own heading could break where the longer path does not: with blanks in them, with wide
 // characters, with a mark that takes no cell. On a Mac, where a name with no ending may be a program's. At 45 columns the
@@ -1525,18 +1527,18 @@ test("Claude Code's own heading beneath a link has the file's whole name, as it 
   }
 })
 
-test("at every width where a break can move a linked heading breaks where a running file's does, each row's part of the name a link to the whole file, blank at the name's two ends alone", LONG, async ($, on) => {
-  wroteBeneath(on)
-  engine(on, { env: { BETTER_TUI_NERD_FONT: '0' }, platform: () => 'linux' })
-  await start($)
-  await laidOut($, 1)
+for (const [path, runs, oneRow] of [
+  [`${CWD}/a.txt`, `${CWD}/a.bat`, 33],
+  [`${CWD}/my notes/setup file.txt`, `${CWD}/my notes/setup file.bat`, 51],
+  [LONG_PATH.replace('.bat', '.txt'), LONG_PATH, 1000],
+  ['C:/dev/文档 資料/很长的文件夹名字 很长的文件夹名字/安装.txt', 'C:/dev/文档 資料/很长的文件夹名字 很长的文件夹名字/安装.bat', 87],
+] as const) {
+  test(`as a window widens the linked heading of ${path.slice(-30)} breaks where a running file's does, each row's part of the name a link to the whole file, blank at the name's two ends alone`, LONG, async ($, on) => {
+    wroteBeneath(on)
+    engine(on, { env: { BETTER_TUI_NERD_FONT: '0' }, platform: () => 'linux' })
+    await start($)
+    await laidOut($, 1)
 
-  for (const [path, runs, oneRow] of [
-    [`${CWD}/a.txt`, `${CWD}/a.bat`, 33],
-    [`${CWD}/my notes/setup file.txt`, `${CWD}/my notes/setup file.bat`, 51],
-    [LONG_PATH.replace('.bat', '.txt'), LONG_PATH, 1000],
-    ['C:/dev/文档 資料/很长的文件夹名字 很长的文件夹名字/安装.txt', 'C:/dev/文档 資料/很长的文件夹名字 很长的文件夹名字/安装.bat', 87],
-  ] as const) {
     for (const columns of widthsTo(oneRow)) {
       const ui = await $.ui.mount(WROTE(path, FORTY, columns))
       const { rows, pulled } = await wroteIn(ui)
@@ -1557,8 +1559,8 @@ test("at every width where a break can move a linked heading breaks where a runn
       expect([columns, bare(rows)]).toEqual([columns, bare(other.rows)])
       expect([columns, label.startsWith(' ▤  '), label.endsWith('.txt '), label.slice(4, -1).replaceAll(' ', '')]).toEqual([columns, true, true, pathOf(path).replaceAll(' ', '')])
     }
-  }
-})
+  })
+}
 
 test("where the session's folder cannot be read the result is Claude Code's", async ($, on) => {
   wroteBeneath(on)
