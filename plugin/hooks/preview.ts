@@ -225,7 +225,7 @@ const KEPT_MAX = 1_000_000
 const once = keeping<Preview | undefined>(KEPT_MAX)
 
 /**
- * The preview of the new file at `path`, worked out once for as long as it is kept. Undefined where the plugin draws none,
+ * The preview of the new file at `path`, worked out once for as long as it is kept. Undefined where the mod draws none,
  * so that Claude Code's stays: a file of a kind it does not read (`languageOf`), one with nothing to colour in the rows that
  * show, whose two previews look the same, one of more code than is read at once (`splitWhole`), or than Claude Code draws
  * (`fits`), and what `laidOut` leaves to it.

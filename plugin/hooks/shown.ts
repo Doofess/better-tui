@@ -1,5 +1,5 @@
 /**
- * Text that is not the plugin's own as it is drawn (Doofess/better-tui#119, Doofess/better-tui#123): a line of a file, a
+ * Text that is not the mod's own as it is drawn (Doofess/better-tui#119, Doofess/better-tui#123): a line of a file, a
  * command, a name, a prompt. Every drawing that holds one takes it from here, as Claude Code refuses the whole of a drawing
  * for one control character and shows an error in its place. What a terminal does not draw as a character of its own is
  * drawn as Claude Code's preview of a new file draws it (2.1.358, observed: agent-wiki shared/notes/claude-code/

@@ -263,8 +263,8 @@ decided = "Doofess/claude-setup#17, Doofess/claude-setup#21, Doofess/claude-setu
 name = "Session cards status bar branch"
 status = "shipped"
 area = "mod-dev"
-does = "Shows the git branch on the status bar, or the first 7 characters of a detached commit, in a linked worktree too; in a narrow window its end is cut, and it stays there, never on the hint line, until its first letter has no room."
-decided = "Doofess/claude-setup#317, Doofess/claude-setup#322, Doofess/claude-setup#414, Doofess/claude-setup#437, Doofess/claude-setup#466, Doofess/better-tui#81 (never on the hint line, the owner, 2026-12-28)"
+does = "Shows the git branch on the status bar, or the first 7 characters of a detached commit, in a linked worktree too; in a narrow window its end is cut, and it stays there, never on the hint line, until its first letter has no room; a control character in its name is drawn as its picture (`␛`)."
+decided = "Doofess/claude-setup#317, Doofess/claude-setup#322, Doofess/claude-setup#414, Doofess/claude-setup#437, Doofess/claude-setup#466, Doofess/better-tui#81 (never on the hint line, the owner, 2026-12-28), Doofess/better-tui#123 (control characters)"
 
 [feature.session-cards-bar-cache-meter]
 name = "Session cards status bar cache meter"
@@ -347,8 +347,8 @@ decided = "Doofess/claude-setup#317, Doofess/claude-setup#322, Doofess/claude-se
 name = "Session cards command output card"
 status = "shipped"
 area = "mod-dev"
-does = "Puts a slash command's output in a card headed with the command, violet, or red when it failed."
-decided = "Doofess/claude-setup#17, Doofess/claude-setup#317, Doofess/claude-setup#321"
+does = "Puts a slash command's output in a card headed with the command, violet, or red when it failed, a control character in the command as its picture (`␛`)."
+decided = "Doofess/claude-setup#17, Doofess/claude-setup#317, Doofess/claude-setup#321, Doofess/better-tui#123 (control characters)"
 
 [feature.session-cards-computed-colours]
 name = "Session cards computed colours"
@@ -426,8 +426,8 @@ decided = "Doofess/claude-setup#9, Doofess/claude-setup#17, Doofess/claude-setup
 name = "Session cards You ran card"
 status = "shipped"
 area = "mod-dev"
-does = "Shows a slash command queued while Claude works as a one-line violet `You ran` card instead of a prompt card."
-decided = "Doofess/claude-setup#24, Doofess/claude-setup#26, Doofess/claude-setup#53, Doofess/claude-setup#317, Doofess/claude-setup#321"
+does = "Shows a slash command queued while Claude works as a one-line violet `You ran` card instead of a prompt card, a control character in it as its picture (`␛`)."
+decided = "Doofess/claude-setup#24, Doofess/claude-setup#26, Doofess/claude-setup#53, Doofess/claude-setup#317, Doofess/claude-setup#321, Doofess/better-tui#123 (control characters)"
 
 [feature.session-cards-shell-count]
 name = "Session cards shells still running"
@@ -455,15 +455,15 @@ replaced_by = "the mod's own prompt card, which draws no grey bar under Claude C
 name = "Session cards tool rows"
 status = "shipped"
 area = "mod-dev"
-does = "Shrinks each tool call to one row with an icon for its kind of tool, whether or not a Nerd Font is recognised, a verb and a short detail, the icon and the verb in the text colour, the file icon before every file's name, the detail a link where it names a file or a page that opens and in a colour of its own where it names a file a click would run, marked when it failed or was stopped."
-decided = "Doofess/claude-setup#17, Doofess/claude-setup#231, Doofess/claude-setup#317, Doofess/claude-setup#321, Doofess/claude-setup#443, Doofess/better-tui#28, Doofess/better-tui#66, Doofess/better-tui#86, Doofess/better-tui#108 (the verb and its icon in the text colour, the owner's Q202, 2026-12-30), Doofess/better-tui#112 (the file icon before every file, the owner's Q206 to Q208, 2026-12-30)"
+does = "Shrinks each tool call to one row with an icon for its kind of tool, whether or not a Nerd Font is recognised, a verb and a short detail, the icon and the verb in the text colour, the file icon before every file's name, the detail a link where it names a file or a page that opens and in a colour of its own where it names a file a click would run, a control character in it as its picture (`␛`), marked when it failed or was stopped."
+decided = "Doofess/claude-setup#17, Doofess/claude-setup#231, Doofess/claude-setup#317, Doofess/claude-setup#321, Doofess/claude-setup#443, Doofess/better-tui#28, Doofess/better-tui#66, Doofess/better-tui#86, Doofess/better-tui#108 (the verb and its icon in the text colour, the owner's Q202, 2026-12-30), Doofess/better-tui#112 (the file icon before every file, the owner's Q206 to Q208, 2026-12-30), Doofess/better-tui#119 (control characters), Doofess/better-tui#123 (in a page's address too)"
 
 [feature.session-cards-turn-line]
 name = "Session cards turn-end line"
 status = "shipped"
 area = "mod-dev"
-does = "Ends each turn with a coloured line that says how long it took and when it finished."
-decided = "Doofess/claude-setup#24, Doofess/claude-setup#26, Doofess/claude-setup#317, Doofess/claude-setup#321"
+does = "Ends each turn with a coloured line that says how long it took and when it finished, a control character in the user's own word for it as its picture (`␛`)."
+decided = "Doofess/claude-setup#24, Doofess/claude-setup#26, Doofess/claude-setup#317, Doofess/claude-setup#321, Doofess/better-tui#123 (control characters)"
 
 [feature.statusbar-branch]
 name = "Status bar branch"
