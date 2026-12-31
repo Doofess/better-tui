@@ -110,20 +110,26 @@ test('a diff too long even in one colour is left to Claude Code, which is handed
 
 test('a changed word cuts the pieces it starts and ends in: the fill changes there, and the colour with it', async ($, on) => {
   await onDark($, on)
-  const [, added] = linesOf(await drawn($, 'a.ts', [hunkOf(['-f("ab three)', '+f("ab one", 2 * three)'])]))
-  const { added: line, addedWord: word } = INK
+  const [short, long] = ['f("ab three)', 'f("ab one", 2 * three)']
+  const [, added] = linesOf(await drawn($, 'a.ts', [hunkOf([`-${short}`, `+${long}`])]))
+  const [removed] = linesOf(await drawn($, 'a.ts', [hunkOf([`-${long}`, `+${short}`])]))
 
-  expect(added).toEqual([
-    { text: '+', color: INK.text, fill: line },
-    { text: 'f', color: CODE.added.builtin, fill: line },
-    { text: '(', color: INK.text, fill: line },
-    { text: '"ab ', color: CODE.added.string, fill: line },
-    { text: 'one"', color: CODE.addedWord.string, fill: word },
-    { text: ', ', color: INK.text, fill: word },
-    { text: '2', color: CODE.addedWord.number, fill: word },
-    { text: ' * ', color: INK.text, fill: word },
-    { text: 'three)', color: INK.text, fill: line },
-  ])
+  for (const [mark, pieces, line, word] of [
+    ['+', added, 'added', 'addedWord'],
+    ['-', removed, 'removed', 'removedWord'],
+  ] as const) {
+    expect(pieces).toEqual([
+      { text: mark, color: INK.text, fill: INK[line] },
+      { text: 'f', color: CODE[line].builtin, fill: INK[line] },
+      { text: '(', color: INK.text, fill: INK[line] },
+      { text: '"ab ', color: CODE[line].string, fill: INK[line] },
+      { text: 'one"', color: CODE[word].string, fill: INK[word] },
+      { text: ', ', color: INK.text, fill: INK[word] },
+      { text: '2', color: CODE[word].number, fill: INK[word] },
+      { text: ' * ', color: INK.text, fill: INK[word] },
+      { text: 'three)', color: INK.text, fill: INK[line] },
+    ])
+  }
 })
 
 for (const background of ['#0C0C0C', '#FAFAFA']) {
@@ -131,7 +137,7 @@ for (const background of ['#0C0C0C', '#FAFAFA']) {
     engine(on, { env: { TERMINAL_BACKGROUND: background } })
     await start($)
     const [ink, code] = [diffInk(background), codeInk(background)]
-    const line = "return function f(a) { 'b' } // 1 c"
+    const line = "return function f(a) { 'b', 1 } // c"
     const drawnOn = (ground: 'background' | 'added' | 'removed', mark: string) => {
       const [kinds, fill] = [code[ground], ground === 'background' ? undefined : ink[ground]]
 
@@ -146,8 +152,10 @@ for (const background of ['#0C0C0C', '#FAFAFA']) {
         ['a', kinds.parameter],
         [') { ', ink.text],
         ["'b'", kinds.string],
+        [', ', ink.text],
+        ['1', kinds.number],
         [' } ', ink.text],
-        ['// 1 c', kinds.comment],
+        ['// c', kinds.comment],
       ].map(([text, color]) => ({ text, color, fill }))
     }
     // A Write that updated the file is drawn as an Edit is.

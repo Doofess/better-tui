@@ -282,9 +282,14 @@ export function diffRows({ filePath, hunks }: Patch): readonly DiffRow[] | undef
       return undefined
     }
 
-    const code = codeOf(filePath, lines)
-    const coloured = code && rowsOf(lines, line => piecesOf(spansIn(line), code.get(line) as readonly CodeRun[]))
+    // A guard: a fault in the colouring costs the colours, where a hook that fails shows the user an error line.
+    try {
+      const code = codeOf(filePath, lines)
+      const coloured = code && rowsOf(lines, line => piecesOf(spansIn(line), code.get(line) as readonly CodeRun[]))
 
-    return coloured && fits(coloured) ? coloured : plain
+      return coloured && fits(coloured) ? coloured : plain
+    } catch {
+      return plain
+    }
   })
 }

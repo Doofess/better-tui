@@ -53,9 +53,9 @@ is as the new side reads it. The code is coloured in the whole diff or in none o
 one colour, as before, in a file of a kind the mod does not know; where its hunks' two sides come to more than the reader
 takes for one text, as a drawing waits for it (0.1 s for 1,000 lines, and at most about 1 s for the slowest text found);
 and where its pieces are more than Claude Code takes: it refuses a tree of more than 20,000 nodes, shows the user an error
-line and draws its own diff (2.1.358, observed). By that bound a diff of this repository's code is coloured up to about
-1,000 rows. In one colour a diff reaches it at about 2,200 rows, fewer with changed words, and is then left to Claude Code
-without a try, so the error line, which 1.2.15 showed there, is gone.
+line and draws its own diff (2.1.358, observed). By the two bounds a diff of this repository's code is coloured up to
+about 900 rows, fewer where lines are long. In one colour a diff reaches the second at about 2,200 rows, fewer with changed
+words, and is then left to Claude Code without a try, so the error line, which 1.2.15 showed there, is gone.
 
 The reason (the owner, 2026-12-19): better-tui is built to be fit for Anthropic's official plugin directory. It never
 changes a setting silently and may only encourage a change, and it must look right out of the box with nothing
