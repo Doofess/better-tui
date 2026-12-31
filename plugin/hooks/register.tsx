@@ -2846,8 +2846,8 @@ export const register: Register = on => {
       try {
         const icons = await drawnIcons($, glyphs, waiting)
         const opening = await openingOf($, sources, waiting, namesScript(text))
-        text = await linkedReply(text, {
-          runs: path => clickRuns(path, opening),
+        const reading = {
+          runs: (path: string) => clickRuns(path, opening),
           isMac: opening.isMac,
           web: labelIcon(icons, 'web'),
           file: labelIcon(icons, 'file'),
@@ -2855,11 +2855,16 @@ export const register: Register = on => {
           // The folder the session started in, as for a tool row's path: a shell's `cd` does not move it.
           root: await $.session.root(),
           home: text.includes('~') ? (await folders($)).home : '',
-          whatIsAt: path => whatIsAt($, files, path),
-        })
+          whatIsAt: (path: string) => whatIsAt($, files, path),
+        }
+        const linked = await linkedReply(text, reading)
+
         // Claude Code refuses a text the mod changed that holds a control character, and would draw the reply as written, its
-        // link to a file that runs too. One with nothing changed goes on as it came.
-        text = text === e.props.text ? text : shownMarkdown(text)
+        // link to a file that runs too. One with nothing changed goes on as it came. The pictures are put in before the reply
+        // is read, not after: a form feed ends an address and its picture does not, so `[x](my\fsetup.exe)`, no link as
+        // written, is one to a file that runs once drawn.
+        const shown = shownMarkdown(text)
+        text = linked === text || shown === text ? linked : await linkedReply(shown, reading)
       } catch {
         // As written.
       }

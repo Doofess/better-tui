@@ -1357,6 +1357,33 @@ test('a reply with control characters in it keeps its links, each character as i
   )
 })
 
+// A control character ends an address in Markdown, and its picture does not: what is no link as written is one as drawn.
+for (const [there, files] of [['there', { ...FILES, ...RUNNING }], ['not there', FILES]] as const) {
+  test(`a control character in the address of a file that runs, ${there}, makes no link of it as its picture`, async ($, on) => {
+    engine(on, { files })
+    await start($)
+    await laidOut($, 1)
+
+    const links: string[] = []
+    for (const written of [
+      '[x](setup.exe#\u001b)', '[x](<setup.exe#\u001b>)', '<file:///C:/dev/claude-setup/setup.exe#\u001b>', '[x][y]\n\n[y]: setup.exe#\u001b',
+      '[x](my\u000csetup.exe)', '[x](my\u000bsetup.exe)', '[x](my\u001fsetup.exe)', '<file:///C:/my\u000csetup.exe>', '[x][y]\n\n[y]: my\u000csetup.exe',
+      '\u001b[x](setup.exe)', '`\u001b`[x](setup.exe)', '[\u001b](setup.exe)',
+    ]) {
+      const text = await drawn($, `bar.ts and ${written}`)
+      expect(text).toContain(`[${FILE}bar.ts](file:///C:/dev/claude-setup/bar.ts) and `)
+      // A definition that nothing in the reply names any more draws nothing.
+      if (/\]\(<?[^)]*setup\.exe|<file:|\]\[y\]/.test(text ?? '')) {
+        links.push(`${JSON.stringify(written)} -> ${text}`)
+      }
+    }
+    expect(links).toEqual([])
+
+    // A form feed at an address's end is not part of it as written; as drawn it is, and names another file, which does not run.
+    expect(await drawn($, 'bar.ts and [x](setup.exe\u000c)')).toBe(`[${FILE}bar.ts](file:///C:/dev/claude-setup/bar.ts) and [x](setup.exe␌)`)
+  })
+}
+
 test('where the rewrite fails the reply is drawn as written', async ($, on) => {
   let isBroken = false
   on('*', (_, e, next) => (isBroken && next.is('session.root', e) ? ({ deny: 'gone' } as never) : next(e as never)))
