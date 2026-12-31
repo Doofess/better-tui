@@ -149,6 +149,10 @@ _Avoid_: URL, external link
 How a web link with no label of its own reads on screen while it opens the whole address: `better-tui#55` for a GitHub issue or pull request, `tool#12` for a GitLab issue and `tool!12` for a merge request, `code.claude.com/…/hooks.md` for a long address. GitLab's hold on gitlab.com and on the server of the session's own GitLab remote; on any other server the address keeps its host in sight.
 _Avoid_: short URL, short link (services that redirect)
 
+**Piece**:
+A stretch of the text in one of Claude's replies as the screen shows it: text in one style, a link with its label and where it leads, or a file that runs. A reply is read as its blocks (a paragraph, a heading, a list, a quote, a table, code), and the text in each as pieces, for the plugin to draw itself. A block whose pieces cannot be told exactly is not told, and stays Claude Code's to draw.
+_Avoid_: token, segment, span
+
 **Test link**:
 The link of no height better-tui has Claude Code draw above the prompt and measures, to learn whether the terminal shows links.
 _Avoid_: hyperlink check, probe

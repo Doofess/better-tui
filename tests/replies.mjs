@@ -69,8 +69,9 @@ export function worldOf(name, system) {
 
 /**
  * A version's `linkedReply`, given a reply and a world (`worldOf`): the reply as Claude Code is to draw it, what was
- * answered of each path `asked` for, and the paths whose files `run`. An answer the plugin does not know is refused, as it
- * would pass for a file that is not there, or for one that is.
+ * answered of each path `asked` for, the paths whose files `run`, and what gives its `blocks`, undefined for a version before
+ * Doofess/better-tui#129. An answer the plugin does not know is refused, as it would pass for a file that is not there, or
+ * for one that is.
  */
 export async function repliesAt(at) {
   const hooks = hooksOf(at);
@@ -89,7 +90,8 @@ export async function repliesAt(at) {
         asked.set(path, what);
         return what;
       };
-      const text = await replies.linkedReply(reply, {
+      const read = replies.readReply ?? (async (...given) => ({ markdown: await replies.linkedReply(...given) }));
+      const { markdown: text, blocks } = await read(reply, {
         ...ICONS,
         ownGitlab: null,
         root,
@@ -104,7 +106,7 @@ export async function repliesAt(at) {
         // What a version before Doofess/better-tui#86 asks.
         isFile: async (path) => (await answer(path)) === "file",
       });
-      return { text, asked, run };
+      return { text, asked, run, blocks };
     },
   };
 }
