@@ -15,8 +15,7 @@ replaced_by = "the still effects the status bar and the agent rows already draw:
 
 [feature.better-tui-code-kinds]
 name = "better-tui code kinds"
-status = "being built"
-spec = "#105"
+status = "shipped"
 area = "mod-dev"
 does = "Splits lines of code in 13 languages into their kinds (keyword, declaration, parameter, builtin, string, number, comment), as Claude Code's own previews colour them, with highlight.js shipped in the plugin: the diff is coloured by them, and on a light background the preview of a new file."
 decided = "Doofess/better-tui#105, Doofess/better-tui#117 (ADR 0009)"

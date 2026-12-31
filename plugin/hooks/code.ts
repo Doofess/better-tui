@@ -8,13 +8,15 @@
 
 import { charactersOf } from './bar'
 import { type CodeKind, type Language, languageOf, type Reading, readingOf, type Span } from './highlighting'
-import { keeping } from './kept'
 
 /** A run of a line's text, all of one kind. */
 export type CodeRun = { readonly text: string; readonly kind: CodeKind }
 
 /** The runs of each line. */
 export type CodeLines = readonly (readonly CodeRun[])[]
+
+/** Lines that stand one after another in a file; `isTop` where the first is the file's first, with nothing open above it. */
+export type CodeText = { readonly lines: readonly string[]; readonly isTop: boolean }
 
 /** A line's runs, and what goes on after it: the rows from the next line on that are in it, or undefined where none is. */
 type Row = { runs: readonly CodeRun[]; goesOn?: () => Row[] | undefined }
@@ -26,12 +28,13 @@ type Row = { runs: readonly CodeRun[]; goesOn?: () => Row[] | undefined }
  */
 type Long = { opens: RegExp; quote?: 'block' | 'line'; notAfter?: RegExp }
 
-const COMMENT: Long = { opens: /^\/\*/ }
+// `notAfter` in every one: a pattern of files (`**/*.ts`) opens no comment.
+const COMMENT: Long = { opens: /^\/\*/, notAfter: /\*$/ }
 const TEMPLATE: Long = { opens: /^`/, quote: 'block' }
 const TRIPLE: Long = { opens: /^[a-z]{0,2}(?:"""|''')/i, quote: 'block' }
 const MARKUP_COMMENT: Long = { opens: /^<!--/ }
-// `notAfter`: in the text of a tag (`<p>image/*</p>`), which one line does not show to be one, no comment opens.
-const SCRIPT: readonly Long[] = [{ ...COMMENT, notAfter: /[\w.]$/ }, TEMPLATE]
+// Nor does one in the text of a tag (`<p>image/*</p>`), which one line does not show to be one.
+const SCRIPT: readonly Long[] = [{ ...COMMENT, notAfter: /[\w.*]$/ }, TEMPLATE]
 
 const LONG: Partial<Record<Language, readonly Long[]>> = {
   javascript: SCRIPT,
@@ -45,13 +48,17 @@ const LONG: Partial<Record<Language, readonly Long[]>> = {
   xml: [MARKUP_COMMENT],
 }
 
-/** What ends a comment or a here-string, and what opens it: an end with none before it shows that the lines above are in it. */
-type Stray = { ends: RegExp; opens: RegExp; prefix: (end: string) => string }
+/**
+ * What ends a comment or a here-string open above the lines: `mark` matches it wherever it would end one, `ends` where it
+ * looks to do so as well (where that is not the same), and `prefix` is what opened it.
+ */
+type Stray = { mark: RegExp; ends?: RegExp; prefix: (mark: string) => string }
 
 /** A line of Markdown up to the comment it opens (its group), which none in inline code does. */
 const OPENS_MARKUP_COMMENT = /^((?:[^`]|`[^`]*(?:`|$))*?)<!--/
 
-const STRAY_COMMENT: Stray = { ends: /\*\//, opens: /\/\*/, prefix: () => '/*' }
+// Not the one in a pattern of files (`src/**/*.ts`), which a string or a page's text may hold.
+const STRAY_COMMENT: Stray = { mark: /\*\//, ends: /\*\/(?![\w*.{@!])/, prefix: () => '/*' }
 
 const STRAY: Partial<Record<Language, readonly Stray[]>> = {
   javascript: [STRAY_COMMENT],
@@ -59,15 +66,16 @@ const STRAY: Partial<Record<Language, readonly Stray[]>> = {
   css: [STRAY_COMMENT],
   rust: [STRAY_COMMENT],
   powershell: [
-    { ends: /#>/, opens: /<#/, prefix: () => '<#' },
-    { ends: /^["']@(?!\w)/, opens: /@["']\s*$/, prefix: end => `@${end.charAt(0)}` },
+    { mark: /#>/, prefix: () => '<#' },
+    { mark: /^["']@/, ends: /^["']@(?!["'\w])/, prefix: mark => `@${mark.charAt(0)}` },
   ],
-  xml: [{ ends: /-->(?=\s*(?:$|<))/, opens: /<!--/, prefix: () => '<!--' }],
-  // An arrow is common in prose, so only a line that starts with one ends a comment.
-  markdown: [{ ends: /^\s*-->/, opens: OPENS_MARKUP_COMMENT, prefix: () => '<!--' }],
+  // An arrow is common in the text of a page and in prose: in the one it ends no comment in a tag that its line opens and
+  // leaves open (`<p>Next --></p>`), in the other only at the start of a line.
+  xml: [{ mark: /-->/, ends: /(?<=(?:^|<\/[^<>]*>|\/>)[^<>]*)-->(?=\s*(?:$|<))/, prefix: () => '<!--' }],
+  markdown: [{ mark: /-->/, ends: /(?<=^\s*)-->/, prefix: () => '<!--' }],
 }
 
-/** The quotes made for several lines, the first of which in the lines may be the end of one (`strayQuote`). */
+/** The quotes made for several lines, the first of which in the lines may be the end of one. */
 const BLOCK_QUOTES: Partial<Record<Language, RegExp>> = { javascript: /`/, typescript: /`/, python: /"""|'''/, ini: /"""|'''/ }
 
 const SCRIPT_CODE =
@@ -97,10 +105,20 @@ const STARRED = /^(?:\t| {2})* \*(?:\s|\/|$)/
 /** A line that opens or ends a code block of Markdown: its marks, then what it says. */
 const FENCE = /^\s*(?:(?:[-*+]|\d+[.)])\s+)?(`{3,}|~{3,})([^`]*)$/
 
-/** How deep code blocks are read in code blocks of Markdown. */
+/** What a shell reads the next lines as text after (`<<EOF`), up to its end word: one in quotes (2), or as it stands (3). */
+const HERE_DOCUMENT = /(?<!<)<<-?[^\S\n]*(?:(["'])(.+?)\1|(?![\d=$])((?:\\.|[^\s\\"'`;&|<>()])+))/
+
+/** Whether what stands before a `<<` on its line makes it a shift: `let`, or a `((` or a `$[` that is still open. */
+const isInArithmetic = (before: string) =>
+  before.lastIndexOf('((') > before.lastIndexOf('))') || before.lastIndexOf('$[') > before.lastIndexOf(']') || /(?:^|[;&|({]|\b(?:then|do|else))\s*let\s[^;&|]*$/.test(before)
+
+/** How deep code blocks are read in code blocks of Markdown. A guard: each is a call in the last, and lines of marks alone would stack them up. */
 const DEPTH_MAX = 2
 
-/** How many comments, strings and braces, one in the other, a line hands on to the next. */
+/**
+ * How many comments, strings and braces, one in the other, a line hands on to the next. A guard: what a line is read behind
+ * would else grow with every line that opens more, and each line's reading with it.
+ */
 const NESTED_MAX = 20
 
 /** The longest line read: longer ones are written by machines, and some take highlight.js the square of their length. */
@@ -111,8 +129,6 @@ const TEXT_MAX = 100_000
 const WORK_MAX = 2 * TEXT_MAX
 /** What a line costs to read, in characters: a short one takes time too, and a long one up to its length's square. */
 const costOf = ({ length }: string) => 20 + length + Math.min(length, LINE_MAX) ** 2 / 1000
-/** The characters of code whose runs are kept, the last drawn. */
-const KEPT_MAX = 500_000
 
 /** Adds `text` to a line's runs, to the last one where it is of the same kind or only a blank stands between the two. */
 function add(runs: CodeRun[], text: string, kind: CodeKind) {
@@ -162,23 +178,39 @@ const isClosed = (line: string, { from, to }: Span) => to < line.length || /^[^"
  * A line as the library reads it, behind what it goes on with: its runs, the place where that ends (undefined where it does
  * not, or where it goes on with nothing), and what the line leaves open, with what to read the next one behind.
  */
-type LineRead = { runs: CodeRun[]; end: number | undefined; open?: { long: Long; prefix: string } }
+type LineRead = {
+  runs: CodeRun[]
+  end: number | undefined
+  open?: { long: Long; prefix: string }
+  /** The outermost comments, strings and regular expressions, in the line's own places. */
+  spans: readonly Span[]
+}
 
 /**
- * The rows of `lines` in `language`, in order. `work` is what the library may still read: once it is used up a line is
- * plain, as where the library fails. `depth` counts the Markdown code blocks the lines stand in.
+ * The rows of `lines` in `language`, in order. Where they are not `isTop` they may start in a comment or a string opened
+ * above them, which only its end shows. So they are read as if nothing was open; at a mark that ends one, where the lines
+ * read so far hold nothing it could end, they are read again from the first as in what it ends. Where that cannot be told,
+ * they stay as they were read: one line in the wrong colour is less than all above it.
+ *
+ * `work` is what the library may still read: once it is used up a line is plain, as where the library fails. `depth` counts
+ * the Markdown code blocks the lines stand in.
  */
-function rowsOf(language: Language, lines: readonly string[], work: { left: number }, depth = 0): Row[] {
+function rowsOf(language: Language, lines: readonly string[], isTop: boolean, work: { left: number }, depth = 0): Row[] {
   const longs = LONG[language] ?? []
   const isScript = language === 'javascript' || language === 'typescript'
   const lineAt = (at: number) => lines[at] as string
   const isCode = (line: string) => CODE[language]?.test(line) ?? false
   const hasCode = (from: number, to: number) => lines.slice(from, to).some(isCode)
 
-  const read = (text: string): Reading | undefined => {
-    work.left -= costOf(text)
+  // What was read stays read, for the lines that are read again as in what a mark ends.
+  const readings = new Map<string, Reading | undefined>()
+  const readingIn = (text: string): Reading | undefined => {
+    if (!readings.has(text)) {
+      work.left -= costOf(text)
+      readings.set(text, work.left < 0 ? undefined : readingOf(language, text))
+    }
 
-    return work.left < 0 ? undefined : readingOf(language, text)
+    return readings.get(text)
   }
 
   /** What opened each of `spans`, one in the other: the next line is read behind it. Of too many, the outer ones. */
@@ -222,7 +254,7 @@ function rowsOf(language: Language, lines: readonly string[], work: { left: numb
         at += closed + 3
       } else {
         const text = OPENS_MARKUP_COMMENT.exec(rest)?.[1] ?? rest
-        const reading = read(text)
+        const reading = readingIn(text)
 
         if (reading === undefined) {
           return undefined
@@ -243,7 +275,9 @@ function rowsOf(language: Language, lines: readonly string[], work: { left: numb
     }
 
     // The loop left off in a comment, or at the end of a line that opened none.
-    return isComment && (at < line.length || (isIn && end === undefined)) ? { runs, end, open: { long: MARKUP_COMMENT, prefix: '<!--' } } : { runs, end }
+    const isOpen = isComment && (at < line.length || (isIn && end === undefined))
+
+    return { runs, end, spans: [], ...(isOpen ? { open: { long: MARKUP_COMMENT, prefix: '<!--' } } : {}) }
   }
 
   /** Undefined for a line that is not read: one too long, or past what the library may read, or that it fails on. */
@@ -258,7 +292,7 @@ function rowsOf(language: Language, lines: readonly string[], work: { left: numb
     const lead = language === 'ini' && prefix !== '' ? 'a = ' : ''
     const skip = prefix === '' ? 0 : lead.length + prefix.length + 1
     const text = prefix === '' ? line : `${lead}${prefix}\n${line}`
-    const reading = line.length > LINE_MAX ? undefined : read(text)
+    const reading = line.length > LINE_MAX ? undefined : readingIn(text)
 
     if (reading === undefined) {
       return undefined
@@ -267,7 +301,7 @@ function rowsOf(language: Language, lines: readonly string[], work: { left: numb
     // The comment or string the line ends in, if a line after this one would still be in it.
     const tail = reading.spans.findLast(({ outer, to }) => outer && to === text.length)
     const long = tail && longs.find(({ opens, notAfter }) => opens.test(text.slice(tail.from)) && !notAfter?.test(text.slice(0, tail.from)))
-    const beyond = long && read(`${text}\nx`)?.last
+    const beyond = long && readingIn(`${text}\nx`)?.last
     const isOpen = beyond?.[0] !== undefined && beyond[0].from === tail?.from
     const runs: CodeRun[] = []
     let offset = 0
@@ -283,18 +317,41 @@ function rowsOf(language: Language, lines: readonly string[], work: { left: numb
     const first = reading.spans[0]
     const isIn = skip > 0 && first?.from === lead.length
     const end = isIn && !(isOpen && tail === first) ? first.to - skip : undefined
+    const spans = reading.spans.filter(({ outer }) => outer).map(span => ({ ...span, from: span.from - skip, to: span.to - skip }))
 
     if (isOpen && long !== undefined) {
-      return { runs, end, open: { long, prefix: prefixOf(text, beyond) } }
+      return { runs, end, spans, open: { long, prefix: prefixOf(text, beyond) } }
     }
 
     // highlight.js reads the text of these as the language they name, with no string around it.
     const tagged = isScript && reading.last.length === 0 ? /(?:css|html|gql)`(?:[^`\\]|\\.)*$/.exec(text) : null
 
-    return { runs, end, ...(tagged !== null && tagged.index >= skip ? { open: { long: TEMPLATE, prefix: '`' } } : {}) }
+    return { runs, end, spans, ...(tagged !== null && tagged.index >= skip ? { open: { long: TEMPLATE, prefix: '`' } } : {}) }
   }
 
-  const rowOf = (at: number, { runs, open }: LineRead): Row => (open === undefined ? { runs } : { runs, goesOn: () => carried(at + 1, open.prefix, open.long) })
+  const rowOf = (at: number, line: LineRead): Row => {
+    const { runs, open, spans } = line
+    judge(at, line)
+
+    if (open === undefined) {
+      return { runs }
+    }
+
+    return {
+      runs,
+      goesOn: () => {
+        const rows = carried(at + 1, open.prefix, open.long)
+        const start = spans.at(-1)?.from
+
+        // A quote with nothing before it that a string follows may be a word of a comment, as a code fence in one is.
+        if (rows !== undefined && open.long.quote !== undefined && start !== undefined && !BEFORE_OPENING.test(contextOf(at, lineAt(at).slice(0, start)))) {
+          judgeIn(at, at + rows.length)
+        }
+
+        return rows
+      },
+    }
+  }
 
   /** What stands before a place: `before` on its line, or else the line above it that is not blank. */
   const contextOf = (at: number, before: string) => (before.trim() === '' ? (lines.slice(0, at).findLast(line => line.trim() !== '') ?? '') : before).trim()
@@ -316,7 +373,7 @@ function rowsOf(language: Language, lines: readonly string[], work: { left: numb
    * The rows from line `from` of what `prefix` opened, to the one it ends on. Undefined for a string where that one does not
    * look like its end, and where none is and the lines look like code: its quote then stands alone, and costs its own line.
    */
-  const carried = (from: number, prefix: string, { quote }: Long): Row[] | undefined => {
+  const carried = (from: number, prefix: string, { quote }: Pick<Long, 'quote'>): Row[] | undefined => {
     const rows: Row[] = []
     let behind = prefix
 
@@ -352,8 +409,17 @@ function rowsOf(language: Language, lines: readonly string[], work: { left: numb
     for (let at = from; isStarred(at); at++) {
       const line = readLine(at, '/*')
 
-      if (line === undefined || line.end !== undefined) {
-        return line === undefined ? rows : [...rows, rowOf(at, line)]
+      if (line === undefined) {
+        return rows
+      }
+
+      if (line.end !== undefined) {
+        // Where the first of them has other lines of the comment above it, and no code, those are in it too.
+        if (from > 0 && ends.some(end => end.at === at) && !isCode(contextOf(from, ''))) {
+          above = { prefix: '/*' }
+        }
+
+        return [...rows, rowOf(at, line)]
       }
 
       rows.push({ runs: line.runs })
@@ -372,9 +438,10 @@ function rowsOf(language: Language, lines: readonly string[], work: { left: numb
   /** What a line of a shell script (`<<EOF`) or of YAML (`run: |`) opens, whose text is the lines after it. */
   const textAfter = (at: number, runs: readonly CodeRun[]): Row['goesOn'] => {
     const line = lineAt(at)
-    const here = language === 'bash' ? /(?<!<)<<-?\s*(["']?)([A-Za-z_]\w*)\1/.exec(line) : null
+    const here = language === 'bash' ? HERE_DOCUMENT.exec(line) : null
 
-    if (here !== null && !line.slice(0, here.index).includes('((')) {
+    if (here !== null && !isInArithmetic(line.slice(0, here.index))) {
+      const word = here[2] ?? (here[3] as string).replaceAll('\\', '')
       let start = 0
       const isPlain = runs.some(({ text, kind }) => {
         start += text.length
@@ -384,7 +451,7 @@ function rowsOf(language: Language, lines: readonly string[], work: { left: numb
 
       return isPlain
         ? () => {
-            const rows = stringWhile(at + 1, l => l.trim() !== here[2])
+            const rows = stringWhile(at + 1, l => l.trim() !== word)
             const end = at + 1 + rows.length
 
             return end < lines.length ? [...rows, allOf(lineAt(end), 'string')] : rows
@@ -404,6 +471,14 @@ function rowsOf(language: Language, lines: readonly string[], work: { left: numb
     return () => stringWhile(at + 1, l => l.trim() === '' || l.search(/\S/) > indent)
   }
 
+  /** The line with the last mark of a code block of Markdown whose first is `mark`, on line `at`; the lines' end where none has it. */
+  const blockEnd = (at: number, mark: string) => {
+    const isLast = (line: string) => line.trim().startsWith(mark) && line.trim().replaceAll(mark.charAt(0), '') === ''
+    const end = lines.findIndex((line, i) => i > at && isLast(line))
+
+    return end < 0 ? lines.length : end
+  }
+
   /** The rows of a code block of Markdown whose first mark is on line `at`, read in the language it names. */
   const codeBlock = (at: number): Row | undefined => {
     const [, mark = '', says = ''] = (language === 'markdown' && FENCE.exec(lineAt(at))) || []
@@ -412,13 +487,14 @@ function rowsOf(language: Language, lines: readonly string[], work: { left: numb
       return undefined
     }
 
+    // A comment is not looked for around code blocks: one of theirs may hold its mark.
+    ends = []
+
     const goesOn = () => {
-      const isLast = (line: string) => line.trim().startsWith(mark) && line.trim().replaceAll(mark.charAt(0), '') === ''
-      const found = lines.findIndex((line, i) => i > at && isLast(line))
-      const end = found < 0 ? lines.length : found
+      const end = blockEnd(at, mark)
       const body = lines.slice(at + 1, end)
       const inside = depth < DEPTH_MAX ? languageOf(/[\w+#-]+/.exec(says)?.[0] ?? '') : undefined
-      const rows = inside === undefined ? body.map(line => allOf(line, 'plain')) : rowsOf(inside, body, work, depth + 1).map(({ runs }) => ({ runs }))
+      const rows = inside === undefined ? body.map(line => allOf(line, 'plain')) : rowsOf(inside, body, true, work, depth + 1).map(({ runs }) => ({ runs }))
 
       return end < lines.length ? [...rows, allOf(lineAt(end), 'plain')] : rows
     }
@@ -439,101 +515,122 @@ function rowsOf(language: Language, lines: readonly string[], work: { left: numb
     return goesOn === undefined ? rowOf(at, line) : { runs: line.runs, goesOn }
   }
 
-  /** The comment, string or regular expression that place `at` of a line stands in, read by itself. */
-  const spanAt = (line: string, at: number) => (line.length > LINE_MAX ? undefined : read(line)?.spans.find(({ outer, from, to }) => outer && from <= at && at < to))
+  /** The first place in the lines that `mark` matches, and what it matches there. */
+  const firstOf = (mark: RegExp) => {
+    const at = lines.findIndex(line => mark.test(line))
+    const match = mark.exec(lines[at] ?? '')
 
-  /** Whether `line` has one of `opens` that does open: not one in another string or comment. */
-  const opensOne = (line: string, { opens }: Stray) => {
-    const at = line.search(opens)
-
-    return at >= 0 && (language === 'markdown' || spanAt(line, at)?.from === at)
+    return match === null ? [] : [{ at, from: match.index, text: match[0] }]
   }
 
-  /** Whether the end of a comment at `at` of `line` is no part of a string, a regular expression or a comment of the line's own. */
-  const isLoose = (line: string, at: number) => {
-    if (STARRED.test(line)) {
+  /**
+   * The marks that may end what is open above the lines, of each kind the first alone: had one been open it ended there, so
+   * where the lines account for that one, by what opens it above it or by a string it is in, none was. `quotes` is the same
+   * for the mark of a string that also opens one.
+   */
+  let ends = isTop ? [] : (STRAY[language] ?? []).flatMap(stray => firstOf(stray.mark).map(first => ({ ...first, stray })))
+  let quotes = isTop || BLOCK_QUOTES[language] === undefined ? [] : firstOf(BLOCK_QUOTES[language])
+
+  /** What was open above the lines, once a mark shows it: what the first of them is read behind. */
+  let above: { prefix: string; quote?: 'block' } | undefined
+  let aboveQuote: typeof above
+
+  /** Whether one of `ends` looks as if it ends something, and stands in no string, regular expression or comment of its `line`. */
+  const isLast = ({ at, from, stray }: (typeof ends)[number], { spans, open }: LineRead) => {
+    const text = lineAt(at)
+
+    if (text.search(stray.ends ?? stray.mark) !== from) {
+      return false
+    }
+
+    if (STARRED.test(text)) {
       return true
     }
 
-    const span = spanAt(line, at)
+    const span = spans.find(own => own.from <= from && from < own.to)
 
-    // `//` in an address opens no comment; and a regular expression that starts a line is not read as one.
-    return span?.from === at || (span === undefined ? !line.trimStart().startsWith('/') : span.scope === 'string' ? !isClosed(line, span) : span.scope === 'comment' && line.charAt(span.from - 1) === ':')
-  }
-
-  /** Where the lines start in the middle of a comment or a here-string, as its end stands in them and what opens it does not. */
-  const strayEnd = (stray: Stray): { at: number; rows: () => Row[] | undefined } | undefined => {
-    for (const [i, line] of lines.entries()) {
-      const at = line.search(stray.ends)
-      const opening = line.search(stray.opens)
-
-      if (codeBlockAt(i) || (opening >= 0 && (at < 0 || opening < at) && opensOne(line, stray))) {
-        return undefined
-      }
-
-      if (at >= 0 && (opening < 0 || at < opening) && isLoose(line, at)) {
-        let from = i
-
-        while (from > 0 && STARRED.test(lineAt(from - 1))) {
-          from--
-        }
-
-        // With code above lines that start with ` * `, the comment starts with those.
-        const isCodeAbove = from < i && isCode(contextOf(from, ''))
-
-        return { at: isCodeAbove ? from : 0, rows: () => carried(isCodeAbove ? from : 0, stray.prefix(line.slice(at)), { opens: stray.opens }) }
-      }
+    // A regular expression that starts a line is not read as one.
+    if (span === undefined || span.from === from) {
+      return span !== undefined || !text.trimStart().startsWith('/')
     }
 
-    return undefined
+    // An apostrophe opens a string to the line's end, but none that goes on; and `//` in an address opens no comment.
+    return span.scope === 'string' ? open === undefined && !isClosed(text, span) : span.scope === 'comment' && text.charAt(span.from - 1) === ':'
   }
 
-  const codeBlockAt = (at: number) => language === 'markdown' && FENCE.test(lineAt(at))
+  /** Whether the mark of a string at `from` of line `at` ends one, which only what stands around it can show. */
+  const isLastQuote = (at: number, from: number, mark: string, { spans }: LineRead) => {
+    const text = lineAt(at)
+    const span = spans.find(own => own.from <= from && from < own.to)
 
-  /** The same for a string whose end is the mark that opens one: only where what stands around the first of them shows it. */
-  const strayQuote = (marks: RegExp): { at: number; rows: () => Row[] | undefined } | undefined => {
-    for (const [i, line] of lines.entries()) {
-      const mark = marks.exec(line)
-
-      if (mark === null) {
-        continue
-      }
-
-      const span = spanAt(line, mark.index)
-
-      // One in a comment, a regular expression or another string is no mark. One by itself is in no string of TOML's.
-      if (span === undefined ? language !== 'ini' : span.scope !== 'string' || (span.from < mark.index && isClosed(line, span))) {
-        continue
-      }
-
-      const end = mark.index + mark[0].length
-      const before = line.slice(0, mark.index)
-      const context = contextOf(i, before)
-      const isStray = context !== '' && !AFTER_OPENING.test(line.slice(end)) && !BEFORE_OPENING.test(context) && !hasCode(0, i) && !isCode(before)
-
-      return isStray ? { at: 0, rows: () => carried(0, mark[0], TRIPLE) } : undefined
+    // One in a comment, a regular expression or another string is no mark. One by itself is in no string of TOML's.
+    if (span === undefined ? language !== 'ini' : span.scope !== 'string' || (span.from < from && isClosed(text, span))) {
+      return false
     }
 
-    return undefined
+    const before = text.slice(0, from)
+    const context = contextOf(at, before)
+
+    return context !== '' && !AFTER_OPENING.test(text.slice(from + mark.length)) && !BEFORE_OPENING.test(context) && !hasCode(0, at) && !isCode(before)
   }
 
-  /** A code block's end with no start above it: the next mark names a language, so this one opens nothing. */
-  const strayBlock = (): { at: number; rows: () => Row[] | undefined } | undefined => {
-    const first = lines.findIndex((_, at) => codeBlockAt(at))
-    const next = lines.findIndex((_, at) => at > first && codeBlockAt(at))
-    const says = (at: number) => FENCE.exec(lineAt(at))?.[2]?.trim()
-
-    return first >= 0 && next >= 0 && says(first) === '' && says(next) !== '' ? { at: 0, rows: () => lines.slice(0, first + 1).map(line => allOf(line, 'plain')) } : undefined
+  /** Looks at the marks that end a comment on the lines `from` to `to`, read as a string, where none of them opens one. */
+  const judgeIn = (from: number, to: number) => {
+    for (const mark of ends.filter(({ at }) => at > from && at <= to)) {
+      const prefix = mark.stray.prefix(mark.text)
+      const line = lines.slice(from, mark.at + 1).some(text => text.includes(prefix)) ? undefined : readLine(mark.at)
+      above ??= line !== undefined && isLast(mark, line) ? { prefix } : undefined
+    }
   }
 
-  const quotes = BLOCK_QUOTES[language]
-  const start = (language === 'markdown' ? strayBlock() : undefined) ?? STRAY[language]?.map(strayEnd).find(found => found !== undefined) ?? (quotes && strayQuote(quotes))
-  const rows: Row[] = []
+  /** Looks at the marks of line `at` past what it goes on with, as it is read. */
+  const judge = (at: number, line: LineRead) => {
+    const isPast = (mark: { at: number; from: number }) => mark.at === at && mark.from >= (line.end ?? 0)
+
+    for (const mark of ends.filter(isPast)) {
+      above ??= isLast(mark, line) ? { prefix: mark.stray.prefix(mark.text) } : undefined
+    }
+
+    for (const { from, text } of quotes.filter(isPast)) {
+      if (isLastQuote(at, from, text, line)) {
+        aboveQuote = { prefix: text, quote: 'block' }
+      }
+    }
+  }
+
+  /**
+   * The rows to a code block's end with no start above it, as another block that names a language starts before the one it
+   * would open ends: no block holds a mark as long as its own that does.
+   */
+  const blockAbove = (): Row[] => {
+    const at = isTop || language !== 'markdown' ? -1 : lines.findIndex(line => FENCE.test(line))
+    const [, mark = '', says = ''] = FENCE.exec(lines[at] ?? '') ?? []
+    const isNext = (line: string) => {
+      const [, other = '', named = ''] = FENCE.exec(line) ?? []
+
+      return other.startsWith(mark) && named.trim() !== ''
+    }
+
+    return mark !== '' && says.trim() === '' && lines.slice(at + 1, blockEnd(at, mark)).some(isNext) ? lines.slice(0, at + 1).map(line => allOf(line, 'plain')) : []
+  }
+
+  const rows = blockAbove()
+  ends = rows.length > 0 ? [] : ends
 
   while (rows.length < lines.length) {
     const at = rows.length
-    const more = (start?.at === at ? start.rows() : rows.at(-1)?.goesOn?.()) ?? starred(at) ?? [rowAt(at)]
+    const more = rows.at(-1)?.goesOn?.() ?? (isTop ? undefined : starred(at)) ?? [rowAt(at)]
     rows.push(...(more.length > 0 ? more : [rowAt(at)]))
+    ends = ends.filter(end => end.at >= rows.length)
+
+    // A quote is as likely one of a comment's words, so it waits for what may end a comment below it.
+    const open = above ?? (ends.length === 0 ? aboveQuote : undefined)
+
+    if (open !== undefined) {
+      const again = carried(0, open.prefix, open)
+      ;[above, aboveQuote, ends, quotes] = [undefined, undefined, [], []]
+      rows.splice(0, again === undefined ? 0 : rows.length, ...(again ?? []))
+    }
   }
 
   return rows
@@ -542,85 +639,48 @@ function rowsOf(language: Language, lines: readonly string[], work: { left: numb
 /** A line's end, which the library is not given. */
 const LINE_END = /(?:\r\n|\n|\r)$/
 
-/** The lines of one text or of several, each text read by itself. */
-type Texts = readonly (readonly string[])[]
+/** The runs of a text's lines, the ends of which the library is not given. */
+const runsOf = (language: Language, { lines, isTop }: CodeText, work: { left: number }): CodeLines =>
+  rowsOf(
+    language,
+    lines.map(line => line.replace(LINE_END, '')),
+    isTop,
+    work,
+  ).map((row, i) => {
+    const line = lines[i] as string
+    const runs = onCharacters(row.runs)
+    const end = LINE_END.exec(line)?.[0] ?? ''
+    const last = runs.at(-1)
 
-const plainLine = (line: string): readonly CodeRun[] => allOf(line, 'plain').runs
-
-const once = keeping<CodeLines>(KEPT_MAX)
-
-/** The runs of `lines` in `language`, read once for as long as they are kept. */
-const readOnce = (language: Language, lines: readonly string[]): CodeLines =>
-  // As JSON, since the same characters may be cut into other lines where one holds a line's end.
-  once(JSON.stringify([language, lines]), () => read(language, [lines]).rows[0] as CodeLines)
-
-/** The runs of the lines of each text, and whether all of them were read: what was not is plain. */
-function read(language: Language, texts: Texts): { rows: readonly CodeLines[]; isWhole: boolean } {
-  const work = { left: WORK_MAX }
-  const readText = (lines: readonly string[]): CodeLines =>
-    rowsOf(
-      language,
-      lines.map(line => line.replace(LINE_END, '')),
-      work,
-    ).map((row, i) => {
-      const line = lines[i] as string
-      const runs = onCharacters(row.runs)
-      const end = LINE_END.exec(line)?.[0] ?? ''
-      const last = runs.at(-1)
-
-      return end === '' ? runs : last === undefined ? plainLine(line) : [...runs.slice(0, -1), { text: last.text + end, kind: last.kind }]
-    })
-
-  try {
-    const rows = texts.map(readText)
-
-    return { rows, isWhole: work.left >= 0 }
-  } catch {
-    // Colour is never worth a drawing: a fault here leaves the lines plain.
-    return { rows: texts.map(lines => lines.map(plainLine)), isWhole: false }
-  }
-}
-
-/**
- * The runs of each of `lines`, in order, by the ending of a file's name or by a language's name (`ts`, `python`).
- * Undefined where the name says no language this knows: the caller draws the lines as it would without this.
- *
- * The runs of a line joined are the line. `lines` are those of one text, one after another; those of several, as a diff's,
- * are `splitWhole`'s. The same lines again are not read again. Lines past `TEXT_MAX`, and one longer than `LINE_MAX`, are
- * plain.
- */
-export function splitCode(name: string, lines: readonly string[]): CodeLines | undefined {
-  const language = languageOf(name)
-
-  if (language === undefined) {
-    return undefined
-  }
-
-  let size = 0
-  const past = lines.findIndex(line => {
-    size += costOf(line)
-
-    return size > TEXT_MAX
+    return end === '' ? runs : last === undefined ? allOf(line, 'plain').runs : [...runs.slice(0, -1), { text: last.text + end, kind: last.kind }]
   })
 
-  return past < 0 ? readOnce(language, lines) : [...readOnce(language, lines.slice(0, past)), ...lines.slice(past).map(plainLine)]
-}
-
 /**
- * The same for the lines of several `texts`, all of them or none, so that what is drawn of them is not coloured up to some
- * row and plain from there on. A diff's: the old side's and the new side's of a hunk are two texts, as in one the end of a
- * comment would be read after both its starts. Undefined too where the texts together come to more than one call of
- * `splitCode` reads. Read anew at each call: the caller keeps what it makes of them.
+ * The runs of each line of `texts`, in order, by the ending of a file's name or by a language's name (`ts`, `python`). The
+ * runs of a line joined are the line. A preview is one text; the old side and the new side of a diff's hunk are two, as in
+ * one the end of a comment would be read after both its starts.
+ *
+ * All of the texts or none, so that what is drawn of them is not coloured up to some row and plain from there on: undefined
+ * where the name says no language this knows and where they come to more than `TEXT_MAX`, and the caller draws them in one
+ * colour. Only a line longer than `LINE_MAX`, or that the library fails on, is plain among the others. Read anew at each
+ * call: the caller keeps what it makes of them.
  */
-export function splitWhole(name: string, texts: Texts): readonly CodeLines[] | undefined {
+export function splitWhole(name: string, texts: readonly CodeText[]): readonly CodeLines[] | undefined {
   const language = languageOf(name)
-  const size = texts.reduce((sum, lines) => lines.reduce((s, line) => s + costOf(line), sum), 0)
+  const size = texts.reduce((sum, { lines }) => lines.reduce((s, line) => s + costOf(line), sum), 0)
 
   if (language === undefined || size > TEXT_MAX) {
     return undefined
   }
 
-  const { rows, isWhole } = read(language, texts)
+  const work = { left: WORK_MAX }
 
-  return isWhole ? rows : undefined
+  try {
+    const rows = texts.map(text => runsOf(language, text, work))
+
+    return work.left < 0 ? undefined : rows
+  } catch {
+    // Colour is never worth a drawing: a fault here leaves the lines in one colour.
+    return undefined
+  }
 }
