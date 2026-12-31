@@ -28,6 +28,8 @@ import { callRow, fetchTree, field, fileOfRow, fileRow, groupTree, isPlan, madeF
 import { CYCLE_HINT, DEFAULT_HINT, hintLine, type HintPiece } from './hint'
 import { folders, noColourIn } from './home'
 import { cutName, cutTo, type FileAt, fileAt, type Files, isNetwork, type Linked, linkTree, nameIn, outdate, pathShown, placeAt, relative, webLink, whatIsAt } from './links'
+import { namedText } from './named'
+import { fileNamesIn, piecesOf } from './names'
 import { badgeLinks, gitlabHost, remoteRepo } from './remotes'
 import { patchOf } from './patch'
 import { linkedReply } from './replies'
@@ -967,7 +969,7 @@ async function inkOf($: EngineInterface, colouring: Colouring): Promise<Ink> {
   return colouring.none ? NO_INK : inkFor(await read($, backgroundAtom)).ink
 }
 
-/** The colours of a link and of a file that runs in a tool row and a new file's heading, none under NO_COLOR. */
+/** The colours of a link and of a file that runs in a tool row, a new file's heading and a text, none under NO_COLOR. */
 async function namesInk($: EngineInterface, colouring: Colouring): Promise<Partial<NameInk>> {
   colouring.none ??= await noColourIn($)
 
@@ -1247,7 +1249,7 @@ async function putHeard($: EngineInterface, { links, editors }: Sources): Promis
  */
 const gitlabHostAtom = atom({ plugin: 'better-tui', key: 'gitlabHost' } as const, null as string | null)
 
-/** Bumped when a lookup after the draw says other than tool rows were drawn by, a file there or gone: those rows redraw. */
+/** Bumped when a lookup after the draw says other than rows and cards were drawn by, a file there or gone: those redraw. */
 const filesChanged = atom({ plugin: 'better-tui', key: 'filesChanged' } as const, 0)
 
 /** The tool rows whose detail is a file's path. */
@@ -1280,24 +1282,62 @@ async function linkOf($: EngineInterface, files: Files, d: Described, root: stri
     return d.site === 'webFetch' ? webLink(d.detail, await read($, gitlabHostAtom)) : undefined
   }
 
-  const known = files.known.get(file.path)
-  const isFile = known?.what === 'file'
-
-  // Only a row that waits for an answer is drawn again with it: one changed file does not have every row ask anew.
-  if (known?.round !== files.round) {
-    await read($, filesChanged)
-    lookUpAfter($, files, file.path, isFile)
-  }
-
-  if (!isFile) {
+  if (!(await filesAmong($, files, [file.path])).has(file.path)) {
     return undefined
   }
 
   return clickRuns(file.path, await opening(file.path)) ? 'runs' : { text: d.detail, href: file.href }
 }
 
+/** Which of `paths` are files, by the last answers, for a draw, which reads none: any other is asked for once it is over. */
+async function filesAmong($: EngineInterface, files: Files, paths: readonly string[]): Promise<ReadonlySet<string>> {
+  const there = new Set(paths.filter(path => files.known.get(path)?.what === 'file'))
+  const old = paths.filter(path => files.known.get(path)?.round !== files.round)
+
+  // Only what waits for an answer is drawn again with it: one changed file does not have every row ask anew.
+  if (old.length > 0) {
+    await read($, filesChanged)
+  }
+
+  for (const path of old) {
+    lookUpAfter($, files, path, there.has(path))
+  }
+
+  return there
+}
+
+/** What the mod holds for a text with files' names in it: how files open, what was looked up, the colours and the icons. */
+type Naming = { sources: Sources; files: Files; colouring: Colouring; glyphs: Glyphs; pending: Set<string> }
+
 /**
- * Looks `path` up once the draw that asks for it is over, with every other asked for by then (`files.wanted`), side by
+ * What a Text whose lines are `room` cells wide draws for `text`, plain and as it is shown (shown.ts), the files it names
+ * in the look of a tool row's (`fileNamesIn`, `namedText`, Doofess/better-tui#128): a relative path from the folder `from`,
+ * the session's with none given, null for one not known. A file is there by the last answer, as for a tool row
+ * (`filesAmong`). The text alone under NO_COLOR, where the terminal shows no links, and where anything fails.
+ */
+async function withNames($: EngineInterface, { sources, files, colouring, glyphs, pending }: Naming, el: Parameters<typeof namedText>[0], text: string, room: number, from?: string | null) {
+  try {
+    const ink = await namesInk($, colouring)
+
+    if (colouring.none || !(await read($, linksAtom))) {
+      return [text]
+    }
+
+    const root = await $.session.root()
+    const found = fileNamesIn(text, { from: from === undefined ? root : from, root, home: text.includes('~') ? (await folders($)).home : '' })
+    const there = await filesAmong($, files, [...new Set(found.map(({ file }) => file.path))])
+    const opening = await openingOf($, sources, pending, [...there].some(isScript))
+    const pieces = piecesOf(text, found, path => (there.has(path) ? (clickRuns(path, opening) ? 'runs' : 'link') : undefined))
+
+    return namedText(el, pieces, labelIcon(await drawnIcons($, glyphs, pending), 'file'), ink, room)
+  } catch {
+    // A guard: a hook that fails shows the user an error line, and costs the whole card.
+    return [text]
+  }
+}
+
+/**
+ * Looks `path` up once the draw that asks for it is over,with every other asked for by then (`files.wanted`), side by
  * side, and draws the rows again once where any answer is not what its row was drawn by (`isFile`): a long
  * conversation's rows redraw once, not once a file, and none where nothing changed. By what the row was drawn by, as a
  * reply may have asked since. A clock that refuses the wait leaves the rows as drawn.
@@ -2015,8 +2055,10 @@ export const register: Register = on => {
     return id !== undefined && id !== ''
   }
 
-  // The files the tool rows (`linkOf`) and the replies link, as last looked up.
+  // The files the tool rows (`linkOf`), the cards and the replies link, as last looked up.
   const files: Files = { known: new Map(), round: 0, asked: new Map(), wanted: new Map() }
+  /** What a text with files' names in it is drawn by (`withNames`). */
+  const naming: Naming = { sources, files, colouring, glyphs, pending: waiting }
 
   // Any tool call may have written, renamed or deleted a file, so once it finishes each is asked for again by the next
   // draw that wants it. Its own file is looked up here, before its finished row is drawn, as a draw reads no file. The
@@ -2400,13 +2442,16 @@ export const register: Register = on => {
     const { value } = await $.state.get({ plugin: 'better-tui', key: 'promptTimes' })
     const at = rowTime(Array.isArray(value) ? value : [], e.requestId, promptKey(text))
     const header = `${iconText(icons, 'prompt')}You prompted${at === null ? '' : ` · ${clock(at)}`}`
+    // Between the card's bars and the blank beside each.
+    const room = (e.viewport?.columns ?? 120) - 4
+    const body = await withNames($, naming, $.ui.resolve(e), shownText(promptText(text)), room)
 
     return (
       <Box flexDirection="column" borderStyle="round" borderColor={ink.claudeMark} paddingX={1}>
         <Text color={ink.claude} bold>
           {header}
         </Text>
-        <Text>{shownText(promptText(text))}</Text>
+        <Text>{body}</Text>
       </Box>
     )
   })

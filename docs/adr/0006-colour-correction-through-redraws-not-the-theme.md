@@ -85,6 +85,15 @@ the key that shows the rest. Claude Code's preview stays for
   lines are short; 10 of the 160) or whose pieces are more than Claude Code takes nodes for. Folded, its first rows are in
   colour.
 
+Update (2026-12-31): a file named in the user's own prompt card has the look of a tool row's name (the owner's Q218 on
+Doofess/better-tui#124, built in Doofess/better-tui#128), found by the rule replies have for a word outside backticks
+(`plugin/hooks/names.ts`) and drawn in place in the text (`plugin/hooks/named.tsx`), the first of the texts that are to share
+the two. The blanks the mod adds, at the ends of the fill and after the icon, are U+00A0, as Claude Code else parts the icon
+from its name at a line's end (2.1.358, observed). What it costs: four cells more for each link, two for a file that runs, and
+those blanks in a copied text. A card is drawn from the last answers and asks for its files once drawn, as a tool row does, so
+a prompt never waits for a disk; it asks for 200 files at most. The names stay plain text under `NO_COLOR`, where the terminal
+shows no links, past the 200, and in a prompt that would come to more than Claude Code draws (`plugin/hooks/limits.ts`).
+
 The reason (the owner, 2026-12-19): better-tui is built to be fit for Anthropic's official plugin directory. It never
 changes a setting silently and may only encourage a change, and it must look right out of the box with nothing
 changed. A plugin cannot set the theme: its `settings.json` drops `theme`, and `$.config.set` refuses custom themes
