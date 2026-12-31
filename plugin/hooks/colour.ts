@@ -3,8 +3,9 @@
  * Claude Code's to draw, in its own blue.
  *
  * Every colour starts as a reference colour (REFERENCE_COLOURS, Claude Code's dark theme, or one of the mod's own as
- * it is on REFERENCE; a tool row's names have one picked on a light background too, `nameInk`) and is moved to the background by colour correction (`correct`, #355). The colour becomes an
- * OKLCH offset from REFERENCE (Björn Ottosson's OKLab, in polar form): a lightness step away from it and a chroma and
+ * it is on REFERENCE) and is moved to the background by colour correction (`correct`, #355). A tool row's names, a
+ * diff's fills and code have one the owner picked on a light background too, and each a rule of its own (`nameInk`,
+ * `diffInk`, `codeInk`). In colour correction the colour becomes an OKLCH offset from REFERENCE (Björn Ottosson's OKLab, in polar form): a lightness step away from it and a chroma and
  * hue held, but for the orange family on a light background (below). On the background, a dark one (`kindOf`: below
  * lightness 0.5, or where even black cannot read at READABLE) takes the step upwards, a light one downwards, each
  * scaled to the room between the background and white or black. Then the colour's contrast with the background (WCAG
@@ -41,7 +42,8 @@ export const REFERENCE = '#0C0C0C'
  * drawing each one (no API returns a theme's colours; agent-wiki
  * shared/notes/claude-code/2026-12-16-mod-colour-reach-dark-table-2.1.348.md, and for the five 2.1.352 changed,
  * shared/notes/claude-code/2026-12-18-dark-table-2.1.352.md). Every colour the mod draws starts here
- * but the few that are the mod's own (MOD_OWN, TRACKS). Measured again after each
+ * but the few that are the mod's own (MOD_OWN, TRACKS) and the owner's picks (FILLS, CODE, NAMES). Its four diff fills
+ * are Claude Code's own diff's, through the generated themes, not the mod's (`diffInk`). Measured again after each
  * Claude Code update.
  */
 export const REFERENCE_COLOURS = {
@@ -464,11 +466,11 @@ function oklch(rgb: Rgb): Rgb {
  * A fill from the colour it starts at, for words in `ink` (a chip's CHIP_TEXT by default): the colour as it is where
  * `ink` reads on it at READABLE, else moved by lightness alone, its chroma giving way only where sRGB has no room: for
  * a `light` fill (dark words) lightened to the darkest at which `ink` reads on it at READABLE, for a `dark` one (light
- * words on a dark background, #416) darkened to the lightest at which it does.
+ * words on a dark background, #416) darkened to the lightest at which it does; or at the contrast `least` names instead.
  */
-function fillFrom(start: Rgb, ink: Rgb = CHIP_TEXT, kind: Kind = 'light'): Rgb {
+function fillFrom(start: Rgb, ink: Rgb = CHIP_TEXT, kind: Kind = 'light', least: number = READABLE): Rgb {
   const text = luminance(ink)
-  const reads = (fill: Rgb) => ratio(text, luminance(fill)) >= READABLE
+  const reads = (fill: Rgb) => ratio(text, luminance(fill)) >= least
 
   if (reads(start)) {
     return start
@@ -566,13 +568,13 @@ function orangeFamilyOn(colour: string, background: string, aim: number): string
 const orangeOnLight = (background: string, aim: number): string => correct(ANTHROPIC_ORANGE, background, aim)
 
 /**
- * The diff's text on a light background: #333333, measured live on 2.1.352 under the light generated theme on
+ * The text of Claude Code's own diff on a light background: #333333, measured live on 2.1.352 under the light generated theme on
  * #f6f5f3 (#403). It is the light base's syntax colour, which no theme key sets (the theme's `text` is the palette's),
  * so it is the text the changed-word fills (DIFF_WORDS) are made to read under.
  */
 const DIFF_TEXT_LIGHT: Rgb = [0x33, 0x33, 0x33]
 
-/** The diff's line fills, each with the changed-word fill drawn inside it, under the diff text: the one pairing. */
+/** The theme's keys for a diff's line fills, each with that of the changed-word fill drawn inside it: the one pairing. */
 const DIFF_LINES = { diffAdded: 'diffAddedWord', diffRemoved: 'diffRemovedWord' } as const satisfies Partial<Record<ReferenceKey, ReferenceKey>>
 
 /** A diff line fill's key. */
@@ -581,7 +583,7 @@ type DiffLine = keyof typeof DIFF_LINES
 /** A diff changed-word fill's key. */
 type DiffWord = (typeof DIFF_LINES)[DiffLine]
 
-/** The diff's changed-word fills (DIFF_LINES' words). */
+/** The theme's keys for a diff's changed-word fills (DIFF_LINES' words). */
 const DIFF_WORDS: readonly ReferenceKey[] = Object.values(DIFF_LINES)
 
 /**
@@ -592,7 +594,8 @@ const wordFillOn = (key: DiffWord, background: string): Rgb => fillFrom(rgbOf(co
 
 /**
  * The least OKLab distance a light theme's line fill keeps from the changed-word fill inside it (the owner's ruling of
- * 2026-12-19, #403): the repo's "apart" step, as the orange family's shimmer keeps from `claude`.
+ * 2026-12-19, #403): the repo's "apart" step, as the orange family's shimmer keeps from `claude`. The mod's own diff
+ * keeps it too, and from the background (`diffLineOn`).
  */
 const WORD_STEP = 0.07
 
@@ -610,11 +613,9 @@ function distanceOf(a: Rgb, b: Rgb): number {
  * greyer background, past a word fill it starts lighter than). So DIFF_TEXT_LIGHT reads on it as on the word fill, or
  * better.
  */
-function lineFrom(start: Rgb, wordFill: Rgb, kind: Kind = 'light'): Rgb {
+function lineFrom(start: Rgb, wordFill: Rgb): Rgb {
   const word = luminance(wordFill)
-  // On a dark background the line fill is the darker of the two, nearer the background, and darkens (#416).
-  const nearer = (fill: Rgb) => (kind === 'light' ? luminance(fill) > word : luminance(fill) < word)
-  const apart = (fill: Rgb) => nearer(fill) && distanceOf(fill, wordFill) >= WORD_STEP
+  const apart = (fill: Rgb) => luminance(fill) > word && distanceOf(fill, wordFill) >= WORD_STEP
 
   if (apart(start)) {
     return start
@@ -623,7 +624,7 @@ function lineFrom(start: Rgb, wordFill: Rgb, kind: Kind = 'light'): Rgb {
   const [l, chroma, hue] = oklch(start)
 
   return colourAt(
-    searchLightness(l, kind === 'light' ? 1 : 0, mid => apart(colourAt(mid, chroma, hue))),
+    searchLightness(l, 1, mid => apart(colourAt(mid, chroma, hue))),
     chroma,
     hue,
   )
@@ -635,31 +636,124 @@ function lineFrom(start: Rgb, wordFill: Rgb, kind: Kind = 'light'): Rgb {
  */
 export type DiffInk = Readonly<{ text: string; added: string; removed: string; addedWord: string; removedWord: string }>
 
+/** The light background the owner picks colours on, from drawn samples: Windows Terminal's One Half Light. */
+const PICKED_LIGHT = '#fafafa'
+
+/** WCAG 2's contrast ratio of two sRGB colours. */
+const contrastOf = (a: Rgb, b: Rgb): number => ratio(luminance(a), luminance(b))
+
 /**
- * A diff's colours on `background` (#416), from the dark theme's four diff fills: the text the palette's, and each
- * changed-word fill further from the background than its line fill, at least WORD_STEP from it, with the text reading
- * at READABLE on all four. On a light background they are 1.1.6's (#403, #405): the word fill lightened until the diff's
- * text there (DIFF_TEXT_LIGHT, which the palette's near-black only betters) reads on it, the line fill lighter still
- * (`lineFrom`), as the generated light theme holds them. On a dark one each fill is first as colour correction moves
- * it, then the word fill darkened until the text reads on it, and the line fill darkened until it is the darker of the
- * two and WORD_STEP from the word fill (on REFERENCE neither moves: the dark theme's own). Built each call: the hooks
- * module keeps the one for its background with the palette (register.tsx `inkFor`).
+ * A `colour` the owner picked on a background of `background`'s kind (REFERENCE or PICKED_LIGHT), moved to `background`:
+ * there it keeps the contrast it has where he picked it, on a dark one as `correct` moves any other.
+ */
+function pickedOn(colour: string, background: string): Rgb {
+  if (kindOf(background) === 'dark') {
+    return rgbOf(correct(colour, background))
+  }
+
+  // `correct` starts from REFERENCE, so a colour picked on light is given the contrast it had there as its aim.
+  return rgbOf(background === PICKED_LIGHT ? colour : correct(colour, background, contrastOf(rgbOf(colour), rgbOf(PICKED_LIGHT))))
+}
+
+/** The owner's picks for a diff's fills, on REFERENCE and on PICKED_LIGHT (Doofess/better-tui#115, 2026-12-30). */
+const FILLS: Readonly<Record<Kind, Omit<DiffInk, 'text'>>> = {
+  dark: { added: '#133414', removed: '#501e26', addedWord: '#136917', removedWord: '#893340' },
+  light: { added: '#b6d9b5', removed: '#f7bdc2', addedWord: '#64b763', removedWord: '#ea8891' },
+}
+
+/**
+ * The least contrast plain text has on a changed word's fill. Not READABLE: a colour of code reads there only between
+ * that and plain text's own, and where plain text is at 4.5:1 too all five kinds turn as white or black as it. These
+ * leave them 0.05 of OKLab apart (Doofess/better-tui#115); on light it is also what the text had there in 1.2.15.
+ */
+const CODE_ROOM: Readonly<Record<Kind, number>> = { dark: 6, light: 7.6 }
+
+/** The lightness a line fill moves by at a time (`diffLineOn`): about one step of an 8-bit channel. */
+const LINE_STEP = 0.002
+
+/**
+ * A line fill of the mod's diff on `background`, from the `start` the owner's pick has there, with `word` the
+ * changed-word fill drawn inside it: as it is where it stands WORD_STEP or more from both and at the luminance `limit`
+ * or on its far side from plain text (no lighter on dark, no darker on light); else moved away from the text by
+ * lightness alone, only as far as it takes. Stepped, not bisected: on its way a fill may pass the background, so what
+ * holds nearer may not hold a little further.
+ */
+function diffLineOn(background: Rgb, start: Rgb, word: Rgb, kind: Kind, limit: number): Rgb {
+  const holds = (fill: Rgb) =>
+    (kind === 'dark' ? luminance(fill) <= limit : luminance(fill) >= limit) && distanceOf(fill, word) >= WORD_STEP && distanceOf(fill, background) >= WORD_STEP
+  const [from, chroma, hue] = oklch(start)
+  let [l, fill] = [from, start]
+
+  while (!holds(fill) && l > 0 && l < 1) {
+    l += kind === 'dark' ? -LINE_STEP : LINE_STEP
+    fill = colourAt(l, chroma, hue)
+  }
+
+  return fill
+}
+
+/**
+ * A diff's colours on `background` (#416, the fills the owner's of Doofess/better-tui#115): the text the palette's, and
+ * his four fills (FILLS) at the contrast with the background they have where he picked them. A changed word's fill then
+ * gives way until plain text has CODE_ROOM on it, and its line's fill (`diffLineOn`) until it is in sight on the
+ * background and the word on it, plain text reading better there than on the word, and on a light background no worse
+ * than on the line fill Claude Code's own diff takes from the generated theme (`correctKey`), as in 1.2.15. Built each
+ * call: the hooks module keeps the one for its background with the palette (register.tsx `inkFor`).
  */
 export function diffInk(background: string): DiffInk {
   const key = background.toLowerCase()
   const text = palette(key).text
   const kind = kindOf(key)
-  const fills = Object.fromEntries(
-    (Object.entries(DIFF_LINES) as [DiffLine, DiffWord][]).flatMap(([line, word]) => {
-      const wordFill = kind === 'light' ? wordFillOn(word, key) : fillFrom(rgbOf(correct(REFERENCE_COLOURS[word], key)), rgbOf(text), 'dark')
+  const picked = FILLS[kind]
+  const wordFill = (colour: string) => fillFrom(pickedOn(colour, key), rgbOf(text), kind, CODE_ROOM[kind])
+  const lineFill = (colour: string, word: Rgb, theme: DiffLine) => {
+    const limit = kind === 'dark' ? luminance(word) : Math.max(luminance(word), luminance(rgbOf(correctKey(theme, key))))
+    return diffLineOn(rgbOf(key), pickedOn(colour, key), word, kind, limit)
+  }
+  const [addedWord, removedWord] = [wordFill(picked.addedWord), wordFill(picked.removedWord)]
 
-      return [
-        [line, hexOf(lineFrom(rgbOf(correct(REFERENCE_COLOURS[line], key)), wordFill, kind))],
-        [word, hexOf(wordFill)],
-      ]
-    }),
-  ) as Record<DiffLine | DiffWord, string>
-  return { text, added: fills.diffAdded, removed: fills.diffRemoved, addedWord: fills.diffAddedWord, removedWord: fills.diffRemovedWord }
+  return {
+    text,
+    added: hexOf(lineFill(picked.added, addedWord, 'diffAdded')),
+    removed: hexOf(lineFill(picked.removed, removedWord, 'diffRemoved')),
+    addedWord: hexOf(addedWord),
+    removedWord: hexOf(removedWord),
+  }
+}
+
+/**
+ * A kind of code with a colour of its own: a `keyword`, a `builtin` (and the name of a type or a function), a `string`,
+ * a `number` and a `comment`. All else is plain text, in the palette's.
+ */
+export type CodeKind = 'keyword' | 'builtin' | 'string' | 'number' | 'comment'
+
+/** What code stands on: the background, or one of a diff's fills. */
+export type CodeGround = 'background' | Exclude<keyof DiffInk, 'text'>
+
+/** The colour of each kind of code on each ground, each `#rrggbb`. */
+export type CodeInk = Readonly<Record<CodeGround, Readonly<Record<CodeKind, string>>>>
+
+/** The owner's picks for code, on REFERENCE and on PICKED_LIGHT (Doofess/better-tui#105's Q201 and #115, 2026-12-30). */
+const CODE: Readonly<Record<Kind, Readonly<Record<CodeKind, string>>>> = {
+  dark: { keyword: '#f92672', builtin: '#a6e22e', string: '#e6db74', number: '#ae81ff', comment: '#999580' },
+  light: { keyword: '#d1005f', builtin: '#3c7d00', string: '#956300', number: '#7c3aed', comment: '#6f726a' },
+}
+
+/**
+ * The colours of code on `background` and on the fills `diffInk` gives there (Doofess/better-tui#115): the owner's pick
+ * where it reads at READABLE on that ground, else that pick moved by lightness alone, away from the ground, to the
+ * nearest colour that does. On every ground but the background itself where it is a mid-tone (plain text under about
+ * 6:1 on it) the five stand 0.05 of OKLab or more from each other and from plain text, as CODE_ROOM leaves them; on
+ * such a background they read, but crowd towards the text's white or black. Built each call.
+ */
+export function codeInk(background: string): CodeInk {
+  const { text: _, ...fills } = diffInk(background)
+  const kind = kindOf(background)
+  const on = (ground: string) =>
+    // `fillFrom` lightens or darkens a colour until another reads on it, and contrast is the same both ways.
+    Object.fromEntries(Object.entries(CODE[kind]).map(([code, pick]) => [code, hexOf(fillFrom(rgbOf(pick), rgbOf(ground), kind === 'dark' ? 'light' : 'dark'))]))
+
+  return Object.fromEntries(Object.entries({ background, ...fills }).map(([ground, colour]) => [ground, on(colour)])) as CodeInk
 }
 
 /**
@@ -668,10 +762,7 @@ export function diffInk(background: string): DiffInk {
  */
 export type NameInk = Readonly<{ link: string; fill: string; runs: string }>
 
-/** The background the owner picked the light ones on, from drawn samples: Windows Terminal's One Half Light. */
-const NAMES_LIGHT = '#fafafa'
-
-/** The owner's picks, on REFERENCE and on NAMES_LIGHT (Doofess/better-tui#108's comment and #112, 2026-12-30). */
+/** The owner's picks, on REFERENCE and on PICKED_LIGHT (Doofess/better-tui#108's comment and #112, 2026-12-30). */
 const NAMES: Readonly<Record<Kind, NameInk>> = {
   dark: { link: '#6cb8d8', fill: '#092936', runs: '#ffb000' },
   light: { link: '#2e5ec7', fill: '#dbe5fb', runs: '#00873c' },
@@ -692,22 +783,18 @@ export function nameInk(background: string): NameInk {
   const kind = kindOf(key)
   const on = rgbOf(key)
   const { link, fill, runs } = NAMES[kind]
-  const contrastOf = (a: Rgb, b: Rgb) => ratio(luminance(a), luminance(b))
-  // `correct` starts from REFERENCE, so a colour picked on light is given the contrast it had there as its aim.
-  const moved = (colour: string): Rgb =>
-    rgbOf(kind === 'dark' ? correct(colour, key) : key === NAMES_LIGHT ? colour : correct(colour, key, contrastOf(rgbOf(colour), rgbOf(NAMES_LIGHT))))
-  let under = moved(fill)
+  let under = pickedOn(fill, key)
 
   if (contrastOf(kind === 'dark' ? WHITE : BLACK, under) < READABLE) {
     const [, chroma, hue] = oklch(rgbOf(fill))
-    const wanted = contrastOf(rgbOf(fill), rgbOf(kind === 'dark' ? REFERENCE : NAMES_LIGHT))
+    const wanted = contrastOf(rgbOf(fill), rgbOf(kind === 'dark' ? REFERENCE : PICKED_LIGHT))
     const other = searchLightness(lightness(on), kind === 'dark' ? 0 : 1, l => contrastOf(colourAt(l, chroma, hue), on) >= wanted)
     under = colourAt(other, chroma, hue)
   }
 
   return {
     // `fillFrom` lightens or darkens a colour until another reads on it, and contrast is the same both ways.
-    link: hexOf(fillFrom(moved(link), under, kind === 'dark' ? 'light' : 'dark')),
+    link: hexOf(fillFrom(pickedOn(link, key), under, kind === 'dark' ? 'light' : 'dark')),
     fill: hexOf(under),
     runs: kind === 'dark' ? correct(runs, key) : correct(runs, key, READABLE),
   }

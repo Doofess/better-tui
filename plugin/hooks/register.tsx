@@ -21,7 +21,7 @@ import {
 import { envBackground, fragmentFolders, isSettingsText, readBackground, resolveBackground, terminalBackground, terminalSettings, themeBackground, themeFile, themeKind } from './background'
 import { nerdFont, terminalFont, vscodeFont, vscodeSettings } from './font'
 import { type IconSet, iconAt, iconText, labelIcon, type SymbolSet, type ToolSite } from './icons'
-import { type AgentColour, chipFill, chipOf, conversions, correct, type DiffInk, diffInk, type Kind, kindOf, type NameInk, nameInk, PILL_COLOUR, palette, REFERENCE, REFERENCE_COLOURS, tracks, type Palette, type Role } from './colour'
+import { type AgentColour, chipFill, chipOf, codeInk, conversions, correct, type DiffInk, diffInk, type Kind, kindOf, type NameInk, nameInk, PILL_COLOUR, palette, REFERENCE, REFERENCE_COLOURS, tracks, type Palette, type Role } from './colour'
 import { addPlugin, colourOf, type Definitions, definitions, keptColour, lookedUpBefore } from './definitions'
 import { diffTree, patchOf } from './diff'
 import { callRow, fetchTree, field, fileOfRow, fileRow, groupTree, isPlan, madeFile, noticeTree, readTree, SHELL_TOOLS, searchTree, shellTree, wroteHeading, wroteTree } from './results'
@@ -35,7 +35,7 @@ import { clickRuns, isScript, namesScript, type Opening, scriptEditors } from '.
 import { type Found, themeFor, type Themed } from './theme'
 
 export type { BarData, Overflow, Palette, Role, TurnRecord }
-export { chipFill, conversions, correct, kindOf, nameInk, PILL_COLOUR, palette, REFERENCE, REFERENCE_COLOURS, tracks }
+export { chipFill, codeInk, conversions, correct, diffInk, kindOf, nameInk, PILL_COLOUR, palette, REFERENCE, REFERENCE_COLOURS, tracks }
 export { barInk, fmtReset, fmtSession, layout } from './bar'
 export { remoteRepo } from './remotes'
 export { envBackground, resolveBackground, terminalBackground, terminalSettings, themeBackground, themeFile }
