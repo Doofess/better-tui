@@ -107,6 +107,16 @@ Update (2027-01-01): three rows of one line share the two (Doofess/better-tui#13
 The mod draws the last two in Claude Code's words, marks and place, and only where they name a file and stand in one line. How
 Claude Code breaks a longer one, or draws several answers, a typed one or notes, no picture shows, so those stay its own.
 
+Update (2027-01-01): the mod reads a reply as blocks and pieces, to draw the blocks that hold a link itself
+(Doofess/better-tui#124, built in Doofess/better-tui#129; nothing draws from them yet, and the Markdown Claude Code is handed
+is the same to the byte). The pieces are read from that Markdown (`plugin/hooks/pieces.ts`), at the places it was changed at,
+so there is one finding of links and not two. They say what Claude Code 2.1.358 was seen to draw, to be read again after each
+engine update. What is not known to be drawn so is said for its block, which stays Claude Code's: a quote in a list, a block
+that some readers end elsewhere, a text whose marks of emphasis cross or are left over, a web address in inline code or one
+whose end is not plain, a link in a link's label, HTML with marks or links in it, a tab, a line that ends in a `\`, and a link
+to a file that runs that the rewriting misses. The tests hold every block told to `marked`'s reading
+(`tests/reply-pieces.test.mjs`), with no exceptions.
+
 The reason (the owner, 2026-12-19): better-tui is built to be fit for Anthropic's official plugin directory. It never
 changes a setting silently and may only encourage a change, and it must look right out of the box with nothing
 changed. A plugin cannot set the theme: its `settings.json` drops `theme`, and `$.config.set` refuses custom themes
