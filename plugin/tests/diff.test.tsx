@@ -167,14 +167,14 @@ for (const background of ['#0C0C0C', '#FAFAFA']) {
 }
 
 // A drawing waits while its code is read, once: Claude Code asks for it again at each step of a scroll. Beside each bound,
-// what the owner's PC takes with the test's own drawing in it (2.1.358), of which a diff in one colour took as long in
-// 1.2.15 as the second does; GitHub's Windows runner takes up to three times as long.
+// what the owner's PC takes with the test's own drawing in it (2.1.358), of which each drawing of a diff in one colour
+// took about as long as the second here; GitHub's Windows runner takes up to three times as long.
 const EDIT = (i: number) => [`-  const value${i} = call(first, "text ${i}", ${i}) // note ${i}`, `+  const value${i} = call(second, "text ${i}", ${i + 1}) // note ${i}`]
 const SHORT = [' {', ' let a = 1', ' ', ' }']
 
 for (const [what, patch, most] of [
-  ['2,000 rows', [hunkOf(Array.from({ length: 2000 }, (_, i) => SHORT[i % 4] as string))], 3000], // 280 ms, then 120
-  ['600 rows, each with changed words', [hunkOf(Array.from({ length: 300 }, (_, i) => EDIT(i)).flat())], 2500], // 250 ms, then 90
+  ['2,000 rows', [hunkOf(Array.from({ length: 2000 }, (_, i) => SHORT[i % 4] as string))], 3000], // 265 ms, then 130
+  ['600 rows, each with changed words', [hunkOf(Array.from({ length: 300 }, (_, i) => EDIT(i)).flat())], 2500], // 265 ms, then 115
   ['300 hunks', Array.from({ length: 300 }, (_, h) => hunkOf([' {', `-  one(${h}, "a")`, `+  two(${h}, "a")`, ' }'], 1 + h * 20)), 2500], // 240 ms, then 125
   ['a line of 20,000 characters', [hunkOf([` ${'const a = "b"; '.repeat(1334)}`, '-let a', '+let b'])], 500], // 5 ms, then 3
   // The slowest of the marks code.test.tsx times, in 50 hunks: together they are read no longer than one text is.
