@@ -6,14 +6,14 @@
  * shared/notes/claude-code/2026-12-31-unnamed-code-blocks-and-the-write-preview-2.1.358.md, section 2; tests/preview-cells.mjs
  * has the captures). Where one of its cells was not seen, as for an emoji joined of several, the preview is what this counts,
  * maybe a cell off in that line: a file left to Claude Code for it would have other colours than the rest with no reason a
- * user could see (the owner, 2026-12-31). What is left to it says why, here (`COLUMNS_MIN`, `fits`, `previewOf`) and in the
- * hook that draws it.
+ * user could see (the owner, 2026-12-31). What is left to it says why, here (`COLUMNS_MIN`, `isDrawnWhole`, `previewOf`)
+ * and in the hook that draws it.
  */
 import { cellsOf, charactersOf } from './bar'
 import { type CodeLines, type CodeRun, splitWhole } from './code'
 import { languageOf } from './highlighting'
 import { keeping } from './kept'
-import { NODES_MAX } from './patch'
+import { fits, lengthOf, type Size } from './limits'
 import { shownLine, shownPieces } from './shown'
 
 /** A row of a preview: its line's number, on the first row of the line alone, and its text. */
@@ -44,12 +44,9 @@ const KB = 1000
 /** Lines a fold reads past those it shows, and their characters: a string that ends there is one, as it is unfolded. */
 const AHEAD = { lines: 50, characters: 5000 }
 
-/** The most characters Claude Code draws of a plugin's tree (2.1.358, observed). */
-const CHARACTERS_MAX = 100_000
-
-/** The nodes results.tsx draws for a row and for each run of it (`NODES_MAX`), and room for all that is not a row, the heading. */
+/** The nodes results.tsx draws for a row and for each run of it (limits.ts), and room for all that is not a row, the heading. */
 const NODES = { row: 1, coloured: 2, plain: 1 }
-const AROUND_ROWS = { nodes: 300, characters: 3000 }
+const AROUND_ROWS: Size = { nodes: 300, characters: 3000 }
 
 const ASCII = /^[ -~]*$/
 
@@ -185,18 +182,23 @@ export function laidOut(content: string, columns: number, isExpanded: boolean, r
   return { digits, rows: rows.slice(0, most), ...(left === 0 ? {} : { more: `… +${left} ${left === 1 ? 'line' : 'lines'}${size}` }) }
 }
 
-/** Whether Claude Code draws the whole of it. A guard: it refuses a tree of more, or leaves the end of the text out. */
-function fits({ digits, rows }: Preview): boolean {
-  let { nodes, characters } = AROUND_ROWS
+/** What a blank row is drawn with. */
+export const BLANK = ' '
 
-  for (const { runs } of rows) {
-    // A blank row is drawn with a blank in it.
-    nodes += runs.length === 0 ? NODES.row + NODES.plain : runs.reduce((sum, { kind }) => sum + (kind === 'plain' ? NODES.plain : NODES.coloured), NODES.row)
-    characters += runs.reduce((sum, { text }) => sum + text.length, NUMBER_AT + digits + 2)
-  }
+/** Whether Claude Code draws the whole of a preview, each row with the blank and the line's end after its number. */
+const isDrawnWhole = ({ digits, rows }: Preview): boolean =>
+  fits(
+    rows,
+    ({ runs }) => {
+      const drawn: readonly CodeRun[] = runs.length === 0 ? [{ text: BLANK, kind: 'plain' }] : runs
 
-  return nodes <= NODES_MAX && characters <= CHARACTERS_MAX
-}
+      return {
+        nodes: drawn.reduce((sum, { kind }) => sum + (kind === 'plain' ? NODES.plain : NODES.coloured), NODES.row),
+        characters: NUMBER_AT + digits + 2 + lengthOf(drawn),
+      }
+    },
+    AROUND_ROWS,
+  )
 
 /**
  * A line's runs as they are drawn on a light background, the only one a preview is: a parameter has plain text's colour
@@ -228,7 +230,7 @@ const once = keeping<Preview | undefined>(KEPT_MAX)
  * The preview of the new file at `path`, worked out once for as long as it is kept. Undefined where the plugin draws none,
  * so that Claude Code's stays: a file of a kind it does not read (`languageOf`), one with nothing to colour in the rows that
  * show, whose two previews look the same, one of more code than is read at once (`splitWhole`), or than Claude Code draws
- * (`fits`), and what `laidOut` leaves to it.
+ * (`isDrawnWhole`), and what `laidOut` leaves to it.
  */
 export function previewOf(path: string, content: string, columns: number, isExpanded: boolean): Preview | undefined {
   if (languageOf(path) === undefined) {
@@ -239,6 +241,6 @@ export function previewOf(path: string, content: string, columns: number, isExpa
     const preview = laidOut(content, columns, isExpanded, lines => splitWhole(path, [lines])?.[0]?.map(onLight))
     const isColoured = preview?.rows.some(({ runs }) => runs.some(({ kind }) => kind !== 'plain'))
 
-    return preview !== undefined && isColoured && fits(preview) ? preview : undefined
+    return preview !== undefined && isColoured && isDrawnWhole(preview) ? preview : undefined
   })
 }

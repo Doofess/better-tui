@@ -55,7 +55,10 @@ takes for one text, as a drawing waits for it (0.1 s for 1,000 lines, and at mos
 and where its pieces are more than Claude Code takes: it refuses a tree of more than 20,000 nodes, shows the user an error
 line and draws its own diff (2.1.358, observed). By the two bounds a diff of this repository's code is coloured up to
 about 900 rows, fewer where lines are long. In one colour a diff reaches the second at about 2,200 rows, fewer with changed
-words, and is then left to Claude Code without a try, so the error line, which 1.2.15 showed there, is gone.
+words, and is then left to Claude Code without a try, so the error line, which 1.2.15 showed there, is gone. A
+diff of more than 99,900 characters is left to it too, its numbers and marks counted and a tab or a control character as it
+is drawn, in colours or not: of a drawing of more than 100,000 Claude Code leaves out the end (2.1.358, observed). That is
+about 1,500 rows of 60 characters. A new file's preview is held to the same two bounds (`plugin/hooks/limits.ts`).
 
 Update (2026-12-31): on a light background the mod draws the preview of a new file too, its code in the owner's colours
 (his Q201 and Q211 on Doofess/better-tui#105, built in Doofess/better-tui#120). On a dark one Claude Code's own stays, as its

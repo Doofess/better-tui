@@ -10,7 +10,7 @@ import { cellsOf, charactersOf } from './bar'
 import type { CodeInk, NameInk } from './colour'
 import { CONNECTOR } from './diff'
 import { fileAt, linkTree } from './links'
-import { NUMBER_AT, type Preview, previewOf } from './preview'
+import { BLANK, NUMBER_AT, type Preview, previewOf } from './preview'
 
 /**
  * The colours these draw in: the palette's dim grey, where Claude Code draws its theme's `inactive`. The words Claude
@@ -548,7 +548,7 @@ export function previewTree(el: El, { filePath, content }: { filePath: string; c
           {rows.map(({ runs }) => (
             // Never of two rows, so that each stands by its number, and never of none.
             <Text wrap="truncate-end">
-              {runs.length === 0 ? ' ' : runs.map(({ text, kind }) => (kind === 'plain' ? text : <Text color={ink.code[kind]}>{text}</Text>))}
+              {runs.length === 0 ? BLANK : runs.map(({ text, kind }) => (kind === 'plain' ? text : <Text color={ink.code[kind]}>{text}</Text>))}
             </Text>
           ))}
         </Box>
