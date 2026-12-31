@@ -1,6 +1,6 @@
 import { expect, mock, test, type TestBody } from 'claude-code/testing'
 
-import { chipFill, conversions, correct, kindOf, nameInk, palette, REFERENCE, REFERENCE_COLOURS, tracks } from '../hooks/register'
+import { chipFill, codeInk, conversions, correct, diffInk, kindOf, nameInk, palette, REFERENCE, REFERENCE_COLOURS, tracks } from '../hooks/register'
 import { ANTHROPIC_ORANGE, chromaOf, contrast, distance, hasAnthropicChroma, hueGap, hueOf, isGrey, isPlaced, luminance, oklab, rgb, standsOnDark } from './colours'
 import { engine, faked, ICONS, LONG, start, themeHint, themeSetting } from './engine'
 
@@ -743,7 +743,10 @@ test("a link's text and fill are the owner's on #0C0C0C and #FAFAFA, and so is a
   expect([contrast(runs, '#fafafa') >= 4.5, distance(runs, PICKED.light.runs) < 0.01]).toEqual([true, true])
 })
 
-for (const background of [...new Set([...NAMED, ...OTHERS, ...MID_GREYS, '#464646', '#505050', '#d5ccba', '#c0c0c0', '#909090'])]) {
+/** The backgrounds a name's, a diff's and code's colours are held to their rules on: all the tests draw on, and greyer ones. */
+const SWEPT = [...new Set([...NAMED, ...OTHERS, ...MID_GREYS, '#464646', '#505050', '#d5ccba', '#c0c0c0', '#909090'])]
+
+for (const background of SWEPT) {
   test(`on ${background} a link reads at 4.5:1 on its fill, the fill stands out as it did for the owner, and a file that runs reads at 4.5:1`, () => {
     const picked = PICKED[kindOf(background)]
     const on = kindOf(background) === 'dark' ? '#0c0c0c' : '#fafafa'
@@ -760,6 +763,195 @@ for (const background of [...new Set([...NAMED, ...OTHERS, ...MID_GREYS, '#46464
     }
   })
 }
+
+/** The diff's fills the owner picked on #0C0C0C and on #FAFAFA, from drawn samples (Doofess/better-tui#115). */
+const PICKED_FILLS = {
+  dark: { added: '#133414', removed: '#501e26', addedWord: '#136917', removedWord: '#893340' },
+  light: { added: '#b6d9b5', removed: '#f7bdc2', addedWord: '#64b763', removedWord: '#ea8891' },
+} as const
+
+test("a diff's fills are the owner's on #0C0C0C and #FAFAFA, under the palette's text", () => {
+  expect(diffInk('#0C0C0C')).toEqual({ text: palette('#0C0C0C').text, ...PICKED_FILLS.dark })
+  expect(diffInk('#FAFAFA')).toEqual({ text: palette('#FAFAFA').text, ...PICKED_FILLS.light })
+})
+
+/**
+ * A diff's fills in 1.2.15, before the owner's softer ones, as its colour module worked them out (its colour.ts at
+ * 15fc57d), on every background the tests above draw on: plain text reads on the new ones as before or better.
+ */
+const FILLS_1215: Readonly<Record<string, Omit<ReturnType<typeof diffInk>, 'text'>>> = {
+  '#0c0c0c': { added: '#184c19', removed: '#7a2936', addedWord: '#147d19', removedWord: '#a53c4b' },
+  '#000000': { added: '#134814', removed: '#752432', addedWord: '#087811', removedWord: '#a03747' },
+  '#101010': { added: '#1a4d1b', removed: '#7c2b37', addedWord: '#177f1b', removedWord: '#a73e4d' },
+  '#141414': { added: '#1c501d', removed: '#7e2d3a', addedWord: '#1b811f', removedWord: '#a9404f' },
+  '#1e1e1e': { added: '#235623', removed: '#863440', addedWord: '#258827', removedWord: '#b24755' },
+  '#1f1f1f': { added: '#245724', removed: '#873440', addedWord: '#268827', removedWord: '#b24856' },
+  '#242424': { added: '#285b28', removed: '#8b3944', addedWord: '#268828', removedWord: '#b74c5a' },
+  '#2d2d2d': { added: '#306330', removed: '#94414c', addedWord: '#248826', removedWord: '#bf5461' },
+  '#3a3a3a': { added: '#3d703c', removed: '#9f4955', addedWord: '#258826', removedWord: '#bf5461' },
+  '#002b36': { added: '#2a5d2a', removed: '#8d3b46', addedWord: '#268828', removedWord: '#ba4f5c' },
+  '#012456': { added: '#2a5d2a', removed: '#8d3a46', addedWord: '#268828', removedWord: '#b94e5c' },
+  '#282c34': { added: '#2f622f', removed: '#933f4b', addedWord: '#258826', removedWord: '#bf5461' },
+  '#2e3440': { added: '#366936', removed: '#9c4752', addedWord: '#248826', removedWord: '#bf5461' },
+  '#300a24': { added: '#205320', removed: '#82303d', addedWord: '#208422', removedWord: '#ad4352' },
+  '#123456': { added: '#356835', removed: '#9a4651', addedWord: '#258826', removedWord: '#c05361' },
+  '#eeeeee': { added: '#84ba81', removed: '#f3969e', addedWord: '#4fae4e', removedWord: '#e87983' },
+  '#f6f5f3': { added: '#89c087', removed: '#f3969d', addedWord: '#4eae4d', removedWord: '#e97884' },
+  '#f8f8f8': { added: '#8bc289', removed: '#f3969e', addedWord: '#4fae4d', removedWord: '#e97884' },
+  '#fafafa': { added: '#8dc48b', removed: '#f598a0', addedWord: '#4fae4e', removedWord: '#e87983' },
+  '#fdf6e3': { added: '#8ac188', removed: '#f3969d', addedWord: '#4eae4d', removedWord: '#e87984' },
+  '#ffffff': { added: '#91c88f', removed: '#fa9ba4', addedWord: '#4eae4d', removedWord: '#e97983' },
+  '#808080': { added: '#87be84', removed: '#f3969d', addedWord: '#77a674', removedWord: '#e87984' },
+  '#636363': { added: '#447743', removed: '#9b4852', addedWord: '#258826', removedWord: '#b35c65' },
+  '#646464': { added: '#457844', removed: '#9c4752', addedWord: '#258826', removedWord: '#b25d66' },
+  '#767676': { added: '#88be85', removed: '#f4969f', addedWord: '#7da57b', removedWord: '#e07e86' },
+  '#464646': { added: '#467845', removed: '#9f4a55', addedWord: '#248826', removedWord: '#c05361' },
+  '#505050': { added: '#437742', removed: '#9f4955', addedWord: '#248826', removedWord: '#bf5461' },
+  '#d5ccba': { added: '#79ad76', removed: '#f3969e', addedWord: '#4fae4d', removedWord: '#e97983' },
+  '#c0c0c0': { added: '#7eb47b', removed: '#f2969e', addedWord: '#55ad53', removedWord: '#e97884' },
+  '#909090': { added: '#87be85', removed: '#f3969e', addedWord: '#6ea96a', removedWord: '#e87983' },
+}
+
+/** Each of a diff's line fills, with the changed-word fill drawn inside it. */
+const LINE_WORD = [['added', 'addedWord'], ['removed', 'removedWord']] as const
+
+/** The least OKLab distance at which a fill is in sight on what it stands on: the diff's own step since #403. */
+const IN_SIGHT = 0.07
+
+for (const background of SWEPT) {
+  test(`on ${background} a diff's lines are in sight, their changed words in sight on them, and plain text reads as before or better`, () => {
+    const ink = diffInk(background)
+    const picked = PICKED_FILLS[kindOf(background)]
+    const before = FILLS_1215[background.toLowerCase()]
+
+    for (const [line, word] of LINE_WORD) {
+      const [onBackground, onLine] = [distance(ink[line], background), distance(ink[word], ink[line])]
+      expect([line, onBackground >= IN_SIGHT ? 'in sight' : [ink[line], onBackground]]).toEqual([line, 'in sight'])
+      expect([word, onLine >= IN_SIGHT ? 'in sight' : [ink[line], ink[word], onLine]]).toEqual([word, 'in sight'])
+    }
+
+    for (const fill of ['added', 'removed', 'addedWord', 'removedWord'] as const) {
+      const [now, then] = [contrast(ink.text, ink[fill]), contrast(ink.text, before?.[fill] ?? '')]
+      expect([fill, now >= then ? 'reads' : [ink[fill], now, then]]).toEqual([fill, 'reads'])
+      const off = hueGap(hueOf(ink[fill]), hueOf(picked[fill]))
+      expect([fill, off < 6 ? 'its hue' : [ink[fill], off]]).toEqual([fill, 'its hue'])
+    }
+  })
+}
+
+test("a diff's line fill keeps the contrast the owner picked it at on every dark or light background but the mid-greys", () => {
+  for (const background of NAMED) {
+    const kind = kindOf(background)
+
+    for (const [line] of LINE_WORD) {
+      const [here, wanted] = [contrast(diffInk(background)[line], background), contrast(PICKED_FILLS[kind][line], kind === 'dark' ? '#0c0c0c' : '#fafafa')]
+      // One step of an 8-bit channel moves a dark fill's contrast by up to about 1.5%.
+      expect([background, line, Math.abs(here / wanted - 1) < 0.02 ? 'held' : [here, wanted]]).toEqual([background, line, 'held'])
+    }
+  }
+})
+
+/**
+ * The colours of code on #0C0C0C, those of Claude Code's own previews there (2.1.358, read from its cells and from a
+ * screenshot), and on #FAFAFA, the owner's (#105's Q201), Doofess/better-tui#115. A kind may take the `keyword`'s colour
+ * or plain `text`'s and have none of its own.
+ */
+const PICKED_CODE = {
+  dark: { keyword: '#fa4687', declaration: '#66d9ef', parameter: '#fd971f', builtin: '#a6e22e', string: '#e6db74', number: '#be84ff', comment: '#999580' },
+  light: { keyword: '#d1005f', declaration: 'keyword', parameter: 'text', builtin: '#3c7d00', string: '#956300', number: '#7c3aed', comment: '#6f726a' },
+} as const
+
+/** The kinds of code that have a colour of their own on `background`, each with it. */
+const ownPicks = (background: string) =>
+  Object.entries(PICKED_CODE[kindOf(background)]).filter(([, pick]) => pick.startsWith('#')) as [keyof typeof PICKED_CODE.dark, string][]
+
+test("code on #0C0C0C has the colours of Claude Code's previews, and on #FAFAFA the owner's", () => {
+  expect(codeInk('#0C0C0C').background).toEqual(PICKED_CODE.dark)
+  expect(codeInk('#FAFAFA').background).toEqual({ ...PICKED_CODE.light, declaration: PICKED_CODE.light.keyword, parameter: palette('#FAFAFA').text })
+})
+
+test("a kind of code with no colour of its own has the keyword's, or plain text's, on all it stands on", () => {
+  for (const background of SWEPT) {
+    const text = palette(background).text
+
+    for (const [ground, kinds] of Object.entries(codeInk(background))) {
+      for (const [kind, pick] of Object.entries(PICKED_CODE[kindOf(background)]) as [keyof typeof kinds, string][]) {
+        const wanted = pick === 'text' ? text : pick === 'keyword' ? kinds.keyword : kinds[kind]
+        expect([background, ground, kind, kinds[kind]]).toEqual([background, ground, kind, wanted])
+      }
+    }
+  }
+})
+
+/** The five things code stands on: the background and a diff's fills, a colour for each. */
+const groundsOn = (background: string) => {
+  const { text: _, ...fills } = diffInk(background)
+  return { background: background.toLowerCase(), ...fills }
+}
+
+for (const background of SWEPT) {
+  test(`on ${background} each colour of code reads at 4.5:1 on all it stands on, as picked where that does, else no further than it takes`, () => {
+    const code = codeInk(background)
+
+    for (const [ground, fill] of Object.entries(groundsOn(background)) as [keyof typeof code, string][]) {
+      for (const [kind, pick] of ownPicks(background)) {
+        const colour = code[ground][kind]
+        const here = contrast(colour, fill)
+        // One step of an 8-bit channel moves the contrast by up to about 1%, and one of its three channels at a time.
+        const stands = contrast(pick, fill) >= 4.5 ? colour === pick : here >= 4.5 && here < 4.56
+        expect([ground, kind, stands ? 'reads' : [colour, fill, here]]).toEqual([ground, kind, 'reads'])
+        // A pale or a very dark colour's hue is its rounding's.
+        const off = hueGap(hueOf(colour), hueOf(pick))
+        expect([ground, kind, chromaOf(colour) < 0.03 || off < 6 ? 'its hue' : [colour, off]]).toEqual([ground, kind, 'its hue'])
+      }
+    }
+  })
+}
+
+/** The two nearest of plain text and the kinds of code with a colour of their own on a ground, and their OKLab distance. */
+const nearest = (background: string, code: Readonly<Record<keyof typeof PICKED_CODE.dark, string>>): [number, string, string] => {
+  const all: [string, string][] = [['text', palette(background).text], ...ownPicks(background).map(([kind]) => [kind, code[kind]] as [string, string])]
+  const pairs = all.flatMap(([a, x], i) => all.slice(i + 1).map(([b, y]) => [distance(x, y), a, b] as [number, string, string]))
+  return pairs.reduce((least, pair) => (pair[0] < least[0] ? pair : least))
+}
+
+/**
+ * The backgrounds on which not all the colours of code both read at 4.5:1 and stand APART, as plain text itself reads
+ * there at 4.6:1 to 6:1: readable comes first. Each with the least its colours keep on the bare background (on the two
+ * dark ones a parameter from a comment); on the diff's fills there they stand APART as everywhere.
+ */
+const CROWDED: Readonly<Record<string, number>> = { '#636363': 0.041, '#646464': 0.037, '#767676': 0.018, '#808080': 0.037 }
+
+test('the colours of code stand apart from each other and from plain text on all they stand on', () => {
+  for (const background of SWEPT) {
+    for (const [ground, kinds] of Object.entries(codeInk(background))) {
+      const [least, a, b] = nearest(background, kinds)
+      const wanted = ground === 'background' ? (CROWDED[background] ?? APART) : APART
+      expect([background, ground, least >= wanted ? 'apart' : [least, a, b]]).toEqual([background, ground, 'apart'])
+    }
+  }
+})
+
+/** Backgrounds of a strong colour: the six at sRGB's corners and the diff's own fills, on which a fill could be lost. */
+const VIVID = ['#ff0000', '#00ff00', '#0000ff', '#ffff00', '#00ffff', '#ff00ff', ...Object.values(PICKED_FILLS.dark), ...Object.values(PICKED_FILLS.light)]
+
+test("on a vivid background too a diff's lines and words are in sight, and code reads and stands apart on them", () => {
+  for (const background of VIVID) {
+    const [code, ink] = [codeInk(background), diffInk(background)]
+
+    for (const [line, word] of LINE_WORD) {
+      const [onBackground, onLine] = [distance(ink[line], background), distance(ink[word], ink[line])]
+      expect([background, line, Math.min(onBackground, onLine) >= IN_SIGHT ? 'in sight' : [onBackground, onLine]]).toEqual([background, line, 'in sight'])
+    }
+
+    for (const [ground, fill] of Object.entries(groundsOn(background)) as [keyof typeof code, string][]) {
+      const worst = Math.min(...[ink.text, ...Object.values(code[ground])].map(colour => contrast(colour, fill)))
+      expect([background, ground, worst >= 4.5 ? 'reads' : worst]).toEqual([background, ground, 'reads'])
+      const [least, a, b] = nearest(background, code[ground])
+      expect([background, ground, ground === 'background' || least >= APART ? 'apart' : [least, a, b]]).toEqual([background, ground, 'apart'])
+    }
+  }
+})
 
 test("on #0C0C0C the palette gives the dark theme's colours exactly, and the mod's own", () => {
   const p = palette('#0C0C0C')
