@@ -64,31 +64,35 @@ test("a name no test file of the plugin has, or two names, runs nothing and list
   }
 });
 
-/** Run `npm test -- links` with `path` as the whole PATH, the stand-in lock installed and a temporary folder of its own,
+// The quickest file of the plugin's suite, and never a long one: the case that passes runs it for real, and `links` took
+// more than the 60 s `npmTest` gives on GitHub's Windows runner (Doofess/better-tui#116). Which file it is shows nothing.
+const QUICK = "turn";
+
+/** Run `npm test -- <QUICK>` with `path` as the whole PATH, the stand-in lock installed and a temporary folder of its own,
  * `temp` in the result. */
-function npmTestLinks(t, path) {
+function npmTestOne(t, path) {
   const tmp = tempFolder(t, "npm test ");
   write(join(tmp, "home", ...LOCK), "");
   const temp = join(tmp, "temp");
   mkdirSync(temp);
-  return { temp, ...npmTest(join(tmp, "home"), path, ["links"], { TEMP: temp, TMP: temp, TMPDIR: temp }) };
+  return { temp, ...npmTest(join(tmp, "home"), path, [QUICK], { TEMP: temp, TMP: temp, TMPDIR: temp }) };
 }
 
 test("one file that fails ends saying so, exits 1 and leaves no folder behind", (t) => {
   // With no `claude` on PATH the run fails without a failing test in the plugin.
-  const { code, err, temp } = npmTestLinks(t, tempFolder(t, "empty "));
+  const { code, err, temp } = npmTestOne(t, tempFolder(t, "empty "));
   assert.equal(code, 1, err);
-  assert.equal(err.trimEnd().split("\n").at(-1), "npm test: one file only, links.test.tsx: failed");
+  assert.equal(err.trimEnd().split("\n").at(-1), `npm test: one file only, ${QUICK}.test.tsx: failed`);
   assert.deepEqual(readdirSync(temp), []);
 });
 
 test("one file runs alone, without the lock, from a folder it removes, and ends saying it is one file", (t) => {
   // The real `claude`: Windows starts no script by that name, so no stand-in can take its place there.
-  const { code, out, err, temp } = npmTestLinks(t, process.env.PATH);
+  const { code, out, err, temp } = npmTestOne(t, process.env.PATH);
   assert.equal(code, 0, out + err);
-  assert.match(out + err, /^tests[\\/]links\.test\.tsx:$/m);
+  assert.match(out + err, new RegExp(`^tests[\\\\/]${QUICK}\\.test\\.tsx:$`, "m"));
   assert.match(out + err, /^Ran \d+ tests across 1 file\./m);
-  assert.equal(err.trimEnd().split("\n").at(-1), "npm test: one file only, links.test.tsx: passed");
+  assert.equal(err.trimEnd().split("\n").at(-1), `npm test: one file only, ${QUICK}.test.tsx: passed`);
   assert.doesNotMatch(err, /machine-wide lock/);
-  assert.deepEqual(readdirSync(temp, { recursive: true }).filter((f) => f.includes("links.test")), []);
+  assert.deepEqual(readdirSync(temp, { recursive: true }).filter((f) => f.includes(`${QUICK}.test`)), []);
 });

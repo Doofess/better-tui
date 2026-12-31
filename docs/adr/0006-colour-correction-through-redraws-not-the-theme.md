@@ -33,6 +33,19 @@ in the default plans folder or the one the `plansDirectory` setting names, keeps
 `/plan to preview` (2.1.358, observed). The links and the inline code in Claude's
 replies keep Claude Code's colours: no mod can give them others short of drawing the whole reply.
 
+Update (2026-12-31): the diff the mod draws has fills of its own, softer than Claude Code's, so that code can be coloured
+on them (the owner's Q203 of 2026-12-30 on Doofess/better-tui#105, built in Doofess/better-tui#115). The owner picked the
+four fills on `#0C0C0C` and `#FAFAFA`. The colours of code are those of Claude Code's own previews on the first (2.1.358,
+seven kinds) and the owner's on the second (his Q201 there), where a declaration takes the keyword's and a parameter
+plain text's. On any other background a fill keeps the contrast it has there, and gives way where the background is
+greyer: a changed word's until plain text reads on it at 6.4:1 on dark and 7.6:1 on light, not 4.5:1, as at 4.5:1 every
+colour of code would turn as white or as black as the text; a line's until it is in sight on the background and the word
+on it. A colour of code stays as picked wherever it reads at 4.5:1 on what it stands on, and else moves no further than
+that takes. What it cannot give: on a bare mid-tone background, where plain text itself reads at about 6:1 or less
+(`#636363`, `#808080`), the colours read but crowd together, as readable comes first; on the diff's fills they stand
+apart there too. The generated themes keep the dark theme's fills,
+so Claude Code's own diffs do not change, and the two now differ on every background.
+
 The reason (the owner, 2026-12-19): better-tui is built to be fit for Anthropic's official plugin directory. It never
 changes a setting silently and may only encourage a change, and it must look right out of the box with nothing
 changed. A plugin cannot set the theme: its `settings.json` drops `theme`, and `$.config.set` refuses custom themes
