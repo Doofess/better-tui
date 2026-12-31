@@ -7,7 +7,7 @@
 export type Size = { readonly nodes: number; readonly characters: number }
 
 /**
- * The most the plugin draws. A guard: Claude Code refuses a tree of more than 20,000 nodes and shows the user an error line,
+ * The most the mod draws. A guard: Claude Code refuses a tree of more than 20,000 nodes and shows the user an error line,
  * and of one with more than 100,000 characters it leaves out the end (2.1.358, observed). Those are the characters of the
  * strings (`length`), whatever the width they are drawn in, a fill to the right edge none. What is left up to the two is for
  * what another plugin puts around it.
