@@ -1,0 +1,70 @@
+{
+  "package": "highlight.js",
+  "version": "11.13.0",
+  "license": "BSD-3-Clause",
+  "tarball": "https://registry.npmjs.org/highlight.js/-/highlight.js-11.13.0.tgz",
+  "integrity": "sha512-eyn4tCkC3kKevzvqd8cCxa2q32BRvWj9unB3+4X+2O1JYYuet+bOcKi5eSmnj/T4efffovvinVoYZa0qO/PgQw==",
+  "changed": "In each .js file the line `module.exports = <name>;` became `export default <name>;` (scripts/highlight.mjs). Nothing else.",
+  "files": {
+    "LICENSE": {
+      "from": "LICENSE",
+      "sha256": "6c081431591d9df696c82dc598fe1423765b8a299b200ed00b281afd0f64c490"
+    },
+    "core.js": {
+      "from": "lib/core.js",
+      "sha256": "0cce6db9bf4ba7e5a9830b77e3ede05a52ac7efd8a0d5ce929a1253296f9fd87"
+    },
+    "languages/bash.js": {
+      "from": "lib/languages/bash.js",
+      "sha256": "3bd456af884c00b7bcb12b8089ce3cb815b79c904d61520874d219c96df5bea0"
+    },
+    "languages/css.js": {
+      "from": "lib/languages/css.js",
+      "sha256": "4483a163f4c2f41707fa35252c42e6ca08d86b8d8b11b0875f2a04dda269c5d7"
+    },
+    "languages/dos.js": {
+      "from": "lib/languages/dos.js",
+      "sha256": "8387da7d7cda6de9d067d3c8894e41e221a90e08346a562beb6974008dc15968"
+    },
+    "languages/ini.js": {
+      "from": "lib/languages/ini.js",
+      "sha256": "f4a34db8a6cbfddbb17c8d89d8df4bf88bbd028a54e31cf8196851193af6668d"
+    },
+    "languages/javascript.js": {
+      "from": "lib/languages/javascript.js",
+      "sha256": "48bfc8aaff1d84641ed9849c0a6b910477d76fbe11c7858865f1f5602d30e8fd"
+    },
+    "languages/json.js": {
+      "from": "lib/languages/json.js",
+      "sha256": "fd7bcf61704da98ececd4e7fbdfbdd2f4023fe7c05354366bbdb5ac1ac1cd505"
+    },
+    "languages/markdown.js": {
+      "from": "lib/languages/markdown.js",
+      "sha256": "a700303a7c5a5f8e73be423b5041207a42fd4f6e09dc8d0a1db6f7ef1621fa08"
+    },
+    "languages/powershell.js": {
+      "from": "lib/languages/powershell.js",
+      "sha256": "3ccdb32fc4c7c1078db8972287dcdb09cd30c8683f4adf15a466d64f5f779f2a"
+    },
+    "languages/python.js": {
+      "from": "lib/languages/python.js",
+      "sha256": "282c832f623dedca42ef8b0f334bc75190132da6473197c05b4ff5dfe54d5a27"
+    },
+    "languages/rust.js": {
+      "from": "lib/languages/rust.js",
+      "sha256": "21c378f985f3e6dba115f4da4b754f77ef50b72601fc37f55b4b408260942f84"
+    },
+    "languages/typescript.js": {
+      "from": "lib/languages/typescript.js",
+      "sha256": "026cea71fb7e7a1de545e5a53a1a94d0dddd60613f15f45b9c6e2a85a7c762db"
+    },
+    "languages/xml.js": {
+      "from": "lib/languages/xml.js",
+      "sha256": "a6443c423188066b248354aee3c2147acfee333427330beea40b969cfb5ac1bf"
+    },
+    "languages/yaml.js": {
+      "from": "lib/languages/yaml.js",
+      "sha256": "1303e274fa572e7af32692b8d8681bd8f3ac84c3d52449a822d2c9cf0483ca7c"
+    }
+  }
+}

@@ -13,6 +13,14 @@ does = "Was to move Fable's gradient, xhigh's shimmer and max's rainbow while a 
 decided = "Never built: planned by the owner's Q73 and Q74 of 2026-12-23 and dropped by him on 2026-12-24 as too much CPU for what it gives, since Claude Code redraws a mod's whole status line on every frame and 8 frames a second measured 4.7% of one core against 0.6% for the still bar (wiki better-tui/2026-12-23-first-lead-session.md)"
 replaced_by = "the still effects the status bar and the agent rows already draw: Fable's gold gradient, xhigh's lighter middle letter and max's colours"
 
+[feature.better-tui-code-kinds]
+name = "better-tui code kinds"
+status = "being built"
+spec = "#105"
+area = "mod-dev"
+does = "Splits lines of code in 13 languages into their kinds (keyword, declaration, parameter, builtin, string, number, comment), as Claude Code's own previews colour them, with highlight.js shipped in the plugin, for the diff and the previews to be coloured by; nothing on screen uses it yet."
+decided = "Doofess/better-tui#105, Doofess/better-tui#117 (ADR 0009)"
+
 [feature.better-tui-diff-redraw]
 name = "better-tui diff redraw"
 status = "shipped"
@@ -186,7 +194,7 @@ name = "Architecture decision records"
 status = "shipped"
 area = "mod-dev"
 does = "docs/adr/ records the mod's main decisions, each with its reasons and the options weighed."
-decided = "Doofess/claude-setup#317, Doofess/claude-setup#334, Doofess/claude-setup#353, Doofess/claude-setup#409, Doofess/claude-setup#480, Doofess/better-tui#28"
+decided = "Doofess/claude-setup#317, Doofess/claude-setup#334, Doofess/claude-setup#353, Doofess/claude-setup#409, Doofess/claude-setup#480, Doofess/better-tui#28, Doofess/better-tui#117"
 
 [feature.docs-agents-config]
 name = "Matt's per-repo setup docs"
