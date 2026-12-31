@@ -31,8 +31,8 @@ decided = "Doofess/claude-setup#409 (the owner's Q1–Q31 of 2026-12-18 and 2026
 name = "better-tui generated themes"
 status = "shipped"
 area = "mod-dev"
-does = "Writes two optional Claude Code themes, \"better-tui dark\" and \"better-tui light\", with colours corrected for the terminal's background, which a user can pick in /theme and better-tui never sets itself."
-decided = "Doofess/claude-setup#353, Doofess/claude-setup#358 (the owner's Q243), Doofess/claude-setup#385 (its vivid orange revised by Doofess/claude-setup#397), Doofess/claude-setup#397, Doofess/claude-setup#395, Doofess/claude-setup#398, Doofess/claude-setup#403, Doofess/claude-setup#405, Doofess/claude-setup#409 (the owner's Q13 and Q16, 2026-12-19), Doofess/claude-setup#415, Doofess/better-tui#59"
+does = "Writes two optional Claude Code themes, \"better-tui dark\" and \"better-tui light\", with colours corrected for the terminal's background, both from the first session's start on whatever its background, which a user can pick in /theme and better-tui never sets itself."
+decided = "Doofess/claude-setup#353, Doofess/claude-setup#358 (the owner's Q243), Doofess/claude-setup#385 (its vivid orange revised by Doofess/claude-setup#397), Doofess/claude-setup#397, Doofess/claude-setup#395, Doofess/claude-setup#398, Doofess/claude-setup#403, Doofess/claude-setup#405, Doofess/claude-setup#409 (the owner's Q13 and Q16, 2026-12-19), Doofess/claude-setup#415, Doofess/better-tui#59, Doofess/better-tui#126 (both on every PC)"
 
 [feature.better-tui-marketplace]
 name = "better-tui marketplace"
