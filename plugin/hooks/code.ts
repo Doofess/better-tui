@@ -6,7 +6,9 @@
  * highlight.js finds its end, its escapes and the code put into it as in one text.
  */
 
+import { charactersOf } from './bar'
 import { type CodeKind, type Language, languageOf, type Reading, readingOf, type Span } from './highlighting'
+import { keeping } from './kept'
 
 /** A run of a line's text, all of one kind. */
 export type CodeRun = { readonly text: string; readonly kind: CodeKind }
@@ -123,6 +125,31 @@ function add(runs: CodeRun[], text: string, kind: CodeKind) {
   } else if (text !== '') {
     runs.push({ text, kind })
   }
+}
+
+/**
+ * The runs of a line with no character cut in two, each of the kind it starts as: the library knows no mark that sits on
+ * the letter before it, nor a pair of code units, and a terminal cannot draw half a character in each of two colours.
+ */
+function onCharacters(runs: readonly CodeRun[]): readonly CodeRun[] {
+  // What follows a cut in a character is never ASCII.
+  if (!runs.some(({ text }, i) => i > 0 && text.charCodeAt(0) > 0x7f)) {
+    return runs
+  }
+
+  const whole: CodeRun[] = []
+  let [run, end, at] = [-1, 0, 0]
+
+  for (const character of charactersOf(runs.map(({ text }) => text).join(''))) {
+    while (at >= end) {
+      end += (runs[++run] as CodeRun).text.length
+    }
+
+    add(whole, character, (runs[run] as CodeRun).kind)
+    at += character.length
+  }
+
+  return whole
 }
 
 /** A line all of one kind. */
@@ -515,58 +542,42 @@ function rowsOf(language: Language, lines: readonly string[], work: { left: numb
 /** A line's end, which the library is not given. */
 const LINE_END = /(?:\r\n|\n|\r)$/
 
-/** The rows of the lines read, and the lines themselves, under their language and text; the last drawn stand last. */
-const kept = new Map<string, { lines: readonly string[]; rows: CodeLines }>()
-let keptSize = 0
+/** The lines of one text or of several, each text read by itself. */
+type Texts = readonly (readonly string[])[]
 
 const plainLine = (line: string): readonly CodeRun[] => allOf(line, 'plain').runs
 
+const once = keeping<CodeLines>(KEPT_MAX)
+
 /** The runs of `lines` in `language`, read once for as long as they are kept. */
-function readOnce(language: Language, lines: readonly string[]): CodeLines {
-  const key = `${language}\n${lines.join('\n')}`
-  const found = kept.get(key)
+const readOnce = (language: Language, lines: readonly string[]): CodeLines =>
+  // As JSON, since the same characters may be cut into other lines where one holds a line's end.
+  once(JSON.stringify([language, lines]), () => read(language, [lines]).rows[0] as CodeLines)
 
-  if (found !== undefined) {
-    kept.delete(key)
-    keptSize -= key.length
-  }
-
-  // The same text may be cut into other lines, where one holds a line's end.
-  const isSame = found !== undefined && found.lines.length === lines.length && found.lines.every((line, i) => line === lines[i])
-  const entry = found !== undefined && isSame ? found : { lines: [...lines], rows: read(language, lines) }
-  kept.set(key, entry)
-  keptSize += key.length
-
-  for (const old of kept.keys()) {
-    if (keptSize <= KEPT_MAX) {
-      break
-    }
-
-    kept.delete(old)
-    keptSize -= old.length
-  }
-
-  return entry.rows
-}
-
-function read(language: Language, lines: readonly string[]): CodeLines {
-  try {
-    const rows = rowsOf(
+/** The runs of the lines of each text, and whether all of them were read: what was not is plain. */
+function read(language: Language, texts: Texts): { rows: readonly CodeLines[]; isWhole: boolean } {
+  const work = { left: WORK_MAX }
+  const readText = (lines: readonly string[]): CodeLines =>
+    rowsOf(
       language,
       lines.map(line => line.replace(LINE_END, '')),
-      { left: WORK_MAX },
-    )
-
-    return rows.map(({ runs }, i) => {
+      work,
+    ).map((row, i) => {
       const line = lines[i] as string
+      const runs = onCharacters(row.runs)
       const end = LINE_END.exec(line)?.[0] ?? ''
       const last = runs.at(-1)
 
       return end === '' ? runs : last === undefined ? plainLine(line) : [...runs.slice(0, -1), { text: last.text + end, kind: last.kind }]
     })
+
+  try {
+    const rows = texts.map(readText)
+
+    return { rows, isWhole: work.left >= 0 }
   } catch {
     // Colour is never worth a drawing: a fault here leaves the lines plain.
-    return lines.map(plainLine)
+    return { rows: texts.map(lines => lines.map(plainLine)), isWhole: false }
   }
 }
 
@@ -574,9 +585,9 @@ function read(language: Language, lines: readonly string[]): CodeLines {
  * The runs of each of `lines`, in order, by the ending of a file's name or by a language's name (`ts`, `python`).
  * Undefined where the name says no language this knows: the caller draws the lines as it would without this.
  *
- * The runs of a line joined are the line. `lines` are those of one text, one after another: for a diff the old side's and
- * the new side's of a hunk are two calls, as in one the end of a comment would be read after both its starts. The same
- * lines again are not read again. Lines past `TEXT_MAX`, and one longer than `LINE_MAX`, are plain.
+ * The runs of a line joined are the line. `lines` are those of one text, one after another; those of several, as a diff's,
+ * are `splitWhole`'s. The same lines again are not read again. Lines past `TEXT_MAX`, and one longer than `LINE_MAX`, are
+ * plain.
  */
 export function splitCode(name: string, lines: readonly string[]): CodeLines | undefined {
   const language = languageOf(name)
@@ -593,4 +604,23 @@ export function splitCode(name: string, lines: readonly string[]): CodeLines | u
   })
 
   return past < 0 ? readOnce(language, lines) : [...readOnce(language, lines.slice(0, past)), ...lines.slice(past).map(plainLine)]
+}
+
+/**
+ * The same for the lines of several `texts`, all of them or none, so that what is drawn of them is not coloured up to some
+ * row and plain from there on. A diff's: the old side's and the new side's of a hunk are two texts, as in one the end of a
+ * comment would be read after both its starts. Undefined too where the texts together come to more than one call of
+ * `splitCode` reads. Read anew at each call: the caller keeps what it makes of them.
+ */
+export function splitWhole(name: string, texts: Texts): readonly CodeLines[] | undefined {
+  const language = languageOf(name)
+  const size = texts.reduce((sum, lines) => lines.reduce((s, line) => s + costOf(line), sum), 0)
+
+  if (language === undefined || size > TEXT_MAX) {
+    return undefined
+  }
+
+  const { rows, isWhole } = read(language, texts)
+
+  return isWhole ? rows : undefined
 }

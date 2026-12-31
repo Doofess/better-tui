@@ -82,6 +82,26 @@ test(`the runs of a line joined are the line, over ${draws} texts drawn from see
   }
 });
 
+test("no character is cut in two: it is all of the kind it starts as", () => {
+  const inPieces = (name, line) => splitCode(name, [line])[0].map(({ text, kind }) => [text, kind]);
+  // A keycap (1, U+FE0F, U+20E3) after a number, and an e with its accent apart (U+0301), which the library ends a lifetime in.
+  assert.deepEqual(inPieces("ts", "a[1\uFE0F\u20E3b]"), [["a[", "plain"], ["1\uFE0F\u20E3", "number"], ["b]", "plain"]]);
+  assert.deepEqual(inPieces("rs", "'e\u0301a"), [["'e\u0301", "number"], ["a", "plain"]]);
+  // Whatever stands around it, in every language. `Intl.Segmenter` cuts a text into characters by Unicode's own rules.
+  const segmenter = new Intl.Segmenter();
+  for (const name of LANGUAGES) {
+    for (const character of ["👍", "👍🏽", "e\u0301", "ש\u05C1", "👨‍👩‍👧", "🇮🇱", "1\uFE0F\u20E3", "世"]) {
+      for (const frame of ['"a`X"', "'\\X'", "$X=1", "X()", "&X;", "@X", "#X", "'X", "**X**", "<X>", "fn X", "f'{X}'", "X: 1", "12X", "// X"]) {
+        for (const line of [frame.replace("X", character), frame.replace("X", `${character}a`), frame.replace("X", `a${character}`)]) {
+          const edges = new Set([line.length, ...Array.from(segmenter.segment(line), ({ index }) => index)]);
+          let at = 0;
+          for (const { text } of splitCode(name, [line])[0]) assert.ok(edges.has((at += text.length)), `${name} ${JSON.stringify(line)}`);
+        }
+      }
+    }
+  }
+});
+
 test("the same lines are read once, and other lines anew", (t) => {
   const reads = t.mock.method(library, "highlight");
   const lines = () => ["const once = 1", "/* a", "b */"]; // a new list each time, as a drawing makes one

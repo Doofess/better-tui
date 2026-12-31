@@ -21,14 +21,15 @@ import {
 import { envBackground, fragmentFolders, isSettingsText, readBackground, resolveBackground, terminalBackground, terminalSettings, themeBackground, themeFile, themeKind } from './background'
 import { nerdFont, terminalFont, vscodeFont, vscodeSettings } from './font'
 import { type IconSet, iconAt, iconText, labelIcon, type SymbolSet, type ToolSite } from './icons'
-import { type AgentColour, chipFill, chipOf, codeInk, conversions, correct, type DiffInk, diffInk, type Kind, kindOf, type NameInk, nameInk, PILL_COLOUR, palette, REFERENCE, REFERENCE_COLOURS, tracks, type Palette, type Role } from './colour'
+import { type AgentColour, chipFill, chipOf, type CodeInk, codeInk, conversions, correct, type DiffInk, diffInk, type Kind, kindOf, type NameInk, nameInk, PILL_COLOUR, palette, REFERENCE, REFERENCE_COLOURS, tracks, type Palette, type Role } from './colour'
 import { addPlugin, colourOf, type Definitions, definitions, keptColour, lookedUpBefore } from './definitions'
-import { diffTree, patchOf } from './diff'
+import { diffTree } from './diff'
 import { callRow, fetchTree, field, fileOfRow, fileRow, groupTree, isPlan, madeFile, noticeTree, readTree, SHELL_TOOLS, searchTree, shellTree, wroteHeading, wroteTree } from './results'
 import { CYCLE_HINT, DEFAULT_HINT, hintLine, type HintPiece } from './hint'
 import { folders, noColourIn } from './home'
 import { cutName, cutTo, type FileAt, fileAt, type Files, type Linked, linkTree, nameIn, outdate, pathShown, placeAt, relative, webLink, whatIsAt } from './links'
 import { badgeLinks, gitlabHost, remoteRepo } from './remotes'
+import { patchOf } from './patch'
 import { linkedReply } from './replies'
 import { separatorSpan } from './row'
 import { clickRuns, isScript, namesScript, type Opening, scriptEditors } from './runs'
@@ -52,16 +53,18 @@ const backgroundAtom = atom({ plugin: 'better-tui', key: 'background' } as const
 
 /**
  * The colours of the last background asked for: the palette, the status bar's (the palette and the meter tracks), a
- * diff's (colour.ts `diffInk`, #416) and a tool row's names' (`nameInk`, Doofess/better-tui#112), the one cache of all
- * four. Built when the background is found, before the draws that read it, so a draw only reads them (after a hot
- * reload, which empties the module, the first draw builds them again).
+ * diff's (colour.ts `diffInk`, #416), the code's in it (`codeInk`, Doofess/better-tui#118) and a tool row's names'
+ * (`nameInk`, Doofess/better-tui#112), the one cache of all five. Built when the background is found, before the draws
+ * that read it, so a draw only reads them (after a hot reload, which empties the module, the first draw builds them again).
  */
-let inks: { background: string; ink: Palette; bar: BarInk; diff: DiffInk; names: NameInk } | undefined
+type Inks = { ink: Palette; bar: BarInk; diff: DiffInk; code: CodeInk; names: NameInk }
 
-function inkFor(background: string): { ink: Palette; bar: BarInk; diff: DiffInk; names: NameInk } {
+let inks: (Inks & { background: string }) | undefined
+
+function inkFor(background: string): Inks {
   if (inks?.background !== background) {
     const ink = palette(background)
-    inks = { background, ink, bar: barInk(ink, tracks(background)), diff: diffInk(background), names: nameInk(background) }
+    inks = { background, ink, bar: barInk(ink, tracks(background)), diff: diffInk(background), code: codeInk(background), names: nameInk(background) }
   }
 
   return inks
@@ -2597,12 +2600,12 @@ export const register: Register = on => {
     }
 
     const columns = e.viewport?.columns ?? 120
-    const hunks = patchOf(tool, output)
+    const patch = patchOf(tool, output)
 
-    if (hunks !== undefined) {
-      const { diff } = inkFor(await read($, backgroundAtom))
+    if (patch !== undefined) {
+      const { diff, code } = inkFor(await read($, backgroundAtom))
 
-      return diffTree($.ui.resolve(e), hunks, { ...diff, gutter: dim, connector: dim }, columns)
+      return diffTree($.ui.resolve(e), patch, { ...diff, code, gutter: dim, connector: dim }, columns) ?? next(e)
     }
 
     // A new file (`wroteHeading`, Doofess/better-tui#100, #112): in every view, as each has one.

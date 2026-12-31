@@ -46,6 +46,17 @@ that takes. What it cannot give: on a bare mid-tone background, where plain text
 apart there too. The generated themes keep the dark theme's fills,
 so Claude Code's own diffs do not change, and the two now differ on every background.
 
+Update (2026-12-31): the code in the diff the mod draws is in the colours of its kinds (the owner's Q203 and Q211 on
+Doofess/better-tui#105, built in Doofess/better-tui#118; ADR 0009 says what reads it), each on what it stands on: the
+background, a line's fill or a changed word's. The old side of each hunk and the new are read apart, and an unchanged line
+is as the new side reads it. The code is coloured in the whole diff or in none of it, never up to some row. It stays in
+one colour, as before, in a file of a kind the mod does not know; where its hunks' two sides come to more than the reader
+takes for one text, as a drawing waits for it (0.1 s for 1,000 lines, and at most about 1 s for the slowest text found);
+and where its pieces are more than Claude Code takes: it refuses a tree of more than 20,000 nodes, shows the user an error
+line and draws its own diff (2.1.358, observed). By that bound a diff of this repository's code is coloured up to about
+1,000 rows. In one colour a diff reaches it at about 2,200 rows, fewer with changed words, and is then left to Claude Code
+without a try, so the error line, which 1.2.15 showed there, is gone.
+
 The reason (the owner, 2026-12-19): better-tui is built to be fit for Anthropic's official plugin directory. It never
 changes a setting silently and may only encourage a change, and it must look right out of the box with nothing
 changed. A plugin cannot set the theme: its `settings.json` drops `theme`, and `$.config.set` refuses custom themes
@@ -62,8 +73,8 @@ test.
 
 ## Consequences
 
-- What a mod cannot draw stays theme-coloured: the input box, dialogs, thinking, system and error rows, toasts and
-  syntax colours. So does what it can draw but not whole, the spinner among it. Built-in `auto` reads well there
+- What a mod cannot draw stays theme-coloured: the input box, dialogs, thinking, system and error rows, toasts and the
+  syntax colours outside the mod's diff. So does what it can draw but not whole, the spinner among it. Built-in `auto` reads well there
   whenever its kind matches the terminal.
 - This supersedes ADR 0004's core, colour correction through a generated theme. The generated themes stay as an
   optional extra; whether to retire them is decided later.
