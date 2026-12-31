@@ -1059,12 +1059,18 @@ const WROTE = (filePath: string, content: string, columns = 130, { output = {}, 
 /** The result as drawn: the plugin's heading row by row, what lies beneath it, how far that is pulled up, and its link. */
 const wrote = async ($: Raise, target: ReturnType<typeof WROTE>) => {
   const ui = await $.ui.mount(target)
+  const drawing = await wroteIn(ui)
+  await ui.unmount()
+  return drawing
+}
+
+/** `wrote` of a result that is mounted. */
+const wroteIn = async (ui: Pick<Awaited<ReturnType<Raise['ui']['mount']>>, 'find' | 'findAll'>) => {
   const texts = await ui.findAll({ type: 'Text' })
   const rows = texts.filter(({ props }) => props.wrap === 'truncate-end').map(({ text }) => text)
   const beneath = texts.filter(({ text }) => /^(?:Claude Code wrote|preview:) /.test(text)).map(({ text }) => text)
   const pulled = (await ui.findAll({ type: 'Box' })).map(({ props }) => props.marginTop).find(margin => margin !== undefined)
   const link = await ui.find({ type: 'Link' })
-  await ui.unmount()
   return { rows, beneath, pulled, href: link?.props.href }
 }
 
@@ -1209,23 +1215,31 @@ for (const [columns, rows, covered] of [
   })
 }
 
-test("at every width the heading is at least as tall as Claude Code's own beneath it, and each of its rows is blank to the end", LONG, async ($, on) => {
+/**
+ * The widths at which a heading that is one row from `oneRow` columns on can differ: each up to there, and a wide one, as
+ * between them a wider window only adds blanks; past 140 it is one of several rows at every width here. Drawing each width
+ * took the two sweeps below 21 s on GitHub's Windows runner (Doofess/better-tui#116). Each checks `oneRow` itself, so that
+ * no width a break moves at is passed over.
+ */
+const widthsTo = (oneRow: number) => [...Array.from({ length: Math.min(oneRow, 140) - 10 }, (_, i) => 11 + i), ...(oneRow < 140 ? [140] : [])]
+
+test("at every width where a break can move the heading is at least as tall as Claude Code's own beneath it, and each of its rows is blank to the end", LONG, async ($, on) => {
   wroteBeneath(on)
   engine(on)
   await start($)
   await laidOut($, 1)
 
-  for (const [path, content] of [
-    [`${CWD}/a.bat`, 'x\n'.repeat(12_345)],
-    [`${CWD}/x.settingcontent-ms`, FORTY],
-    ['C:/.bat', TWO],
-    ['C:/a b/c d.command', ''],
-    [LONG_PATH, FORTY],
-    ['C:/dev/文档 資料/很长的文件夹名字 很长的文件夹名字/安装.bat', TWO],
+  for (const [path, content, oneRow] of [
+    [`${CWD}/a.bat`, 'x\n'.repeat(12_345), 36],
+    [`${CWD}/x.settingcontent-ms`, FORTY, 47],
+    ['C:/.bat', TWO, 34],
+    ['C:/a b/c d.command', '', 45],
+    [LONG_PATH, FORTY, 1000],
+    ['C:/dev/文档 資料/很长的文件夹名字 很长的文件夹名字/安装.bat', TWO, 86],
   ] as const) {
-    for (let columns = 11; columns <= 140; columns++) {
+    for (const columns of widthsTo(oneRow)) {
       const { rows, pulled } = await wrote($, WROTE(path, content, columns))
-      expect([path, columns, rows.length + (pulled as number) >= 0, rows.filter(row => cellsOf(row) !== columns)]).toEqual([path, columns, true, []])
+      expect([path, columns, rows.length === 1, rows.length + (pulled as number) >= 0, rows.filter(row => cellsOf(row) !== columns)]).toEqual([path, columns, columns >= oneRow, true, []])
     }
   }
 })
@@ -1482,33 +1496,35 @@ test("Claude Code's own heading beneath a link has the file's whole name, as it 
   }
 })
 
-test("at every width a linked heading breaks where a running file's does, each row's part of the name a link to the whole file, blank at the name's two ends alone", LONG, async ($, on) => {
+test("at every width where a break can move a linked heading breaks where a running file's does, each row's part of the name a link to the whole file, blank at the name's two ends alone", LONG, async ($, on) => {
   wroteBeneath(on)
   engine(on, { env: { BETTER_TUI_NERD_FONT: '0' }, platform: () => 'linux' })
   await start($)
   await laidOut($, 1)
 
-  for (const [path, runs] of [
-    [`${CWD}/a.txt`, `${CWD}/a.bat`],
-    [`${CWD}/my notes/setup file.txt`, `${CWD}/my notes/setup file.bat`],
-    [LONG_PATH.replace('.bat', '.txt'), LONG_PATH],
-    ['C:/dev/文档 資料/很长的文件夹名字 很长的文件夹名字/安装.txt', 'C:/dev/文档 資料/很长的文件夹名字 很长的文件夹名字/安装.bat'],
+  for (const [path, runs, oneRow] of [
+    [`${CWD}/a.txt`, `${CWD}/a.bat`, 33],
+    [`${CWD}/my notes/setup file.txt`, `${CWD}/my notes/setup file.bat`, 51],
+    [LONG_PATH.replace('.bat', '.txt'), LONG_PATH, 1000],
+    ['C:/dev/文档 資料/很长的文件夹名字 很长的文件夹名字/安装.txt', 'C:/dev/文档 資料/很长的文件夹名字 很长的文件夹名字/安装.bat', 87],
   ] as const) {
-    for (let columns = 11; columns <= 140; columns++) {
-      const target = WROTE(path, FORTY, columns)
-      const { rows, pulled } = await wrote($, target)
+    for (const columns of widthsTo(oneRow)) {
+      const ui = await $.ui.mount(WROTE(path, FORTY, columns))
+      const { rows, pulled } = await wroteIn(ui)
+      const links = (await ui.findAll({ type: 'Link' })).map(({ text, props }) => ({ text, href: props.href }))
+      await ui.unmount()
       const other = await wrote($, WROTE(runs, FORTY, columns))
-      const links = await linksIn($, target)
       // Less the icon and the blanks, and with the letters of the two endings, which a row may part, as one.
       const bare = (lines: string[]) => lines.map(line => line.replace('▤  ', '').replace(/\s+/g, ' ').trim().replace(/[abtx]/g, '-'))
       const label = links.map(({ text }) => text).join('')
       expect([
         columns,
+        rows.length === 1,
         rows.filter(row => cellsOf(row) !== columns),
         rows.length + (pulled as number) >= 0,
         new Set(links.map(({ href }) => href)).size,
         links.some(({ text }) => text === ''),
-      ]).toEqual([columns, [], true, 1, false])
+      ]).toEqual([columns, columns >= oneRow, [], true, 1, false])
       expect([columns, bare(rows)]).toEqual([columns, bare(other.rows)])
       expect([columns, label.startsWith(' ▤  '), label.endsWith('.txt '), label.slice(4, -1).replaceAll(' ', '')]).toEqual([columns, true, true, pathOf(path).replaceAll(' ', '')])
     }
