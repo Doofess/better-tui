@@ -3,7 +3,7 @@ import { expect, mock, test, type TestBody } from 'claude-code/testing'
 import type { PromptOrigin } from 'claude-code'
 
 import { clock, palette, promptText, REFERENCE } from '../hooks/register'
-import { ICONS, IN_VSCODE, runsOn } from './engine'
+import { CWD, engine as world, ICONS, IN_VSCODE, laidOut, LONG, runsOn, start } from './engine'
 
 /** The cards' colours: the palette on the dark reference background, which a session that finds no other draws on. */
 const INK = palette(REFERENCE)
@@ -620,6 +620,176 @@ test('a prompt with control characters pasted into it is drawn with their pictur
   expect((await command.findAll({ type: 'Text' })).map(({ text }) => text)).toEqual([`\u{F120}  You ran /compact ${AS_DRAWN}`])
   await command.unmount()
 })
+
+/** A prompt card's own Texts below its head: the body first, then each Text in it. */
+const bodyOf = async (ui: { findAll: (q: { type: 'Text' }) => Promise<{ text: string; props: Record<string, unknown> }[]> }) => (await ui.findAll({ type: 'Text' })).slice(1)
+/** A link in a card as it reads, all of it the link: no line ends at its icon or at the ends of its fill. */
+const FILE = (name: string) => `\u00A0\u{F15C}\u00A0${name}\u00A0`
+/** A file that runs. */
+const RUNS = (name: string) => `\u{F15C}\u00A0${name}`
+
+/** The project's files as the cards' tests have them, the terminal showing links. */
+const project = async ($: Parameters<TestBody>[0], on: Parameters<TestBody>[1], names: readonly string[], options: Parameters<typeof world>[1] = {}) => {
+  const calls: string[] = []
+  const time = world(on, { calls, files: Object.fromEntries(names.map(name => [`${CWD}/${name}`, 'x'])), ...options })
+  on('command.list', () => ({ value: [] }))
+  await start($)
+  await laidOut($, 1)
+  calls.length = 0
+
+  return { time, stats: () => calls.filter(call => call.startsWith('fs.stat')) }
+}
+
+// Doofess/better-tui#128: the look of a name in a tool row (Doofess/better-tui#112), which links.test.tsx holds.
+for (const [background, link, runs] of [
+  ['#0c0c0c', ['#6cb8d8', '#092936'], '#ffb000'],
+  ['#fafafa', ['#2e5ec7', '#dbe5fb'], '#00853b'],
+] as const) {
+  test(`on ${background} a file named in a prompt is drawn as in a tool row once it is looked up, and the rest as typed`, async ($, on) => {
+    const { time, stats } = await project($, on, ['README.md', 'my notes/plan.md', 'setup.exe', 'docs/a.md'], { env: { TERMINAL_BACKGROUND: background } })
+    const text = 'Look at @README.md first,\n  then "my notes/plan.md:12".\nNot setup.exe, gone.md or docs.'
+    const ui = await $.ui.mount(MESSAGE('m1', text))
+
+    // The card is there with no file asked for, and drawn again with the answers.
+    expect((await bodyOf(ui)).map(each => each.text)).toEqual([text])
+    expect(stats()).toEqual([])
+    await time.advance(1)
+
+    const [body, ...names] = await bodyOf(ui)
+    expect(body?.text).toBe(`Look at @${FILE('README.md')} first,\n  then "${FILE('my notes/plan.md:12')}".\nNot ${RUNS('setup.exe')}, gone.md or docs.`)
+    expect(body?.props.color).toBeUndefined()
+    expect(names.map(each => [each.text, each.props.color, each.props.backgroundColor, each.props.underline === true])).toEqual([
+      [FILE('README.md'), ...link, true],
+      [FILE('my notes/plan.md:12'), ...link, true],
+      [RUNS('setup.exe'), runs, undefined, false],
+    ])
+    expect((await ui.findAll({ type: 'Link' })).map(each => each.props.href)).toEqual(['file:///C:/dev/claude-setup/README.md', 'file:///C:/dev/claude-setup/my%20notes/plan.md'])
+
+    const [box] = await ui.findAll({ type: 'Box' })
+    expect([box?.props.borderColor, box?.props.borderStyle, box?.props.paddingX]).toEqual([palette(background).claudeMark, 'round', 1])
+    await ui.unmount()
+  })
+}
+
+test('a prompt drawn again asks for no file again, until a tool call may have changed one', async ($, on) => {
+  // The engine's own call, run to its end (d.ts ToolCallResult).
+  on('tool.call', () => ({ ref: 'r', text: '', result: {} }) as never)
+  const { time, stats } = await project($, on, ['README.md'])
+  const draw = async () => {
+    const ui = await $.ui.mount(MESSAGE('m1', 'README.md, gone.md and README.md'))
+    await time.advance(1)
+    const link = await ui.find({ type: 'Link' })
+    await ui.unmount()
+
+    return link?.text
+  }
+
+  expect([await draw(), await draw()]).toEqual([FILE('README.md'), FILE('README.md')])
+  expect(stats()).toEqual([`fs.stat ${CWD}/README.md`, `fs.stat ${CWD}/gone.md`])
+  await $.tool.call({ tool: 'Bash', tool_use_id: 'b1', command: 'ls' } as never)
+  await draw()
+  expect(stats().length).toBe(4)
+})
+
+test('a script in a prompt is a link once Windows says that an editor opens it, and until then a file that runs', async ($, on) => {
+  // As Windows answers for one in VS Code (runs.ts's `editorsIn`, which links.test.tsx holds).
+  const code = 'C:\\Users\\me\\AppData\\Local\\Programs\\Microsoft VS Code\\Code.exe'
+  const { time } = await project($, on, ['a.js'], { associations: () => `.js|${code}||"${code}" "%1"\r\n` })
+  // Known to be there from the first card on.
+  await (await $.ui.mount(MESSAGE('m0', 'a.js'))).unmount()
+  await time.advance(1)
+  const ui = await $.ui.mount(MESSAGE('m1', 'see a.js'))
+  expect((await bodyOf(ui))[0]?.text).toBe(`see ${RUNS('a.js')}`)
+  await time.advance(1)
+  expect((await bodyOf(ui))[0]?.text).toBe(`see ${FILE('a.js')}`)
+  await ui.unmount()
+})
+
+for (const [what, columns, env] of [
+  ['where the terminal shows no links', 44, {}],
+  ['under NO_COLOR', 1, { NO_COLOR: '1' }],
+] as const) {
+  test(`${what} a prompt is as typed, and no file is asked for`, async ($, on) => {
+    const { time, stats } = await project($, on, ['README.md', 'setup.exe'], { env })
+    await laidOut($, columns)
+    const ui = await $.ui.mount(MESSAGE('m1', 'README.md setup.exe'))
+    await time.advance(1)
+
+    expect((await bodyOf(ui)).map(({ text }) => text)).toEqual(['README.md setup.exe'])
+    expect(await ui.find({ type: 'Link' })).toBeUndefined()
+    expect(stats()).toEqual([])
+    await ui.unmount()
+  })
+}
+
+test('a prompt with control characters and a name has the pictures and the link', async ($, on) => {
+  const { time } = await project($, on, ['README.md'])
+  const ui = await $.ui.mount(MESSAGE('m1', `README.md\u0007 README.md ${COPIED}`))
+  await time.advance(1)
+
+  expect((await bodyOf(ui))[0]?.text).toBe(`README.md␇ ${FILE('README.md')} ${AS_DRAWN}`)
+  await ui.unmount()
+})
+
+test("a name wider than a card's line gives up the ends of its fill, then its icon, and is never cut short", async ($, on) => {
+  // In a window of 60 columns a line has 56 cells between the bars and the blanks beside them.
+  const [whole, noEnds, noIcon, wider] = [52, 53, 55, 90].map(cells => `docs/${'a'.repeat(cells - 8)}.md`) as [string, string, string, string]
+  const runs = `docs/${'b'.repeat(60)}.exe`
+  const { time } = await project($, on, [whole, noEnds, noIcon, wider, runs])
+  const ui = await $.ui.mount({ ...MESSAGE('m1', [whole, noEnds, noIcon, wider, runs].join(' ')), viewport: { columns: 60, rows: 30 } })
+  await time.advance(1)
+
+  expect((await ui.findAll({ type: 'Link' })).map(({ text }) => text)).toEqual([FILE(whole), `\u{F15C}\u00A0${noEnds}`, noIcon, wider])
+  expect((await bodyOf(ui))[0]?.text).toEndWith(` ${RUNS(runs)}`)
+  await ui.unmount()
+})
+
+test('a prompt whose names cannot be read is as typed', async ($, on) => {
+  // Refused once the session has begun (d.ts OpEventResult `{ deny }`).
+  let isGone = false
+  on('*', (_, e, next) => (isGone && next.is('session.root', e) ? ({ deny: 'gone' } as never) : next(e as never)))
+  const { time } = await project($, on, ['README.md'])
+  isGone = true
+  const ui = await $.ui.mount(MESSAGE('m1', 'README.md'))
+  await time.advance(1)
+
+  expect((await bodyOf(ui)).map(({ text }) => text)).toEqual(['README.md'])
+  await ui.unmount()
+})
+
+// Claude Code refuses a drawing of more than 20,000 nodes and cuts one of more than 100,000 characters (limits.ts).
+const LINES = 'Look at README.md first, then at gone.md, and what else is there\n'
+for (const [what, text, asked, links] of [
+  ['of 2,000 lines', `${'Look at what is there, and at docs/plan.md\n'.repeat(2000)}README.md`, 2, 1],
+  ['of 300 lines', LINES.repeat(300), 2, 300],
+  ['with 300 paths', Array.from({ length: 300 }, (_, i) => `src/file${i}.ts`).join(' '), 200, 0],
+  ['with a word of 100,000 characters', `${'a'.repeat(100_000)} README.md`, 1, 0],
+  ['that names one file 6,000 times', 'README.md '.repeat(6000), 1, 0],
+] as const) {
+  test(`a prompt ${what} is drawn at once and whole, and asks for ${asked} files at most`, LONG, async ($, on) => {
+    const { time, stats } = await project($, on, ['README.md'])
+    const begin = performance.now()
+    const ui = await $.ui.mount(MESSAGE('m1', text))
+    const took = performance.now() - begin
+    // At most 140 ms on the owner's PC (2026-12-31), most of it the reading of the words.
+    expect(took).toBeLessThan(1500)
+    await time.advance(1)
+
+    // Again with its links, as at each step of a scroll (d.ts 2.1.358 UserMessage `onScreen` at 15303, OnScreen at 10230):
+    // at most 100 ms there, and 12 ms for the 2,000 lines, whose words are not read again.
+    const again = performance.now()
+    await ui.redraw({ ...MESSAGE('m1', text).props, onScreen: { first: 0, last: 5, of: 400 } })
+    expect(performance.now() - again).toBeLessThan(1000)
+
+    const [body] = await bodyOf(ui)
+    const shown = body?.text.replace(/\u00A0(?:\u{F15C}\u00A0)?/gu, '') ?? ''
+    // Claude Code cuts what is past 100,000 characters, the head's among them.
+    expect(shown.slice(0, 99_900) === text.slice(0, 99_900)).toBe(true)
+    expect((await ui.findAll({ type: 'Link' })).length).toBe(links)
+    expect(stats().length).toBe(asked)
+    await ui.unmount()
+  })
+}
 
 test('clock is 24-hour local HH:MM', () => {
   expect(clock(new Date(2026, 9, 23, 14, 32).getTime())).toBe('14:32')

@@ -6,12 +6,8 @@
 
 import { type FileAt, fileAt, looksLikePath, placeAt, relative, webLink, type What } from './links'
 import { blocksOf, definitionName, definitionsIn, matchAt, type Part, partsOf, type Run, targetAt, unescaped } from './markdown'
+import { BEFORE, FILES_ASKED, lineOf, LOOSE_UNDERSCORE, type Named, namesIn, pathsOfWord, type Stretch, WORD_MAX } from './names'
 import { blocksWith, type Icon, type ReplyBlock, type Written } from './pieces'
-
-/** The most files one reply asks for, always the same ones, so that a second draw asks for no more. */
-const FILES_ASKED = 200
-/** The longest word read for a path or an address: neither may be so long (links.tsx). */
-const WORD_MAX = 4096
 
 /**
  * What a reply is linked with: each icon with the blanks after it, the host of the session's own GitLab, null for none
@@ -155,9 +151,6 @@ const bareAddress = (address: string): string =>
 /** What a character beside emphasis marks must be for them to read the same beside a link: a blank, a mark, or none. */
 const NO_LETTER = /^[\s\p{P}\p{S}]?$/u
 
-/** What may stand before a text of its own: after anything else it is the end of a longer one (`a/b`, `x=b`). */
-const BEFORE = /^[\s([{<>"'\u2018\u201C\u2013\u2014\u2192*_~:,;|]?$/
-
 /**
  * Whether a link may stand from `start` to `end` of `text`: what is before it leaves its `[` alone, and emphasis around
  * it holds. Emphasis marks read by the characters beside them, and a link puts a mark, `[` and `)`, where the text may
@@ -235,49 +228,12 @@ const readsAsPath = (label: string): boolean => looksLikePath(label) || /^(?:\S+
 /** A line said in words after a path in a label: `(line 3)`, `, lines 3-5`, `at line 3`, `(L3-L5)`. */
 const SAID_LINE = /(?<=[^\s,:])(?:[\s,:]+[([]?|[([])(?:(?:at|on|from) )?(?:lines? |L)\d+(?: ?(?:[-\u2013,]|to|and) ?L?\d+)*[)\]]?$/i
 
-/** A path and the line after it, '' for none. */
-type Named = { path: string; line: string }
-
-/** The line after a path, as compilers and editors write one, or as a web page does (`#L12`). */
-const LINE = /(?::\d+(?::\d+)?|\(\d+(?:,\d+)?\)|#L(\d+))$/
-/** The same or a range of lines after a path in backticks or in a link, where a blank may be part of the name. */
-const LINES = /(?<=\S)(?::\d+(?::\d+|-\d+)?|\(\d+(?:,\d+)?\)|#L(\d+)(?:-L?(\d+))?)$/
-
-/** A page's line or lines written as the others are: `#L12` is `:12`, `#L12-L20` is `:12-20`. */
-const lineOf = (from: string | undefined, to: string | undefined): string => (from === undefined ? '' : `:${from}${to === undefined ? '' : `-${to}`}`)
-
-/** `text` as a path and the line `rule` finds after it. */
-function splitLine(text: string, rule = LINE): Named {
-  const found = rule.exec(text)
-
-  return found === null ? { path: text, line: '' } : { path: text.slice(0, found.index), line: lineOf(found[1], found[2]) || found[0] }
-}
-
-/** What a text that is a path may name: a file with a line after it, but first one whose own name ends so, `LICENSE(1)`. */
-function namesIn(text: string): Named[] {
-  const split = splitLine(text, LINES)
-
-  return split.line.startsWith('(') ? [{ path: text, line: '' }, split] : [split]
-}
-
 /**
  * What code in backticks holds that no file's name does, as most of it is a command or an expression: a line break, a
  * pattern's or a tag's mark, a quote (but an apostrophe, `Claude's plan.md`), an address, an option's `-`. It is never
  * looked up.
  */
 const NO_NAME = /[\r\n*<>|"`]|(?<![\p{L}\p{N}])'|'(?![\p{L}\p{N}])|:\/\/|^-/u
-
-/**
- * What stands around a path in a word of text: brackets, quotes, what ends a sentence, an `'s`, and the marks of
- * emphasis, which the screen does not show. An underscore is a mark or the name's own, so it is read both ways.
- */
-const WRAPS = [
-  [/^(?:[(["'`<{*]|~~)*/, /(?:['’]s|[.,;:?!'"`\]}>*]|~~)*$/],
-  [/^(?:[(["'`<{*_]|~~)*/, /(?:['’]s|[.,;:?!'"`\]}>*_]|~~)*$/],
-] as const
-
-/** An underscore Markdown could read as emphasis: beside no letter or digit. */
-const LOOSE_UNDERSCORE = /(?:^|[^\p{L}\p{N}_])_|_(?![\p{L}\p{N}_])/u
 
 /** What ends in a web address that goes on: `[x](a.exe)` right after one is a part of it. A link's own target is none. */
 const IN_ADDRESS = /(?<!\]\()(?:https?:\/\/|www\.)[^\s<]*$/i
@@ -287,27 +243,6 @@ const IN_ADDRESS = /(?<!\]\()(?:https?:\/\/|www\.)[^\s<]*$/i
  * with a `:` and anything after it, as that name is taken for the scheme (`<run.py:3-5>`). One letter alone is a drive.
  */
 const isTagLink = ({ kind, text }: Part): boolean => kind === 'tag' && /^[a-z][a-z\d+.-]+:/i.test(text)
-
-/** Where the path and its line may stand in a word of text, the likelier first. */
-function pathsIn(word: string): { from: number; to: number }[] {
-  const found = WRAPS.map(([lead, trail]) => {
-    const from = lead.exec(word)?.[0].length ?? 0
-    let to = word.length
-
-    for (;;) {
-      to = from + word.slice(from, to).replace(trail, '').length
-
-      if (LINE.test(word.slice(from, to)) || word[to - 1] !== ')') {
-        return { from, to }
-      }
-
-      to--
-    }
-  })
-  const [own, bare] = found
-
-  return own === undefined || bare === undefined || (own.from === bare.from && own.to === bare.to) || LOOSE_UNDERSCORE.test(word.slice(bare.from, bare.to)) ? found.slice(0, 1) : found
-}
 
 /** `text` with what an address writes as `%20` read as what it stands for; as it is where it is no such text. */
 function decoded(text: string): string {
@@ -532,7 +467,7 @@ function placesIn({ at, text }: Run, kind: Kind, linking: Linking, definitions: 
   }
 
   /** What may be a path and its line, each from its `start` to its `end`. */
-  const addPath = (names: (Named & { start: number; end: number })[]) => {
+  const addPath = (names: Stretch[]) => {
     const readings = names.flatMap(({ start, end, path, line }): Reading[] => {
       const file = fileAt(path, linking.root, linking.home)
 
@@ -587,8 +522,7 @@ function placesIn({ at, text }: Run, kind: Kind, linking: Linking, definitions: 
 
         noteMarks(word)
       } else if (!word.includes('://') && /^\s?$/.test((start === from ? text[from - 1] : '') ?? '') && (end < to || /^\s?$/.test(text[to] ?? ''))) {
-        const names = pathsIn(word).map(path => ({ start: start + path.from, end: start + path.to, ...splitLine(word.slice(path.from, path.to)) }))
-        addPath(names.filter(name => looksLikePath(name.path) && BEFORE.test(text[name.start - 1] ?? '')))
+        addPath(pathsOfWord(word).map(name => ({ ...name, start: start + name.start, end: start + name.end })))
       }
     }
   }
