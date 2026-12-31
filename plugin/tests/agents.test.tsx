@@ -2255,11 +2255,13 @@ for (const [background, link, runs] of [
 
 test("a name in what an agent is asked to do, or in what it runs, is drawn from the agent's own folder", async ($, on) => {
   const { time, spawned, steps, worksIn } = await atWork($, on, [`${CWD}/README.md`, `${COPY}/README.md`, `${COPY}/src/new.md`])
-  worksIn(COPY)
+  // As Windows writes a folder.
+  const cwd = COPY.replaceAll('/', '\\')
+  worksIn(cwd)
   await spawned('Check README.md, src/new.md and gone.md')
 
   // The task list's row knows the folder from the start (d.ts 2.1.358 AgentRow: AgentInfo's own `cwd`).
-  const listedRow = await doing($, time, TASK('a1', { cwd: COPY }, 160))
+  const listedRow = await doing($, time, TASK('a1', { cwd }, 160))
   expect(listedRow.does).toBe(`Check ${LINKED('README.md')}, ${LINKED('src/new.md')} and gone.md`)
   expect(listedRow.links.map(([, href]) => href)).toEqual([`file:///${COPY}/README.md`, `file:///${COPY}/src/new.md`])
 
@@ -2267,7 +2269,7 @@ test("a name in what an agent is asked to do, or in what it runs, is drawn from 
   const ran = await doing($, time, ROW(TU))
   expect([ran.does, ran.links]).toEqual([`Running Check ${LINKED('README.md')}`, [[LINKED('README.md'), `file:///${COPY}/README.md`]]])
   // A file of its copy reads from there, as the session's files read from the session's folder.
-  await steps('Read', { file_path: `${COPY}/src/new.md` })
+  await steps('Read', { file_path: `${cwd}\\src\\new.md` })
   const read = await doing($, time, ROW(TU))
   expect([read.does, read.links]).toEqual([`Reading ${LINKED('src/new.md')}`, [[LINKED('src/new.md'), `file:///${COPY}/src/new.md`]]])
 })
