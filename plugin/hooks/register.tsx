@@ -2654,7 +2654,7 @@ export const register: Register = on => {
       // handed the stand-in path: a hook that fails after it leaves what `next` answered on screen, `Wrote 2 lines to _.bat`.
       try {
         // Where a link to it leads, undefined for one that has none: a file with no address, or one on another PC, which has
-        // none in Claude Code's heading either (2.1.358, observed). That heading then stays, but over the plugin's preview.
+        // none in Claude Code's heading either (2.1.358, observed). That heading then stays, but over the mod's preview.
         const place = isNetwork(made.filePath) ? undefined : await linkTarget($, sources, waiting, made.filePath)
         const { home, config } = await folders($)
         const root = await $.session.root()

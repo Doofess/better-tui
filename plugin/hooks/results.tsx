@@ -446,7 +446,7 @@ function runsOf(runs: readonly Run[], from: number, to: number): Run[] {
  * narrow for that the blanks go, then the icon.
  *
  * With no icon it is Claude Code's own heading in a terminal that shows no links, the path bold: for over a preview of the
- * plugin's there, and over one of a file that has no address.
+ * mod's there, and over one of a file that has no address.
  */
 export function wroteHeading(el: LinkEl, content: string, shown: string, icon: string, columns: number, ink: DimInk & Partial<NameInk>, href?: string) {
   const { Text } = el
@@ -489,7 +489,7 @@ export function wroteHeading(el: LinkEl, content: string, shown: string, icon: s
 /**
  * The result of a `Write` that made a file: Claude Code's own block, `beneath`, drawn for the heading's `path`, with its
  * heading covered by this one. No tree can take the link off Claude Code's heading or change its look, and it alone draws
- * the preview, but for the plugin's own on a light background (`previewTree`, `madeTree`).
+ * the preview, but for the mod's own on a light background (`previewTree`, `madeTree`).
  *
  * The heading covers the other as it stands later in the tree and each of its rows is blank to the end; `beneath` is pulled
  * up under it, by layout. An absolute Box would cover it too, but paints over the preview once its top has scrolled away
@@ -558,7 +558,7 @@ export function previewTree(el: El, { filePath, content }: { filePath: string; c
   )
 }
 
-/** The result of a `Write` that made a file where all of it is the plugin's: the heading's `rows`, then the `preview`. */
+/** The result of a `Write` that made a file where all of it is the mod's: the heading's `rows`, then the `preview`. */
 export function madeTree({ Box }: El, { rows }: Pick<ReturnType<typeof wroteHeading>, 'rows'>, preview: RenderElement) {
   return (
     <Box flexDirection="column">
