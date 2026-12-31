@@ -1023,142 +1023,266 @@ const drawnRow = async ($: Parameters<TestBody>[0], time: ReturnType<typeof worl
   const links = (await ui.findAll({ type: 'Link' })).map(each => each.props.href)
   await ui.unmount()
 
-  return { row: boxes[0]?.text ?? texts[0]?.text, margin: boxes[0]?.props.marginTop, texts, links }
+  return { row: boxes[0]?.text ?? texts[0]?.text, margin: boxes[0]?.props.marginTop, boxes, texts, links }
 }
 
-const DONE = 'Background command "Read README.md and setup.exe" completed'
-
-for (const [background, dot, link, runs] of [
-  ['#0c0c0c', palette('#0c0c0c').successMark, '#6cb8d8', '#ffb000'],
-  ['#fafafa', palette('#fafafa').successMark, '#2e5ec7', '#00853b'],
+for (const [background, link, runs] of [
+  ['#0c0c0c', '#6cb8d8', '#ffb000'],
+  ['#fafafa', '#2e5ec7', '#00853b'],
 ] as const) {
-  test(`on ${background} a finished background command's row names its files as a tool row does, its dot and words Claude Code's`, async ($, on) => {
+  test(`on ${background} the notice of a background command names its files as a tool row does, its dot by how it ended and its words Claude Code's`, async ($, on) => {
     const { time } = await project($, on, ['README.md', 'setup.exe'], { env: { TERMINAL_BACKGROUND: background } })
+    const { successMark, errorMark, warningMark } = palette(background)
 
-    // Read off 2.1.358's screen cell by cell (agent-wiki shared/notes/claude-code/
-    // 2026-12-31-every-place-a-file-name-shows-2.1.358.md, row 9): the dot in the theme's success, the words in no colour.
-    for (const text of [DONE, `${DONE} (exit code 0)`]) {
-      const { row, margin, texts, links } = await drawnRow($, time, NOTICE(text))
-      expect(row).toBe(`● ${text.replace('README.md', FILE('README.md')).replace('setup.exe', RUNS('setup.exe'))}`)
+    // Read off 2.1.358's screen cell by cell (the note at `RESULT`, section 2): the words in no colour, broken by words from
+    // column 2 to the last.
+    for (const [status, dot, ends, columns] of [
+      ['completed', successMark, 'completed', 130],
+      ['completed', successMark, 'completed (exit code 1: No matches found)', 45],
+      ['failed', errorMark, 'failed with exit code 101', 130],
+      ['killed', warningMark, 'was stopped because the system is running low on memory', 45],
+    ] as const) {
+      const said = (name: string, program: string) => `Background command "Read ${name} and ${program}" ${ends}`
+      const { row, margin, boxes, texts, links } = await drawnRow($, time, NOTICE(said('README.md', 'setup.exe'), { task: { status }, columns }))
+      expect(row).toBe(`● ${said(FILE('README.md'), RUNS('setup.exe'))}`)
       expect([margin, links]).toEqual([1, [`file:///${CWD}/README.md`]])
       expect(texts.map(each => each.props.color)).toEqual([dot, undefined, link, runs])
+      const [mark, body] = boxes.slice(-2)
+      expect([mark?.text, mark?.props.flexShrink, body?.props.width]).toEqual(['● ', 0, columns - 2])
     }
+
+    // One of several lines has a blank for each line's end.
+    expect((await drawnRow($, time, NOTICE('Background command "cd docs\ncat README.md" completed (exit code 0)'))).row).toBe(`● Background command "cd docs cat ${FILE('README.md')}" completed (exit code 0)`)
   })
 }
 
-test("any other notice, and one the plugin would change nothing in, is Claude Code's own", async ($, on) => {
+test('the notice of an agent says how long it ran, in the dim grey after its words, and each way it ended', async ($, on) => {
+  const { time } = await project($, on, ['README.md'])
+  const { successMark, errorMark, warningMark, dim } = INK
+
+  for (const [status, dot, ends] of [
+    ['completed', successMark, 'finished'],
+    ['completed', successMark, 'is waiting on its own background work'],
+    ['completed', successMark, 'stopped at its 40-turn limit (partial result; SendMessage to task-id to continue)'],
+    ['failed', errorMark, 'failed: Agent terminated early due to an API error: API Error: Unable to connect to API'],
+    ['killed', warningMark, 'was stopped by Claude'],
+    ['killed', warningMark, 'was stopped by user'],
+  ] as const) {
+    const { row, texts } = await drawnRow($, time, NOTICE(`Agent "Fix README.md links" ${ends}`, { task: { status, durationMs: 29_360 } }))
+    // No one says where this agent worked: the name with its icon alone (agents.test.tsx has one whose folder is known).
+    expect(row).toBe(`● Agent "Fix \u{F15C}\u00A0README.md links" ${ends} · 29s`)
+    expect(texts.map(each => [each.text, each.props.color]).filter((_, i) => i !== 1)).toEqual([['● ', dot], ['\u{F15C}\u00A0README.md', undefined], ['· 29s', dim]])
+  }
+
+  // As the same note has them, and by the same rule what lies between.
+  for (const [durationMs, said] of [
+    [400, '0s'], [999, '0s'], [59_600, '59s'], [60_000, '1m 0s'], [65_000, '1m 5s'], [3_600_000, '1h 0m 0s'], [4_977_278, '1h 22m 57s'], [90_061_000, '1d 1h 1m'],
+  ] as const) {
+    expect((await drawnRow($, time, NOTICE('Agent "Fix README.md" finished', { task: { durationMs } }))).row).toEndWith(`finished · ${said}`)
+  }
+})
+
+test("any other notice, and one that names no file, is Claude Code's own", async ($, on) => {
   const { time } = await project($, on, ['README.md'])
   const named = 'Background command "Read README.md" completed'
 
   for (const target of [
     NOTICE('Background command "Run the tests" completed'),
     NOTICE('Background command "Read gone.md" completed'),
-    NOTICE('Background command "Read README.md" failed with exit code 1', { task: { status: 'failed' } }),
-    NOTICE('Background command "Read README.md" completed (exit code 1)'),
-    NOTICE('Background command "Read README.md" was stopped', { task: { status: 'killed' } }),
-    NOTICE('Agent "Read README.md" finished'),
-    NOTICE(`${named}\nmore`),
-    NOTICE(named.replace('Read', 'Re\u001bad')),
-    // It draws a duration after the words, and a task of a kind of its own is no shell.
-    NOTICE(named, { task: { durationMs: 1200 } }),
-    NOTICE(named, { task: { type: 'monitor' } }),
-    NOTICE(named, { task: { status: 'failed' } }),
+    // Two in a row, which Claude Code merges, a monitor's, and a task's of another kind.
+    NOTICE('2 background commands completed', { task: { id: undefined } }),
+    NOTICE('Monitor event: "errors in README.md"', { task: { status: undefined } }),
+    NOTICE('Monitor "errors in README.md" stream ended'),
+    NOTICE('Dynamic workflow "review README.md" completed'),
+    NOTICE(named, { task: { type: 'remote_agent' } }),
+    // An end no one has seen its dot for.
+    NOTICE(named, { task: { status: 'stopped' } }),
+    NOTICE('Agent "Read README.md" was resumed by the user', { task: { status: undefined } }),
     NOTICE(named, { props: { task: undefined } }),
-    // The full view, and a row it would break in two.
+    NOTICE(named.replace('Read', 'Re\u001bad')),
+    NOTICE(named.replace('Read', 'cd docs\n  cat')),
     NOTICE(named, { props: { isExpanded: true } }),
-    NOTICE(named, { columns: 49 }),
+    // The same words from another session.
+    NOTICE(named, { props: { origin: { kind: 'peer' } } }),
   ]) {
     expect((await drawnRow($, time, target)).row).toBe('engine')
   }
 
-  // 2 for the dot, 45 for its words, and 4 for the name's icon and blanks.
-  expect((await drawnRow($, time, NOTICE(named, { columns: 51 }))).row).toBe(`● ${named.replace('README.md', FILE('README.md'))}`)
+  expect((await drawnRow($, time, NOTICE(named))).row).toContain(FILE('README.md'))
 })
 
-/** The result of a call that asked `question`, its answers and options as a probe logged them on 2.1.358 (d.ts AskUserQuestion at 30921). */
-const ANSWERED = (question: string, answer: string, { output = {}, props = {}, columns = 130, asked = {} }: { output?: object; props?: object; columns?: number; asked?: object } = {}) =>
+/**
+ * The result of a call that asked Claude's questions, and a question of it, in the shapes the owner's transcripts hold
+ * (agent-wiki shared/notes/claude-code/2027-01-01-how-claude-code-draws-question-answers-and-task-notices-2.1.358.md,
+ * "Fixtures"; d.ts 2.1.358 AskUserQuestion at 30921).
+ */
+const RESULT = (output: unknown, { props = {}, columns = 130 }: { props?: object; columns?: number } = {}) =>
   ({
     plugin: 'better-tui',
     surface: 'terminal',
     component: 'ToolResult',
     requestId: 'q1',
-    props: {
-      tool_use_id: 'q1',
-      tool: 'AskUserQuestion',
-      output: {
-        questions: [{ question, header: 'h', options: [{ label: 'Yes', description: 'd' }, { label: 'Only setup.exe', description: 'd' }], multiSelect: false, ...asked }],
-        answers: { [question]: answer },
-        ...output,
-      },
-      isErrored: false,
-      isExpanded: false,
-      ...props,
-    },
+    props: { tool_use_id: 'q1', tool: 'AskUserQuestion', output, isErrored: false, isExpanded: false, ...props },
     viewport: { columns, rows: 30 },
   }) as const
+const QUESTION = (question: string, ...labels: string[]) => ({ question, header: 'Pick', options: (labels.length === 0 ? ['Yes', 'No'] : labels).map(label => ({ label, description: 'd' })), multiSelect: false })
+const ANSWERS = (answers: Record<string, unknown>, more: object = {}) => ({ questions: Object.keys(answers).map(question => QUESTION(question)), answers, annotations: {}, ...more })
+
+/** The rows such a result is drawn as, its body's lines from the heading on. */
+const SAID = (heading: string, ...lines: string[]) => `● ${heading}  \u23BF  ${lines.join('\n')}`
 
 for (const [background, link, runs] of [
   ['#0c0c0c', '#6cb8d8', '#ffb000'],
   ['#fafafa', '#2e5ec7', '#00853b'],
 ] as const) {
-  test(`on ${background} an answer to Claude's question names the files in both as a tool row does, the rest as Claude Code draws it`, async ($, on) => {
+  test(`on ${background} the answers to Claude's questions name their files as a tool row does, the rest as Claude Code draws it, broken where it breaks`, async ($, on) => {
     const { time } = await project($, on, ['README.md', 'setup.exe'], { env: { TERMINAL_BACKGROUND: background } })
     const { dim } = palette(background)
 
-    // Read off 2.1.358's screen cell by cell (the same note, row 3): the dot and the line dim, the heading in no colour.
-    const { row, margin, texts, links } = await drawnRow($, time, ANSWERED('Keep README.md?', 'Only setup.exe'))
-    expect(row).toBe(`● Answered Claude's questions:  \u23BF  · Keep ${FILE('README.md')}? → Only ${RUNS('setup.exe')}`)
-    expect([margin, links]).toEqual([1, [`file:///${CWD}/README.md`]])
-    expect(texts.map(each => each.props.color)).toEqual([dim, undefined, dim, dim, link, runs])
-
-    // Empty notes are none, and so is a field set to nothing.
-    expect((await drawnRow($, time, ANSWERED('Keep README.md?', 'Yes', { output: { annotations: {}, response: undefined } }))).row).toContain('→ Yes')
+    // Read off 2.1.358's screen cell by cell (that note, section 1): the dot and the lines dim, the heading in no colour, and
+    // the lines broken by words from column 5 to the last.
+    for (const columns of [130, 45]) {
+      const { row, margin, boxes, texts, links } = await drawnRow($, time, RESULT(ANSWERS({ 'Keep README.md?': 'Yes', 'What then?': 'Only setup.exe' }), { columns }))
+      expect(row).toBe(SAID("Answered Claude's questions:", `· Keep ${FILE('README.md')}? → Yes`, `· What then? → Only ${RUNS('setup.exe')}`))
+      expect([margin, links]).toEqual([1, [`file:///${CWD}/README.md`]])
+      expect(texts.map(each => each.props.color)).toEqual([dim, undefined, dim, dim, link, runs])
+      const [mark, body] = boxes.slice(-2)
+      expect([mark?.text, mark?.props.flexShrink, body?.props.width]).toEqual(['  \u23BF  ', 0, columns - 5])
+    }
   })
 }
 
-test("answers of any other shape, and one that names no file, are Claude Code's own", async ($, on) => {
+test('an answer typed, one of several options and one of a question beside another left open read as they are stored', async ($, on) => {
+  const { time } = await project($, on, ['README.md', 'docs/manual.md', 'GLOSSARY.md'])
+  const open = QUESTION('And README.md?')
+
+  for (const [output, ...lines] of [
+    [ANSWERS({ 'Which release part?': 'neither, hold it until docs/manual.md is approved' }), `· Which release part? → neither, hold it until ${FILE('docs/manual.md')} is approved`],
+    [{ ...ANSWERS({ 'Which files?': 'README.md, GLOSSARY.md' }), questions: [{ ...QUESTION('Which files?', 'README.md', 'GLOSSARY.md'), multiSelect: true }] }, `· Which files? → ${FILE('README.md')}, ${FILE('GLOSSARY.md')}`],
+    [{ questions: [QUESTION('Keep README.md?'), open], answers: { 'Keep README.md?': 'No' } }, `· Keep ${FILE('README.md')}? → No`],
+    // Claude Code draws no preview of an option, and a field set to nothing is none.
+    [ANSWERS({ 'Keep README.md?': 'Yes' }, { annotations: { 'Keep README.md?': { preview: 'row one GLOSSARY.md\nrow two' } }, response: undefined }), `· Keep ${FILE('README.md')}? → Yes`],
+    // A line's end is a blank in a question, and one in an answer.
+    [ANSWERS({ 'Two files:\n- README.md\n- b.txt': 'First README.md\nthen\n\nthe rest' }), `· Two files: - ${FILE('README.md')} - b.txt → First ${FILE('README.md')}`, 'then', '', 'the rest'],
+  ] as [unknown, ...string[]][]) {
+    expect((await drawnRow($, time, RESULT(output))).row).toBe(SAID("Answered Claude's questions:", ...lines))
+  }
+})
+
+/** The call that asked them, as its row is drawn before its result (d.ts 2.1.358 ToolUse at 15400; the order observed: that note's probe). */
+const ASKED = (questions: readonly object[], { id = 'q1', ...props }: { id?: string; [prop: string]: unknown } = {}, viewport = { columns: 130, rows: 30 }) =>
+  ({
+    plugin: 'better-tui',
+    surface: 'terminal',
+    component: 'ToolUse',
+    requestId: id,
+    props: { tool_use_id: id, tool: 'AskUserQuestion', input: { questions }, isRunning: false, isErrored: false, isInterrupted: false, isExpanded: false, ...props },
+    viewport,
+  }) as const
+
+test("the row of Claude's question names its file as a tool row does, in one line, what does not fit cut from its end", async ($, on) => {
+  const { time } = await project($, on, ['README.md', 'setup.exe'])
+  const row = async (question: string, columns: number, props: object = {}) => {
+    const { row: said, links } = await drawnRow($, time, ASKED([QUESTION(question)], props, { columns, rows: 30 }))
+    return [said?.replace('\u{F059} ', ''), links.length]
+  }
+
+  expect(await row('Keep README.md, not setup.exe?', 130)).toEqual([`Asked you Keep ${FILE('README.md')}, not ${RUNS('setup.exe')}?`, 1])
+  expect(await row('Keep README.md?', 130, { isRunning: true })).toEqual([`Asking you Keep ${FILE('README.md')}?`, 1])
+  expect(await row('Keep README.md?', 130, { isErrored: true })).toEqual([`Asked you Keep ${FILE('README.md')}? ✗`, 1])
+  expect(await row('Keep it?', 130)).toEqual(['Asked you Keep it?', 0])
+
+  // The icon and the words before the question take 12 cells, the question 15, and the name's icon and blanks 4 more.
+  for (const [columns, said, links] of [
+    [31, `Keep ${FILE('README.md')}?`, 1],
+    [30, 'Keep \u{F15C}\u00A0README.md?', 1],
+    [27, 'Keep README.md?', 1],
+    [26, 'Keep \u{F15C}\u00A0README…', 0],
+    [16, 'Kee…', 0],
+  ] as const) {
+    expect([columns, ...(await row('Keep README.md?', columns))]).toEqual([columns, `Asked you ${said}`, links])
+  }
+})
+
+/** What the result of a refused call holds, in the two forms stored (that note, "Refused"). */
+const REFUSED = 'User rejected tool use'
+const REFUSED_SAYING = `Error: The user doesn't want to proceed with this tool use. The tool use was rejected (eg. if it was a file edit, the new_string was NOT written to the file). To tell you how to proceed, the user said:\nThe user wants to clarify these questions.\n    Questions asked:\n- "Keep README.md?"\n  (No answer provided)`
+
+test('questions the person did not answer name their files, and those of their options, once their call was drawn', async ($, on) => {
+  const { time } = await project($, on, ['README.md', 'docs/manual.md'])
+  const refused = (output: unknown, props: object = {}) => RESULT(output, { props: { isErrored: true, ...props } })
+  const draw = async (output: unknown, questions: readonly object[]) => {
+    await drawnRow($, time, ASKED(questions, { isErrored: true, output }))
+    return drawnRow($, time, refused(output))
+  }
+
+  // Its questions are in the call alone, which no draw has shown yet.
+  expect((await drawnRow($, time, refused(REFUSED))).row).toBe('engine')
+
+  for (const output of [REFUSED, REFUSED_SAYING]) {
+    const { row, texts } = await draw(output, [QUESTION('Keep README.md?', 'Yes', 'No, docs/manual.md too'), QUESTION('Two files:\nwhich?')])
+    expect(row).toBe(SAID("Declined to answer Claude's questions:", `· Keep ${FILE('README.md')}? (Yes / No, ${FILE('docs/manual.md')} too)`, '· Two files: which? (Yes / No)'))
+    expect(texts[0]?.props.color).toBe(INK.dim)
+  }
+
+  // A result of other words, as an error's, is drawn as those; a call of another shape, and the full view.
+  expect((await draw('Error: README.md is locked', [QUESTION('Keep README.md?')])).row).toBe('engine')
+  expect((await draw(REFUSED, [QUESTION('Keep it?')])).row).toBe('engine')
+  expect((await draw(REFUSED, [{ question: 'Keep README.md?', header: 'Pick', kind: 'text' }])).row).toBe('engine')
+  await draw(REFUSED, [QUESTION('Keep README.md?')])
+  expect((await drawnRow($, time, refused(REFUSED, { isExpanded: true }))).row).toBe('engine')
+})
+
+test("answers of a shape not known, and those that name no file, are Claude Code's own", async ($, on) => {
   const { time } = await project($, on, ['README.md'])
   const asked = 'Keep README.md?'
-  const two = ANSWERED(asked, 'Yes').props.output
+  const answers = { [asked]: 'Yes' }
 
   for (const target of [
-    ANSWERED('Keep it?', 'Yes'),
-    // Typed, several of one question, of several questions, none.
-    ANSWERED(asked, 'No, move it'),
-    ANSWERED(asked, 'Yes', { asked: { multiSelect: true } }),
-    ANSWERED(asked, 'Yes, Only setup.exe', { asked: { multiSelect: true } }),
-    ANSWERED(asked, 'Yes', { output: { questions: [...two.questions, { ...two.questions[0], question: 'And?' }], answers: { ...two.answers, 'And?': 'Yes' } } }),
-    ANSWERED(asked, 'Yes', { output: { answers: {} } }),
-    ANSWERED(asked, 'Yes', { output: { answers: { 'Another?': 'Yes' } } }),
+    RESULT(ANSWERS({ 'Keep it?': 'Yes' })),
+    RESULT(ANSWERS({ 'Keep gone.md?': 'Yes' })),
+    // None, one that is no text, or of no question asked, and questions in another order.
+    RESULT(ANSWERS(answers, { answers: {} })),
+    RESULT(ANSWERS({ [asked]: ['Yes', 'No'] })),
+    RESULT(ANSWERS({ [asked]: '' })),
+    RESULT(ANSWERS(answers, { answers: { ...answers, 'Another?': 'Yes' } })),
+    RESULT({ questions: [QUESTION('And?'), QUESTION(asked)], answers: { ...answers, 'And?': 'Yes' } }),
+    // A question of another kind: words or a number, with no options.
+    RESULT(ANSWERS(answers, { questions: [{ question: asked, header: 'Pick', kind: 'number', unit: 'px', multiSelect: false }] })),
     // Notes, words instead of an answer, a time-out, another round.
-    ANSWERED(asked, 'Yes', { output: { annotations: { [asked]: { notes: 'n' } } } }),
-    ANSWERED(asked, 'Yes', { output: { response: 'x' } }),
-    ANSWERED(asked, 'Yes', { output: { afkTimeoutMs: 60_000 } }),
-    ANSWERED(asked, 'Yes', { output: { followUp: true } }),
-    // Over two lines, by a line's end or the window's.
-    ANSWERED('Keep\nREADME.md?', 'Yes'),
-    ANSWERED(asked, 'Yes', { columns: 36 }),
-    // Refused, and the full view.
-    ANSWERED(asked, 'Yes', { props: { isErrored: true, output: undefined } }),
-    ANSWERED(asked, 'Yes', { props: { output: 'The user did not answer' } }),
-    ANSWERED(asked, 'Yes', { props: { isExpanded: true } }),
+    RESULT(ANSWERS(answers, { annotations: { [asked]: { notes: 'n' } } })),
+    RESULT(ANSWERS(answers, { response: 'x' })),
+    RESULT(ANSWERS(answers, { afkTimeoutMs: 60_000 })),
+    RESULT(ANSWERS(answers, { followUp: true })),
+    // Two blanks for one, or a control character.
+    RESULT(ANSWERS({ 'Keep\n  README.md?': 'Yes' })),
+    RESULT(ANSWERS({ [asked]: 'Y\u001bes' })),
+    // More than Claude Code draws of a plugin's.
+    RESULT(ANSWERS({ [asked]: 'x'.repeat(100_000) })),
+    // The full view.
+    RESULT(ANSWERS(answers), { props: { isExpanded: true } }),
   ]) {
     expect((await drawnRow($, time, target)).row).toBe('engine')
   }
 
-  // 10 cells that Claude Code's own line leaves, 23 for its words, and 4 for the name's icon and blanks.
-  expect((await drawnRow($, time, ANSWERED(asked, 'Yes', { columns: 37 }))).row).toContain(FILE('README.md'))
+  expect((await drawnRow($, time, RESULT(ANSWERS(answers)))).row).toContain(FILE('README.md'))
 })
 
 for (const [what, columns, env] of [
   ['where the terminal shows no links', 44, {}],
   ['under NO_COLOR', 1, { NO_COLOR: '1' }],
 ] as const) {
-  test(`${what} a finished command's row and an answer are Claude Code's own, and no file is asked for`, async ($, on) => {
+  test(`${what} a notice and the result of a question are Claude Code's own, the question's row is plain, and no file is asked for`, async ($, on) => {
     const { time, stats } = await project($, on, ['README.md'], { env })
     await laidOut($, columns)
+    expect((await drawnRow($, time, ASKED([QUESTION('Keep README.md?')]))).row).toBe('\u{F059} Asked you Keep README.md?')
 
-    for (const target of [NOTICE('Background command "Read README.md" completed'), ANSWERED('Keep README.md?', 'Yes')]) {
+    for (const target of [
+      NOTICE('Background command "Read README.md" completed'),
+      NOTICE('Agent "Read README.md" finished', { task: { durationMs: 1000 } }),
+      RESULT(ANSWERS({ 'Keep README.md?': 'Yes' })),
+      RESULT(REFUSED, { props: { isErrored: true } }),
+    ]) {
       expect((await drawnRow($, time, target)).row).toBe('engine')
     }
 

@@ -2274,6 +2274,32 @@ test("a name in what an agent is asked to do, or in what it runs, is drawn from 
   expect([read.does, read.links]).toEqual([`Reading ${LINKED('src/new.md')}`, [[LINKED('src/new.md'), `file:///${COPY}/src/new.md`]]])
 })
 
+test("the notice of an agent's end links a name of its own folder's, and none where the agent is not known", async ($, on) => {
+  const { time, spawned, steps, worksIn } = await atWork($, on, [`${CWD}/README.md`, `${COPY}/README.md`])
+  worksIn(COPY)
+  await spawned('Check README.md')
+  await steps('Bash', { command: 'x', description: 'x' })
+
+  // Its task's id is the agent's (d.ts 2.1.358 UserMessageTask at 23695).
+  for (const [id, name, href] of [
+    ['a1', LINKED('README.md'), [`file:///${COPY}/README.md`]],
+    ['a2', NAMED('README.md'), []],
+  ] as const) {
+    const ui = await $.ui.mount({
+      plugin: 'better-tui',
+      surface: 'terminal',
+      component: 'UserMessage',
+      requestId: id,
+      props: { text: 'Agent "Check README.md" finished', origin: { kind: 'task-notification' }, isExpanded: false, task: { id, status: 'completed', toolUseId: TU, durationMs: 1000 } },
+      viewport: { columns: 130, rows: 30 },
+    } as never)
+    await time.advance(1)
+    expect((await ui.find({ type: 'Box' }))?.text).toBe(`● Agent "Check ${name}" finished · 1s`)
+    expect((await ui.findAll({ type: 'Link' })).map(each => each.props.href)).toEqual([...href])
+    await ui.unmount()
+  }
+})
+
 test("where an agent's folder is not known a relative name has its icon alone and no link, and a whole path its link", async ($, on) => {
   const { time, spawned, steps, worksIn } = await atWork($, on, [`${CWD}/README.md`, `${CWD}/setup.exe`, `${COPY}/README.md`])
   await spawned('Check README.md, setup.exe and/or gone.md')

@@ -43,11 +43,15 @@ export function namedPieces(el: El, pieces: readonly TextPiece[], ink: Partial<N
 }
 
 /**
- * The children of a Text that draw a text in lines of `room` cells, the words alone where its names would be more than
- * Claude Code takes.
+ * The children of a Text that draw a text in lines of `room` cells, for Claude Code to break. Undefined where the text names
+ * no file, and where its names would be more than Claude Code takes.
  */
-export function namedText(el: El, { pieces, icon, ink }: Named, room: number) {
+export function withNames(el: El, { pieces, icon, ink }: Named, room: number) {
   const drawn = inLines(pieces, icon, room)
+  const isNamed = drawn.some(({ kind }) => kind !== 'text')
 
-  return fits(drawn, ({ text }) => ({ nodes: NODES, characters: text.length }), AROUND) ? namedPieces(el, drawn, ink) : [pieces.map(({ text }) => text).join('')]
+  return isNamed && fits(drawn, ({ text }) => ({ nodes: NODES, characters: text.length }), AROUND) ? namedPieces(el, drawn, ink) : undefined
 }
+
+/** The same for a text that is the mod's own to draw, the words alone where `withNames` draws none. */
+export const namedText = (el: El, named: Named, room: number) => withNames(el, named, room) ?? [named.pieces.map(({ text }) => text).join('')]

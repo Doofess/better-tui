@@ -24,7 +24,8 @@ import { type IconSet, iconAt, iconText, labelIcon, type SymbolSet, type ToolSit
 import { type AgentColour, chipFill, chipOf, type CodeInk, codeInk, conversions, correct, type DiffInk, diffInk, type Kind, kindOf, type NameInk, nameInk, PILL_COLOUR, palette, REFERENCE, REFERENCE_COLOURS, tracks, type Palette, type Role } from './colour'
 import { addPlugin, colourOf, type Definitions, definitions, keptColour, lookedUpBefore } from './definitions'
 import { diffTree } from './diff'
-import { answerLine, answerTree, callRow, commandDoneTree, fetchTree, field, fileOfRow, fileRow, groupTree, isCommandDone, isPlan, madeFile, madeTree, noticeTree, previewTree, readTree, SHELL_TOOLS, searchTree, shellTree, wroteHeading, wroteTree } from './results'
+import { answersOf, noticeOf, refusedOf, saidTree, taskNoticeTree } from './claude-rows'
+import { callRow, fetchTree, field, fileOfRow, fileRow, groupTree, isPlan, madeFile, madeTree, noticeTree, previewTree, readTree, SHELL_TOOLS, searchTree, shellTree, wroteHeading, wroteTree } from './results'
 import { CYCLE_HINT, DEFAULT_HINT, hintLine, type HintPiece } from './hint'
 import { folders, noColourIn } from './home'
 import { cutName, cutTo, type FileAt, fileAt, type Files, isNetwork, type Linked, linkTree, nameIn, outdate, pathShown, placeAt, relative, webLink, whatIsAt } from './links'
@@ -2085,6 +2086,10 @@ export const register: Register = on => {
   /** The most ids kept: the oldest go past it, as a row that old has long scrolled away. */
   const ROW_RESULTS_KEPT = 2000
 
+  // The input of each call that asks Claude's questions, by its id, as its row was last drawn: a refused call's result holds
+  // no question (`refusedOf`), and is drawn after the row (2.1.358, observed). A hot reload empties it, and draws both again.
+  const asked = new Map<string, unknown>()
+
   // A call that went to the background (run_in_background, ctrl+b, a timeout) answers with the task's id.
   const backgrounded = (answer: { result?: unknown }) => {
     const id = answer.result === undefined ? undefined : (answer.result as { backgroundTaskId?: string }).backgroundTaskId
@@ -2450,10 +2455,13 @@ export const register: Register = on => {
       shells.delete(ended)
     }
 
-    if (e.surface === 'terminal' && isCommandDone(e.props)) {
-      const { successMark } = await inkOf($, colouring)
+    const notice = e.surface === 'terminal' ? noticeOf(e.props) : undefined
 
-      return commandDoneTree($.ui.resolve(e), await namesIn($, naming, e.props.text), e.viewport?.columns ?? 120, successMark) ?? next(e)
+    if (e.surface === 'terminal' && notice !== undefined) {
+      // An agent's words are of its own folder (`AgentRecord.cwd`), which is not known for one the mod never saw at work.
+      const named = await namesIn($, naming, notice.text, notice.isAgent ? (known(ended)?.cwd ?? null) : undefined)
+
+      return taskNoticeTree($.ui.resolve(e), notice, named, e.viewport?.columns ?? 120, await inkOf($, colouring)) ?? next(e)
     }
 
     if (e.surface !== 'terminal' || e.props.origin.kind !== 'composer') {
@@ -2538,6 +2546,11 @@ export const register: Register = on => {
     // `isRunning` true on a finished call (2.1.353, agent-wiki
     // shared/notes/claude-code/2026-12-20-q419-group-lines-verbose-webfetch-2.1.353.md, #443).
     const stillRunning = e.props.isRunning === true && e.props.output === undefined
+
+    if (tool === 'AskUserQuestion') {
+      asked.set(e.props.tool_use_id, input)
+      capMap(asked, ROW_RESULTS_KEPT)
+    }
 
     // The full view (ctrl+o) in the fullscreen layout, where each call is a row of its own and its result its own
     // ToolResult (d.ts 2.1.353 ToolGroup, 15518): the rows Claude Code's pictures show, in its words and the palette's
@@ -2681,6 +2694,8 @@ export const register: Register = on => {
     const link = linked === undefined || whole === undefined ? undefined : { text: whole, href: linked.href }
     const plain = FILE_SITES.has(d.site) && detail !== '' ? (whole ?? cutName(detail, icon, room)) : cutTo(detail, room)
     const names = await namesInk($, colouring)
+    // The files a question names are in its words (Doofess/better-tui#130), which are cut as any row's.
+    const question = d.site === 'question' && detail !== '' ? await namesIn($, naming, detail) : undefined
 
     // The icon, the verb and a plain detail in the text colour: a verb in the lavender (`permission`) stood too near the
     // link's blue (Doofess/better-tui#108, the owner's Q202). A name, an address or a command is drawn from the left, as a
@@ -2695,7 +2710,8 @@ export const register: Register = on => {
         </Text>
         <Text color={ink.text}> </Text>
         {link !== undefined && linkTree($.ui.resolve(e), link, names)}
-        {link === undefined && plain !== '' && (
+        {question !== undefined && <Text color={ink.text}>{namedPieces($.ui.resolve(e), inOneLine(question.pieces, question.icon, room).pieces, names)}</Text>}
+        {question === undefined && link === undefined && plain !== '' && (
           <Text color={found === 'runs' ? names.runs : ink.text} dir={d.isSentence ? undefined : 'ltr'}>
             {plain}
           </Text>
@@ -2710,12 +2726,20 @@ export const register: Register = on => {
   // theme: an Edit or Write diff (#416, `diffTree`), and (#419, hooks/results.tsx) a shell's, a whole file's read's and a
   // search's block in the full view and a fetch's line in the folded view. Of a file a Write made, the heading
   // (Doofess/better-tui#100 and #112, `wroteTree`), and on a light background the preview of its code under that
-  // (Doofess/better-tui#120, `previewTree`). An answer to Claude's question that names a file (Doofess/better-tui#130,
-  // `answerTree`), in the folded view. Every other result, and one whose shape the mod does not know, stays
+  // (Doofess/better-tui#120, `previewTree`). Of Claude's questions, answered or refused, one that names a file, in the
+  // folded view (Doofess/better-tui#130, `saidTree`). Every other result, and one whose shape the mod does not know, stays
   // the engine's, as do an error's text (the d.ts: an errored result "draws the error text and not `output`", a text no
   // prop holds), the other surfaces and NO_COLOR, under which a diff's fills are its reading.
   on('ui.render', { component: 'ToolResult' }, async ($, e, next) => {
     const { tool, output, isErrored, isExpanded } = e.props
+    const columns = e.viewport?.columns ?? 120
+
+    if (e.surface === 'terminal' && tool === 'AskUserQuestion') {
+      const said = isExpanded === true ? undefined : isErrored ? refusedOf(asked.get(e.props.tool_use_id), output) : answersOf(output)
+
+      return (said && saidTree($.ui.resolve(e), said.heading, await namesIn($, naming, said.text), columns, (await inkOf($, colouring)).dim)) ?? next(e)
+    }
+
     // The palette's dim grey, which NO_COLOR leaves undefined, as it does every colour.
     const { dim } = e.surface === 'terminal' && !isErrored ? await inkOf($, colouring) : NO_INK
 
@@ -2723,7 +2747,6 @@ export const register: Register = on => {
       return next(e)
     }
 
-    const columns = e.viewport?.columns ?? 120
     const patch = patchOf(tool, output)
 
     if (patch !== undefined) {
@@ -2777,13 +2800,6 @@ export const register: Register = on => {
       if (heading !== undefined) {
         return wroteTree(el, await next({ ...e, props: { ...e.props, output: { ...made, filePath: heading.path } } }), heading)
       }
-    }
-
-    // An answer to Claude's question, the files it names in the look of a tool row's (Doofess/better-tui#130).
-    const answer = isExpanded === true ? undefined : answerLine(tool, output)
-
-    if (answer !== undefined) {
-      return answerTree($.ui.resolve(e), await namesIn($, naming, answer), columns, { dim }) ?? next(e)
     }
 
     // Every picture of Claude Code's blocks was taken in the fullscreen layout, where its full view (ctrl+o) draws each

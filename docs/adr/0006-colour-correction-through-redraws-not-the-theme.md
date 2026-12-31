@@ -94,18 +94,26 @@ those blanks in a copied text. A card is drawn from the last answers and asks fo
 a prompt never waits for a disk; it asks for 200 files at most. The names stay plain text under `NO_COLOR`, where the terminal
 shows no links, past the 200, and in a prompt that would come to more than Claude Code draws (`plugin/hooks/limits.ts`).
 
-Update (2027-01-01): three rows of one line share the two (Doofess/better-tui#130).
+Update (2027-01-01): more rows share the two (Doofess/better-tui#130).
 
 - An agent's row, in the conversation and in the task list. The time and tokens keep their place, so its line gives up what a
   tool row does: the blanks of the fill, the icon, then the link and the name's end. A name is looked for in the agent's own
   folder, which may be a worktree, as the session's list of agents says it at each of its steps. Where that is not known the
   name has its icon alone, no link: the session's folder may hold another copy of the file. That a word names a file at all
   is then taken from the session's folder, as a worktree holds the same names.
-- The row of a finished background command, in the one shape seen on Claude Code's screen: ended well, with no duration.
-- The answer to a question of Claude's, in the one shape seen: one question, answered by one of its options.
+- The row of a question Claude asked, `Asked you Keep README.md?`, a line of the same kind, from the session's folder.
+- The notice of an agent or a background command that finished, waits, failed or was stopped. An agent's is read from its own
+  folder, as its row is.
+- The result of Claude's questions, answered or refused. A refused call's result holds no question, so the mod keeps those of
+  the call as its row is drawn.
 
-The mod draws the last two in Claude Code's words, marks and place, and only where they name a file and stand in one line. How
-Claude Code breaks a longer one, or draws several answers, a typed one or notes, no picture shows, so those stay its own.
+The mod draws the last two (`plugin/hooks/claude-rows.tsx`) in Claude Code's words, marks and place, measured cell by cell
+(2.1.358, observed: agent-wiki shared/notes/claude-code/
+2027-01-01-how-claude-code-draws-question-answers-and-task-notices-2.1.358.md), and hands the text to Claude Code whole, which
+breaks it by words as its own. It draws them only where they name a file, and leaves to Claude Code every shape not seen there,
+several notices merged into one, a monitor's, a workflow's, and answers with notes, a time-out or another round. The list of
+agents started together (`5 background agents launched`) stays Claude Code's: once the agents stand in it the mod is asked for
+none of their rows (2.1.358, observed), and whether it is asked for the list was not seen.
 
 Update (2027-01-01): the mod reads a reply as blocks and pieces, to draw the blocks that hold a link itself
 (Doofess/better-tui#124, built in Doofess/better-tui#129; nothing draws from them yet, and the Markdown Claude Code is handed
