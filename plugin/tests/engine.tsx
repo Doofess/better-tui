@@ -2,7 +2,7 @@
 // (bar.test.tsx, overflow.test.tsx, background.test.tsx, palette.test.tsx, theme.test.tsx): what the engine answers the
 // mod's reads and writes with, and
 // the events it raises, each in the shape the engine sends.
-import type { SessionContextBreakdown } from 'claude-code'
+import type { RenderNode, SessionContextBreakdown } from 'claude-code'
 import { mock, type TestBody } from 'claude-code/testing'
 
 export type On = Parameters<TestBody>[1]
@@ -532,6 +532,16 @@ export const themeHint = async ($: Raise, maxRows = 5) => {
   await ui.unmount()
   return row === undefined ? undefined : { text: row.text, color: row.props.color }
 }
+
+/** What an element of a drawn tree holds; nothing where the node is a string, or none. */
+export const childrenOf = (node: RenderNode | undefined): RenderNode[] => (typeof node === 'object' && 'children' in node ? ((node.children ?? []) as RenderNode[]) : [])
+export const propsOf = (node: RenderNode | undefined) => (node as { props?: Record<string, unknown> } | undefined)?.props ?? {}
+
+/** The text a node draws, a link's its label. */
+export const textOf = (node: RenderNode | undefined): string => (typeof node === 'string' ? node : `${propsOf(node).label ?? ''}${childrenOf(node).map(textOf).join('')}`)
+
+/** The nodes of a tree as Claude Code counts them: each element and each string (2.1.358, observed: a mounted tree of 20,000 is drawn, one of 20,001 refused). */
+export const nodesOf = (node: RenderNode): number => 1 + childrenOf(node).reduce((sum, child) => sum + nodesOf(child), 0)
 
 /** Each Nerd Font icon (a private-use code point) as one space, to read a line without the font. */
 export const plain = (text: string | undefined) => (text ?? '').replace(/[\u{E000}-\u{F8FF}\u{F0000}-\u{FFFFD}]/gu, ' ')

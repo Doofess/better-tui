@@ -2,7 +2,7 @@ import type { RenderElement, RenderNode } from 'claude-code'
 import { expect, test } from 'claude-code/testing'
 
 import { codeInk, diffInk } from '../hooks/register'
-import { engine, LONG, start, type On, type Raise } from './engine'
+import { childrenOf, engine, LONG, nodesOf, propsOf, start, textOf, type On, type Raise } from './engine'
 
 /**
  * The code in the plugin's own diff in the colours of its kinds (Doofess/better-tui#118): an Edit's result in, its rows
@@ -52,19 +52,16 @@ async function drawn($: Raise, name: string, patch: Hunk[], tool = 'Edit'): Prom
 
 type Piece = { text: string; color: unknown; fill: unknown }
 
-const childrenOf = (node: RenderNode | undefined): RenderNode[] => (typeof node === 'object' && 'children' in node ? ((node.children ?? []) as RenderNode[]) : [])
-const textOf = (node: RenderNode | undefined): string => (typeof node === 'string' ? node : childrenOf(node).map(textOf).join(''))
-const pieceOf = (node: RenderNode): Piece => {
-  const { color, backgroundColor } = (node as { props?: { color?: unknown; backgroundColor?: unknown } }).props ?? {}
-
-  return { text: textOf(node), color, fill: backgroundColor }
-}
+const pieceOf = (node: RenderNode): Piece => ({ text: textOf(node), color: propsOf(node).color, fill: propsOf(node).backgroundColor })
 
 /** The pieces of each line of a diff, its mark the first: a row is its number beside a Box that holds them in one Text. */
 const linesOf = (tree: RenderElement): Piece[][] =>
   childrenOf(tree)
     .slice(1)
     .map(row => childrenOf(childrenOf(childrenOf(row)[1])[0]).map(pieceOf))
+
+/** The text drawn for each line of a hunk, without its mark. */
+const textsOf = (tree: RenderElement) => linesOf(tree).map(pieces => pieces.slice(1).map(({ text }) => text).join(''))
 
 const BACKGROUND = '#0C0C0C'
 const onDark = async ($: Raise, on: On) => {
@@ -75,9 +72,6 @@ const [INK, CODE] = [diffInk(BACKGROUND), codeInk(BACKGROUND)]
 
 /** The colours of the lines' text, each once, sorted. */
 const coloursOf = (tree: RenderElement) => [...new Set(linesOf(tree).flatMap(pieces => pieces.map(({ color }) => color)))].sort()
-
-/** The nodes of a tree as Claude Code counts them: each element and each string (2.1.358, observed: a mounted tree of 20,000 is drawn, one of 20,001 refused). */
-const nodesOf = (node: RenderNode): number => 1 + childrenOf(node).reduce((sum, child) => sum + nodesOf(child), 0)
 
 // `let a = 1`: a declaration, a number and plain text between, so 13 nodes a row, and 9 in one colour.
 for (const [rows, name, colours] of [
@@ -108,6 +102,50 @@ test('a diff too long even in one colour is left to Claude Code, which is handed
   }
 })
 
+const X = (length: number) => 'x'.repeat(length)
+
+// Claude Code leaves out what stands past the first 100,000 characters of a tree's text, whatever fills or cells it is drawn
+// in (2.1.358, observed in this harness: `100001 characters of text are drawn up to the first 100000`). Each diff here draws
+// 99,900 with its last line as given: `  ⎿  ` and the summary, then for each line its number, a blank, its mark and its text.
+for (const [what, name, isInColours, last, patch] of [
+  // 21 + 999 x (6 + 93) + 6 + 972
+  ['rows of plain text', 'a.txt', false, X(972), (line: string) => [hunkOf([...Array(999).fill(`+${X(93)}`), `+${line}`])]],
+  // The same, though the lines have 100,900 characters with what is not drawn of them.
+  ['rows that end in a carriage return', 'a.txt', false, X(972), (line: string) => [hunkOf([...Array(999).fill(`+${X(93)}\r`), `+${line}\r`])]],
+  // 39 + 999 x (5 + 94) + 5 + 955
+  [
+    'rows with changed words',
+    'a.ts',
+    false,
+    X(955),
+    (line: string) => [hunkOf([...Array.from({ length: 999 }, (_, i) => `${i % 2 === 0 ? '-' : '+'}let ${X(82)} = '${i % 2 === 0 ? 'one' : 'two'}'`), `+${line}`])],
+  ],
+  // 20 + 979 x (5 + 96) + 5 + 996: a line of 23 characters is drawn in 96.
+  ...(['a.ts', 'a.txt'] as const).map(
+    file => [`rows with tabs in ${file}`, file, file === 'a.ts', X(996), (line: string) => [hunkOf([...Array(979).fill(`+let a = 1 //${'\t'.repeat(11)}`), `+${line}`])]] as const,
+  ),
+  // 21 + 1,039 x (6 + 90) + 6 + 129: a line of 13 characters is drawn in 90.
+  ['rows with control characters', 'a.ts', true, X(129), (line: string) => [hunkOf([...Array(1039).fill(`+"${'\u009b'.repeat(11)}"`), `+${line}`])]],
+  // 17 + 998 x (8 + 92) + 3 + 8 + 45 + 27: numbers of six digits, a gap and a note.
+  [
+    'two hunks and a note',
+    'a.txt',
+    false,
+    X(45),
+    (line: string) => [hunkOf(Array(500).fill(` ${X(92)}`)), hunkOf([...Array(498).fill(` ${X(92)}`), `+${line}`, '\\ No newline at end of file'], 100_000)],
+  ],
+] as const) {
+  test(`a diff of ${what} is drawn to its last character, and with one more is Claude Code's own`, LONG, async ($, on) => {
+    await onDark($, on)
+    const tree = await drawn($, name, patch(last))
+
+    expect(textOf(tree).length).toBe(99_900)
+    expect(textsOf(tree).filter(text => text === last).length).toBe(1)
+    expect(coloursOf(tree).length > 1).toBe(isInColours)
+    expect(textOf(await drawn($, name, patch(`${last}x`)))).toBe('engine')
+  })
+}
+
 test('a changed word cuts the pieces it starts and ends in: the fill changes there, and the colour with it', async ($, on) => {
   await onDark($, on)
   const [short, long] = ['f("ab three)', 'f("ab one", 2 * three)']
@@ -131,9 +169,6 @@ test('a changed word cuts the pieces it starts and ends in: the fill changes the
     ])
   }
 })
-
-/** The text drawn for each line of a hunk, without its mark. */
-const textsOf = (tree: RenderElement) => linesOf(tree).map(pieces => pieces.slice(1).map(({ text }) => text).join(''))
 
 // Claude Code refuses a tree with a control character in it and shows the user an error line (2.1.358, observed), as the
 // harness does. What it draws for each itself is its preview of a new file's (agent-wiki shared/notes/claude-code/

@@ -16,6 +16,7 @@ import { hooksOf } from "./plugin-source.mjs";
 import { randomFrom } from "./reply-cases.mjs";
 
 const { diffRows } = await import(new URL("patch.ts", hooksOf()).href);
+const { keeping } = await import(new URL("kept.ts", hooksOf()).href);
 const { shownLine, shownMarkdown, shownPieces, shownText } = await import(new URL("shown.ts", hooksOf()).href);
 const { splitCode } = await import(new URL("code.ts", hooksOf()).href);
 const { default: library } = await import(new URL("vendor/highlight/core.js", hooksOf()).href);
@@ -155,6 +156,30 @@ test("a diff drawn again reads nothing again, one left in one colour too", (t) =
   assert.notDeepEqual(diffRows({ ...patches()[0], filePath: "a.txt" }), first[0]);
   const { filePath, hunks } = patches()[0];
   assert.equal(diffRows({ filePath, hunks: [{ ...hunks[0], oldStart: 7 }] })[0].number, 7);
+});
+
+test("a patch longer than all that is kept leaves the other diffs kept", (t) => {
+  const reads = t.mock.method(library, "highlight");
+  const small = () => patchOf("a.ts", ["+let kept = 1"]);
+  const first = diffRows(small());
+  reads.mock.resetCalls();
+  assert.equal(diffRows(patchOf("a.ts", ["-let a", `+${"x".repeat(1_000_001)}`])), undefined);
+  assert.equal(diffRows(small()), first);
+  assert.equal(reads.mock.callCount(), 0);
+});
+
+test("what is kept is what its keys have room for, and one with no room pushes none out", () => {
+  const made = [];
+  const once = keeping(10);
+  const ask = (...keys) => {
+    made.length = 0;
+    for (const key of keys) assert.equal(once(key, () => made.push(key) && key.toUpperCase()), key.toUpperCase());
+    return [...made];
+  };
+  assert.deepEqual(ask("small", "twenty characters ok", "twenty characters ok", "small"), ["small", "twenty characters ok", "twenty characters ok"]);
+  assert.deepEqual(ask("eleven char", "small"), ["eleven char"]);
+  assert.deepEqual(ask("ten chars.", "ten chars."), ["ten chars."]);
+  assert.deepEqual(ask("small"), ["small"]);
 });
 
 test("where the library fails, and in a file of a kind it does not know, a diff is in one colour, its changed words as ever", (t) => {

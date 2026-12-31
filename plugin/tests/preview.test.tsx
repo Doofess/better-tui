@@ -2,7 +2,7 @@ import type { RenderElement, RenderNode } from 'claude-code'
 import { expect, test } from 'claude-code/testing'
 
 import { codeInk, nameInk, palette } from '../hooks/register'
-import { CWD, engine, HOME, laidOut, LONG, type On, type Raise, start } from './engine'
+import { CWD, childrenOf, engine, HOME, laidOut, LONG, nodesOf, type On, propsOf, type Raise, start, textOf } from './engine'
 
 /**
  * The preview of a new file in the plugin's colours on a light background (Doofess/better-tui#120): a Write's result in,
@@ -48,14 +48,6 @@ const begin = async ($: Raise, on: On, background = LIGHT, env: Record<string, s
   await start($)
   await laidOut($, links ? 1 : 44)
 }
-
-const childrenOf = (node: RenderNode | undefined): RenderNode[] => (typeof node === 'object' && 'children' in node ? ((node.children ?? []) as RenderNode[]) : [])
-const propsOf = (node: RenderNode | undefined) => (node as { props?: Record<string, unknown> } | undefined)?.props ?? {}
-/** The text a node draws, a link's its label. */
-const textOf = (node: RenderNode | undefined): string => (typeof node === 'string' ? node : `${propsOf(node).label ?? ''}${childrenOf(node).map(textOf).join('')}`)
-
-/** The nodes of a tree as Claude Code counts them: each element and each string (2.1.358, observed). */
-const nodesOf = (node: RenderNode): number => 1 + childrenOf(node).reduce((sum, child) => sum + nodesOf(child), 0)
 
 /**
  * The result's heading row by row, and its preview's numbers beside its code and what stands under them, where both are the
@@ -279,6 +271,21 @@ for (const [content, lines] of [
     expect(rowsOf(await drawn($, WROTE(PATH, content.repeat(5000))))?.length).toBe(11)
   })
 }
+
+// At 24 columns a row holds 6 characters of the code, beside a number that takes 12 with the blanks and the line's end: so
+// 3,498 blank rows of 13, 28 lines of 100 rows, each written in 82 characters and drawn in 600, and a line of 57 rows. With
+// the 3,000 kept for the heading that is 99,900 of the 100,000 characters Claude Code draws of a tree, all but the last end.
+test('a file with as many characters as Claude Code draws is drawn to its end, and with one more is left to it', LONG, async ($, on) => {
+  await begin($, on)
+  const last = `// ${'x'.repeat(336)}end`
+  const at = (end: string) => drawn($, WROTE(PATH, `${'\n'.repeat(3498)}${`// ${'\u009b'.repeat(74)}xxxxx\n`.repeat(28)}${end}\n`, { columns: 24, isExpanded: true }))
+  const tree = await at(last)
+
+  expect(textOf(childrenOf(tree)[1]).length).toBe(96_899)
+  expect(textOf(tree).length).toBeLessThanOrEqual(99_900)
+  expect(rowsOf(tree)?.slice(-57).map(row => row.slice(11)).join('')).toBe(last)
+  expect(textOf(await at(`${last}.`))).toContain('engine')
+})
 
 const LINE = (i: number) => `  const value${i} = call(first, "text ${i}", ${i})${i % 3 === 0 ? ` // note ${i}` : ''}\n`
 
