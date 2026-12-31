@@ -4,10 +4,10 @@
  *
  * Every colour starts as a reference colour (REFERENCE_COLOURS, Claude Code's dark theme, or one of the mod's own as
  * it is on REFERENCE) and is moved to the background by colour correction (`correct`, #355). A tool row's names, a
- * diff's fills and code have one the owner picked on a light background too, and each a rule of its own (`nameInk`,
- * `diffInk`, `codeInk`). In colour correction the colour becomes an OKLCH offset from REFERENCE (Björn Ottosson's OKLab, in polar form): a lightness step away from it and a chroma and
- * hue held, but for the orange family on a light background (below). On the background, a dark one (`kindOf`: below
- * lightness 0.5, or where even black cannot read at READABLE) takes the step upwards, a light one downwards, each
+ * diff's fills and code have one picked on a light background too, and each a rule of its own (`nameInk`, `diffInk`,
+ * `codeInk`). In colour correction the colour becomes an OKLCH offset from REFERENCE (Björn Ottosson's OKLab, in polar
+ * form): a lightness step away from it and a chroma and hue held, but for the orange family on a light background
+ * (below). On the background, a dark one (`kindOf`: below lightness 0.5, or where even black cannot read at READABLE) takes the step upwards, a light one downwards, each
  * scaled to the room between the background and white or black. Then the colour's contrast with the background (WCAG
  * 2's ratio) is held between READABLE and the contrast it has on REFERENCE (a colour below READABLE there, which no
  * word is drawn in, keeps that contrast), by a search along lightness alone, so the hue stays put; where a colour falls
@@ -42,7 +42,7 @@ export const REFERENCE = '#0C0C0C'
  * drawing each one (no API returns a theme's colours; agent-wiki
  * shared/notes/claude-code/2026-12-16-mod-colour-reach-dark-table-2.1.348.md, and for the five 2.1.352 changed,
  * shared/notes/claude-code/2026-12-18-dark-table-2.1.352.md). Every colour the mod draws starts here
- * but the few that are the mod's own (MOD_OWN, TRACKS) and the owner's picks (FILLS, CODE, NAMES). Its four diff fills
+ * but the few that are the mod's own (MOD_OWN, TRACKS) or picked by hand (FILLS, CODE, NAMES). Its four diff fills
  * are Claude Code's own diff's, through the generated themes, not the mod's (`diffInk`). Measured again after each
  * Claude Code update.
  */
@@ -663,10 +663,11 @@ const FILLS: Readonly<Record<Kind, Omit<DiffInk, 'text'>>> = {
 
 /**
  * The least contrast plain text has on a changed word's fill. Not READABLE: a colour of code reads there only between
- * that and plain text's own, and where plain text is at 4.5:1 too all five kinds turn as white or black as it. These
- * leave them 0.05 of OKLab apart (Doofess/better-tui#115); on light it is also what the text had there in 1.2.15.
+ * that and plain text's own, and where plain text is at 4.5:1 too every kind turns as white or black as it. These leave
+ * them 0.05 of OKLab apart (Doofess/better-tui#115; on dark a parameter from a comment, the nearest two, takes 6.3); on
+ * light it is also what the text had there in 1.2.15.
  */
-const CODE_ROOM: Readonly<Record<Kind, number>> = { dark: 6, light: 7.6 }
+const CODE_ROOM: Readonly<Record<Kind, number>> = { dark: 6.4, light: 7.6 }
 
 /** The lightness a line fill moves by at a time (`diffLineOn`): about one step of an 8-bit channel. */
 const LINE_STEP = 0.002
@@ -722,10 +723,11 @@ export function diffInk(background: string): DiffInk {
 }
 
 /**
- * A kind of code with a colour of its own: a `keyword`, a `builtin` (and the name of a type or a function), a `string`,
- * a `number` and a `comment`. All else is plain text, in the palette's.
+ * A kind of code: a `keyword`, a `declaration` (the keywords that name a thing: `const`, `let`, `function`, `fn`, `def`,
+ * `class`), a `parameter`, a `builtin` (and the name of a type or a function), a `string`, a `number` (and any other
+ * literal) and a `comment`. All else is plain text, in the palette's.
  */
-export type CodeKind = 'keyword' | 'builtin' | 'string' | 'number' | 'comment'
+export type CodeKind = 'keyword' | 'declaration' | 'parameter' | 'builtin' | 'string' | 'number' | 'comment'
 
 /** What code stands on: the background, or one of a diff's fills. */
 export type CodeGround = 'background' | Exclude<keyof DiffInk, 'text'>
@@ -733,25 +735,32 @@ export type CodeGround = 'background' | Exclude<keyof DiffInk, 'text'>
 /** The colour of each kind of code on each ground, each `#rrggbb`. */
 export type CodeInk = Readonly<Record<CodeGround, Readonly<Record<CodeKind, string>>>>
 
-/** The owner's picks for code, on REFERENCE and on PICKED_LIGHT (Doofess/better-tui#105's Q201 and #115, 2026-12-30). */
-const CODE: Readonly<Record<Kind, Readonly<Record<CodeKind, string>>>> = {
-  dark: { keyword: '#f92672', builtin: '#a6e22e', string: '#e6db74', number: '#ae81ff', comment: '#999580' },
-  light: { keyword: '#d1005f', builtin: '#3c7d00', string: '#956300', number: '#7c3aed', comment: '#6f726a' },
+/**
+ * The colours of code where they were picked (Doofess/better-tui#115): on REFERENCE those of Claude Code's own previews
+ * on a dark background (2.1.358, read from its cells and from a screenshot), on PICKED_LIGHT the owner's (his Q201 on
+ * Doofess/better-tui#105, 2026-12-30). A kind with none of its own names whose it takes: the `keyword`'s, or plain
+ * `text`'s.
+ */
+const CODE: Readonly<Record<Kind, Readonly<Record<'keyword', `#${string}`> & Record<CodeKind, `#${string}` | 'keyword' | 'text'>>>> = {
+  dark: { keyword: '#fa4687', declaration: '#66d9ef', parameter: '#fd971f', builtin: '#a6e22e', string: '#e6db74', number: '#be84ff', comment: '#999580' },
+  light: { keyword: '#d1005f', declaration: 'keyword', parameter: 'text', builtin: '#3c7d00', string: '#956300', number: '#7c3aed', comment: '#6f726a' },
 }
 
 /**
- * The colours of code on `background` and on the fills `diffInk` gives there (Doofess/better-tui#115): the owner's pick
- * where it reads at READABLE on that ground, else that pick moved by lightness alone, away from the ground, to the
- * nearest colour that does. On every ground but the background itself where it is a mid-tone (plain text under about
- * 6:1 on it) the five stand 0.05 of OKLab or more from each other and from plain text, as CODE_ROOM leaves them; on
+ * The colours of code on `background` and on the fills `diffInk` gives there (Doofess/better-tui#115): each as picked
+ * (CODE) where it reads at READABLE on that ground, else moved by lightness alone, away from the ground, to the nearest
+ * colour that does. On every ground but the background itself where it is a mid-tone (plain text at about 6:1 or less on
+ * it) those of their own stand 0.05 of OKLab or more from each other and from plain text, as CODE_ROOM leaves them; on
  * such a background they read, but crowd towards the text's white or black. Built each call.
  */
 export function codeInk(background: string): CodeInk {
-  const { text: _, ...fills } = diffInk(background)
+  const { text, ...fills } = diffInk(background)
   const kind = kindOf(background)
-  const on = (ground: string) =>
+  const picks = CODE[kind]
+  const colourOn = (pick: (typeof picks)[CodeKind], ground: string) =>
     // `fillFrom` lightens or darkens a colour until another reads on it, and contrast is the same both ways.
-    Object.fromEntries(Object.entries(CODE[kind]).map(([code, pick]) => [code, hexOf(fillFrom(rgbOf(pick), rgbOf(ground), kind === 'dark' ? 'light' : 'dark'))]))
+    pick === 'text' ? text : hexOf(fillFrom(rgbOf(pick === 'keyword' ? picks.keyword : pick), rgbOf(ground), kind === 'dark' ? 'light' : 'dark'))
+  const on = (ground: string) => Object.fromEntries(Object.entries(picks).map(([code, pick]) => [code, colourOn(pick, ground)]))
 
   return Object.fromEntries(Object.entries({ background, ...fills }).map(([ground, colour]) => [ground, on(colour)])) as CodeInk
 }

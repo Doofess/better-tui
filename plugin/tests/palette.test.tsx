@@ -851,15 +851,36 @@ test("a diff's line fill keeps the contrast the owner picked it at on every dark
   }
 })
 
-/** The colours of code the owner picked on #0C0C0C and on #FAFAFA (#105's Q201 and Doofess/better-tui#115). */
+/**
+ * The colours of code on #0C0C0C, those of Claude Code's own previews there (2.1.358, read from its cells and from a
+ * screenshot), and on #FAFAFA, the owner's (#105's Q201), Doofess/better-tui#115. A kind may take the `keyword`'s colour
+ * or plain `text`'s and have none of its own.
+ */
 const PICKED_CODE = {
-  dark: { keyword: '#f92672', builtin: '#a6e22e', string: '#e6db74', number: '#ae81ff', comment: '#999580' },
-  light: { keyword: '#d1005f', builtin: '#3c7d00', string: '#956300', number: '#7c3aed', comment: '#6f726a' },
+  dark: { keyword: '#fa4687', declaration: '#66d9ef', parameter: '#fd971f', builtin: '#a6e22e', string: '#e6db74', number: '#be84ff', comment: '#999580' },
+  light: { keyword: '#d1005f', declaration: 'keyword', parameter: 'text', builtin: '#3c7d00', string: '#956300', number: '#7c3aed', comment: '#6f726a' },
 } as const
 
-test("code on #0C0C0C and #FAFAFA has the owner's colours", () => {
+/** The kinds of code that have a colour of their own on `background`, each with it. */
+const ownPicks = (background: string) =>
+  Object.entries(PICKED_CODE[kindOf(background)]).filter(([, pick]) => pick.startsWith('#')) as [keyof typeof PICKED_CODE.dark, string][]
+
+test("code on #0C0C0C has the colours of Claude Code's previews, and on #FAFAFA the owner's", () => {
   expect(codeInk('#0C0C0C').background).toEqual(PICKED_CODE.dark)
-  expect(codeInk('#FAFAFA').background).toEqual(PICKED_CODE.light)
+  expect(codeInk('#FAFAFA').background).toEqual({ ...PICKED_CODE.light, declaration: PICKED_CODE.light.keyword, parameter: palette('#FAFAFA').text })
+})
+
+test("a kind of code with no colour of its own has the keyword's, or plain text's, on all it stands on", () => {
+  for (const background of SWEPT) {
+    const text = palette(background).text
+
+    for (const [ground, kinds] of Object.entries(codeInk(background))) {
+      for (const [kind, pick] of Object.entries(PICKED_CODE[kindOf(background)]) as [keyof typeof kinds, string][]) {
+        const wanted = pick === 'text' ? text : pick === 'keyword' ? kinds.keyword : kinds[kind]
+        expect([background, ground, kind, kinds[kind]]).toEqual([background, ground, kind, wanted])
+      }
+    }
+  }
 })
 
 /** The five things code stands on: the background and a diff's fills, a colour for each. */
@@ -869,12 +890,11 @@ const groundsOn = (background: string) => {
 }
 
 for (const background of SWEPT) {
-  test(`on ${background} each colour of code reads at 4.5:1 on all it stands on, the owner's own where that does, else no further than it takes`, () => {
+  test(`on ${background} each colour of code reads at 4.5:1 on all it stands on, as picked where that does, else no further than it takes`, () => {
     const code = codeInk(background)
-    const picked = PICKED_CODE[kindOf(background)]
 
     for (const [ground, fill] of Object.entries(groundsOn(background)) as [keyof typeof code, string][]) {
-      for (const [kind, pick] of Object.entries(picked) as [keyof typeof picked, string][]) {
+      for (const [kind, pick] of ownPicks(background)) {
         const colour = code[ground][kind]
         const here = contrast(colour, fill)
         // One step of an 8-bit channel moves the contrast by up to about 1%, and one of its three channels at a time.
@@ -888,26 +908,24 @@ for (const background of SWEPT) {
   })
 }
 
-/** The two nearest of plain text and the five kinds of code on a ground, and their OKLab distance. */
-const nearest = (text: string, code: Readonly<Record<string, string>>): [number, string, string] => {
-  const all = Object.entries({ text, ...code })
+/** The two nearest of plain text and the kinds of code with a colour of their own on a ground, and their OKLab distance. */
+const nearest = (background: string, code: Readonly<Record<keyof typeof PICKED_CODE.dark, string>>): [number, string, string] => {
+  const all: [string, string][] = [['text', palette(background).text], ...ownPicks(background).map(([kind]) => [kind, code[kind]] as [string, string])]
   const pairs = all.flatMap(([a, x], i) => all.slice(i + 1).map(([b, y]) => [distance(x, y), a, b] as [number, string, string]))
   return pairs.reduce((least, pair) => (pair[0] < least[0] ? pair : least))
 }
 
 /**
- * The backgrounds on which no five colours both read at 4.5:1 and stand APART, as plain text itself reads there at
- * 4.6:1 and 5.3:1: readable comes first. Each with the least its colours keep on the bare background; on the diff's
- * fills there they stand APART as everywhere.
+ * The backgrounds on which not all the colours of code both read at 4.5:1 and stand APART, as plain text itself reads
+ * there at 4.6:1 to 6:1: readable comes first. Each with the least its colours keep on the bare background (on the two
+ * dark ones a parameter from a comment); on the diff's fills there they stand APART as everywhere.
  */
-const CROWDED: Readonly<Record<string, number>> = { '#767676': 0.018, '#808080': 0.037 }
+const CROWDED: Readonly<Record<string, number>> = { '#636363': 0.041, '#646464': 0.037, '#767676': 0.018, '#808080': 0.037 }
 
-test('the five colours of code stand apart from each other and from plain text on all they stand on', () => {
+test('the colours of code stand apart from each other and from plain text on all they stand on', () => {
   for (const background of SWEPT) {
-    const [code, { text }] = [codeInk(background), diffInk(background)]
-
-    for (const [ground, kinds] of Object.entries(code)) {
-      const [least, a, b] = nearest(text, kinds)
+    for (const [ground, kinds] of Object.entries(codeInk(background))) {
+      const [least, a, b] = nearest(background, kinds)
       const wanted = ground === 'background' ? (CROWDED[background] ?? APART) : APART
       expect([background, ground, least >= wanted ? 'apart' : [least, a, b]]).toEqual([background, ground, 'apart'])
     }
@@ -929,7 +947,7 @@ test("on a vivid background too a diff's lines and words are in sight, and code 
     for (const [ground, fill] of Object.entries(groundsOn(background)) as [keyof typeof code, string][]) {
       const worst = Math.min(...[ink.text, ...Object.values(code[ground])].map(colour => contrast(colour, fill)))
       expect([background, ground, worst >= 4.5 ? 'reads' : worst]).toEqual([background, ground, 'reads'])
-      const [least, a, b] = nearest(ink.text, code[ground])
+      const [least, a, b] = nearest(background, code[ground])
       expect([background, ground, ground === 'background' || least >= APART ? 'apart' : [least, a, b]]).toEqual([background, ground, 'apart'])
     }
   }
