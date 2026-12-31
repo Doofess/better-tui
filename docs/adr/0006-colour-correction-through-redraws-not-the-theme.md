@@ -57,6 +57,22 @@ line and draws its own diff (2.1.358, observed). By the two bounds a diff of thi
 about 900 rows, fewer where lines are long. In one colour a diff reaches the second at about 2,200 rows, fewer with changed
 words, and is then left to Claude Code without a try, so the error line, which 1.2.15 showed there, is gone.
 
+Update (2026-12-31): on a light background the mod draws the preview of a new file too, its code in the owner's colours
+(his Q201 and Q211 on Doofess/better-tui#105, built in Doofess/better-tui#120). On a dark one Claude Code's own stays, as its
+colours there are the ones he likes. No mod can change the colours of Claude Code's preview, so the mod lays the whole of it
+out itself, under the heading it draws already, by what was read from Claude Code's cells (2.1.358, `tests/preview-cells.mjs`),
+to be read again after each engine update: the number, the row a long line breaks at, the fold and its count. All stands
+where Claude Code has it, and only the code's colours differ, and the grey of the line numbers: Claude Code draws those in
+the terminal's own colour, faint, which no mod can, so they have the palette's dim grey. Claude Code's preview stays for
+
+- a file of a kind the mod does not know, or with nothing to colour in its first ten rows;
+- a fold that ends inside a line with some 900 characters or more hidden, where Claude Code may add their size (`(~18 KB)`),
+  by a rule not fully known: of this repository's 156 files of a known kind, 22 at 130 columns and 59 at 60;
+- what no capture shows: the main screen, a window under 30 columns, a line that breaks and holds a character of several
+  parts (a joined emoji, a flag, a mark on a letter) or a row that reads from the other side than its line;
+- unfolded, a file of more code than the reader takes for one text (1,000 to 1,400 lines of this repository's code, more where
+  lines are short) or whose pieces are more than Claude Code takes nodes for. Folded, its first rows are in colour.
+
 The reason (the owner, 2026-12-19): better-tui is built to be fit for Anthropic's official plugin directory. It never
 changes a setting silently and may only encourage a change, and it must look right out of the box with nothing
 changed. A plugin cannot set the theme: its `settings.json` drops `theme`, and `$.config.set` refuses custom themes
@@ -74,7 +90,7 @@ test.
 ## Consequences
 
 - What a mod cannot draw stays theme-coloured: the input box, dialogs, thinking, system and error rows, toasts and the
-  syntax colours outside the mod's diff. So does what it can draw but not whole, the spinner among it. Built-in `auto` reads well there
+  syntax colours outside the mod's diff and its preview of a new file. So does what it can draw but not whole, the spinner among it. Built-in `auto` reads well there
   whenever its kind matches the terminal.
 - This supersedes ADR 0004's core, colour correction through a generated theme. The generated themes stay as an
   optional extra; whether to retire them is decided later.

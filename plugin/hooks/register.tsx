@@ -24,7 +24,7 @@ import { type IconSet, iconAt, iconText, labelIcon, type SymbolSet, type ToolSit
 import { type AgentColour, chipFill, chipOf, type CodeInk, codeInk, conversions, correct, type DiffInk, diffInk, type Kind, kindOf, type NameInk, nameInk, PILL_COLOUR, palette, REFERENCE, REFERENCE_COLOURS, tracks, type Palette, type Role } from './colour'
 import { addPlugin, colourOf, type Definitions, definitions, keptColour, lookedUpBefore } from './definitions'
 import { diffTree } from './diff'
-import { callRow, fetchTree, field, fileOfRow, fileRow, groupTree, isPlan, madeFile, noticeTree, readTree, SHELL_TOOLS, searchTree, shellTree, wroteHeading, wroteTree } from './results'
+import { callRow, fetchTree, field, fileOfRow, fileRow, groupTree, isPlan, madeFile, madeTree, noticeTree, previewTree, readTree, SHELL_TOOLS, searchTree, shellTree, wroteHeading, wroteTree } from './results'
 import { CYCLE_HINT, DEFAULT_HINT, hintLine, type HintPiece } from './hint'
 import { folders, noColourIn } from './home'
 import { cutName, cutTo, type FileAt, fileAt, type Files, type Linked, linkTree, nameIn, outdate, pathShown, placeAt, relative, webLink, whatIsAt } from './links'
@@ -2589,8 +2589,9 @@ export const register: Register = on => {
 
   // A tool's result block under its row (d.ts 2.1.353 ToolResult, 15468), drawn by the mod in its own colours under any
   // theme: an Edit or Write diff (#416, `diffTree`), and (#419, hooks/results.tsx) a shell's, a whole file's read's and a
-  // search's block in the full view and a fetch's line in the folded view. Of a file a Write made, the heading alone
-  // (Doofess/better-tui#100 and #112, `wroteTree`). Every other result, and one whose shape the mod does not know, stays
+  // search's block in the full view and a fetch's line in the folded view. Of a file a Write made, the heading
+  // (Doofess/better-tui#100 and #112, `wroteTree`), and on a light background the preview of its code under that
+  // (Doofess/better-tui#120, `previewTree`). Every other result, and one whose shape the mod does not know, stays
   // the engine's, as do an error's text (the d.ts: an errored result "draws the error text and not `output`", a text no
   // prop holds), the other surfaces and NO_COLOR, under which a diff's fills are its reading.
   on('ui.render', { component: 'ToolResult' }, async ($, e, next) => {
@@ -2611,17 +2612,24 @@ export const register: Register = on => {
       return diffTree($.ui.resolve(e), patch, { ...diff, code, gutter: dim, connector: dim }, columns) ?? next(e)
     }
 
-    // A new file (`wroteHeading`, Doofess/better-tui#100, #112): in every view, as each has one.
+    // A new file (`wroteHeading`, Doofess/better-tui#100, #112): in every view, as each has one. On a light background its
+    // code is in the owner's colours (`previewTree`, Doofess/better-tui#120); on a dark one he likes Claude Code's.
     const made = madeFile(tool, output)
+    const background = await read($, backgroundAtom)
+    const isLinked = await read($, linksAtom)
+    const preview =
+      made !== undefined && kindOf(background) === 'light'
+        ? previewTree($.ui.resolve(e), made, e.viewport, isExpanded === true, { dim, code: inkFor(background).code.background })
+        : undefined
 
-    if (made !== undefined && (await read($, linksAtom))) {
+    if (made !== undefined && (isLinked || preview !== undefined)) {
       const el = $.ui.resolve(e)
       let heading: ReturnType<typeof wroteHeading> | undefined
 
       // A guard: whatever fails leaves Claude Code's result whole. So all that can fail stands here, before `next` is
       // handed the stand-in path: a hook that fails after it leaves what `next` answered on screen, `Wrote 2 lines to _.bat`.
       try {
-        const place = await linkTarget($, sources, waiting, made.filePath)
+        const place = isLinked ? await linkTarget($, sources, waiting, made.filePath) : 'unlinked'
         const { home, config } = await folders($)
         const root = await $.session.root()
 
@@ -2630,12 +2638,16 @@ export const register: Register = on => {
         if (place === 'barred' || (place !== undefined && !isPlan(made.filePath, await $.settings.read({ key: 'plansDirectory' }), root, config))) {
           // The full view's heading has the path whole, as given (2.1.358, observed), and this one breaks into its rows.
           const shown = isExpanded === true ? made.filePath : pathShown(made.filePath, root, home)
-          const icon = iconText(await drawnIcons($, glyphs, waiting), 'file')
+          const icon = place === 'unlinked' ? '' : iconText(await drawnIcons($, glyphs, waiting), 'file')
           const names = await namesInk($, colouring)
-          heading = wroteHeading(el, made.content, shown, icon, columns, { ...names, dim }, place === 'barred' ? undefined : place.href)
+          heading = wroteHeading(el, made.content, shown, icon, columns, { ...names, dim }, typeof place === 'string' ? undefined : place.href)
         }
       } catch {
         // Claude Code's.
+      }
+
+      if (heading !== undefined && preview !== undefined) {
+        return madeTree(el, heading, preview)
       }
 
       if (heading !== undefined) {

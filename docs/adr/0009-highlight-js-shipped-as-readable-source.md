@@ -2,7 +2,7 @@
 
 Status: accepted (2026-12-31; Doofess/better-tui#117, for #105)
 
-better-tui draws code itself: an Edit's diff, until now with no code colours at all, and later a Write's preview on light. To
+better-tui draws code itself: an Edit's diff, until now with no code colours at all, and a Write's preview on light. To
 colour code it has to know what each part of a line is. It takes that from highlight.js 11.13.0 (BSD-3-Clause), shipped in
 `plugin/hooks/vendor/highlight/`: its core, 13 grammars and its licence. An install copies `plugin/` and nothing else, and
 a mod has no packages, so what the plugin needs is in it.

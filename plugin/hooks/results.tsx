@@ -7,9 +7,10 @@
 import type { Elements, RenderElement } from 'claude-code'
 
 import { cellsOf, charactersOf } from './bar'
-import type { NameInk } from './colour'
+import type { CodeInk, NameInk } from './colour'
 import { CONNECTOR } from './diff'
 import { fileAt, isNetwork, linkTree } from './links'
+import { NUMBER_AT, type Preview, previewOf } from './preview'
 
 /**
  * The colours these draw in: the palette's dim grey, where Claude Code draws its theme's `inactive`. The words Claude
@@ -437,6 +438,9 @@ function runsOf(runs: readonly Run[], from: number, to: number): Run[] {
  * The rows break where Claude Code's own heading for the file breaks, so that nothing under them moves; the icon and the
  * blanks at the two ends of a link's fill break none, as they stand in the blank cells at a row's end. In a window too
  * narrow for that the blanks go, then the icon.
+ *
+ * With no icon it is Claude Code's own heading in a terminal that shows no links, the path bold: for over a preview of the
+ * plugin's.
  */
 export function wroteHeading(el: LinkEl, content: string, shown: string, icon: string, columns: number, ink: DimInk & Partial<NameInk>, href?: string) {
   const { Text } = el
@@ -468,7 +472,7 @@ export function wroteHeading(el: LinkEl, content: string, shown: string, icon: s
     <Text wrap="truncate-end" dir="ltr">
       <Text color={ink.dim}>{i === 0 ? CONNECTOR : ' '.repeat(CONNECTOR.length)}</Text>
       {said.map(run => (run.bold ? <Text bold>{run.text}</Text> : run.text))}
-      {label !== '' && (href === undefined ? <Text color={ink.runs}>{label}</Text> : linkTree(el, { text: label, href }, ink))}
+      {label !== '' && (href !== undefined ? linkTree(el, { text: label, href }, ink) : icon === '' ? <Text bold>{label}</Text> : <Text color={ink.runs}>{label}</Text>)}
       {' '.repeat(Math.max(0, columns - cells))}
     </Text>
   ))
@@ -479,7 +483,7 @@ export function wroteHeading(el: LinkEl, content: string, shown: string, icon: s
 /**
  * The result of a `Write` that made a file: Claude Code's own block, `beneath`, drawn for the heading's `path`, with its
  * heading covered by this one. No tree can take the link off Claude Code's heading or change its look, and it alone draws
- * the preview.
+ * the preview, but for the plugin's own on a light background (`previewTree`, `madeTree`).
  *
  * The heading covers the other as it stands later in the tree and each of its rows is blank to the end; `beneath` is pulled
  * up under it, by layout. An absolute Box would cover it too, but paints over the preview once its top has scrolled away
@@ -492,6 +496,62 @@ export function wroteTree({ Box }: El, beneath: RenderElement, { covers, rows }:
         {beneath}
       </Box>
       <Box flexDirection="column">{rows}</Box>
+    </Box>
+  )
+}
+
+/** The preview of a new file, as `previewTree` draws it. */
+type PreviewInk = DimInk & { code: CodeInk['background'] }
+
+/**
+ * The preview under a new file's heading in the owner's colours of code (Doofess/better-tui#120), where preview.ts has one:
+ * in a window of the fullscreen layout, the one Claude Code's was seen in. The line numbers have the palette's dim grey, as
+ * a plugin has no way to draw the terminal's own colour faint; plain text has none, as Claude Code's. Undefined where Claude
+ * Code draws it.
+ */
+export function previewTree(el: El, { filePath, content }: { filePath: string; content: string }, viewport: { columns: number; isFullscreen?: boolean } | undefined, isExpanded: boolean, ink: PreviewInk) {
+  const { Box, Text } = el
+  let preview: Preview | undefined
+
+  // A guard: a fault here costs the colours alone, where a hook that fails shows the user an error line.
+  try {
+    preview = viewport?.isFullscreen === true ? previewOf(filePath, content, viewport.columns, isExpanded) : undefined
+  } catch {
+    return undefined
+  }
+
+  if (preview === undefined) {
+    return undefined
+  }
+
+  const { digits, rows, more } = preview
+
+  // The numbers stand apart from the code, as a row with Hebrew in it is ordered from the right (2.1.358, observed), and in one
+  // Text, as Claude Code takes only so many nodes: what a row is made of is counted in preview.ts (`NODES`).
+  return (
+    <Box flexDirection="column">
+      <Box flexDirection="row">
+        <Text color={ink.dim}>{rows.map(({ number }) => `${' '.repeat(NUMBER_AT)}${number.padStart(digits)} `).join('\n')}</Text>
+        <Box flexDirection="column">
+          {rows.map(({ runs }) => (
+            // Never of two rows, so that each stands by its number, and never of none.
+            <Text wrap="truncate-end">
+              {runs.length === 0 ? ' ' : runs.map(({ text, kind }) => (kind === 'plain' ? text : <Text color={ink.code[kind]}>{text}</Text>))}
+            </Text>
+          ))}
+        </Box>
+      </Box>
+      {more !== undefined && <Text color={ink.dim}>{`${' '.repeat(CONNECTOR.length)}${more}`}</Text>}
+    </Box>
+  )
+}
+
+/** The result of a `Write` that made a file where all of it is the plugin's: the heading's `rows`, then the `preview`. */
+export function madeTree({ Box }: El, { rows }: Pick<ReturnType<typeof wroteHeading>, 'rows'>, preview: RenderElement) {
+  return (
+    <Box flexDirection="column">
+      <Box flexDirection="column">{rows}</Box>
+      {preview}
     </Box>
   )
 }

@@ -1,0 +1,242 @@
+import type { RenderElement, RenderNode } from 'claude-code'
+import { expect, test } from 'claude-code/testing'
+
+import { codeInk, nameInk, palette } from '../hooks/register'
+import { CWD, engine, HOME, laidOut, LONG, type On, type Raise, start } from './engine'
+
+/**
+ * The preview of a new file in the plugin's colours on a light background (Doofess/better-tui#120): a Write's result in,
+ * its rows out. Where the rows break is held against Claude Code's own cells outside it, by the repository's
+ * tests/preview.test.mjs; the heading's own words, rows and links are links.test.tsx's.
+ */
+
+const LIGHT = '#FAFAFA'
+const DARK = '#0C0C0C'
+
+/**
+ * The result of a `Write` that made `filePath`, in the shape a probe logged it on 2.1.358 (agent-wiki shared/notes/
+ * claude-code/2026-12-30-wrote-row-without-its-link-probes-2.1.358.md; d.ts 2.1.358 Write output at 32517).
+ */
+const WROTE = (filePath: string, content: string, { columns = 130, isExpanded = false, isFullscreen = true } = {}) =>
+  ({
+    plugin: 'better-tui',
+    surface: 'terminal',
+    component: 'ToolResult',
+    requestId: 'w1',
+    props: {
+      tool_use_id: 'w1',
+      tool: 'Write',
+      output: { type: 'create', filePath, content, structuredPatch: [], originalFile: null, userModified: false },
+      isErrored: false,
+      isExpanded,
+    },
+    viewport: { columns, rows: 30, isFullscreen },
+  }) as const
+
+/** What the `ui.render` chain answers for it. */
+async function drawn($: Raise, target: ReturnType<typeof WROTE>): Promise<RenderElement> {
+  const ui = await $.ui.mount(target)
+  const tree = await ui.drawn()
+  await ui.unmount()
+
+  return tree
+}
+
+/** Claude Code's own result beneath the plugin, which the fixture's engine draws as `engine`. */
+const begin = async ($: Raise, on: On, background = LIGHT, env: Record<string, string> = {}, links = true) => {
+  engine(on, { env: { TERMINAL_BACKGROUND: background, ...env } })
+  await start($)
+  await laidOut($, links ? 1 : 44)
+}
+
+const childrenOf = (node: RenderNode | undefined): RenderNode[] => (typeof node === 'object' && 'children' in node ? ((node.children ?? []) as RenderNode[]) : [])
+const propsOf = (node: RenderNode | undefined) => (node as { props?: Record<string, unknown> } | undefined)?.props ?? {}
+/** The text a node draws, a link's its label. */
+const textOf = (node: RenderNode | undefined): string => (typeof node === 'string' ? node : `${propsOf(node).label ?? ''}${childrenOf(node).map(textOf).join('')}`)
+
+/** The nodes of a tree as Claude Code counts them: each element and each string (2.1.358, observed). */
+const nodesOf = (node: RenderNode): number => 1 + childrenOf(node).reduce((sum, child) => sum + nodesOf(child), 0)
+
+/**
+ * The result's heading row by row, and its preview's numbers beside its code and what stands under them, where both are the
+ * plugin's; undefined where Claude Code draws the preview.
+ */
+function partsOf(tree: RenderElement) {
+  const [heading, preview] = childrenOf(tree)
+  const [shown, more] = childrenOf(preview)
+  const [numbers, code] = childrenOf(shown)
+
+  return textOf(tree).includes('engine') ? undefined : { heading: childrenOf(heading), numbers, code: childrenOf(code), more }
+}
+
+/** The preview as the rows of cells it takes. */
+function rowsOf(tree: RenderElement) {
+  const parts = partsOf(tree)
+  const numbers = textOf(parts?.numbers).split('\n')
+
+  // A row of the code beside each number, or the two would not stand together.
+  return parts && numbers.length === parts.code.length ? [...parts.code.map((row, i) => `${numbers[i]}${textOf(row)}`.trimEnd()), ...(parts.more === undefined ? [] : [textOf(parts.more)])] : undefined
+}
+const headingOf = (tree: RenderElement) => partsOf(tree)?.heading.map(row => textOf(row).trimEnd())
+
+/** The first link in a tree. */
+const linkOf = (node: RenderNode | undefined): RenderNode | undefined =>
+  typeof node === 'object' && 'type' in node && node.type === 'Link' ? node : childrenOf(node).map(linkOf).find(link => link !== undefined)
+
+const CODE = "// Say it\nexport const total = 12\n\n\treturn f(a, 'one')\n"
+const PATH = `${CWD}/src/a.ts`
+const FILE_ICON = '\u{F15C}'
+
+for (const background of [LIGHT, '#F6F5F3']) {
+  test(`on ${background} a new file's code has the colours of its kinds, and all else of its preview is as Claude Code has it`, async ($, on) => {
+    await begin($, on, background)
+    const tree = await drawn($, WROTE(PATH, `${CODE}function g(b) {}\n`))
+    const parts = partsOf(tree)
+    const ink = codeInk(background).background
+
+    expect(rowsOf(tree)).toEqual(['      1 // Say it', '      2 export const total = 12', '      3', "      4   return f(a, 'one')", '      5 function g(b) {}'])
+    expect(propsOf(parts?.numbers).color).toBe(palette(background).dim)
+    // A row is one row of the screen, whatever Claude Code counts in it.
+    expect(parts?.code.every(row => propsOf(row).wrap === 'truncate-end' && propsOf(row).color === undefined)).toBe(true)
+    expect(parts?.code.map(row => childrenOf(row).map(run => (typeof run === 'string' ? run : [textOf(run), propsOf(run).color])))).toEqual([
+      [['// Say it', ink.comment]],
+      [['export', ink.keyword], ' ', ['const', ink.declaration], ' total = ', ['12', ink.number]],
+      [' '],
+      ['  ', ['return', ink.keyword], ' ', ['f', ink.builtin], '(a, ', ["'one'", ink.string], ')'],
+      // A parameter is plain text, which Claude Code draws in no colour: the terminal's own.
+      [['function', ink.declaration], ' ', ['g', ink.builtin], '(b) {}'],
+    ])
+  })
+}
+
+test('a fold shows ten rows and says in the dim grey how many lines it leaves out; unfolded, every line stands there', async ($, on) => {
+  await begin($, on)
+  const content = 'let a = 1\n'.repeat(25)
+  const folded = await drawn($, WROTE(PATH, content))
+
+  expect(rowsOf(folded)).toEqual([...Array.from({ length: 10 }, (_, i) => `      ${String(i + 1).padStart(2)} let a = 1`), '     … +15 lines'])
+  expect(propsOf(partsOf(folded)?.more).color).toBe(palette(LIGHT).dim)
+  expect(rowsOf(await drawn($, WROTE(PATH, content, { isExpanded: true })))).toEqual(Array.from({ length: 25 }, (_, i) => `      ${String(i + 1).padStart(2)} let a = 1`))
+  expect(rowsOf(await drawn($, WROTE(PATH, `let a = "${'b'.repeat(30)}"\n`, { columns: 30 })))).toEqual(['      1 let a = "bbbbbb', '        bbbbbbbbbbbbbbb', '        bbbbbbbbb"'])
+})
+
+test('the heading over it is the one over a preview of Claude Code, its link too, and a file that runs has none', async ($, on) => {
+  await begin($, on)
+
+  for (const [path, isLink] of [
+    [PATH, true],
+    [`${CWD}/tools/a rather long folder name to break in/a rather long name for a script.ts`, true],
+    [`${CWD}/tools/setup.ps1`, false],
+    ['C:/dev/setup.bat', false],
+  ] as const) {
+    const code = path.endsWith('.bat') ? 'echo hi\n' : 'return "one"\n'
+
+    for (const columns of [130, 60, 30]) {
+      for (const isExpanded of [false, true]) {
+        const ours = await drawn($, WROTE(path, code, { columns, isExpanded }))
+        const theirs = await drawn($, WROTE(path, 'zz\n', { columns, isExpanded }))
+        // `wroteTree` lays the heading over Claude Code's result, so it stands after it.
+        const [, heading] = childrenOf(theirs)
+
+        expect(textOf(theirs)).toContain('engine')
+        expect(partsOf(ours)?.heading).toEqual(childrenOf(heading))
+        expect([path, columns, isExpanded, linkOf(ours) !== undefined, linkOf(theirs) !== undefined]).toEqual([path, columns, isExpanded, isLink, isLink])
+      }
+    }
+  }
+})
+
+test("where the terminal shows no links the heading is Claude Code's words, the path bold and no link", async ($, on) => {
+  await begin($, on, LIGHT, {}, false)
+  const tree = await drawn($, WROTE(PATH, CODE))
+  const [heading] = partsOf(tree)?.heading ?? []
+
+  expect(headingOf(tree)).toEqual(['  ⎿  Wrote 4 lines to src\\a.ts'])
+  expect(
+    childrenOf(heading)
+      .filter(node => propsOf(node).bold === true)
+      .map(node => [textOf(node), propsOf(node).color]),
+  ).toEqual([
+    ['4 ', undefined],
+    ['src\\a.ts', undefined],
+  ])
+  expect(linkOf(tree)).toBeUndefined()
+  expect(headingOf(await drawn($, WROTE(PATH, CODE, { isExpanded: true })))).toEqual([`  ⎿  Wrote 4 lines to ${PATH}`])
+  // With no preview of the plugin's it is all Claude Code's.
+  expect(textOf(await drawn($, WROTE(PATH, 'zz\n')))).toBe('engine')
+})
+
+for (const [why, path, content, background, env, view] of [
+  ['on a dark background', PATH, CODE, DARK, {}, {}],
+  ['under NO_COLOR', PATH, CODE, LIGHT, { NO_COLOR: '1' }, {}],
+  ['for a file of no language the reader knows', `${CWD}/a.txt`, CODE, LIGHT, {}, {}],
+  ['for a file with nothing to colour in its first rows', PATH, `${'a\n'.repeat(10)}let a = 1\n`, LIGHT, {}, {}],
+  ['for an empty file', PATH, '', LIGHT, {}, {}],
+  ['for a plan', `${HOME.replaceAll('/', '\\')}\\.claude\\plans\\a.md`, '`one`\n<!-- two -->\n', LIGHT, {}, {}],
+  ['where it may say the size of what is hidden', PATH, `let a = "${'b'.repeat(3000)}"\n`, LIGHT, {}, {}],
+  ["on the main screen, whose preview was not seen", PATH, CODE, LIGHT, {}, { isFullscreen: false }],
+  ['in a window narrower than any it was seen in', PATH, CODE, LIGHT, {}, { columns: 29 }],
+] as const) {
+  test(`Claude Code's own preview stays ${why}`, async ($, on) => {
+    await begin($, on, background, env)
+
+    expect(textOf(await drawn($, WROTE(path, content, view)))).toContain('engine')
+  })
+}
+
+test("the file's name in the heading keeps the colours of a tool row's on light", async ($, on) => {
+  await begin($, on)
+  const { link, fill, runs } = nameInk(LIGHT)
+  const inks = (node: RenderNode | undefined): unknown[] => [propsOf(node).color, propsOf(node).backgroundColor, ...childrenOf(node).flatMap(inks)]
+
+  expect(inks(partsOf(await drawn($, WROTE(PATH, CODE)))?.heading[0])).toEqual(expect.arrayContaining([link, fill]))
+  const script = partsOf(await drawn($, WROTE(`${CWD}/a.ps1`, 'return "one"\n')))?.heading[0]
+  expect(textOf(script)).toContain(`${FILE_ICON} a.ps1`)
+  expect(inks(script)).toContain(runs)
+})
+
+// `let a = 1` takes 6 nodes, its row and its two colours and what stands between them, so it comes to the most a tree may
+// hold; the other comes first to the most that is read in colour.
+for (const [content, lines] of [
+  ['let a = 1\n', 3260],
+  ['{\n\tlet a = 1 // one\n}\n', 1200],
+] as const) {
+  test(`a file of ${lines} times ${JSON.stringify(content)} is drawn whole, and one too long is left to Claude Code, which is handed no tree it refuses`, LONG, async ($, on) => {
+    await begin($, on)
+    const count = content.split('\n').length - 1
+    const tree = await drawn($, WROTE(PATH, content.repeat(lines), { isExpanded: true }))
+
+    expect(rowsOf(tree)?.length).toBe(lines * count)
+    expect(nodesOf(tree)).toBeLessThanOrEqual(19_900)
+    expect(textOf(tree).length).toBeLessThanOrEqual(100_000)
+    expect(textOf(await drawn($, WROTE(PATH, content.repeat(5000), { isExpanded: true })))).toContain('engine')
+    expect(rowsOf(await drawn($, WROTE(PATH, content.repeat(5000))))?.length).toBe(11)
+  })
+}
+
+const LINE = (i: number) => `  const value${i} = call(first, "text ${i}", ${i})${i % 3 === 0 ? ` // note ${i}` : ''}\n`
+
+// Beside each bound, what the owner's PC takes, the test's own drawing in it (2.1.358); GitHub's Windows runner takes up
+// to three times as long.
+for (const [what, isExpanded, most] of [
+  ['folded', false, 1000], // 25 ms, then 5
+  ['of 1,200 lines unfolded', true, 3000], // 335 ms, then 87
+] as const) {
+  test(`a preview ${what} is drawn in bounded time, and so it is again`, LONG, async ($, on) => {
+    await begin($, on)
+    const target = WROTE(PATH, Array.from({ length: 1200 }, (_, i) => LINE(i)).join(''), { isExpanded })
+    const timed = async () => {
+      const at = performance.now()
+      const tree = await drawn($, target)
+
+      return { tree, took: performance.now() - at }
+    }
+    const first = await timed()
+    const second = await timed()
+
+    expect(rowsOf(first.tree)?.length).toBe(isExpanded ? 1200 : 11)
+    expect(second.tree).toEqual(first.tree)
+    expect(first.took).toBeLessThan(most)
+    expect(second.took).toBeLessThan(1000)
+  })
+}
