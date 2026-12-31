@@ -26,11 +26,12 @@ export type Piece = ({ is: 'text' } & Styled) | { is: 'link'; href: string; icon
 
 /**
  * A block at the top level of a reply: where it stands in the reply as written, from the `start` of its first line to the
- * `end` of its last, the `markdown` Claude Code draws it from, and what is `drawn`: undefined where that cannot be told
- * exactly, and Claude Code is to draw the block. `holdsName` where it holds a link or a file that runs, or, where what is
- * drawn cannot be told, where it may. What is drawn of a block that holds none is read when asked for, as most are such.
+ * `end` of its last, the `markdown` Claude Code draws it from, which stands `at` that place of the reply's, and what is
+ * `drawn`: undefined where that cannot be told exactly, and Claude Code is to draw the block. `holdsName` where it holds a
+ * link or a file that runs, or, where what is drawn cannot be told, where it may. What is drawn of a block that holds none is
+ * read when asked for, as most are such.
  */
-export type ReplyBlock = { start: number; end: number; kind: Outline['kind']; markdown: string; holdsName: boolean; drawn: () => Outline<Piece[]> | undefined }
+export type ReplyBlock = { start: number; end: number; kind: Outline['kind']; at: number; markdown: string; holdsName: boolean; drawn: () => Outline<Piece[]> | undefined }
 
 /**
  * A change of the reply (replies.ts) as it was written: what stood from `start` to `end` is `text` now, in which `put` is an
@@ -555,7 +556,7 @@ export function blocksWith(tops: TopBlock[], changes: Written[], markdown: strin
     const from = start + longer
     // One may stand right at its end.
     const own = passed(end + 1)
-    const block = { start, end, kind, markdown: markdown.slice(from, end + longer) }
+    const block = { start, end, kind, at: from, markdown: markdown.slice(from, end + longer) }
 
     if (own.length === 0 && !MAY_LINK.test(block.markdown)) {
       return { ...block, holdsName: false, drawn: () => outline && drawnBy(outline, own, isBarred) }

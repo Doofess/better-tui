@@ -20,6 +20,9 @@ const marked = new Marked({
   },
 });
 
+/** The top blocks of a Markdown, and what stands between them, as `marked` reads it. */
+export const tokensOf = (markdown) => marked.lexer(markdown);
+
 /** An issue or a pull request in short, a link in any text of its own (observed: `owner/repo#12`). */
 const ISSUE = /(?<![\w./-])[A-Za-z0-9][\w-]*\/[A-Za-z0-9][\w.-]*#\d+\b/g;
 
@@ -145,7 +148,7 @@ export function faultsOfBlocks(reply, text, blocks) {
   const drawn = own(text);
   const tokens = new Map();
   let at = 0;
-  for (const token of marked.lexer(drawn)) {
+  for (const token of tokensOf(drawn)) {
     if (isBlock(token)) tokens.set(at + token.raw.search(/\S/), { ...token, end: at + token.raw.trimEnd().length });
     at += token.raw.length;
   }

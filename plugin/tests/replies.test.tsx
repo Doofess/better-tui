@@ -1,15 +1,16 @@
 // Links and files in Claude's replies (Doofess/better-tui#65): the Markdown the mod hands on in place of a reply's own,
-// where a link or a file that opens has an icon and the blue of a link, and everything else is as Claude wrote it.
+// where a link or a file that opens has an icon and the blue of a link, and everything else is as Claude wrote it. It is read
+// off replies Claude Code draws the whole of; what the mod draws of any other itself is drawn.test.tsx's.
 import { expect, test } from 'claude-code/testing'
 
-import { conversations, copy, CWD, engine, faked, HOME, IN_VSCODE, laidOut, measure, type Raise, REPLY, start } from './engine'
+import { conversations, copy, CWD, engine, faked, HOME, IN_VSCODE, laidOut, measure, type Raise, REPLY, start, WHOLE_REPLY } from './engine'
 
 /** The web's icon as a link's label holds it: with its one blank, U+00A0, so that no line ends between it and the text. */
 const WEB = '\u{F08E}\u00A0'
 
 /** The Markdown Claude Code draws in place of `text`. */
 const drawn = async ($: Raise, text: string, requestId = 'r1') => {
-  const ui = await $.ui.mount(REPLY(text, {}, { requestId }))
+  const ui = await $.ui.mount(WHOLE_REPLY(text, { requestId }))
   const said = (await ui.find({ type: 'Text' }))?.text
   await ui.unmount()
   return said
@@ -149,7 +150,7 @@ test("a reply on screen gets its short addresses once the session's own GitLab i
   engine(on, { vcs: () => copy(asked === CWD ? remote : 'https://github.com/x/lib.git') })
   await start($)
   await laidOut($, 1)
-  const reply = await $.ui.mount(REPLY(OWN_ISSUE))
+  const reply = await $.ui.mount(WHOLE_REPLY(OWN_ISSUE))
   const said = async () => (await reply.find({ type: 'Text' }))?.text
   expect(await said()).toBe(OWN_WHOLE)
   remote = 'git@gitlab.example.org:x/y.git'
@@ -921,7 +922,7 @@ test("a reply's scripts are highlighted alone until Windows has answered, then t
   expect(asked.length).toBe(0)
 
   const wrote = 'app.js run.py [the app](app.js#L3)'
-  const reply = await $.ui.mount(REPLY(wrote))
+  const reply = await $.ui.mount(WHOLE_REPLY(wrote))
   const said = async () => (await reply.find({ type: 'Text' }))?.text
   expect(await said()).toBe(`${FILE}\`app.js\` ${FILE}\`run.py\` ${FILE}\`the app\``)
   await time.advance(1)
@@ -1189,11 +1190,11 @@ test('a reply cut off anywhere keeps every character that is not in a link', asy
   await start($)
   await laidOut($, 1)
   const whole = `See [the bar](plugin/hooks/bar.ts), \`bar.ts:4\` and ${ISSUE}.\n\n1. **bar.ts**\n   \`\`\`ts\n   bar.ts ${PAGE}\n   \`\`\`\n2. [a](${PAGE} "t") <b>x</b>\n\n| a | b |\n|---|---|\n| bar.ts | \`x\` |\n`
-  const shows = await $.ui.mount(REPLY(''))
+  const shows = await $.ui.mount(WHOLE_REPLY(''))
 
   for (let length = 0; length <= whole.length; length++) {
     const wrote = whole.slice(0, length)
-    await shows.redraw(REPLY(wrote).props)
+    await shows.redraw(WHOLE_REPLY(wrote).props)
     const said = (await shows.find({ type: 'Text' }))?.text ?? ''
     // Each link back to what it stands for: a short address to the whole one, a path to itself.
     const back = said
@@ -1213,7 +1214,7 @@ test('a reply on screen is drawn again with its links once the terminal is known
   calls.length = 0
   // Each place a file is named in, and an address.
   const wrote = `See bar.ts, \`LICENSE\`, [the plan](my%20notes/plan.md), [#55](${ISSUE}) and ${PAGE}.`
-  const reply =await $.ui.mount(REPLY(wrote))
+  const reply = await $.ui.mount(WHOLE_REPLY(wrote))
   const said = async () => (await reply.find({ type: 'Text' }))?.text
   expect(await said()).toBe(wrote)
   await laidOut($, 44)
