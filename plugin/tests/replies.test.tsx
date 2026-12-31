@@ -1345,6 +1345,18 @@ for (const [where, platform, env, gap] of [
   })
 }
 
+// Claude Code refuses a text handed on with a control character in it (2.1.358, observed), as the harness does, and the reply
+// would be drawn as written, a link to a file that runs among it.
+test('a reply with control characters in it keeps its links, each character as its picture, its lines and tabs as written', async ($, on) => {
+  engine(on, { files: { ...FILES, ...RUNNING } })
+  await start($)
+  await laidOut($, 1)
+
+  expect(await drawn($, 'bar.ts prints \u001b[31mred\u001b[0m\r\n\tand \u0007\u200f, not [x](setup.exe)')).toBe(
+    `[${FILE}bar.ts](file:///C:/dev/claude-setup/bar.ts) prints ␛[31mred␛[0m\r\n\tand ␇\u200f, not ${FILE}\`x\``,
+  )
+})
+
 test('where the rewrite fails the reply is drawn as written', async ($, on) => {
   let isBroken = false
   on('*', (_, e, next) => (isBroken && next.is('session.root', e) ? ({ deny: 'gone' } as never) : next(e as never)))

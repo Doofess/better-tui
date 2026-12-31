@@ -221,6 +221,60 @@ test("a narrow transcript row cuts the activity first, never the head's longer s
   await ui.unmount()
 })
 
+// Claude Code refuses a drawing with a control character in it (2.1.358, observed), as the harness does, which then draws
+// what stands beneath. A tab leads to the next eighth cell and a line break has a picture, as in a tool row (`shownPieces`).
+test('a control character in what an agent does now is drawn as its picture, in the conversation and the task list, and counts in the cut', async ($, on) => {
+  mock.clock(on)
+  const toolUses: { name: string; input: unknown }[] = []
+  engine(on, { toolUses })
+  const { agentId } = await spawn($, true)
+  const drawn = async (target: ReturnType<typeof ROW> | ReturnType<typeof TASK>) => {
+    const ui = await $.ui.mount(target as ReturnType<typeof ROW>)
+    const text = await line(ui)
+    await ui.unmount()
+    return text
+  }
+
+  for (const [name, input, does] of [
+    ['Bash', { command: "printf '\u001b[0m'" }, "Running printf '␛[0m'"],
+    ['Bash', { command: "printf 'a\tb'\necho two" }, "Running printf 'a       b'"],
+    ['Grep', { pattern: 'a\nb\u0000' }, 'Searching a␊b␀'],
+  ] as const) {
+    toolUses.splice(0, 1, { name, input })
+    await step($, agentId as string)
+    expect(await drawn(ROW(TU))).toBe(`\uf0c0 Running Subagent → worker · \u{F06A9} Sonnet \u{F0E7} high  ${does}   0s · 72k`)
+    const task = await drawn(TASK(agentId as string))
+    expect(task).toMatch(/^Subagent → worker · \u{F06A9} Sonnet \u{F0E7} high {2}[^ ].*[^ ] +0s · 72k$/u)
+    expect([task.includes(`high  ${does}   `), cells(task)]).toEqual([true, 100])
+  }
+
+  // The row's other words take 58 of the 70 cells: what is drawn is cut, not what the command holds.
+  toolUses.splice(0, 1, { name: 'Bash', input: { command: '\u009bxyz' } })
+  await step($, agentId as string)
+  const cut = await drawn(ROW(TU, {}, { viewport: { columns: 70, rows: 30 } }))
+  expect([cut.includes('high  Running <U+…   0s'), cells(cut)]).toEqual([true, 70])
+})
+
+test('a control character in what an agent is asked to do, in its type or in its model is drawn as its picture', async ($, on) => {
+  mock.clock(on)
+  engine(on, {}, { status: 'completed' }, 'nova\u001b2')
+  const drawn = async (target: ReturnType<typeof ROW> | ReturnType<typeof TASK>) => {
+    const ui = await $.ui.mount(target as ReturnType<typeof ROW>)
+    const text = await line(ui)
+    await ui.unmount()
+    return text
+  }
+  const input = { description: 'Fix\u001b it\tnow', subagent_type: 'wor\u0007ker' }
+
+  // One the mod never saw spawn, in the conversation and in the task list, then one it did.
+  expect(await drawn(ROW('never-seen', { input }))).toBe('\uf0c0 Running Subagent → wor␇ker  Fix␛ it now')
+  expect(await drawn(ROW('never-seen', { input }, { viewport: { columns: 33, rows: 30 } }))).toBe('\uf0c0 Running Subagent → wor␇ker  Fi…')
+  expect(await drawn(TASK('a9', { label: input.description, type: input.subagent_type, model: 'nova\u001b2' }, 60))).toMatch(/^Subagent → wor␇ker · \u{F06A9} nova␛2 {2}Fix␛ it now +0s · 0$/u)
+
+  await $.agent.spawn({ prompt: 'x', description: input.description, subagentType: input.subagent_type, tool_use_id: TU, background: false } as never)
+  expect(await drawn(ROW(TU))).toBe('\uf0c0 Running Subagent → wor␇ker · \u{F06A9} nova␛2  Fix␛ it now   0s · 0')
+})
+
 test('before any step or call the row shows the description and no effort', async ($, on) => {
   mock.clock(on)
   engine(on)
