@@ -256,8 +256,8 @@ decided = "Doofess/claude-setup#17, Doofess/claude-setup#27, Doofess/claude-setu
 name = "Session cards agent rows"
 status = "shipped"
 area = "mod-dev"
-does = "Draws each subagent as one row, in the conversation and in the task list, with its type, what it is doing now, how long it has run, its tokens and whether it was stopped, its icon and its state in the text colour."
-decided = "Doofess/claude-setup#17, Doofess/claude-setup#21, Doofess/claude-setup#231, Doofess/claude-setup#234, Doofess/claude-setup#235, Doofess/claude-setup#317, Doofess/claude-setup#322, Doofess/claude-setup#340, Doofess/claude-setup#348, Doofess/claude-setup#356, Doofess/claude-setup#363, Doofess/claude-setup#369, Doofess/claude-setup#389, Doofess/claude-setup#408, Doofess/claude-setup#424, Doofess/claude-setup#443, Doofess/better-tui#108 (the transcript row's icon and state in the text colour, the owner's Q202, 2026-12-30)"
+does = "Draws each subagent as one row, in the conversation and in the task list, with its type, what it is doing now, how long it has run, its tokens and whether it was stopped, its icon and its state in the text colour, and a control character in what it does as its picture (`␛`)."
+decided = "Doofess/claude-setup#17, Doofess/claude-setup#21, Doofess/claude-setup#231, Doofess/claude-setup#234, Doofess/claude-setup#235, Doofess/claude-setup#317, Doofess/claude-setup#322, Doofess/claude-setup#340, Doofess/claude-setup#348, Doofess/claude-setup#356, Doofess/claude-setup#363, Doofess/claude-setup#369, Doofess/claude-setup#389, Doofess/claude-setup#408, Doofess/claude-setup#424, Doofess/claude-setup#443, Doofess/better-tui#108 (the transcript row's icon and state in the text colour, the owner's Q202, 2026-12-30), Doofess/better-tui#123 (control characters)"
 
 [feature.session-cards-bar-branch]
 name = "Session cards status bar branch"
@@ -419,8 +419,8 @@ decided = "Doofess/claude-setup#55, Doofess/claude-setup#231, Doofess/claude-set
 name = "Session cards prompt card"
 status = "shipped"
 area = "mod-dev"
-does = "Puts each prompt the user typed in an orange card headed with the time it was sent, so it is easy to find again."
-decided = "Doofess/claude-setup#9, Doofess/claude-setup#17, Doofess/claude-setup#231, Doofess/claude-setup#235, Doofess/claude-setup#317, Doofess/claude-setup#321"
+does = "Puts each prompt the user typed in an orange card headed with the time it was sent, so it is easy to find again, a control character in it, as in a pasted log, as its picture (`␛`)."
+decided = "Doofess/claude-setup#9, Doofess/claude-setup#17, Doofess/claude-setup#231, Doofess/claude-setup#235, Doofess/claude-setup#317, Doofess/claude-setup#321, Doofess/better-tui#123 (control characters)"
 
 [feature.session-cards-queued-command-card]
 name = "Session cards You ran card"

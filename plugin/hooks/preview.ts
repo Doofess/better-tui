@@ -14,7 +14,7 @@ import { type CodeLines, type CodeRun, splitWhole } from './code'
 import { languageOf } from './highlighting'
 import { keeping } from './kept'
 import { NODES_MAX } from './patch'
-import { shownPieces } from './shown'
+import { shownLine, shownPieces } from './shown'
 
 /** A row of a preview: its line's number, on the first row of the line alone, and its text. */
 export type PreviewRow = { readonly number: string; readonly runs: readonly CodeRun[] }
@@ -90,7 +90,7 @@ function laidLine(whole: string, room: number): Laid {
   const line = whole.length > LINE_MAX ? whole.slice(0, LINE_MAX).replace(/[\uD800-\uDBFF]$/, '') : whole
   const note = line === whole ? '' : ` … [+${whole.length - line.length} chars]`
 
-  return { line, note, starts: startsOf(`${shownPieces([{ text: line }])[0]?.text ?? ''}${note}`, room) }
+  return { line, note, starts: startsOf(`${shownLine(line)}${note}`, room) }
 }
 
 /** The part of a line's runs from the character `from` to `to`. */

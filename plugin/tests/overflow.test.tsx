@@ -1209,6 +1209,38 @@ test('while a pill is selected the engine\'s line stays and the pieces go in its
   expect(tail).not.toContain('█')
 })
 
+// Claude Code refuses a drawing, or a hint and a tail handed on, with a control character in it (2.1.358, observed), as the
+// harness does, which then draws what stands beneath. A branch's name is any text to `vcs.detect` (d.ts 2.1.358
+// VcsWorkingCopy, "one line each but `branch`"): git takes U+0080 to U+009F in one, and another system may take any. A
+// model's name is what the person's settings say. The engine takes none in a remote, but does take a character no one sees.
+test('a control character in the branch, the model or the hint is drawn as its picture on both rows, and counts in the cut, as does one no one sees in the repo', async ($, on) => {
+  const time = engine(on, {
+    usage: () => usage({ rateLimits: [], cost: undefined }),
+    vcs: () => copy('https://github.com/Doofess/claude\u200b-setup.git', 'fix/\u009b\u001b1'),
+    label: () => 'Op\u001bus',
+    mode: () => 'default',
+  })
+  await start($)
+  expect(await drawnLine($, STATUS(200))).toStartWith('\u{F09B} Doofess/claude<U+200B>-setup │ \u{E0A0} fix/<U+009B>␛1 │ \u{F06A9} Op␛us │ ')
+
+  // Whole the row takes 90 cells. Each width's bar ends at its last cell with the session time.
+  for (const [columns, before] of [
+    [90, '\u{F09B} Doofess/claude<U+200B>-setup │ '],
+    [89, '\u{F09B} claude<U+200B>-setup │ \u{E0A0} fix/<U+009B>␛1 │ \u{F06A9} Op␛us │ '],
+    [48, '\u{F09B} │ \u{E0A0} fix/<U+009… │ '],
+  ] as const) {
+    const bar = await drawnLine($, STATUS(columns))
+    expect(bar).toStartWith(before)
+    expect([columns, cellsOf(bar), bar.endsWith('1h33m')]).toEqual([columns, columns, true])
+  }
+
+  // Off the bar the model is on the second row, or in the grey tail behind a line that stays Claude Code's.
+  await time.advance(100)
+  expect(await rowText($, HINT_ROW('1 shell · ◉ clo\u001bud', 90))).toMatch(/^1 shell · ◉ clo␛ud +\u{F06A9} Op␛us$/u)
+  expect(await drawnLine($, TAILED(90))).toBe(`engine ${SELECTED} · \u{F06A9} Op␛us`)
+  expect(await drawnLine($, HINT_ROW(`${SELECTED} · clo\u001bud`, 90))).toBe(`engine ${SELECTED} · clo␛ud · \u{F06A9} Op␛us`)
+})
+
 // Claude Code draws the tail itself, so one cell follows a symbol there, as after the shield before its hint, where the
 // two variants put two on a row the mod draws (the owner's decision of 2026-12-24, Doofess/better-tui#36).
 // The widths give the tail each symbol of the bar's a turn: the plan meters', the effort's, with no plan window, as the

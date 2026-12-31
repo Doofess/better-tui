@@ -33,7 +33,7 @@ import { patchOf } from './patch'
 import { linkedReply } from './replies'
 import { separatorSpan } from './row'
 import { clickRuns, isScript, namesScript, type Opening, scriptEditors } from './runs'
-import { shownPieces } from './shown'
+import { shownLine, shownMarkdown, shownText } from './shown'
 import { type Found, themeFor, type Themed } from './theme'
 
 export type { BarData, Overflow, Palette, Role, TurnRecord }
@@ -470,16 +470,21 @@ const KILLED = 'killed'
 /** An agent row's state word (#348, #408, the owner's): `Running Subagent` while it runs, then `Ran Subagent`. */
 const agentVerb = (running: boolean) => (running ? 'Running Subagent' : 'Ran Subagent')
 
-/** The words of an agent row: `finishedAt` set means finished. */
+/**
+ * The words of an agent row, as they are drawn (`shownLine`: a control character in one costs the row,
+ * Doofess/better-tui#123): `finishedAt` set means finished. `definition` is the agent's type as given, which its colour is
+ * kept by.
+ */
 export function agentRow(a: AgentRecord, now: number) {
   const finished = a.finishedAt !== undefined
 
   return {
     verb: agentVerb(!finished),
-    type: a.type,
-    model: a.model === undefined ? undefined : modelName(a.model),
+    type: shownLine(a.type),
+    definition: a.type,
+    model: a.model === undefined ? undefined : shownLine(modelName(a.model)),
     effort: a.effort,
-    action: finished ? (a.action === 'remote' ? 'remote' : 'done') : a.action ?? a.description,
+    action: finished ? (a.action === 'remote' ? 'remote' : 'done') : shownLine(a.action ?? a.description),
     elapsed: fmtElapsed((a.finishedAt ?? now) - a.startedAt),
     tokens: fmtTokens(a.tokens),
   }
@@ -716,7 +721,7 @@ async function drawnHead(
   place: AgentPlace,
   nameCut = 0,
 ): Promise<Run[]> {
-  return agentHead(ink, await drawnColour($, defs, pending, row.type), row, icons, place, nameCut)
+  return agentHead(ink, await drawnColour($, defs, pending, row.definition), row, icons, place, nameCut)
 }
 
 /** The ids of the background shells that run now: the turn-end lines read it, so they redraw as one starts or ends. */
@@ -740,6 +745,18 @@ const themeHintAtom = atom({ plugin: 'better-tui', key: 'themeHint' } as const, 
 /** How long the theme mismatch hint shows: it shows as the session starts, maybe before anyone looks. */
 const HINT_MS = 15_000
 
+/**
+ * The bar's figures with its names as they are drawn (`shownLine`), which the layout then counts: a control character in one
+ * costs the whole line (Doofess/better-tui#123). A branch's name may hold any, and a model's what the person's settings say.
+ */
+const shownNames = ({ repo, branch, model, effort, ...figures }: BarData): BarData => ({
+  ...figures,
+  ...(repo === undefined ? {} : { repo: { ...repo, path: shownLine(repo.path) } }),
+  ...(branch === undefined ? {} : { branch: shownLine(branch) }),
+  ...(model === undefined ? {} : { model: { ...model, label: shownLine(model.label) } }),
+  ...(effort === undefined ? {} : { effort: shownLine(effort) }),
+})
+
 /** The bar's layout at a footer width, drawn in colour or not, in an icon set (icons.ts). */
 type LayoutAt = (columns: number, colourless: boolean, set: IconSet) => Layout
 
@@ -755,6 +772,7 @@ const barLayout = derive([barAtom, backgroundAtom], (data, background): LayoutAt
     return null
   }
 
+  const shown = shownNames(data)
   const made = new Map<string, Layout>()
 
   return (columns, colourless, set) => {
@@ -767,7 +785,7 @@ const barLayout = derive([barAtom, backgroundAtom], (data, background): LayoutAt
         made.clear()
       }
 
-      out = layout(data, colourless ? NO_BAR_INK : inkFor(background).bar, set, columns)
+      out = layout(shown, colourless ? NO_BAR_INK : inkFor(background).bar, set, columns)
       made.set(key, out)
     }
 
@@ -2167,6 +2185,8 @@ export const register: Register = on => {
     const running = shells.size
 
     const line = turnLine(record)
+    // The word may be the person's own, from their settings, where a control character would cost the line.
+    const said = shownLine(word)
     const ink = await inkOf($, colouring)
     const { Box, Text } = $.ui.resolve(e)
 
@@ -2176,7 +2196,7 @@ export const register: Register = on => {
         <Box minWidth={2}>
           <Text color={ink.claudeMark}>✻</Text>
         </Box>
-        <Text color={ink.dim}>{`${word} for`}</Text>
+        <Text color={ink.dim}>{`${said} for`}</Text>
         <Text>{' '}</Text>
         <Text bold color={ink.text}>
           {line.duration}
@@ -2217,7 +2237,8 @@ export const register: Register = on => {
     // (2.1.348: agent-wiki shared/notes/claude-code/2026-12-16-light-bg-grey-text-2.1.348.md, section 3), the name bold
     // in the text colour, as #417's live check of 2026-12-19 passed it (agent-wiki
     // claude-setup/2026-12-18-better-tui-bundled-font.md, spec #409). In a session run as an agent the folder line starts
-    // `@<agent> · ` (2.1.353, the same live check, #417's Q43); the name in the prompt's border is the engine's.
+    // `@<agent> · ` (2.1.353, the same live check, #417's Q43); the name in the prompt's border is the engine's. A folder's
+    // name may hold a control character on a Mac and on Linux, which would cost the logo (`shownLine`).
     return (
       <Box flexDirection="row">
         <Box flexDirection="column" width={MASCOT_CELLS} marginRight={2} flexShrink={0}>
@@ -2230,13 +2251,13 @@ export const register: Register = on => {
             <Text bold color={ink.text}>
               Claude Code
             </Text>
-            <Text color={ink.dim}>{` v${version}`}</Text>
+            <Text color={ink.dim}>{` v${shownLine(version)}`}</Text>
           </Text>
           <Text color={ink.dim} wrap="truncate-end">
-            {[logoModel(model), plan].filter(part => part !== '').join(' · ')}
+            {shownLine([logoModel(model), plan].filter(part => part !== '').join(' · '))}
           </Text>
           <Text color={ink.dim} wrap="truncate-end">
-            {[agent === null ? '' : `@${agent}`, cwd].filter(part => part !== '').join(' · ')}
+            {shownLine([agent === null ? '' : `@${agent}`, cwd].filter(part => part !== '').join(' · '))}
           </Text>
         </Box>
       </Box>
@@ -2364,11 +2385,12 @@ export const register: Register = on => {
 
     const icons = await drawnIcons($, glyphs, waiting)
 
+    // A control character in the text, as in a pasted log, has Claude Code refuse the card (Doofess/better-tui#123).
     if (name !== undefined && commandNames.has(name)) {
       return (
         <Box borderStyle="round" borderColor={ink.permissionMark} paddingX={1}>
           <Text color={ink.permission} bold>
-            {`${iconText(icons, 'command')}You ran ${text}`}
+            {`${iconText(icons, 'command')}You ran ${shownText(text)}`}
           </Text>
         </Box>
       )
@@ -2384,7 +2406,7 @@ export const register: Register = on => {
         <Text color={ink.claude} bold>
           {header}
         </Text>
-        <Text>{promptText(text)}</Text>
+        <Text>{shownText(promptText(text))}</Text>
       </Box>
     )
   })
@@ -2411,7 +2433,7 @@ export const register: Register = on => {
     return (
       <Box flexDirection="column" borderStyle="round" borderColor={ink[markOf(role)]} paddingX={1}>
         <Text color={colour} bold>
-          {`${iconText(icons, 'command')}/${command}${args === '' ? '' : ` ${args}`}`}
+          {shownText(`${iconText(icons, 'command')}/${command}${args === '' ? '' : ` ${args}`}`)}
         </Text>
         {inner}
       </Box>
@@ -2441,7 +2463,7 @@ export const register: Register = on => {
 
       if (path !== undefined && (await read($, linksAtom)) && (await linkTarget($, sources, waiting, path)) === 'barred') {
         const { successMark, errorMark } = await inkOf($, colouring)
-        return fileRow($.ui.resolve(e), tool, path, isErrored, { success: successMark, error: errorMark })
+        return fileRow($.ui.resolve(e), tool, shownLine(path), isErrored, { success: successMark, error: errorMark })
       }
     }
 
@@ -2482,9 +2504,10 @@ export const register: Register = on => {
 
       // A spawn the mod never saw: the call's description and nothing else, the name in its definition's colour.
       if (record === undefined) {
-        const type = asString(field(input, 'subagent_type')) || 'general-purpose'
+        const definition = asString(field(input, 'subagent_type')) || 'general-purpose'
+        const type = shownLine(definition)
         const verb = agentVerb(stillRunning)
-        const colour = await drawnColour($, defs, waiting, type)
+        const colour = await drawnColour($, defs, waiting, definition)
         const full = cellsOf(`${agentIcon}${verb}`) + widthOf(agentName(ink, colour, type))
         const room = columns - full - ACTION_GAP
         // With no cell left for the description, it drops whole with its gap, then the name shortens (#408, Q30), as on
@@ -2498,7 +2521,7 @@ export const register: Register = on => {
               {verb}
             </Text>
             {name.map(run => <Text color={run.color} backgroundColor={run.backgroundColor}>{run.text}</Text>)}
-            {room >= 1 && <Text color={ink.text}>{`${' '.repeat(ACTION_GAP)}${cut(asString(field(input, 'description')), room)}`}</Text>}
+            {room >= 1 && <Text color={ink.text}>{`${' '.repeat(ACTION_GAP)}${cut(shownLine(asString(field(input, 'description'))), room)}`}</Text>}
           </Box>
         )
       }
@@ -2557,8 +2580,8 @@ export const register: Register = on => {
     const icon = iconText(icons, d.site === 'webFetch' ? 'web' : 'file')
     const linked = found === 'runs' ? undefined : found
     // A control character in a name or a command has Claude Code refuse the row (Doofess/better-tui#119).
-    const detail = shownPieces([{ text: d.detail }])[0]?.text ?? ''
-    const whole = nameIn(linked?.text ?? detail, icon, room, found === 'runs' ? 'runs' : linked === undefined ? 'plain' : 'link')
+    const detail = shownLine(d.detail)
+    const whole = nameIn(linked === undefined ? detail : shownLine(linked.text), icon, room, found === 'runs' ? 'runs' : linked === undefined ? 'plain' : 'link')
     const link = linked === undefined || whole === undefined ? undefined : { text: whole, href: linked.href }
     const plain = FILE_SITES.has(d.site) && detail !== '' ? (whole ?? cutName(detail, icon, room)) : cutTo(detail, room)
     const names = await namesInk($, colouring)
@@ -2641,7 +2664,7 @@ export const register: Register = on => {
         if (place === 'barred' || ((place ?? preview) !== undefined && !isPlan(made.filePath, await $.settings.read({ key: 'plansDirectory' }), root, config))) {
           // The full view's heading has the path whole, as given (2.1.358, observed), and this one breaks into its rows. A
           // guard: a control character in the name costs the whole result.
-          const shown = shownPieces([{ text: isExpanded === true ? made.filePath : pathShown(made.filePath, root, home) }])[0]?.text ?? ''
+          const shown = shownLine(isExpanded === true ? made.filePath : pathShown(made.filePath, root, home))
           const icon = isLinked && place !== undefined ? iconText(await drawnIcons($, glyphs, waiting), 'file') : ''
           const names = await namesInk($, colouring)
           heading = wroteHeading(el, made.content, shown, icon, columns, { ...names, dim }, isLinked && typeof place === 'object' ? place.href : undefined)
@@ -2726,7 +2749,10 @@ export const register: Register = on => {
       return next(e)
     }
 
-    return noticeTree($.ui.resolve(e), e.props.text, e.props.command, { dim })
+    // It may name a model as the person's own settings do, and a control character in that would cost the line.
+    const { text, command } = e.props
+
+    return noticeTree($.ui.resolve(e), shownLine(text), command === null ? null : shownLine(command), { dim })
   })
 
   /** The cells a nested task-list row's connector takes for each level it is nested (d.ts 2.1.348, AgentRow `columns`). */
@@ -2836,8 +2862,8 @@ export const register: Register = on => {
       try {
         const icons = await drawnIcons($, glyphs, waiting)
         const opening = await openingOf($, sources, waiting, namesScript(text))
-        text = await linkedReply(text, {
-          runs: path => clickRuns(path, opening),
+        const reading = {
+          runs: (path: string) => clickRuns(path, opening),
           isMac: opening.isMac,
           web: labelIcon(icons, 'web'),
           file: labelIcon(icons, 'file'),
@@ -2845,8 +2871,16 @@ export const register: Register = on => {
           // The folder the session started in, as for a tool row's path: a shell's `cd` does not move it.
           root: await $.session.root(),
           home: text.includes('~') ? (await folders($)).home : '',
-          whatIsAt: path => whatIsAt($, files, path),
-        })
+          whatIsAt: (path: string) => whatIsAt($, files, path),
+        }
+        const linked = await linkedReply(text, reading)
+
+        // Claude Code refuses a text the mod changed that holds a control character, and would draw the reply as written, its
+        // link to a file that runs too. One with nothing changed goes on as it came. The pictures are put in before the reply
+        // is read, not after: a form feed ends an address and its picture does not, so `[x](my\fsetup.exe)`, no link as
+        // written, is one to a file that runs once drawn.
+        const shown = shownMarkdown(text)
+        text = linked === text || shown === text ? linked : await linkedReply(shown, reading)
       } catch {
         // As written.
       }
@@ -2957,7 +2991,8 @@ export const register: Register = on => {
     const { value: mode } = await $.state.get({ plugin: 'engine', key: 'mode' })
     const icons = await drawnIcons($, glyphs, waiting)
 
-    const { hint } = e.props
+    // A control character in it would cost the line, drawn by the mod or handed on with a tail.
+    const hint = shownLine(e.props.hint)
     // Shell mode has no label. Where no mode is served, the default mode's own hint names it, and before any other the
     // widest label is reserved (`MODE_LABEL`).
     const served = typeof mode === 'string' ? mode : hint.startsWith(DEFAULT_HINT) ? 'default' : ''
@@ -2969,7 +3004,7 @@ export const register: Register = on => {
     const shield = label > 0 && hint.startsWith(CYCLE_HINT) ? iconAt(icons, 'shield') : { text: '', after: '' }
     const whole = `${shield.text}${shield.after}${hint}`
     // Claude Code's own line, the same string where no shield is put before it, as a pill in a changed one takes no click.
-    const engineLine = (tail = '') => next(whole === hint && tail === '' ? e : { ...e, props: { ...e.props, hint: whole, ...(tail === '' ? {} : { tail }) } })
+    const engineLine = (tail = '') => next(whole === e.props.hint && tail === '' ? e : { ...e, props: { ...e.props, hint: whole, ...(tail === '' ? {} : { tail }) } })
 
     if (laidAt === null || footer?.aside === true) {
       return engineLine()

@@ -208,11 +208,11 @@ export type Linked = { text: string; href: string }
 
 /**
  * A web address as a link under its short address (`shortAddress`, which `ownGitlab` is for). Undefined for any other
- * text, and for one longer than a link takes, each character past ASCII counted as the nine it may take percent-encoded:
- * its short address would hide it.
+ * text, for one with a control character in it, as for a file's path (`placeAt`), and for one longer than a link takes, each
+ * character past ASCII counted as the nine it may take percent-encoded: its short address would hide it.
  */
 export function webLink(address: string, ownGitlab: string | null): Linked | undefined {
-  if (!/^https?:\/\/\S+$/i.test(address) || address.replace(/[^!-~]/g, '%EF%BF%BD').length > HREF_MAX) {
+  if (!/^https?:\/\/[^\s\p{Cc}]+$/iu.test(address) || address.replace(/[^!-~]/g, '%EF%BF%BD').length > HREF_MAX) {
     return undefined
   }
 
