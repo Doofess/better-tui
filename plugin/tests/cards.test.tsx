@@ -1182,7 +1182,7 @@ const ASKED = (questions: readonly object[], { id = 'q1', ...props }: { id?: str
 
 test("the row of Claude's question names its file as a tool row does, in one line, what does not fit cut from its end", async ($, on) => {
   const { time } = await project($, on, ['README.md', 'setup.exe'])
-  const row = async (question: string, columns: number, props: object = {}) => {
+  const row = async (question: string, columns: number, props: Record<string, unknown> = {}) => {
     const { row: said, links } = await drawnRow($, time, ASKED([QUESTION(question)], props, { columns, rows: 30 }))
     return [said?.replace('\u{F059} ', ''), links.length]
   }
