@@ -163,17 +163,20 @@ function asStood(raw: string, isEmphasis = isWhole(raw)): string {
  */
 function linkAsStood(label: string, rest: string, isImage = false): string {
   const said = asStood(label)
+  const isNamed = said.trim() !== ''
+  const isHeld = !isImage && isNamed && !/[|`\r\n]/.test(rest) && !(label.includes('|') && (targetAt(rest, 0)?.title ?? '') !== '')
+
+  return isHeld ? said : `${said}${targetAsStood(rest, isNamed)}`
+}
+
+/** What stands after a link's label, `rest`, as `asStood` has it: ` (setup.exe) ("a|b")`, the address in no brackets where no label `isNamed` before it. */
+function targetAsStood(rest: string, isNamed = true): string {
   const title = targetAt(rest, 0)?.title ?? ''
-
-  if (!isImage && said.trim() !== '' && !/[|`\r\n]/.test(rest) && !(title !== '' && label.includes('|'))) {
-    return said
-  }
-
   const [, before = '', held = '', after = ''] = /^\((\s*)([\s\S]*?)(\s*)\)$/.exec(rest) ?? []
 
   // Brackets after it, a name, are no target: `[x][a|b]`.
   if (held === '') {
-    return `${said}${asStood(rest)}`
+    return asStood(rest)
   }
 
   const gap = (blanks: string, usual: string) => (/[\r\n]/.test(blanks) ? blanks : usual)
@@ -181,7 +184,7 @@ function linkAsStood(label: string, rest: string, isImage = false): string {
   const address = asStood(written, false)
   const named = title === '' ? '' : `${gap(/^\s*/.exec(title)?.[0] ?? '', ' ')}("${asStood(title.trim().slice(1, -1), false)}")`
 
-  return `${said}${said.trim() === '' ? `${gap(before, '')}${address}` : `${gap(before, ' ')}(${address})`}${named}${gap(after, '')}`
+  return `${isNamed ? `${gap(before, ' ')}(${address})` : `${gap(before, '')}${address}`}${named}${gap(after, '')}`
 }
 
 /** Whether code in a label can stand there as text: not blanks alone, a line break, or a table's `\|`. */
@@ -924,8 +927,13 @@ function placesIn({ at, text, table }: Run, kind: Kind, linking: Linking, defini
       return { start, end: Math.max(start, from + piece.trimEnd().length), said: piece.trim() }
     })
 
-    // Each piece would have the target: in lines that look like a table a `|` there would end more cells.
-    const mayRepeat = !(table?.isText ? /[\r\n|`]/ : /[\r\n]/).test(text.slice(label.end, target.end))
+    const rest = text.slice(label.end, target.end)
+    // In lines that look like a table a `|` of its target stands where it did alone: the last piece has the title, as Claude
+    // Code draws it there, and the others none; with no last piece the target is text. One in the address would be in each link.
+    const isOnce = table?.isText === true && /[|`]/.test(rest)
+    const untitled = isOnce && target.title !== '' ? rest.replace(target.title, () => '') : rest
+    const mayRepeat = !/[\r\n]/.test(rest) && (!isOnce || !/[|`]/.test(untitled) || outer?.asWritten.length === 0)
+    const atEnd = isOnce ? targetAsStood(rest) : ''
     const isOdd = ({ label: own, end }: (typeof inner)[number]) => end >= label.end || partsIn(own).some(part => part.kind === 'tag' || isLinkIn(part)) || (own.kind === 'brackets' && isInAddress(own.start, label.start + 1))
 
     if (!mayRepeat || !pieces.every(({ said }) => isWhole(said)) || inner.some(isOdd)) {
@@ -935,8 +943,8 @@ function placesIn({ at, text, table }: Run, kind: Kind, linking: Linking, defini
     /** What a piece becomes where it leads on: a link of its own, less the marks of the outer one it has already. */
     const asLink = ({ start, end, said }: (typeof pieces)[number], isFirst: boolean, isLast: boolean): Change[] =>
       said === ''
-        ? [...(isFirst ? [change(label.start, label.start + 1, '')] : []), ...(isLast ? [change(label.end - 1, target.end, '')] : [])]
-        : [...(isFirst ? [] : [change(start, start, '[')]), ...(isLast ? [] : [change(end, end, text.slice(label.end - 1, target.end))])]
+        ? [...(isFirst ? [change(label.start, label.start + 1, '')] : []), ...(isLast ? [change(label.end - 1, target.end, atEnd)] : [])]
+        : [...(isFirst ? [] : [change(start, start, '[')]), ...(isLast ? [] : [change(end, end, `]${untitled}`)])]
 
     // Where each that a click could run stays by what is there, they all do.
     const stays = allStay([outer, ...bars].flatMap(bar => bar ?? []))
@@ -955,7 +963,7 @@ function placesIn({ at, text, table }: Run, kind: Kind, linking: Linking, defini
 
       const [start, end] = [isFirst ? label.start : piece.start, isLast ? target.end : piece.end]
       const shown = withPaths(shownLabel(piece.said))
-      const stood = () => asStood(text.slice(isFirst ? first : start, isLast ? last : end))
+      const stood = () => `${asStood(text.slice(isFirst ? first : start, isLast ? last : end))}${isLast ? atEnd : ''}`
       const there = piece === named ? outer.running.map(path => ({ files: [path], changes: [highlight(start, end, shown, true, '', stood)] })) : []
       unlinked.push({ start, end, place: [...there, ...stays, ...outer.asWritten.map(reading => ({ ...reading, changes: marks })), { files: [], changes: [highlight(start, end, shown, false, '', stood)] }] })
     }

@@ -267,7 +267,7 @@ const IN_ROWS = [
   "[x](setup.exe)", "`setup.exe`", "[x](setup.exe \"a|b\")", "[x](setup.exe 'a | b')", "[x](setup.exe \"a \\| b\")", "[w](<my|setup.exe>)", "[w](my|setup.exe \"c|d\")", "[v | w](setup.exe)", "[v \\| w](setup.exe \"t\")", "[v | w](setup.exe \"t\")",
   "[`c | d` e](setup.exe)", "[``c`|d`` | e](setup.exe \"f|g\")", "[x_y *k* | z](setup.exe)", "_[x](setup.exe \"a|b\")_", "`u`[`v|w`](setup.exe)`z`", "[](setup.exe \"a|b\")", "[v |\nw](setup.exe)", "[x](setup.exe\n\"a|b\")",
   "file:///C:/dev/app/setup.exe|q", "see (file:///C:/dev/app/setup.exe)", "<file:///C:/dev/app/my|setup.exe>", "`run file:///C:/dev/app/setup.exe | wc`", "[file:///C:/dev/app/setup.exe | q](setup.exe)",
-  "[m [n](setup.exe) o](a.ts \"p|q\")", "[m | [n](setup.exe \"p|q\") o](run.py)", "[m ![n](a.ts) | o](setup.exe \"p|q\")", "[m [n](a.ts) | o](setup.exe)",
+  "[m [n](setup.exe) o](a.ts \"p|q\")", "[[n](setup.exe)](a.ts \"p|q\")", "[m [n](a.ts) o](setup.exe \"p|q\")", "[m [n](a.ts)](setup.exe \"p|q\")", "[m | [n](setup.exe \"p|q\") o](run.py)", "[m ![n](a.ts) | o](setup.exe \"p|q\")", "[m [n](a.ts) | o](setup.exe)",
   "`src/a.ts`", "src/a.ts", "[the file](src/a.ts \"a|b\")", "[src/a.ts | b](src/a.ts)", "[`m | n`](src/a.ts)", "[p | q](https://x.com/a)", "https://x.com/a|b", "[x.com/a|b](https://x.com/a|b)", "[two\nlines](src/a.ts)", "[src/a.ts\n](src/a.ts \"a|b\")",
 ];
 /** What opens code, a tag or a comment, and what closes it. */

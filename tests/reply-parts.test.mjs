@@ -434,8 +434,12 @@ test("lines with more cells in a row than in the head are text for Claude Code, 
     // What the label holds besides text has its `|` too, and is no link either.
     [tableOf(["a", "b"], ['[see [y](//s/b.exe "a|b") [1]](//s/a.exe)', "c"]), tableOf(["a", "b"], ['see y (//s/b.exe) ("a|b") \\[1\\]', "c"])],
     [tableOf(["a", "b"], ['[see [y](b.exe "a|b") or | so](setup.exe)', "c"]), tableOf(["a", "b"], [`${ICONS.file}\`see\` ${ICONS.file}y (b.exe) ("a|b") or | so`, "c"])],
-    // A link parted from one in its label would have the `|` of its title twice: it stays whole.
-    [tableOf(["a", "b"], ['[see [y](setup.exe) so](c.ts "a|b")', "c"]), tableOf(["a", "b"], [`[see ${ICONS.file}\`y\` so](c.ts "a|b")`, "c"])],
+    // A link parted from one in its label has its title, and the `|` of that, once, at its end.
+    [tableOf(["a", "b"], ['[see [y](setup.exe) so](c.ts "a|b")', "c"]), tableOf(["a", "b"], [`[see](c.ts) ${ICONS.file}\`y\` [so](c.ts "a|b")`, "c"])],
+    [tableOf(["a", "b"], ['[see [y](setup.exe)](c.ts "a|b")', "c"]), tableOf(["a", "b"], [`[see](c.ts) ${ICONS.file}\`y\` (c.ts) ("a|b")`, "c"])],
+    [tableOf(["a", "b"], ['[[y](setup.exe)](c.ts "a|b")', "c"]), tableOf(["a", "b"], [`${ICONS.file}\`y\` (c.ts) ("a|b")`, "c"])],
+    [tableOf(["a", "b"], ['[see [y](c.ts) so](setup.exe "a|b")', "c"]), tableOf(["a", "b"], [`${ICONS.file}\`see\` ${fileLink("c.ts").replace("c.ts", "y")} so (setup.exe) ("a|b")`, "c"])],
+    [tableOf(["a", "b"], ["[see [y](c.ts)](<//s/my|a.exe>)", "c"]), tableOf(["a", "b"], [`\`see\` ${fileLink("c.ts").replace("c.ts", "y")} (//s/my|a.exe)`, "c"])],
     // Beside other code the label's own is text, or stands apart where a `|` in it ends no cell.
     [tableOf(["a", "b"], ["`d`[`x` | y](setup.exe)", "c", "d"]), tableOf(["a", "b"], [`\`d\`${ICONS.file}\`x\` | y`, "c", "d"])],
     [tableOf(["a", "b"], ["`d`[`x` | `y`](//s/a.exe)`e`", "c", "d"]), tableOf(["a", "b"], ["`d`x | y`e`", "c", "d"])],
@@ -1165,7 +1169,7 @@ const wordsAlone = (text) => less(text.replace(/\]\([^()]*\)/g, "")).replace(/[|
  * is handed than of the reply itself, and a table of the plugin's `blocks` without one of the words that stand in the reply.
  * A link taken off a file that runs is its label alone: no more the address Claude Code writes beside one with a title, nor,
  * where a backtick has no end, the marks of what is a link for some and code for others. An address with a `|` is the other way
- * round: in lines that look like a table the plugin writes it out, as nothing else would keep that (`faultsOfMarks` holds it to).
+ * round: in lines that look like a table the plugin writes it out, as nothing else would keep the `|` (`faultsOfMarks`).
  */
 function faultsOfWords(reply, markdown, blocks) {
   const labelled = (text) => {
@@ -1187,10 +1191,12 @@ function faultsOfWords(reply, markdown, blocks) {
 
 /**
  * The lines of a Markdown less what the plugin's links and icons are written with, and less blanks: each link of its own, by its
- * icon or by the file's whole address, which the draw gives none, as its label.
+ * icon or by the file's whole address, which the draw gives none, as its label, and so one to `a.ts` with no title, as a link
+ * parted from one in its label is two.
  */
 const lessMarks = (markdown) =>
   markdown
+    .replace(/(?<!!\[[^[\]]*)\]\(a\.ts\)/g, "")
     .replace(/\[((?:\\.|[^\]\\])*)\]\((?:(?<=\[[➚▤]\u00A0(?:\\.|[^\]\\])*\]\()|file:[^()]*\/a\.ts)[^()]*\)/g, (_, label) => label.replace(/\\(.)/g, "$1"))
     .split("\n")
     .map((line) => line.replace(/[➚▤\s`"'()[\]<>]/g, ""));
@@ -1204,7 +1210,7 @@ function isHeldIn(part, whole) {
 /**
  * What the plugin has done to the lines of a `reply` that look like a table in the `markdown` Claude Code is handed, past its
  * links and icons: a line more or less, one with a character that did not stand there (a `\` above all, which `less` leaves
- * out), one split into other cells, and the row under a head changed at all.
+ * out; not a blank, which may part two codes), one split into other cells, and the row under a head changed at all.
  */
 function faultsOfMarks(reply, markdown) {
   const [was, is] = [reply, markdown].map((text) => text.split("\n"));

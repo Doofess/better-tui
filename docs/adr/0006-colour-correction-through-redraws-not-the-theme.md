@@ -359,15 +359,16 @@ under the head, are no table but text, and the names in them are as in any text.
 - No name may move a cell's end. In a row with such a backtick none that would bring or take a backtick behind it is linked, and
   none anywhere whose label would have one with no end. So such a name stays as Claude wrote it.
 - A link to a file that runs goes behind such a backtick too, but its label is then a text, without the colour of code.
-- In lines that only look like a table the mod writes no character of its own to keep them text. A `\` before the row under the
-  head did that for a day: Claude Code drew it where code, a tag or a comment goes on over that row, and made one line of four.
-  With a `|` or a line's end gone, such lines might be a table, or one line. So a link that is taken off there leaves its own
-  words as Claude wrote them, each `|`, backtick and line's end in its place. Where a `|` or a line's end goes with it, these
-  are all the words Claude Code draws of it, its address and its title too, where it has one: `x (setup.exe) ("a|b")`. An
-  address with no title is not drawn by Claude Code; where that holds the `|`, the mod writes it out, `x (my|setup.exe)`, as
-  nothing else would keep it. A `\` stands only before a mark of these words that would else be read as more than text, a
-  bracket say, and a blank only between two codes side by side whose backticks both have to stay. A link that
-  stays is written anew only where its row and its lines are then split as they were.
+- In lines that only look like a table the mod puts no mark to keep them text. A `\` before the row under the head did that for
+  a day: Claude Code drew it where code, a tag or a comment goes on over that row, and made one line of four. With a `|` or a
+  line's end gone, such lines might be a table, or one line. So a link that is taken off there leaves its own words as Claude
+  wrote them, each `|`, backtick and line's end in its place. Where its target holds a `|` or a line's end, or it has a title
+  and its label a `|`, its address and its title stay too, as Claude Code draws them: `x (setup.exe) ("a|b")`. An address with
+  no title is not drawn by Claude Code; where that holds the `|`, the mod writes it out, `x (my|setup.exe)`, as nothing else
+  would keep it. A link parted from one in its label has its title once, at its end. Of its own the mod writes only a `\`
+  before a mark of these words that would else be read as more than text, a bracket say, and a blank between two codes side
+  by side whose backticks both have to stay. A link that stays is written anew only where its row and its lines are then split
+  as they were.
 
 The reason (the owner, 2026-12-19): better-tui is built to be fit for Anthropic's official plugin directory. It never
 changes a setting silently and may only encourage a change, and it must look right out of the box with nothing
