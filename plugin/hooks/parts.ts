@@ -159,9 +159,10 @@ function holdsOddBlanks({ kind, markdown }: ReplyBlock): boolean {
 }
 
 /**
- * The tags Claude Code hides in a reply, as far as its binary says (2.1.358, read at 107750975, 108224021 and 117638469).
- * Neither a Text nor a `Markdown` element does (d.ts 2.1.358, MarkdownProps.text, 8720), and a pair of them may stand around
- * several blocks, of which each by itself would show its half.
+ * The tags Claude Code is taken to hide in a reply. That it hides some, which a `Markdown` element draws as written, its types
+ * say, and not which (d.ts 2.1.358, MarkdownProps.text, 8720); these are the four its binary has patterns for (2.1.358, read at
+ * 107750975, 108224021 and 117638469), not seen hidden. A pair of them may stand around several blocks, of which each by itself
+ * would show its half.
  */
 const HIDDEN_TAG = /<\/?(?:commit_analysis|context|function_analysis|pr_analysis)>/
 

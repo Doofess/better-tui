@@ -181,11 +181,13 @@ Where a cell was not seen the block stays Claude Code's, with its blue links:
   comment or HTML that may go on past a blank line;
 - the whole reply for a screen reader, with `maxProseWidth` set, under `NO_COLOR`, where the terminal shows no links, for a
   summary, a block that goes on with a reply, and past what Claude Code takes of a mod (`plugin/hooks/limits.ts`);
-- the whole reply too where it holds a tag that Claude Code hides in one (`<context>` and three more, read in 2.1.358's
-  binary), even in code: no mod's drawing hides it, and a pair of them may stand around several blocks.
+- the whole reply too where it holds a tag that Claude Code is taken to hide in one, even in code: no mod's drawing hides it,
+  and a pair of them may stand around several blocks. Its types say that it hides some, and not which; `<context>` and three
+  more are those its binary has patterns for (2.1.358, read, not observed).
 
 What it costs, in ctrl+o alone: a blank row more above a reply whose first block is the mod's (the owner's Q220), and one less
-above a long table or cut code that stands after one of the mod's blocks. A copy of the mod's blocks, and of those after them,
+above such a row of Claude Code's own that stands after one of the mod's blocks: a long table, cut code, a link the element
+would draw as text, or a block that cannot be told and may hold one of them. A copy of the mod's blocks, and of those after them,
 holds their indent, and another plugin's `CodeBlock` hook is not asked for code in a `Markdown` element.
 
 Update (2027-01-01, later that day): lists too (Doofess/better-tui#133). Each block the mod draws is now lines
