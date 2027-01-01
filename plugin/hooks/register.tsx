@@ -34,7 +34,7 @@ import { CYCLE_HINT, DEFAULT_HINT, hintLine, type HintPiece } from './hint'
 import { folders, noColourIn } from './home'
 import { cutName, cutTo, type FileAt, fileAt, type Files, isNetwork, type Linked, linkTree, nameOnRow, outdate, pathOutside, pathShown, placeAt, relative, type RowName, webLink, whatIsAt } from './links'
 import { namedPieces, namedText, type PiecedText, plainText } from './named'
-import { fileGiven, fileNamesIn, inOneLine, piecesOf, piecesOfFile, type TextPiece } from './names'
+import { fileGiven, fileNamesIn, inOneLine, piecesOf, piecesOfFile, type TextPiece, WHOLE } from './names'
 import { badgeLinks, gitlabHost, remoteRepo } from './remotes'
 import { patchOf } from './patch'
 import { type Reply, replyReader, replyTree } from './reply'
@@ -332,7 +332,7 @@ export function describeTool(tool: string, input: unknown, cwd: string, home = '
     const given = asString(value)
     const within = relative(given, cwd)
 
-    return within.length < given.length ? within : pathOutside(given, home)
+    return within.length < given.length || !WHOLE.test(given) ? within : pathOutside(given, home)
   }
 
   switch (tool) {
@@ -2387,7 +2387,7 @@ export const register: Register = on => {
     try {
       if (await read($, linksAtom)) {
         const root = await $.session.root()
-        const file = await fileNamed($, describeTool(e.tool, e, root), root)
+        const file = await fileNamed($, describeTool(e.tool, e, root, (await folders($)).home), root)
 
         if (file !== undefined) {
           await whatIsAt($, files, file.path)

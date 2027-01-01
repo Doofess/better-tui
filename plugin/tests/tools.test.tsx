@@ -68,6 +68,8 @@ test('describeTool gives a path from the home folder after a ~, one in the proje
   expect(describeTool('Grep', { pattern: 'foo', path: 'C:\\Users\\me\\logs' }, 'C:/dev', 'C:/Users/me').detail).toBe('foo in ~\\logs')
   expect(describeTool('Read', { file_path: '/home/u/a.txt' }, '/home/u/p', '/home/u').detail).toBe('~/a.txt')
   expect(describeTool('Read', { file_path: '/home/U/a.txt' }, '/home/u/p', '/home/u').detail).toBe('/home/U/a.txt')
+  // A path from the folder a shell is in says nothing of either, and has the slashes of one in the project.
+  expect(describeTool('Grep', { pattern: 'foo', path: 'src\\hooks' }, 'C:/dev', 'C:/Users/me').detail).toBe('foo in src/hooks')
   // Where nothing says which folder is the home folder.
   expect(describeTool('Read', { file_path: 'C:\\Users\\me\\a.txt' }, 'C:/dev', '').detail).toBe('C:\\Users\\me\\a.txt')
 })

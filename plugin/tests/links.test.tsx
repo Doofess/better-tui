@@ -232,7 +232,7 @@ test('the finished row of a call that names a file links it by its path alone, w
 })
 
 test('a file in the home folder stands after a ~ in its row, running or done, and its link leads to it all the same', async ($, on) => {
-  engine(on, { files: { [`${HOME}/my notes/a.txt`]: 'x', [`${HOME}/setup.exe`]: 'x' } })
+  engine(on, { files: { [`${HOME}/my notes/a.txt`]: 'x', [`${HOME}/other.txt`]: 'x', [`${HOME}/setup.exe`]: 'x' } })
   runsTools(on)
   await start($)
   await laidOut($, 1)
@@ -246,6 +246,11 @@ test('a file in the home folder stands after a ~ in its row, running or done, an
       expect(await drawn($, ROW(tool, input))).toEqual({ row: `${words} ${FILE('~\\my notes\\a.txt')}`, link: FILE('~\\my notes\\a.txt'), href: 'file:///C:/Users/me/my%20notes/a.txt' })
     }
   }
+
+  // A drive in another case is looked up as the row reads it, so that its first drawing has the link.
+  const other = { file_path: 'c:\\Users\\me\\other.txt' }
+  await $.tool.call({ tool: 'Write', tool_use_id: 't1', ...other } as never)
+  expect((await drawn($, ROW('Write', other))).link).toBe(FILE('~\\other.txt'))
 
   await $.tool.call({ tool: 'Write', tool_use_id: 't1', file_path: `${HOME}/setup.exe` } as never)
   expect(await drawn($, ROW('Write', { file_path: `${HOME}/setup.exe` }))).toEqual({ row: '\u{F15C} Wrote \u{F15C} ~\\setup.exe' })
