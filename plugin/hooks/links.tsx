@@ -290,11 +290,11 @@ export type RowName = { text: string; found: Linked | 'runs' | undefined }
  * A row's name as it stands in `room` cells: whole, a link with its address (`linkTree` draws it), or as `cut` has it, which
  * is no link.
  */
-export function nameOnRow({ text, found }: RowName, icon: string, room: number, cut = cutName): { text: string; href?: string } {
+export function nameOnRow({ text, found }: RowName, icon: string, room: number, cut = cutName): { text: string; isWhole: boolean; href?: string } {
   const link = found === 'runs' ? undefined : found
   const whole = nameIn(shownLine(link?.text ?? text), icon, room, found === 'runs' ? 'runs' : link === undefined ? 'plain' : 'link')
 
-  return whole === undefined ? { text: cut(shownLine(text), icon, room) } : { text: whole, href: link?.href }
+  return whole === undefined ? { text: cut(shownLine(text), icon, room), isWhole: false } : { text: whole, isWhole: true, href: link?.href }
 }
 
 /** Forward slashes, relative to `cwd` when under it, else as given. */
@@ -311,22 +311,29 @@ export function relative(path: string, cwd: string): string {
   return slashed
 }
 
-/**
- * A file's path as Claude Code shows it in the folded view's heading of a result (2.1.358, observed on Windows): from the
- * project's folder `root` with the system's own slashes, from the home folder `home` after a `~` where the path is
- * written as `home` is, else as given.
- */
-export function pathShown(path: string, root: string, home: string): string {
-  const slash = /^[a-z]:/i.test(path) ? '\\' : '/'
-  const within = relative(path, root)
+/** The slash of the system a whole `path` is of. */
+const slashOf = (path: string) => (/^(?:[a-z]:|\\)/i.test(path) ? '\\' : '/')
 
-  if (within.length < path.length) {
-    return path.slice(-within.length).replace(/\//g, slash)
-  }
+/** `path` from the folder `from` on, with its own system's slashes; undefined where it is not in that folder. */
+function pathFrom(path: string, from: string): string | undefined {
+  const { length } = relative(path, from)
 
-  const from = `${home.replace(/[\\/]/g, slash)}${slash}`
-  return home !== '' && path.startsWith(from) ? `~${path.slice(from.length - 1)}` : path
+  return length === path.length ? undefined : path.slice(path.length - length).replace(/\//g, slashOf(path))
 }
+
+/** The path of a file outside the project, on every row: from the home folder `home` after a `~`, else as given. */
+export function pathOutside(path: string, home: string): string {
+  const within = pathFrom(path, home)
+
+  return within === undefined ? path : `~${slashOf(path)}${within}`
+}
+
+/**
+ * A file's path in the heading of a new file's result in the folded view: from the project's folder `root`, with the
+ * system's own slashes, as Claude Code shows it there (2.1.358, observed on Windows), else as every row has it
+ * (`pathOutside`). Claude Code writes the `~` only where the path has the slashes and the case of `home`.
+ */
+export const pathShown = (path: string, root: string, home: string): string => pathFrom(path, root) ?? pathOutside(path, home)
 
 /** A file a text names: its absolute path, with forward slashes, and its address, a link's only where the file does not run (`clickRuns`). */
 export type FileAt = { path: string; href: string }

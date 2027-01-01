@@ -251,6 +251,29 @@ Of the two left of the 55, one has a list below a heading and more that was not 
 long with its names as the mod draws them, it is a row of Claude Code's own: whether a `Markdown` element draws the `⧉` in a
 table was not seen.
 
+Update (2027-01-01, last): a new file's name stands once (Doofess/better-tui#135; the owner, on a picture of 1.2.16: a second
+row with the same name is a waste). Its result says `Wrote 8 lines`, no more, where the tool row above it shows the name whole,
+as a link or as a file that runs. The two are drawn by two hooks, neither of which sees the other's drawing, so the row leaves
+the input it was drawn from, by the call's id, and the result works out from that, by the same code and the same lookups, what
+the row shows at the width of the moment. That holds in a live session, in one that was resumed and after a hot reload, as each
+draws its rows anew; a result drawn before its row is drawn again once the row is there. The result keeps the name
+
+- where the row cuts it, or has it with no link: the file is gone, was not looked up yet, or the terminal shows no links;
+- where the mod did not draw the row, as another plugin did, and in the full view (ctrl+o), whose row is Claude Code's;
+- where the call gave a path from a folder the session was not started in, as the row may then name another file;
+- under `NO_COLOR`, and for a plan, whose results are Claude Code's own;
+- over Claude Code's preview, in a window so narrow that its own heading would take more rows than the words alone, and show:
+  under 32 columns for a `.tsx`, and wider for a long name with no ending or one Claude Code may colour by the whole of it
+  (`CMakeLists.txt`).
+
+For the last, the stand-in path Claude Code is handed is cut to the name's endings where the name is long (`_.test.tsx`). Which
+names it colours a preview by, and not by their ending, was not seen. So the preview now often stands a row higher than Claude
+Code's, where that breaks a long path over two.
+
+With it, a path outside the project reads the same on every row, the result's among them: from the home folder after a `~`,
+whichever slashes Claude gave it, else as given. Claude Code writes the `~` in its own heading only for a path with Windows' own
+slashes. A path in the project keeps the forward slashes it has on a tool row, and Windows' own in the result.
+
 The reason (the owner, 2026-12-19): better-tui is built to be fit for Anthropic's official plugin directory. It never
 changes a setting silently and may only encourage a change, and it must look right out of the box with nothing
 changed. A plugin cannot set the theme: its `settings.json` drops `theme`, and `$.config.set` refuses custom themes
