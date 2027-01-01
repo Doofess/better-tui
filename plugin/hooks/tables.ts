@@ -5,11 +5,11 @@
  * Claude Code's own row goes by a rule that is not known.
  */
 import { cellsOf } from './bar'
-import { joined, rowsOf } from './breaks'
+import { inLooks, rowsOf } from './breaks'
 import type { Told } from './lines'
 import { artifactMark } from './links'
 import type { Piece } from './pieces'
-import { type Line, type Span, spansOf } from './spans'
+import { type Space, type Span, spansOf } from './spans'
 
 type Table = Extract<Told, { kind: 'table' }>
 
@@ -69,7 +69,7 @@ function laidOut(rows: readonly (readonly Span[][])[], room: number): Laid | und
  * `Markdown` element then draws it as Claude Code's own row does. In doubt a table is long, as where a cell holds a link to an
  * artifact: whether such an element draws the mark before it in a table was not seen.
  */
-export function isShort({ rows }: Table, { room, icons }: Line): boolean {
+export function isShort({ rows }: Table, { room, icons }: Space): boolean {
   const asToday = (piece: Piece): string => (piece.is === 'text' ? piece.text : `${piece.icon === undefined ? '' : icons[piece.icon]}${piece.is === 'link' ? piece.label.map(({ text }) => text).join('') : piece.text}`)
 
   return (
@@ -89,7 +89,7 @@ const across = (widths: readonly number[], from: string, between: string, to: st
  * each with all that stands beside it. Its head's cells stand in the middle, a cell of fewer rows than those beside it in the
  * middle of them, and a line between any two rows.
  */
-export function tableRows({ aligned, rows }: Table, { room, icons }: Line): Span[][] | undefined {
+export function tableRows({ aligned, rows }: Table, { room, icons }: Space): Span[][] | undefined {
   const laid = laidOut(
     rows.map(row => row.map(cell => spansOf(cell, { room: Number.POSITIVE_INFINITY, icons }))),
     room,
@@ -103,7 +103,7 @@ export function tableRows({ aligned, rows }: Table, { room, icons }: Line): Span
   const drawn = laid.rows.flatMap((row, n) => {
     const height = Math.max(...row.map(({ length }) => length))
     const lines = Array.from({ length: height }, (_, y) =>
-      joined([
+      inLooks([
         plain('│'),
         ...row.flatMap((cell, i) => {
           const own = cell[y - Math.floor((height - cell.length) / 2)] ?? []

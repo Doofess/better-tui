@@ -5,8 +5,9 @@
  * shared/notes/claude-code/2026-12-31-replies-drawn-by-the-plugin-to-the-cell-2.1.358.md, its construction B').
  */
 import { CODE_SPARE, endsIn, isWhole, linesOf, type OwnLine, type Told } from './lines'
-import type { ReplyBlock } from './pieces'
-import type { Line } from './spans'
+import { LONG_TAG } from './markdown'
+import { type ReplyBlock, textsOf } from './pieces'
+import type { Space } from './spans'
 import { isShort } from './tables'
 
 /**
@@ -41,6 +42,7 @@ const TIGHT: Readonly<Partial<Record<string, number>>> = {
   'paragraph rule': 0,
   'paragraph quote': 1,
   'rule paragraph': 0,
+  'rule heading': 0,
   'rule list': 0,
   'fence paragraph': 0,
   'fence quote': 1,
@@ -52,8 +54,6 @@ const TIGHT: Readonly<Partial<Record<string, number>>> = {
   'quote list': 1,
   'quote fence': 1,
 } satisfies Partial<Record<`${Shape} ${Shape}`, number>>
-/** HTML that goes on past a blank line, or may: what stands on screen below it was not seen. */
-const LONG_HTML = /<(?:[!?]|(?:pre|script|style|textarea)(?=[\s>]|$))/i
 /** The last line of a text that may be indented code. */
 const MAY_BE_INDENTED = /(?:^|[\r\n])(?: {4}| {0,3}\t)[^\r\n]*$/
 
@@ -87,21 +87,22 @@ function gapBetween(above: ReplyBlock, below: ReplyBlock, between: string): numb
     return isTold ? TIGHT[`${before} ${shapeOf(below)}`] : undefined
   }
 
-  const mayGoOn = (!isTold || before === 'html') && LONG_HTML.test(above.markdown)
+  // What stands on screen below HTML that goes on past a blank line, or may, was not seen.
+  const mayGoOn = (!isTold || before === 'html') && LONG_TAG.test(above.markdown)
 
   return mayGoOn || (!isTold && MAY_BE_INDENTED.test(above.markdown)) ? undefined : 1
 }
 
-/** Whether a `Markdown` element in the `line`'s room draws `block` as a row of Claude Code's own does, in a list or a quote (`isIn`) or not. */
-function isAlike(block: Told, line: Line, isIn: boolean): boolean {
-  const inner = { ...line, room: line.room - CODE_SPARE }
+/** Whether a `Markdown` element in so much `space` draws `block` as a row of Claude Code's own does, but for its links, in a list or a quote (`isIn`) or not. */
+function isAlike(block: Told, space: Space, isIn: boolean): boolean {
+  const inner = { ...space, room: space.room - CODE_SPARE }
 
   switch (block.kind) {
     case 'code':
-      return isWhole(block.source, line.room)
+      return isWhole(block.source, space.room)
     case 'table':
       // One in a list or a quote was not seen.
-      return !isIn && isShort(block, line)
+      return !isIn && isShort(block, space)
     case 'list':
       return block.items.every(({ blocks }) => blocks.every(own => isAlike(own, inner, true)))
     case 'quote':
@@ -115,13 +116,27 @@ function isAlike(block: Told, line: Line, isIn: boolean): boolean {
 const MAY_HOLD_ROWS = /`{3}|~{3}|\||\t| {4}/
 
 /**
- * Whether Claude Code is to draw `block` as a row of its own: a long table, a line of code that is cut, or what may hold one.
- * A block that cannot be told may hold one whatever its kind, which is then no more than what it starts as.
+ * The addresses a `Markdown` element links. One that leads elsewhere, as to `vscode:` or a folder (`docs/`), it draws as text
+ * after the label, `settings (vscode://settings/editor)`, where a reply has the link (d.ts 2.1.358, MarkdownProps.text, 8723;
+ * observed for `vscode:`: agent-wiki shared/notes/claude-code/
+ * 2027-01-01-reply-dot-list-shapes-and-links-in-markdown-2.1.358.md). A mail address is text in both, and so in `Told`.
  */
-function needsRow(block: ReplyBlock, line: Line): boolean {
+const IS_LINKED = /^(?:https?|file):/
+/** What may be a link that leads elsewhere, `[x](docs/)` or `<run.py:3>`. */
+const MAY_LEAD_ELSEWHERE = /\]\(\s*<?(?!\s|<|(?:https?|file|mailto):)|<(?!(?:https?|file|mailto):)[^\s<>]*:/
+
+/** Whether a `Markdown` element draws each link of `block` as a link. */
+const isLinked = (block: Told): boolean => textsOf(block).every(text => text.every(piece => piece.is !== 'link' || IS_LINKED.test(piece.href)))
+
+/**
+ * Whether Claude Code is to draw `block` as a row of its own: a long table, a line of code that is cut, a link such an element
+ * draws as text, or what may hold one. A block that cannot be told may hold one whatever its kind, which is then no more than
+ * what it starts as.
+ */
+function needsRow(block: ReplyBlock, space: Space): boolean {
   const told = block.drawn()
 
-  return told === undefined ? MAY_HOLD_ROWS.test(block.markdown) : !isAlike(told, line, false)
+  return told === undefined ? MAY_HOLD_ROWS.test(block.markdown) || MAY_LEAD_ELSEWHERE.test(block.markdown) : !isAlike(told, space, false) || !isLinked(told)
 }
 
 /** A line that ends in blanks, or holds them alone: in a list some draw a blank row for them, and what Claude Code does was not seen. */
@@ -143,15 +158,27 @@ function holdsOddBlanks({ kind, markdown }: ReplyBlock): boolean {
   return BLANK_LINES.test(own) || ITEM_ENDS_IN_BLANK.test(own)
 }
 
+/**
+ * The tags Claude Code is taken to hide in a reply. That it hides some, which a `Markdown` element draws as written, its types
+ * say, and not which (d.ts 2.1.358, MarkdownProps.text, 8720); these are the four its binary has patterns for (2.1.358, read at
+ * 107750975, 108224021 and 117638469), not seen hidden. A pair of them may stand around several blocks, of which each by itself
+ * would show its half.
+ */
+const HIDDEN_TAG = /<\/?(?:commit_analysis|context|function_analysis|pr_analysis)>/
+
 /** Where a reply is drawn: a window of `columns`, the `icons` before its names, and whether Claude Code's own bullet there is known. */
-export type Place = { columns: number; hasBullet: boolean; icons: Line['icons'] }
+export type Place = { columns: number; hasBullet: boolean; icons: Space['icons'] }
 
 /**
  * A reply, its `markdown` and its `blocks` (`readReply`), as the parts it is drawn in, in order and each block in one:
- * undefined where none is the plugin's. Without `hasBullet` the first block is Claude Code's.
+ * undefined where none is the plugin's, and where a tag is hidden in it. Without `hasBullet` the first block is Claude Code's.
  */
 export function layoutOf({ markdown, blocks }: { markdown: string; blocks: readonly ReplyBlock[] }, { columns, hasBullet, icons }: Place): ReplyPart[] | undefined {
-  const line: Line = { room: columns - INDENT, icons }
+  if (HIDDEN_TAG.test(markdown)) {
+    return undefined
+  }
+
+  const space: Space = { room: columns - INDENT, icons }
   const endOf = ({ at, markdown: own }: ReplyBlock) => at + own.length
 
   /** The blank rows above the block `i`, and below the last. The first's is that above the reply. */
@@ -173,7 +200,7 @@ export function layoutOf({ markdown, blocks }: { markdown: string; blocks: reado
 
     const told = block.drawn()
 
-    return told === undefined || gapAbove(i) === undefined || gapAbove(i + 1) === undefined ? undefined : linesOf(told, line)
+    return told === undefined || gapAbove(i) === undefined || gapAbove(i + 1) === undefined ? undefined : linesOf(told, space)
   })
 
   if (own.every(lines => lines === undefined)) {
@@ -195,7 +222,7 @@ export function layoutOf({ markdown, blocks }: { markdown: string; blocks: reado
       continue
     }
 
-    isRow = (i + 1 < blocks.length && own[i + 1] === undefined && isRow) || needsRow(block, line)
+    isRow = (i + 1 < blocks.length && own[i + 1] === undefined && isRow) || needsRow(block, space)
 
     if (isRow && gap === 0 && i > 0) {
       own[i - 1] = undefined

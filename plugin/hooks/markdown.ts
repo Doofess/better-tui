@@ -100,8 +100,8 @@ const BLOCK_TAG =
   /^<\/?(?:address|article|aside|base|basefont|blockquote|body|caption|center|col|colgroup|dd|details|dialog|dir|div|dl|dt|fieldset|figcaption|figure|footer|form|frame|frameset|h[1-6]|head|header|hr|html|iframe|legend|li|link|main|menu|menuitem|meta|nav|noframes|ol|optgroup|option|p|param|search|section|summary|table|tbody|td|tfoot|th|thead|title|tr|track|ul)(?=[\s/>]|$)/i
 const LONE_TAG = /^<\/?[a-z][a-z\d-]*(?:\s[^<>]*)?>[ \t]*$/i
 
-/** The start of such HTML, anywhere in a line. */
-const LONG_TAG = /<(?:[!?]|(?:pre|script|style|textarea)(?=[\s>]|$))/i
+/** The start of HTML that goes on past a blank line (`LONG_HTML`), anywhere in a text. */
+export const LONG_TAG = /<(?:[!?]|(?:pre|script|style|textarea)(?=[\s>]|$))/i
 
 export const startsBlock = (rest: string): boolean => rest.startsWith('>') || FENCE.test(rest) || RULE.test(rest) || HEADING.test(rest) || BULLET.test(rest) || HTML.test(rest)
 

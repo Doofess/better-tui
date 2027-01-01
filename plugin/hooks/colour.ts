@@ -767,8 +767,9 @@ export function codeInk(background: string): CodeInk {
 }
 
 /**
- * The colours of a name in a tool row, a new file's heading and a prompt card (Doofess/better-tui#112, #128): a link's text and underline
- * (`link`) and the `fill` it stands on, and a file that runs (`runs`), which stands on none, each `#rrggbb`.
+ * The colours of a name wherever the mod draws one, from a tool row (Doofess/better-tui#112) to a prompt card, a notice and one
+ * of Claude's replies (Doofess/better-tui#124): a link's text and underline (`link`) and the `fill` it stands on, and a file that
+ * runs (`runs`), which stands on none, each `#rrggbb`.
  */
 export type NameInk = Readonly<{ link: string; fill: string; runs: string }>
 

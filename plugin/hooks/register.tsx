@@ -3191,10 +3191,11 @@ export const register: Register = on => {
 
   // A reply's links and files (d.ts 2.1.358 AssistantMessage, 15315), each with its icon, in the Markdown Claude Code
   // draws the reply from (replies.ts), a file a click would run highlighted with no link, one Claude wrote to it taken off
-  // (Doofess/better-tui#86), and the paragraphs, headings and lists that hold one drawn here, in a tool row's look (reply.tsx,
-  // Doofess/better-tui#131, #133); the stored message and `/copy` keep the original. Only where the terminal shows links, as Claude
-  // Code writes the address after every label where it does not. A reading that fails leaves the reply as written, and a
-  // drawing that does, or that is not the mod's to make (`drawnReply`), leaves the whole of it to Claude Code.
+  // (Doofess/better-tui#86), and the paragraphs, headings, lists, quotes and short tables that hold one drawn here, in a tool
+  // row's look (reply.tsx, Doofess/better-tui#131 to #133); the stored message and `/copy` keep the original. Only where the
+  // terminal shows links, as Claude Code writes the address after every label where it does not. A reading that fails leaves
+  // the reply as written, and a drawing that does, or that is not the mod's to make (`drawnReply`), leaves the whole of it to
+  // Claude Code.
   on('ui.render', { component: 'AssistantMessage' }, async ($, e, next) => {
     if (e.surface !== 'terminal') {
       return next(e)

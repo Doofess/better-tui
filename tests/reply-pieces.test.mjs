@@ -5,18 +5,12 @@
 // More of them, or others: `node tests/reply-pieces.test.mjs --seed 2 --replies 50000`.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { parseArgs } from "node:util";
 import { ICONS, repliesAt } from "./replies.mjs";
 import { faultsOfBlocks, piecesIn } from "./reply-blocks.mjs";
-import { drawnReply, textOf, WORLDS } from "./reply-cases.mjs";
+import { drawAsked, drawnReply, textOf, WORLDS } from "./reply-cases.mjs";
 import { KNOWN, LEFT, leadsTo } from "./reply-rules.mjs";
 
-const { values: options } = parseArgs({ options: { seed: { type: "string", default: "1" }, replies: { type: "string", default: "4000" } } });
-const [seed, count] = ["seed", "replies"].map((name) => {
-  // `50,000` is no number, and a draw of none would pass.
-  if (!/^\d+$/.test(options[name]) || (name === "replies" && Number(options[name]) === 0)) throw new Error(`--${name} "${options[name]}": a whole number`);
-  return Number(options[name]);
-});
+const { seed, count } = drawAsked();
 const { linkedReply } = await repliesAt();
 const blocksOf = async (reply, world = WORLDS.windows) => (await linkedReply(reply, world)).blocks();
 
@@ -203,30 +197,46 @@ test("the judge finds a block that ends elsewhere, and a text, a mark or a link 
 });
 
 /** The least time each of `ways` takes, turn by turn, so that a busy PC slows none of them alone. */
-async function leastTimes(ways, turns) {
+function leastTimes(ways, turns) {
   const least = ways.map(() => Number.POSITIVE_INFINITY);
   for (let turn = 0; turn < turns; turn++) {
     for (const [i, way] of ways.entries()) {
       const start = performance.now();
-      await way();
+      way();
       least[i] = Math.min(least[i], performance.now() - start);
     }
   }
   return least;
 }
 
-test("the blocks of a long reply take little beside its Markdown", async () => {
-  const lines = (n, line) => Array.from({ length: n }, (_, i) => line(i)).join("\n");
-  const some = lines(200, (i) => (i % 5 === 0 ? `- item ${i} with [the file](src/a.ts), **bold** words and \`code\`` : i % 5 === 4 ? "" : `line ${i} of a paragraph with *words* in it, and \`code\`, that goes on`));
-  const long = lines(1100, (i) => (i % 4 === 3 ? "" : `line ${i} of a paragraph with some *words* in it and [x](src/a.ts) and \`run.py\`, that goes on for a while and more`)).slice(0, 100_000);
-  // One paragraph with no end, and marks that never close.
-  const one = "word *it* `code` [x](src/a.ts) and ".repeat(700);
-  const open = "*a _b **c [d ".repeat(2000);
+// Guards against a reading that grows faster than the reply, as one that goes over the whole text again at each link: by
+// 100,000 characters it would hold up the screen. Both sides read the same amount of text in the same turns, so a slow or a busy
+// machine slows both. Read in time that grows with the square of the length, the whole takes 16 times what its parts do; as it is
+// read, about as long as they. What the blocks may take beside the Markdown, a quarter, was measured once (Doofess/better-tui#129):
+// so close a bound failed in CI with nothing broken.
+test("the blocks of a long reply take no longer to read than those of as much text in short ones", async () => {
+  const [LENGTH, PARTS] = [100_000, 16];
+  const lines = (line) => Array.from({ length: 2500 }, (_, i) => line(i)).join("\n");
+  const shapes = {
+    "lists and paragraphs": lines((i) => (i % 5 === 0 ? `- item ${i} with [the file](src/a.ts), **bold** words and \`code\`` : i % 5 === 4 ? "" : `line ${i} of a paragraph with *words* in it, and \`code\`, that goes on`)),
+    "many links": lines((i) => (i % 4 === 3 ? "" : `line ${i} of a paragraph with some *words* in it and [x](src/a.ts) and \`run.py\`, that goes on`)),
+    "one paragraph with no end": "word *it* `code` [x](src/a.ts) and ".repeat(3000),
+    "marks that never close": "*a _b **c [d ".repeat(8000),
+  };
 
-  for (const [name, reply] of Object.entries({ some, long, one, open })) {
-    const markdown = () => linkedReply(reply, WORLDS.windows);
-    const [alone, both] = await leastTimes([markdown, async () => (await markdown()).blocks()], 12);
-    // A quarter is what Doofess/better-tui#129 allows, and a millisecond the clock's.
-    assert.ok(both <= alone * 1.25 + 1, `${name}: ${both.toFixed(1)} ms with its blocks, ${alone.toFixed(1)} without`);
+  for (const [name, text] of Object.entries(shapes)) {
+    const whole = text.slice(0, LENGTH);
+    assert.equal(whole.length, LENGTH, name);
+    const reading = async (reply) => {
+      const { blocks } = await linkedReply(reply, WORLDS.windows);
+      // What is drawn of a block with no name in it is read as it is asked for.
+      return () => blocks().map((block) => block.drawn());
+    };
+    const [long, short] = [await reading(whole), await reading(whole.slice(0, LENGTH / PARTS))];
+    const inParts = () => {
+      for (let part = 0; part < PARTS; part++) short();
+    };
+    const [asOne, asMany] = leastTimes([long, inParts], 12);
+    assert.ok(asOne <= asMany * 4, `${name}: ${asOne.toFixed(1)} ms as one reply, ${asMany.toFixed(1)} as ${PARTS}`);
   }
 });

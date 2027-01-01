@@ -7,7 +7,7 @@
 import { isOtherInItem, rowsOf } from './breaks'
 import type { Told } from './lines'
 import type { Marks } from './links'
-import { headingMarks, type Line, type Span, spansOf } from './spans'
+import { headingMarks, type Space, type Span, spansOf } from './spans'
 
 type Block<Kind extends Told['kind']> = Extract<Told, { kind: Kind }>
 /** A text of a quote, a heading's with its `marks`, and what stands before each of its lines: nothing, the bar of a quote in the quote, or an item's mark. */
@@ -78,7 +78,7 @@ function textsIn(block: Told): Quoted[] | undefined {
 }
 
 /** The rows of a text in `room` cells, without the quote's own bar. */
-function rowsIn({ is, lead, text, marks: ofHeading }: Quoted, { room, icons }: Line): Span[][] | undefined {
+function rowsIn({ is, lead, text, marks: ofHeading }: Quoted, { room, icons }: Space): Span[][] | undefined {
   const marks: Marks = { ...ofHeading, italic: true }
   const start: Span[] = is === 'text' ? [] : [{ is: is === 'bar' ? 'bar' : 'text', text: lead, marks }]
   const spans = spansOf(text, { room: room - lead.length, icons }, marks)
@@ -97,7 +97,7 @@ function rowsIn({ is, lead, text, marks: ofHeading }: Quoted, { room, icons }: L
 }
 
 /** The rows that draw a quote in the `room` of a reply's text, undefined where one of them was not seen. */
-export function quoteRows({ blocks }: Block<'quote'>, { room, icons }: Line): Span[][] | undefined {
+export function quoteRows({ blocks }: Block<'quote'>, { room, icons }: Space): Span[][] | undefined {
   const rows: Span[][] = []
 
   for (const [i, block] of blocks.entries()) {

@@ -1946,5 +1946,198 @@
     [["● Plain ⧉ ", ""], ["https://claude.ai/artifact/MadeUpEx", "", "https://claude.ai/artifact/MadeUpExampLe123456789"]],
     [["  ", ""], ["ampLe123456789", "", "https://claude.ai/artifact/MadeUpExampLe123456789"], [" and ", ""], ["⧉ the page", "", "https://claude.ai/artifact/MadeUpExampLe123456789"], [" in a", ""]],
     [["  paragraph.", ""]]
+  ]},
+  {"columns": 130, "reply": "- # Head in an item with package.json\n\n  text under it\n\n- ## Second head docs/manual.md\n- last", "rows": [
+    [["● - ", ""], ["Head in an item with package.json", "BIU"]],
+    [],
+    [["    text under it", ""]],
+    [["  - ", ""], ["Second head docs/manual.md", "B"]],
+    [],
+    [["  ", "B"], ["- last", ""]]
+  ]},
+  {"columns": 45, "reply": "- # Head in an item with package.json\n\n  text under it\n\n- ## Second head docs/manual.md\n- last", "rows": [
+    [["● - ", ""], ["Head in an item with package.json", "BIU"]],
+    [],
+    [["    text under it", ""]],
+    [["  - ", ""], ["Second head docs/manual.md", "B"]],
+    [],
+    [["  ", "B"], ["- last", ""]]
+  ]},
+  {"columns": 130, "reply": "1. item a\n\n   ```\n   code line\n   ```\n\n   Paragraph text after it, long enough that it has to wrap at sixty columns for sure, and then some more words.\n2. item b", "rows": [
+    [["● 1. item a", ""]],
+    [],
+    [["  ", ""], ["code line", "C"]],
+    [],
+    [["     Paragraph text after it, long enough that it has to wrap at sixty columns for sure, and then some more words.", ""]],
+    [["  2. item b", ""]]
+  ]},
+  {"columns": 60, "reply": "1. item a\n\n   ```\n   code line\n   ```\n\n   Paragraph text after it, long enough that it has to wrap at sixty columns for sure, and then some more words.\n2. item b", "rows": [
+    [["● 1. item a", ""]],
+    [],
+    [["  ", ""], ["code line", "C"]],
+    [],
+    [["     Paragraph text after it, long enough that it has to", ""]],
+    [["     wrap at sixty columns for sure, and then some more", ""]],
+    [["     words.", ""]],
+    [["  2. item b", ""]]
+  ]},
+  {"columns": 130, "reply": "1. item a\n   ```\n   code line\n   ```\n\n   Paragraph text after it, long enough that it has to wrap at sixty columns for sure, and then some more words.\n2. item b", "rows": [
+    [["● 1. item a", ""]],
+    [["  ", ""], ["code line", "C"]],
+    [],
+    [["     Paragraph text after it, long enough that it has to wrap at sixty columns for sure, and then some more words.", ""]],
+    [["  2. item b", ""]]
+  ]},
+  {"columns": 60, "reply": "1. item a\n   ```\n   code line\n   ```\n\n   Paragraph text after it, long enough that it has to wrap at sixty columns for sure, and then some more words.\n2. item b", "rows": [
+    [["● 1. item a", ""]],
+    [["  ", ""], ["code line", "C"]],
+    [],
+    [["     Paragraph text after it, long enough that it has to", ""]],
+    [["     wrap at sixty columns for sure, and then some more", ""]],
+    [["     words.", ""]],
+    [["  2. item b", ""]]
+  ]},
+  {"columns": 130, "reply": "- item a\n\n  ```\n  code line\n  ```\n\n  Paragraph text after it, long enough that it has to wrap at sixty columns for sure, and then some more words.\n- item b", "rows": [
+    [["● - item a", ""]],
+    [],
+    [["  ", ""], ["code line", "C"]],
+    [],
+    [["    ", "C"], ["Paragraph text after it, long enough that it has to wrap at sixty columns for sure, and then some more words.", ""]],
+    [["  - item b", ""]]
+  ]},
+  {"columns": 60, "reply": "- item a\n\n  ```\n  code line\n  ```\n\n  Paragraph text after it, long enough that it has to wrap at sixty columns for sure, and then some more words.\n- item b", "rows": [
+    [["● - item a", ""]],
+    [],
+    [["  ", ""], ["code line", "C"]],
+    [],
+    [["    ", "C"], ["Paragraph text after it, long enough that it has to wrap", ""]],
+    [["    at sixty columns for sure, and then some more words.", ""]],
+    [["  - item b", ""]]
+  ]},
+  {"columns": 130, "reply": "1. item a\n   ```\n   code line\n   ```\n\n   - sub x\n   - sub y\n2. item b", "rows": [
+    [["● 1. item a", ""]],
+    [["  ", ""], ["code line", "C"]],
+    [],
+    [["     - sub x", ""]],
+    [["     - sub y", ""]],
+    [["  2. item b", ""]]
+  ]},
+  {"columns": 60, "reply": "1. item a\n   ```\n   code line\n   ```\n\n   - sub x\n   - sub y\n2. item b", "rows": [
+    [["● 1. item a", ""]],
+    [["  ", ""], ["code line", "C"]],
+    [],
+    [["     - sub x", ""]],
+    [["     - sub y", ""]],
+    [["  2. item b", ""]]
+  ]},
+  {"columns": 130, "reply": "```\ncode line\n```\n\n- item x\n- item y", "rows": [
+    [["● ", ""], ["code line", "C"]],
+    [],
+    [["  ", "C"], ["- item x", ""]],
+    [["  - item y", ""]]
+  ]},
+  {"columns": 60, "reply": "```\ncode line\n```\n\n- item x\n- item y", "rows": [
+    [["● ", ""], ["code line", "C"]],
+    [],
+    [["  ", "C"], ["- item x", ""]],
+    [["  - item y", ""]]
+  ]},
+  {"columns": 130, "reply": "```\ncode line\n```\n\n1. item x\n2. item y", "rows": [
+    [["● ", ""], ["code line", "C"]],
+    [],
+    [["  ", "C"], ["1. item x", ""]],
+    [["  2. item y", ""]]
+  ]},
+  {"columns": 60, "reply": "```\ncode line\n```\n\n1. item x\n2. item y", "rows": [
+    [["● ", ""], ["code line", "C"]],
+    [],
+    [["  ", "C"], ["1. item x", ""]],
+    [["  2. item y", ""]]
+  ]},
+  {"columns": 130, "reply": "- ## Head in item\n  - sub x\n  - sub y\n- item z", "rows": [
+    [["● - ", ""], ["Head in item", "B"]],
+    [],
+    [["    ", "B"], ["- sub x", ""]],
+    [["    - sub y", ""]],
+    [["  - item z", ""]]
+  ]},
+  {"columns": 60, "reply": "- ## Head in item\n  - sub x\n  - sub y\n- item z", "rows": [
+    [["● - ", ""], ["Head in item", "B"]],
+    [],
+    [["    ", "B"], ["- sub x", ""]],
+    [["    - sub y", ""]],
+    [["  - item z", ""]]
+  ]},
+  {"columns": 130, "reply": "- ## Head in item\n\n  - sub x\n  - sub y\n- item z", "rows": [
+    [["● - ", ""], ["Head in item", "B"]],
+    [],
+    [["    ", "B"], ["- sub x", ""]],
+    [["    - sub y", ""]],
+    [["  - item z", ""]]
+  ]},
+  {"columns": 60, "reply": "- ## Head in item\n\n  - sub x\n  - sub y\n- item z", "rows": [
+    [["● - ", ""], ["Head in item", "B"]],
+    [],
+    [["    ", "B"], ["- sub x", ""]],
+    [["    - sub y", ""]],
+    [["  - item z", ""]]
+  ]},
+  {"columns": 130, "reply": "1. # Head in item\n   - sub x\n2. item z", "rows": [
+    [["● 1. ", ""], ["Head in item", "BIU"]],
+    [],
+    [["     - sub x", ""]],
+    [["  2. item z", ""]]
+  ]},
+  {"columns": 60, "reply": "1. # Head in item\n   - sub x\n2. item z", "rows": [
+    [["● 1. ", ""], ["Head in item", "BIU"]],
+    [],
+    [["     - sub x", ""]],
+    [["  2. item z", ""]]
+  ]},
+  {"columns": 130, "reply": "---\n# Head one\n\ntext under", "rows": [
+    [["● ---", ""]],
+    [["  ", ""], ["Head one", "BIU"]],
+    [],
+    [["  text under", ""]]
+  ]},
+  {"columns": 60, "reply": "---\n# Head one\n\ntext under", "rows": [
+    [["● ---", ""]],
+    [["  ", ""], ["Head one", "BIU"]],
+    [],
+    [["  text under", ""]]
+  ]},
+  {"columns": 130, "reply": "text above\n\n---\n## Head two\ntext under", "rows": [
+    [["● text above", ""]],
+    [],
+    [["  ---", ""]],
+    [["  ", ""], ["Head two", "B"]],
+    [],
+    [["  ", "B"], ["text under", ""]]
+  ]},
+  {"columns": 60, "reply": "text above\n\n---\n## Head two\ntext under", "rows": [
+    [["● text above", ""]],
+    [],
+    [["  ---", ""]],
+    [["  ", ""], ["Head two", "B"]],
+    [],
+    [["  ", "B"], ["text under", ""]]
+  ]},
+  {"columns": 130, "reply": "text above\n\n---\n\n## Head two\n\ntext under", "rows": [
+    [["● text above", ""]],
+    [],
+    [["  ---", ""]],
+    [],
+    [["  ", ""], ["Head two", "B"]],
+    [],
+    [["  ", "B"], ["text under", ""]]
+  ]},
+  {"columns": 60, "reply": "text above\n\n---\n\n## Head two\n\ntext under", "rows": [
+    [["● text above", ""]],
+    [],
+    [["  ---", ""]],
+    [],
+    [["  ", ""], ["Head two", "B"]],
+    [],
+    [["  ", "B"], ["text under", ""]]
   ]}
 ]

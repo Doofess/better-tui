@@ -1220,6 +1220,3 @@ export async function shownReply(reply: string, linking: Linking): Promise<{ mar
 
   return { markdown: asWritten.markdown === reply ? reply : shown, shown, blocks }
 }
-
-/** `readReply`'s Markdown alone. */
-export const linkedReply = async (reply: string, linking: Linking): Promise<string> => (await readReply(reply, linking)).markdown

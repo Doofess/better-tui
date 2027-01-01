@@ -8,18 +8,13 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import { isDeepStrictEqual, parseArgs } from "node:util";
+import { isDeepStrictEqual } from "node:util";
 import { hooksOf } from "./plugin-source.mjs";
 import { ICONS, repliesAt } from "./replies.mjs";
 import { faultsOfBlocks, piecesIn, tokensOf } from "./reply-blocks.mjs";
-import { drawnList, drawnQuote, drawnReply, drawnTable, randomFrom, textOf, WORLDS } from "./reply-cases.mjs";
+import { drawAsked, drawnList, drawnQuote, drawnReply, drawnTable, randomFrom, textOf, WORLDS } from "./reply-cases.mjs";
 
-const { values: options } = parseArgs({ options: { seed: { type: "string", default: "1" }, replies: { type: "string", default: "4000" } } });
-const [seed, count] = ["seed", "replies"].map((name) => {
-  // `50,000` is no number, and a draw of none would pass.
-  if (!/^\d+$/.test(options[name]) || (name === "replies" && Number(options[name]) === 0)) throw new Error(`--${name} "${options[name]}": a whole number`);
-  return Number(options[name]);
-});
+const { seed, count } = drawAsked();
 
 const hooks = hooksOf();
 const [{ layoutOf }, { spansIn }, { blocksWith }, { blocksOf }, { cellsOf }] = await Promise.all(["parts.ts", "spans.ts","pieces.ts", "markdown.ts", "bar.ts"].map((file) => import(new URL(file, hooks).href)));
@@ -75,6 +70,7 @@ test("a blank row stands between two parts where Claude Code draws one", async (
     [`${LINK}\n\n\n\n${LINK}`, "1 P, 1 P"],
     [`${LINK}\n- one`, "1 P, 0 md"],
     [`${LINK}\n***\n${LINK}`, "1 P, 0 md, 0 P"],
+    [`***\n# ${LINK}\n\n***\n\n# ${LINK}`, "1 next, 0 H, 1 md, 1 H"],
     [`\`\`\`\na\n\`\`\`\n${LINK}`, "1 next, 0 P"],
     [`    code\n\n${LINK}`, "1 next, 0 P"],
     [`<div>a</div>\n\n${LINK}`, "1 next, 1 P"],
@@ -126,6 +122,9 @@ test("a list's lines start with their item's mark or stand under its text, and a
     [`- ${A}\n\n  b\n- [X] c\n-\n- d`, ["- src/a.ts", "_  b", "- [x] c", "- ", "- d"]],
     [`- ${A}\n  \`\`\`ts\n    b\n  \`\`\`\n  c\n\n  ~~~\n  d\n  ~~~\n\n- \`\`\`\n  e\n  \`\`\``, ["- src/a.ts", "|```ts\n  b\n```", "  c", "_|~~~\nd\n~~~", "- ", "|```\ne\n```"]],
     [`- ## ${A}\n- # b\n  c`, ["- src/a.ts", "_- b", "_  c"]],
+    // What goes on below code after a blank line, and below a heading, where a blank row stands with a blank line or none.
+    [`1. ${A}\n   \`\`\`\n   b\n   \`\`\`\n\n   c\n2. d\n\n   \`\`\`\n   e\n   \`\`\`\n\n   - f\n3. g`, ["1. src/a.ts", "|```\nb\n```", "_   c", "2. d", "_|```\ne\n```", "_   - f", "3. g"]],
+    [`- # ${A}\n\n  b\n- ## c\n  - d\n- ## e\n\n  1. f\n- g`, ["- src/a.ts", "_  b", "- c", "_  - d", "- e", "_  a. f", "- g"]],
     [`- ${A}\n  - b\n    - c\n\n    d\n\n  e\n- f`, ["- src/a.ts", "  - b", "    - c", "_    d", "_  e", "- f"]],
     // No row starts with what reads as an item's number, but for one of more digits than such a number has. Code is as it was
     // written, and so is a name.
@@ -394,6 +393,50 @@ test("what a Markdown element draws otherwise than Claude Code's own row is such
   const list = `- a\n  \`\`\`\n  ${wide}\n  \`\`\``;
   assert.equal(inShort((await laid(`${LINK}\n\n${LINK}\n${list}`, { columns: 45 })).parts), "1 P, 1 next");
   assert.equal(inShort((await laid(`${LINK}\n\n${LINK}\n${list}`, { columns: 130 })).parts), "1 P, 1 P, 0 md");
+});
+
+test("a link that a Markdown element draws as text is in a row of Claude Code's own, and each that it draws is not", async () => {
+  for (const [block, parts] of [
+    // Claude Code's types (d.ts 2.1.358, MarkdownProps.text, 8725): "a link not `https:`, `http:` or `file:` draws as text";
+    // of `vscode:` and a mail address it was seen.
+    ["- open [settings](vscode://settings/editor)  \n- b", "1 P, 1 next"],
+    ["- open [settings](https://x.com/a)  \n- b", "1 P, 1 md"],
+    ["- open `src/a.ts`  \n- b", "1 P, 1 md"],
+    ["- see [x](docs/)  \n- b", "1 P, 1 next"],
+    ["- see [x](#install)  \n- b", "1 P, 1 next"],
+    ["- see <gone.ts:3>  \n- b", "1 P, 1 next"],
+    ["- see <ftp://x.com>  \n- b", "1 P, 1 next"],
+    ["> a\n>\n>\n> [x](docs/)", "1 P, 1 next"],
+    ["- a\n  | b |\n  |---|\n  | [x](docs/) |", "1 P, 1 next"],
+    // A mail link is text in both, its address after it.
+    ["- [mail](mailto:a@example.com) <b@example.com>", "1 P, 1 md"],
+    ["- a [mail](mailto:a@example.com)\n- b\n  > c", "1 P, 1 md"],
+    // Code holds no link.
+    ["- `[x](docs/)`\n- b", "1 P, 1 md"],
+    // Where no one can tell what a block holds, here a list with a quote in an item, it may hold one.
+    ["- a [x](vscode://settings)\n- b\n  > c", "1 P, 1 next"],
+    ["- a [x]( <docs/my notes>)\n- b\n  > c", "1 P, 1 next"],
+    ["- a <vscode://settings>\n- b\n  > c", "1 P, 1 next"],
+    ["- a [x](https://x.com/a) <https://x.com/b> [y](<file:///C:/a b.ts>)\n- b\n  > c", "1 P, 1 md"],
+  ]) {
+    assert.deepEqual([block, inShort((await laid(`${LINK}\n\n${block}`)).parts)], [block, parts]);
+  }
+});
+
+test("a reply with a tag that Claude Code hides in one is Claude Code's whole, and with any other it is not", async () => {
+  for (const [reply, parts] of [
+    // In a text of the plugin's, in the code of a list of its own, and over several blocks, of which each has half a pair.
+    [`See <context>this</context> and ${LINK}`, undefined],
+    [`${LINK}\n\n<commit_analysis>\na\n</commit_analysis>\n\nb`, undefined],
+    [`- ${LINK}\n  \`\`\`\n  <pr_analysis>\n  \`\`\``, undefined],
+    [`<function_analysis>\n\n${LINK}\n\n</function_analysis>\n\n${LINK}`, undefined],
+    // While the reply is being written its end is not there yet.
+    [`${LINK}\n\n<context>\na`, undefined],
+    [`See <b>this</b> and <contexts> ${LINK}`, "1 P"],
+    [`- ${LINK}\n  \`\`\`\n  <div>\n  \`\`\``, "1 L"],
+  ]) {
+    assert.deepEqual([reply, inShort((await laid(reply)).parts)], [reply, parts]);
+  }
 });
 
 /** A name two letters shorter, on a line of a quote or a table: with the ends of its fill it has the cells the whole one was seen in. */
@@ -717,8 +760,20 @@ function faultsOfTable({ aligned, rows: cells }, rows, columns) {
 }
 
 /**
+ * The links among `marked`'s tokens, at any depth, that a Markdown element draws as text, as they lead to no page and no file by
+ * its address (d.ts 2.1.358, MarkdownProps.text, 8725). A mail address is text in a reply too.
+ */
+const leadingElsewhere = (tokens = []) =>
+  tokens.flatMap((token) => {
+    const own = token.type === "link" && !/^(?:https?|file|mailto):/i.test(token.href) ? [token.raw] : [];
+    const cells = token.type === "table" ? [token.header, ...token.rows].flat() : [];
+    return [...own, ...[token, ...(token.items ?? []), ...cells].flatMap((holder) => leadingElsewhere(holder.tokens))];
+  });
+
+/**
  * What is wrong with the `parts` of a reply in a window of `columns`: a block in none, in two or out of turn, one Claude Code
- * would read otherwise by itself, other blank rows than it draws, a name cut, or what a `Link` or a Text refuses.
+ * would read otherwise by itself, other blank rows than it draws, a name cut, a link drawn as text, or what a `Link` or a Text
+ * refuses.
  */
 function faultsOfParts({ markdown, blocks, parts }, columns) {
   const faults = [];
@@ -755,6 +810,7 @@ function faultsOfParts({ markdown, blocks, parts }, columns) {
       continue;
     }
     // From where its first block starts, or the reply, to the next one the plugin draws, or the reply's end.
+    faults.push(...(part.isRow ? [] : leadingElsewhere(tokensOf(part.markdown))).map((raw) => `a Markdown element draws ${JSON.stringify(raw)} as text`));
     const from = next === 0 ? 0 : first.at;
     const to = from + part.markdown.length;
     next = blocks.findIndex(({ at }) => at >= to);
@@ -812,7 +868,7 @@ for (const [what, drawn, kinds, share] of [
   });
 }
 
-test("the judge finds a block left out, doubled or out of turn, and other blank rows", async () => {
+test("the judge finds a block left out, doubled or out of turn, other blank rows, and a link drawn as text", async () => {
   const reply = `One.\n\n- ${LINK}\n- b\n\n  c\n\n# ${LINK}\nTwo.`;
   const read = await laid(reply);
   const [one, link, heading, two] = read.parts;
@@ -833,6 +889,12 @@ test("the judge finds a block left out, doubled or out of turn, and other blank 
   ]) {
     assert.notDeepEqual(faultsOfParts({ ...read, parts }, 130), [], inShort(parts));
   }
+
+  // A link that leads to no page and no file by its address, in a Markdown element.
+  const folder = await laid(`${LINK}\n\n- [x](docs/) \n- b\n\n${LINK}`);
+  const [before, row, after] = folder.parts;
+  assert.deepEqual(faultsOfParts(folder, 130), []);
+  assert.deepEqual(faultsOfParts({ ...folder, parts: [before, { ...row, isRow: false }, after] }, 130), ['a Markdown element draws "[x](docs/)" as text']);
 });
 
 test("the judge finds a row of a quote or a table broken, filled or drawn otherwise", async () => {
