@@ -254,9 +254,10 @@ table was not seen.
 Update (2027-01-01, the last of that day): the two places the release before had left plain (the owner's Q226;
 Doofess/better-tui#136).
 
-- The row of a shell command, `Ran Check README.md`, is a line as a question's is, read from the session's folder. Its
-  description alone is read for names, as it is a sentence of Claude's: a word of a command, a pattern or what a command
-  printed may look like a file and be none.
+- The row of a shell command, `Ran Check README.md`, is a line as a question's is, read from the session's folder, or in an
+  agent's own conversation from the agent's: whose call it is the mod hears as the conversation keeps it, and where that
+  agent's folder is not known a relative name has its icon alone. Its description alone is read for names, as it is a
+  sentence of Claude's: a word of a command, a pattern or what a command printed may look like a file and be none.
 - The card of a slash command. Of its head the arguments are read (`/export out.txt`), not the command, which reads as a path
   from the drive. Of its output the mod draws one row of plain text that names a file, `Conversation exported to: <path>`, in
   Claude Code's words, mark and place (2.1.358, observed: agent-wiki shared/notes/claude-code/

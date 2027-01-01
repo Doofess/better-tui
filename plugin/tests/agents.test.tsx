@@ -2312,6 +2312,38 @@ test("a notice links a name of the folder its agent works in, or the one its com
   }
 })
 
+test("in an agent's own conversation a shell command's row links a file of that agent's folder, and in the session's one of the session's", async ($, on) => {
+  const { time, spawned, steps, worksIn } = await atWork($, on, [`${CWD}/README.md`, `${COPY}/README.md`])
+  worksIn(COPY)
+  await spawned('x')
+  await steps('Read', { file_path: 'x' })
+  const input = { command: 'x', description: 'Check README.md' }
+
+  // A block of a response as the conversation keeps it, before its row is drawn (d.ts 2.1.358 SessionAppendInput at 16873, its
+  // `agentId` "absent on main"; ApiContentBlock at 1014, a `tool_use` as the Messages API has it).
+  for (const [id, agentId] of [['s1', 'a1'], ['s2', 'a2'], ['s3', undefined]] as const) {
+    await $.session.append({
+      message: { type: 'assistant', role: 'assistant', content: [{ type: 'tool_use', id, name: 'Bash', input }] },
+      door: 'response',
+      origin: { kind: 'model', model: 'claude-sonnet-5-5' },
+      uuid: `row-${id}`,
+      ...(agentId === undefined ? {} : { agentId }),
+    } as never)
+  }
+
+  for (const [id, name, ...links] of [
+    ['s1', LINKED('README.md'), `file:///${COPY}/README.md`],
+    // An agent whose folder no one knows.
+    ['s2', NAMED('README.md')],
+    ['s3', LINKED('README.md'), `file:///${CWD}/README.md`],
+    // One of a conversation that was resumed, which keeps no row anew.
+    ['s4', LINKED('README.md'), `file:///${CWD}/README.md`],
+  ] as const) {
+    const drawn = await doing($, time, ROW(id, { tool: 'Bash', input, isRunning: false }))
+    expect([id, drawn.row, drawn.links.map(([, href]) => href)]).toEqual([id, `\u{F120} Ran Check ${name}`, [...links]])
+  }
+})
+
 test("where an agent's folder is not known a relative name has its icon alone and no link, and a whole path its link", async ($, on) => {
   const { time, spawned, steps, worksIn } = await atWork($, on, [`${CWD}/README.md`, `${CWD}/setup.exe`, `${COPY}/README.md`])
   await spawned('Check README.md, setup.exe and/or gone.md')

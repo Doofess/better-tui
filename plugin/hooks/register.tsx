@@ -1964,6 +1964,16 @@ export const register: Register = on => {
       capMap(noticeOwners, ROW_RESULTS_KEPT)
     }
 
+    if (e.agentId !== undefined) {
+      for (const { type, id, name } of e.message.content) {
+        if (type === 'tool_use' && SHELL_TOOLS.has(asString(name))) {
+          shellOwners.set(asString(id), e.agentId)
+        }
+      }
+
+      capMap(shellOwners, ROW_RESULTS_KEPT)
+    }
+
     if (e.agentId === undefined && (e.door === 'prompt' || e.door === 'delivery')) {
       const row = { uuid: e.uuid, door: e.door, name: e.message.name, origin: e.origin.kind, text }
       await serial(() => bindRow($, row, pending)).catch(() => undefined)
@@ -2287,6 +2297,12 @@ export const register: Register = on => {
   // whose folder a file the notice names then is, or the session's own (null). One that is not here may be either's: a
   // conversation that was resumed keeps none of its rows anew, and a hot reload empties the map.
   const noticeOwners = new Map<string, string | null>()
+
+  // The agent that ran a shell command, by the call's id, as nothing its row is drawn from says it: the files its description
+  // names are of that agent's folder. One that is not here is taken for the session's own: a conversation that was resumed
+  // keeps no row anew, and no agent's own was seen to open there (2.1.358: agent-wiki shared/notes/claude-code/
+  // 2026-12-30-wrote-row-in-a-subagents-transcript-and-on-resize-2.1.358.md).
+  const shellOwners = new Map<string, string>()
 
   // A call that went to the background (run_in_background, ctrl+b, a timeout) answers with the task's id.
   const backgrounded = (answer: { result?: unknown }) => {
@@ -2912,7 +2928,9 @@ export const register: Register = on => {
     const names = await namesInk($, colouring)
     // The files a question (Doofess/better-tui#130) or a shell command's description (Doofess/better-tui#136) names are in
     // its words, which are cut as any row's. Any other detail, a command itself among them, is no text to find names in.
-    const sentence = d.isSentence && NAMING_SITES.has(d.site) && detail !== '' ? await findNames($, naming, detail) : undefined
+    const owner = shellOwners.get(e.props.tool_use_id)
+    const from = owner === undefined ? undefined : (known(owner)?.cwd ?? null)
+    const sentence = d.isSentence && NAMING_SITES.has(d.site) && detail !== '' ? await findNames($, naming, detail, from) : undefined
 
     // The icon, the verb and a plain detail in the text colour: a verb in the lavender (`permission`) stood too near the
     // link's blue (Doofess/better-tui#108, the owner's Q202). A name, an address or a command is drawn from the left, as a
