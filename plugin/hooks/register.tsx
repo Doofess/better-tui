@@ -34,7 +34,7 @@ import { callRow, fetchTree, fileOfRow, fileRow, groupTree, isPlan, madeFile, ma
 import { CYCLE_HINT, DEFAULT_HINT, hintLine, type HintPiece } from './hint'
 import { folders, noColourIn } from './home'
 import { cutName, cutTo, type FileAt, fileAt, type Files, isNetwork, type Linked, linkTree, nameOnRow, outdate, pathOutside, pathShown, placeAt, relative, type RowName, webLink, whatIsAt } from './links'
-import { namedPieces, namedText, type PiecedText, plainText, withNamesInRows, wordsOf } from './named'
+import { namedPieces, namedText, type PiecedText, plainText } from './named'
 import { type Base, fileGiven, fileNamesIn, inOneLine, piecesOf, piecesOfFile, type TextPiece, WHOLE } from './names'
 import { badgeLinks, gitlabHost, remoteRepo } from './remotes'
 import { patchOf } from './patch'
@@ -2910,7 +2910,7 @@ export const register: Register = on => {
     return (
       <Box flexDirection="column" borderStyle="round" borderColor={ink[markOf(role)]} paddingX={1}>
         <Text color={ink[role]} bold>
-          {withNamesInRows($.ui.resolve(e), head, room) ?? wordsOf(head)}
+          {namedText($.ui.resolve(e), head, room)}
         </Text>
         {output ?? inner}
       </Box>

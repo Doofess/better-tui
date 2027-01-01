@@ -1,6 +1,6 @@
 /**
- * A text with names in it as the spans a Text draws (Doofess/better-tui#112, #128, #131), a plain one's (named.tsx) and a
- * reply's (reply.tsx), before a colour or an element.
+ * A text with names in it as the spans a Text draws (Doofess/better-tui#112, #128, #131), before a colour or an element: what
+ * a span is, and those of a reply (reply.tsx). A plain text's are its pieces as names.ts has them stand (named.tsx).
  */
 import type { Size } from './limits'
 import type { TextLine } from './lines'
@@ -13,9 +13,6 @@ import type { Icon, Piece } from './pieces'
  * one inside another would take on the other's.
  */
 export type Span = { text: string; marks: Marks } & ({ is: 'text' | 'code' | 'runs' | 'name' | 'bar' } | { is: 'link'; href: string })
-
-/** A piece of a plain text that no reply has: a file's name with its icon and no more, as no one knows which file it is. */
-export type NameAlone = { is: 'name'; icon: Icon; text: string }
 
 /** The marks Claude Code gives the text of a heading, by its level. */
 export const headingMarks = (level: number): Marks => (level === 1 ? { bold: true, italic: true, underline: true } : { bold: true })
@@ -38,17 +35,13 @@ function endsOf(name: string, icon: string, room: number): [before: string, afte
 }
 
 /** The spans that draw a piece, `around` the marks of the text it stands in. */
-function spansOfPiece(piece: Piece | NameAlone, { room, icons }: Space, around: Marks): Span[] {
+function spansOfPiece(piece: Piece, { room, icons }: Space, around: Marks): Span[] {
   if (piece.is === 'text') {
     const { is, text, code, ...marks } = piece
     return [{ is: code ? 'code' : is, text, marks: { ...around, ...marks } }]
   }
 
   const icon = piece.icon === undefined ? '' : icons[piece.icon]
-
-  if (piece.is === 'name') {
-    return [{ is: 'name', text: nameIn(piece.text, icon, room, 'plain') ?? piece.text, marks: around }]
-  }
 
   if (piece.is === 'runs') {
     const { is, text, code: _code, icon: _icon, ...marks } = piece
@@ -77,7 +70,7 @@ function spansOfPiece(piece: Piece | NameAlone, { room, icons }: Space, around: 
 }
 
 /** The spans that draw `pieces` in the lines of a Text. */
-export const spansOf = (pieces: readonly (Piece | NameAlone)[], space: Space, around: Marks = {}): Span[] => pieces.flatMap(piece => spansOfPiece(piece, space, around))
+export const spansOf = (pieces: readonly Piece[], space: Space, around: Marks = {}): Span[] => pieces.flatMap(piece => spansOfPiece(piece, space, around))
 
 /** The spans of a line of a reply's block, in `room` cells with its lead. */
 export const spansIn = ({ lead, text, marks }: TextLine, { room, icons }: Space): Span[] => spansOf(text, { room: room - lead.length, icons }, marks)

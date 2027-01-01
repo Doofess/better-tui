@@ -301,6 +301,14 @@ With it, a path outside the project reads the same on every row, the result's am
 whichever slashes Claude gave it, else as given. Claude Code writes the `~` in its own heading only for a path with Windows' own
 slashes. A path in the project keeps the forward slashes it has on a tool row, and Windows' own in the result.
 
+Update (2027-01-01, after that): the look adds no row to the other plain texts of several rows either, by the one rule the
+command's card has had (`inItsRows` in `plugin/hooks/names.ts`; Doofess/better-tui#139): the prompt card, the notice of an
+agent or a background command, whose time (`· 29s`) counts as the words it stands behind, and the answers to Claude's
+questions. So in a nearly full row, and on a name that is on two, the four cells a link costs (the update on the prompt card)
+are not spent. A line with a tab, or with a character no one sees, may be pasted into a prompt, and how many cells that takes is
+not known, but at most 8 for a tab: such a line has the look where it is one row all the same, in a command's card too, which
+had none there. Replies are not part of it: a name in one can still add a row.
+
 The reason (the owner, 2026-12-19): better-tui is built to be fit for Anthropic's official plugin directory. It never
 changes a setting silently and may only encourage a change, and it must look right out of the box with nothing
 changed. A plugin cannot set the theme: its `settings.json` drops `theme`, and `$.config.set` refuses custom themes
