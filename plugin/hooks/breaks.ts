@@ -33,29 +33,36 @@ export const inItem = (pieces: readonly Piece[]): Piece[] => pieces.map(piece =>
 export function wrapped(text: string, width: number): string[] {
   const rows: string[] = []
   let row = ''
+  // The row's cells, added up as it grows: one counted again at each word costs a long prompt's card its speed.
+  let used = 0
   const end = () => {
     rows.push(row)
     row = ''
+    used = 0
+  }
+  const add = (more: string, cells: number) => {
+    row += more
+    used += cells
   }
 
   text.split(' ').forEach((word, i) => {
     if (i > 0) {
-      if (cellsOf(row) >= width) {
+      if (used >= width) {
         end()
       }
 
-      row += ' '
+      add(' ', 1)
     }
 
     const cells = cellsOf(word)
-    const room = width - cellsOf(row)
+    const room = width - used
 
     if (cells <= width) {
       if (cells > room) {
         end()
       }
 
-      row += word
+      add(word, cells)
       return
     }
 
@@ -64,11 +71,13 @@ export function wrapped(text: string, width: number): string[] {
     }
 
     for (const character of charactersOf(word)) {
-      if (cellsOf(row + character) > width) {
+      const own = cellsOf(character)
+
+      if (used + own > width) {
         end()
       }
 
-      row += character
+      add(character, own)
     }
   })
 

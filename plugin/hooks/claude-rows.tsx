@@ -1,8 +1,8 @@
 /**
  * The rows Claude Code writes in its own words that may name a file: the notice of a background task, the result of Claude's
  * questions, and what a slash command printed. The mod draws one only to give the files the look of a tool row's
- * (Doofess/better-tui#130, #136), all else to the cell as Claude Code does: its marks, its words and where they stand
- * (2.1.358, observed: agent-wiki shared/notes/claude-code/
+ * (Doofess/better-tui#130, #136, #139), all else to the cell as Claude Code does: its marks, its words, the rows they take
+ * and where they stand (2.1.358, observed: agent-wiki shared/notes/claude-code/
  * 2027-01-01-how-claude-code-draws-question-answers-and-task-notices-2.1.358.md, and for a command's output
  * 2026-12-31-every-place-a-file-name-shows-2.1.358.md, its folded row 12, and the note `printedOf` names). So each has a
  * reader, undefined for a row of a shape not seen there, and a drawing, undefined where the row names no file: both are then
@@ -16,7 +16,7 @@ import type { Elements, RenderElement, RenderPropsOf, ThemeKey } from 'claude-co
 
 import { CONNECTOR } from './diff'
 import { startsBlock } from './markdown'
-import { type PiecedText, withNames, withNamesInRows } from './named'
+import { type PiecedText, withNames } from './named'
 import { LOOSE_UNDERSCORE } from './names'
 import { field, only } from './records'
 import { isShownAsIs } from './shown'
@@ -96,7 +96,8 @@ export function noticeOf({ text, origin, isExpanded, task }: RenderPropsOf['User
 /** That notice with its files' names, `named` being its text's: undefined where it names none. */
 export function taskNoticeTree(el: El, { dot, time }: Notice, named: PiecedText, columns: number, dim: string | undefined) {
   const { Box, Text } = el
-  const text = withNames(el, named, columns - DOT.length)
+  const ran = time === undefined ? '' : `· ${time}`
+  const text = withNames(el, named, columns - DOT.length, ran && ` ${ran}`)
 
   return (
     text && (
@@ -107,8 +108,8 @@ export function taskNoticeTree(el: El, { dot, time }: Notice, named: PiecedText,
           dot,
           <Text>
             {text}
-            {time !== undefined && ' '}
-            {time !== undefined && <Text color={dim}>{`· ${time}`}</Text>}
+            {ran !== '' && ' '}
+            {ran !== '' && <Text color={dim}>{ran}</Text>}
           </Text>,
           columns,
         )}
@@ -247,11 +248,11 @@ export function printedOf({ text, isErrored }: RenderPropsOf['CommandOutput']): 
 }
 
 /**
- * That output with its files' names, `named` being its text's, in the rows it has in a card's `room`, an error in the theme's
- * own red, as Claude Code's is: undefined where it names none.
+ * That output with its files' names, `named` being its text's, in a card's `room`, an error in the theme's own red, as Claude
+ * Code's is: undefined where it names none.
  */
 export function printedTree(el: El, named: PiecedText, room: number, dim: string | undefined, isErrored: boolean) {
-  const text = withNamesInRows(el, named, room - CONNECTOR.length)
+  const text = withNames(el, named, room - CONNECTOR.length)
 
   return text && afterMark(el, CONNECTOR, dim, <el.Text color={isErrored ? 'error' : undefined}>{text}</el.Text>, room)
 }

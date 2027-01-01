@@ -66,8 +66,8 @@ decided = "Doofess/claude-setup#409 (the owner's Q1–Q31 of 2026-12-18 and 2026
 name = "better-tui tool result and notice recolours"
 status = "shipped"
 area = "mod-dev"
-does = "Draws the tool results, notices and folded lines whose shape it knows in better-tui's own colours, keeping Claude Code's text and layout, but for a control character in a notice, drawn as its picture (`␛`), and for the look of a file that the notice of an agent or a background command, or the result of Claude's questions, answered or refused, names, the dot of those two in the theme's own colour as on the rows beside them that Claude Code draws, and leaving every other one, and on a Mac those two, to Claude Code."
-decided = "Doofess/claude-setup#409 (the owner's Q1–Q31 of 2026-12-18 and 2026-12-19, wiki claude-setup/2026-12-18-better-tui-bundled-font.md), Doofess/better-tui#123 (control characters), Doofess/better-tui#130 (files' names in a notice and in the result of a question)"
+does = "Draws the tool results, notices and folded lines whose shape it knows in better-tui's own colours, keeping Claude Code's text and layout, but for a control character in a notice, drawn as its picture (`␛`), and for the look of a file that the notice of an agent or a background command, or the result of Claude's questions, answered or refused, names, as far as it keeps its rows, the dot of those two in the theme's own colour as on the rows beside them that Claude Code draws, and leaving every other one, and on a Mac those two, to Claude Code."
+decided = "Doofess/claude-setup#409 (the owner's Q1–Q31 of 2026-12-18 and 2026-12-19, wiki claude-setup/2026-12-18-better-tui-bundled-font.md), Doofess/better-tui#123 (control characters), Doofess/better-tui#130 (files' names in a notice and in the result of a question), Doofess/better-tui#139 (no row more for a name, 2027-01-01)"
 
 [feature.better-tui-reference-colours]
 name = "better-tui reference colours"
@@ -418,8 +418,8 @@ decided = "Doofess/claude-setup#55, Doofess/claude-setup#231, Doofess/claude-set
 name = "Session cards prompt card"
 status = "shipped"
 area = "mod-dev"
-does = "Puts each prompt the user typed in an orange card headed with the time it was sent, so it is easy to find again, a file it names that is there in the look of a tool row's, a link or, where a click would run it, highlighted alone, and a control character in it, as in a pasted log, as its picture (`␛`)."
-decided = "Doofess/claude-setup#9, Doofess/claude-setup#17, Doofess/claude-setup#231, Doofess/claude-setup#235, Doofess/claude-setup#317, Doofess/claude-setup#321, Doofess/better-tui#123 (control characters), Doofess/better-tui#124 (files' names, the owner's Q218, 2026-12-31), Doofess/better-tui#128"
+does = "Puts each prompt the user typed in an orange card headed with the time it was sent, so it is easy to find again, a file it names that is there in the look of a tool row's as far as the card keeps its rows, a link or, where a click would run it, highlighted alone, and a control character in it, as in a pasted log, as its picture (`␛`)."
+decided = "Doofess/claude-setup#9, Doofess/claude-setup#17, Doofess/claude-setup#231, Doofess/claude-setup#235, Doofess/claude-setup#317, Doofess/claude-setup#321, Doofess/better-tui#123 (control characters), Doofess/better-tui#124 (files' names, the owner's Q218, 2026-12-31), Doofess/better-tui#128, Doofess/better-tui#139 (no row more for a name, 2027-01-01)"
 
 [feature.session-cards-queued-command-card]
 name = "Session cards You ran card"

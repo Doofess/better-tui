@@ -265,21 +265,34 @@ export function inOneLine(pieces: readonly TextPiece[], icon: string, room: numb
 type Row = { start: number; end: number; spare: number; next: Row | undefined }
 
 /**
+ * A tab as the most cells it takes: it leads to a multiple of 8 at most (2.1.358, observed on a prompt that Claude Code draws:
+ * agent-wiki shared/notes/claude-code/2026-12-31-control-characters-in-prompts-replies-and-rows-2.1.358.md).
+ */
+const TAB_AT_MOST = ' '.repeat(8)
+
+/**
  * The rows of `text` in `room` cells. One that ends within a word has no cell to spare, as more in it would move the place the
- * word is cut at, and nor has one of a line with a character whose cells are not known, a tab among them.
+ * word is cut at. Of a line with a character whose cells are not known, a tab among them, no row is known: it stands as one,
+ * which has to spare what the most cells it may take leave, and so none where it may be more than one.
  */
 function rowsIn(text: string, room: number): Row[] {
   let at = 0
 
-  return text.split('\n').flatMap(line => {
-    const isKnown = isShownAsIs(line)
+  return text.split('\n').flatMap((line): Row[] => {
+    if (!isShownAsIs(line)) {
+      const start = at
+      at += line.length + 1
+
+      return [{ start, end: at - 1, spare: room - cellsOf(shownLine(line.replaceAll('\t', TAB_AT_MOST))), next: undefined }]
+    }
+
     const words = wrapped(line, room)
     const rows = words.map((row, i): Row => {
       const [start, after] = [at, words[i + 1]]
       at += row.length
       const isInWord = after !== undefined && !row.endsWith(' ') && !after.startsWith(' ')
 
-      return { start, end: at, spare: isKnown && !isInWord ? room - cellsOf(row) : 0, next: undefined }
+      return { start, end: at, spare: isInWord ? 0 : room - cellsOf(row), next: undefined }
     })
     at++
 
@@ -319,9 +332,10 @@ function takes(row: Row, cells: number): boolean {
 
 /**
  * `pieces` with each name's text as it is to stand where the text keeps the rows it has with no look at all, for Claude Code
- * to break into `room` cells (Doofess/better-tui#136). What a row has to spare its names share, those that stand first before
- * the others: first their `icon`s, then the blanks at the ends of a link's fill. So a name with no room gives up its blanks,
- * then its icon, one that runs too, and no word and no link. A name that is on two rows has neither.
+ * to break into `room` cells: so stands every plain text that may take more rows than one (Doofess/better-tui#136, #139). What
+ * a row has to spare its names share, those that stand first before the others: first their `icon`s, then the blanks at the
+ * ends of a link's fill. So a name with no room gives up its blanks, then its icon, one that runs too, and no word and no
+ * link. A name that is on two rows has neither.
  */
 export function inItsRows(pieces: readonly TextPiece[], icon: string, room: number): TextPiece[] {
   const rows = rowsIn(pieces.map(({ text }) => text).join(''), room)
