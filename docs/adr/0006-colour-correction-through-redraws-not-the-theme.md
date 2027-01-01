@@ -172,7 +172,6 @@ code it would cut.
 But for the names, the mod's blocks have Claude Code's cells (`tests/reply-parts.test.mjs`, held to `tests/reply-cells.json`).
 Where a cell was not seen the block stays Claude Code's, with its blue links:
 
-- quotes and tables, until they are built (Doofess/better-tui#132);
 - the first block on a Mac, whose bullet is likely not the `●` seen on Windows;
 - one with letters read from the right, as Hebrew, with a character no one sees, or with an address longer than a `Link` takes;
 - a paragraph with no blank line between it and a fence below it, any block with none between it and a quote, a table or HTML,
@@ -209,6 +208,29 @@ before a word that reads as an item's number, as `3.`, is U+00A0, so that no row
 claude.ai stands `⧉`. The mod draws that mark before the link's fill, joined to it, where Claude Code has a blank a row may
 end at. Which of the address patterns in the binary the mark goes by is not known, so a block with an address that only some
 of them take, as one on another claude.ai host, stays Claude Code's.
+
+Update (2027-01-01, after the lists): quotes and short tables too (Doofess/better-tui#132; `plugin/hooks/quotes.ts` and
+`plugin/hooks/tables.ts`, held to cells of both in `tests/reply-cells.json`). What stands beside each row of one, a bar or the
+blanks and borders, must be known, so the mod breaks their texts into rows itself (`plugin/hooks/breaks.ts`), by the rules seen
+in Claude Code's own; any other text Claude Code breaks. A quote's bar is a grey of its own, as no mod can draw Claude Code's
+faint one (the owner's Q218).
+
+A table is measured twice. Where it fits as a table with its names as the mod draws them, two cells wider each for the blanks
+of their fill, the mod draws it. Any other is Claude Code's, with the names of before and never wider ones, which could turn
+it into a list: in a `Markdown` element where it is short with those, else as a row of its own (the owner's Q219). Of the 435
+tables in the owner's replies that may hold a name the mod drew 81 of 100 in a window of 130 columns when this was built and
+45 of 100 in one of 80; nearly all the rest are long. Of 55 such quotes it drew 26. What was not seen, and so stays Claude
+Code's:
+
+- a quote or a table with no blank line between it and the block above or below: 18 of the 55 quotes stand right below a
+  paragraph;
+- in a quote: a heading, code, a table or a rule, a list after a blank line or with a paragraph below it, a quote below one,
+  a third quote in two others, and one in a quote that holds more than one paragraph;
+- in a list in a quote: blank lines, an item that is empty, goes on over two lines or ends in a blank, one with a word such as
+  `3.` in it, a numbered list in another, and one counted from 0;
+- two blank lines in a quote, or one at its start or end;
+- in either, a link to an artifact, whose `⧉` was not seen there, and a row that breaks where two blanks stand or a word is
+  wider than it.
 
 The reason (the owner, 2026-12-19): better-tui is built to be fit for Anthropic's official plugin directory. It never
 changes a setting silently and may only encourage a change, and it must look right out of the box with nothing
