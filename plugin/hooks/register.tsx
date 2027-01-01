@@ -3516,7 +3516,11 @@ export const register: Register = on => {
     const columns = e.viewport?.columns ?? 80
     colouring.none ??= await noColourIn($)
     // The status line's own width, as its last draw found it; before that draw, the footer's as the engine keeps it.
-    const record: Overflow = { ...laidAt(footer?.columns ?? columns - MARGIN, colouring.none, icons).overflow, label }
+    const { badgeLinks: known, ...overflow } = laidAt(footer?.columns ?? columns - MARGIN, colouring.none, icons).overflow
+    // A PR badge is a link only where the terminal shows links, as on a tool row: elsewhere Claude Code writes the address after
+    // it (d.ts 2.1.358 LinkProps, 8644), past the cells the row has for it.
+    const isLinked = known !== undefined && (await read($, linksAtom))
+    const record: Overflow = { ...overflow, label, ...(isLinked ? { badgeLinks: known } : {}) }
     const drawn = hintLine(record, hint, shield, columns, labelIcon(icons, 'web'))
 
     if ('tail' in drawn) {

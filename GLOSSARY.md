@@ -76,7 +76,7 @@ The part of the hint line that says how many background sessions, in any folder,
 _Avoid_: agent count (it counts no subagent, and no session that works or is done)
 
 **PR badge**:
-The number of the branch's open pull request on GitHub, or merge request on GitLab, on the hint line. On one that holds the second row it is a web link with the look one has on a tool row, the web icon and `#12` or `!12`, all of it the link. It stands in the cells of Claude Code's own `PR #12`, so no piece of the status bar moves or goes for it: the blank at each end of its fill goes where fewer than two cells would stay blank after what the line opens with, the icon and the number never. Where the repo is not known it is no link and reads `PR #12` or `MR !12`, and on a hint line of Claude Code's own it is Claude Code's.
+The number of the branch's open pull request on GitHub, or merge request on GitLab, on the hint line. On one that holds the second row it is a web link with the look one has on a tool row, the web icon and `#12` or `!12`, all of it the link. It stands in the cells of Claude Code's own `PR #12`, so no piece of the status bar moves or goes for it: the blank at each end of its fill goes where fewer than two cells would stay blank after what the line opens with, the icon and the number never. Where the repo is not known, or the terminal shows no links, it is no link and reads `PR #12` or `MR !12`, and on a hint line of Claude Code's own it is Claude Code's.
 _Avoid_: PR link (a link to a pull request in the transcript)
 
 **Pill**:

@@ -3,7 +3,7 @@ import { hintPieces } from '../hooks/hint'
 import type { IconSet } from '../hooks/icons'
 import { type BarData, barInk, layout, nameInk, PILL_COLOUR, palette, REFERENCE, tracks } from '../hooks/register'
 import { fitPieces, placeRow } from '../hooks/row'
-import { breakdown, conversations, copy, CWD, engine, HINT_ROW, IN_VSCODE, LONG, measure, NOW, type On, opened, promptCache, type Raise, resized, STATUS, start, USER_SETTINGS, usage } from './engine'
+import { breakdown, conversations, copy, CWD, engine, HINT_ROW, IN_VSCODE, LONG, laidOut as testLinkLaidOut, measure, NOW, type On, opened, promptCache, type Raise, resized, STATUS, start, USER_SETTINGS, usage } from './engine'
 
 /** The palette on the dark reference background, which a session that finds no other draws on. */
 const INK = palette(REFERENCE)
@@ -31,6 +31,9 @@ const UNKNOWN = '◉ cloud'
  */
 const SELECTED = '1 shell · enter to view tasks'
 const TAILED = (columns: number) => HINT_ROW(SELECTED, columns)
+
+/** The terminal shows links, as the test link above the prompt tells the plugin. */
+const showsLinks = ($: Raise) => testLinkLaidOut($, 1)
 
 type Texts = { findAll: (q: { type: 'Text' }) => Promise<{ text: string }[]> }
 
@@ -388,6 +391,7 @@ test("at 60 columns beside a merge request's number the 7-day meter stands witho
   })
   await opened($, time, 'Opus 5.6 with high effort')
 
+  await showsLinks($)
   const { bar, row } = await stacked($, time, 60, `${BYPASS} · MR !1`)
   expect(bar).toBe('\u{F296} │ \u{E0A0} mr-test │ \u{F06A9} Opus 5.6 │ \u{F1C0} █████ → 34k/367k   \u{F0150} 0m')
   expect(row).toBe(`${SHIELD}  \u{F08E}\u00A0!1   7D █████ → 3d3h       $ 0.05`)
@@ -411,6 +415,7 @@ for (const [columns, row] of [
     const time = owners(on, { usage: () => figures, breakdown: () => breakdown(400_000, 367_000), mode: () => 'dontAsk', vcs: () => copy('https://gitlab.com/Doofess/better-tui.git', 'mr-test') })
     await opened($, time, 'Opus 5.6 with high effort')
 
+    await showsLinks($)
     expect((await stacked($, time, columns, `${BYPASS} · MR !1`)).row).toBe(row)
   })
 }
@@ -1105,6 +1110,7 @@ test('beside a pill and a badge a $ 0.00 alone leaves the hint too', async ($, o
   await drawnLine($, STATUS(200 - MARGIN))
   await time.advance(100)
 
+  await showsLinks($)
   const asked = HINT_ROW('1 shell · PR #12 · ↓ to manage', 200)
   expect(await rowText($, asked)).toMatch(/^1 shell · {2}➚\u00A0#12 {2}· ↓ to manage {2,}\$ 0\.00$/)
   const ui = await $.ui.mount(asked)
@@ -1492,6 +1498,7 @@ for (const [name, env, icon, look] of [
     test(`with ${name} ${words} is drawn as a web link of the transcript`, async ($, on) => {
       engine(on, { env, vcs: () => copy(remote) })
       await start($)
+      await showsLinks($)
 
       for (const hint of [`${HINT} · ${words}`, `${words} · 1 shell · ↓ to manage`]) {
         const ui = await $.ui.mount(HINT_ROW(hint, 200))
@@ -1507,9 +1514,29 @@ for (const [name, env, icon, look] of [
   }
 }
 
+// As a page on a tool row: Claude Code writes a link's address after it in a terminal that shows none (d.ts 2.1.358 LinkProps,
+// 8644), which the row has no cells for.
+test('until the terminal is known to show links, and where it does not, the number is no link; the newest answer counts', async ($, on) => {
+  engine(on, { vcs: () => copy(ON_GITHUB) })
+  await start($)
+  const drawn = async () => {
+    const ui = await $.ui.mount(HINT_ROW(`${HINT} · PR #66`, 200))
+    const [text, links] = [await line(ui as never), await ui.findAll({ type: 'Link' })]
+    await ui.unmount()
+    return [/^( ?\S.*?) {2,}/.exec(text)?.[1], links.length]
+  }
+
+  expect(await drawn()).toEqual(['PR #66', 0])
+  await showsLinks($)
+  expect(await drawn()).toEqual([' \u{F08E}\u00A0#66', 1])
+  await testLinkLaidOut($, 44)
+  expect(await drawn()).toEqual(['PR #66', 0])
+})
+
 test('a number that is no link stays dim words, a mark in the warning colour and the number in text, with no line and no fill', async ($, on) => {
   engine(on, { vcs: () => copy(ON_GITLAB) })
   await start($)
+  await showsLinks($)
 
   for (const hint of [`${HINT} · PR #66`, 'PR #66 · 1 shell']) {
     const ui = await $.ui.mount(HINT_ROW(hint, 110))
@@ -1558,6 +1585,7 @@ for (const [name, remote, badge, config, href] of [
     await drawnLine($, STATUS(200 - MARGIN))
     await time.advance(100)
 
+    await showsLinks($)
     const ui = await $.ui.mount(HINT_ROW(badge, 200))
     expect((await ui.find({ type: 'Link' }))?.props.href).toBe(href)
     // One with no link does not look like one, and the row is the plugin's all the same, the cost at its end.
@@ -1572,6 +1600,7 @@ test("in a linked worktree the PR badge's repo comes from the main working tree'
   const time = owners(on, { mode: () => 'default', vcs: () => ({ ...copy(FORK, 'main'), mainRoot: main }), files })
   await opened($, time, 'Opus 5.6 with high effort')
 
+  await showsLinks($)
   const ui = await $.ui.mount(HINT_ROW('PR #12', 200))
   expect((await ui.find({ type: 'Link' }))?.props.href).toBe('https://github.com/Doofess/better-tui/pull/12')
   await ui.unmount()
@@ -1580,6 +1609,7 @@ test("in a linked worktree the PR badge's repo comes from the main working tree'
 test('beside a hint, a badge the plugin cannot link is drawn without a link, and the hint goes', async ($, on) => {
   const time = owners(on, { mode: () => 'default', vcs: () => copy('https://git.example.com/a/bb.git', 'main') })
   await opened($, time, 'Opus 5.6 with high effort')
+  await showsLinks($)
 
   for (const hint of ['PR #12', 'PR #12 · ← for agents', `${HINT} · PR #12`]) {
     const { bar, row } = await stacked($, time, 82, hint)
@@ -1595,6 +1625,7 @@ test('a badge the plugin can link, alone in the hint, is drawn with its link bes
   const time = owners(on, { mode: () => 'default' })
   await opened($, time, 'Opus 5.6 with high effort')
 
+  await showsLinks($)
   expect((await stacked($, time, 82, 'PR #12')).row).toEndWith(`${' '.repeat(24)}${withZero(SEVEN, 49, 82)}`)
   const ui = await $.ui.mount(HINT_ROW('PR #12', 82))
   expect((await ui.find({ type: 'Link' }))?.props.href).toBe('https://github.com/Doofess/better-tui/pull/12')
@@ -1606,6 +1637,7 @@ test('a pull request\'s number keeps its link in every form of the repo', async 
   const time = owners(on, { mode: () => 'default' })
   await opened($, time, 'Opus 5.6 with high effort')
 
+  await showsLinks($)
   for (const [columns, form] of [[200, '⚷ Doofess/better-tui │ '], [92, '⚷ better-tui │ '], [84, 'Git │ ']] as const) {
     expect([columns, (await stacked($, time, columns, 'PR #12')).bar.startsWith(form)]).toEqual([columns, true])
     const ui = await $.ui.mount(HINT_ROW('PR #12', columns))
@@ -1619,6 +1651,7 @@ test('the PR badge comes from Claude Code\'s own hint, so a branch with an open 
   // branch with an open PR (B80.png in #322's live check), and the mod keeps it, with its link from the remote.
   engine(on, { mode: () => 'dontAsk' })
   await start($)
+  await showsLinks($)
 
   // At 80 the 7-day meter fits between it and the cost, right under the 5-hour one, with no hint beside it
   // (Doofess/better-tui#67); the badge's number is its link.
