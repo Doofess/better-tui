@@ -1,7 +1,19 @@
 // The replies drawn at random (Doofess/better-tui#103), and the files, folders and systems they are drawn for. A value added
 // to a list here is drawn in every place and beside every other with no more said; what a name runs or leads to is
 // spelled in reply-rules.mjs, for the names of this file.
+import { parseArgs } from "node:util";
 import { SYSTEMS } from "./replies.mjs";
+
+/** What a test of the drawn replies is run with: the `seed` and the `count` of them (`--seed 2 --replies 50000`), and the `options` of its own. */
+export function drawAsked(own = {}) {
+  const { values: options } = parseArgs({ options: { seed: { type: "string", default: "1" }, replies: { type: "string", default: "4000" }, ...own } });
+  const [seed, count] = ["seed", "replies"].map((name) => {
+    // `50,000` is no number, and a draw of none would pass.
+    if (!/^\d+$/.test(options[name]) || (name === "replies" && Number(options[name]) === 0)) throw new Error(`--${name} "${options[name]}": a whole number`);
+    return Number(options[name]);
+  });
+  return { seed, count, options };
+}
 
 /** The files that are there, by their path from the session's folder: some run everywhere, some on one system alone. */
 export const FILES = [

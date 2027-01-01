@@ -54,54 +54,55 @@ const NO_TARGET = /\([^\s()<>"'`\\[\]]+[ \t]+[^\s()<>"'`\\[\]][^()<>"'`\\[\]]*\)
 /** Where a tag's letters stand, and what it holds, nothing of which is read as more than text. */
 const PLAIN_TAG = /^(?:[^\\`*_~[\]]|(?<=[a-z\d])_(?=[a-z\d]))*$/i
 
-/** The marks of emphasis at one place, `*`, `_` or `~~`, and what of them is not used yet. */
-type Marks = { char: string; start: number; end: number; length: number; opens: boolean; closes: boolean }
-/** What a pair of marks holds is drawn in `style`: each mark is `length` long, from `from` and from `to`. */
+/** A sign of emphasis at one place, one or more of `*` or `_`, or `~~`, and what of it is not used yet. */
+type Sign = { char: string; start: number; end: number; length: number; opens: boolean; closes: boolean }
+/** What a pair of signs holds is drawn in `style`: `length` of each makes the pair, from `from` and from `to`. */
 type Pair = { from: number; to: number; length: number; style: Style }
 
 const isBlank = (char: string) => char === '' || /\s/.test(char)
 const isPunctuation = (char: string) => /[\p{P}\p{S}]/u.test(char)
 
-/** Of more marks waiting for their end than this none are paired, so that a long text is read in time. */
+/** Of more signs waiting for their end than this none are paired, so that a long text is read in time. */
 const OPEN_MAX = 100
 
 /**
- * The pairs `marks` make where CommonMark and `marked` agree on them: each of the last ones open, with none left over
- * between the two (`_a **b_ c**`), and as many as it closes or three (`*a**` they read apart). Undefined where they may not.
+ * The pairs `signs` make where CommonMark and `marked` agree on them: each of the last one open, with none left over
+ * between the two (`_a **b_ c**`), and as long as the one it closes or three (`*a**` they read apart). Undefined where they
+ * may not.
  */
-function pairsOf(marks: Marks[]): Pair[] | undefined {
+function pairsOf(signs: Sign[]): Pair[] | undefined {
   const pairs: Pair[] = []
-  const open: Marks[] = []
+  const open: Sign[] = []
   // Where the last that could only close found none to.
   let stray = -1
 
-  for (const mark of marks) {
-    if (mark.length > 3 || open.length > OPEN_MAX) {
+  for (const sign of signs) {
+    if (sign.length > 3 || open.length > OPEN_MAX) {
       return undefined
     }
 
-    while (mark.closes && mark.start < mark.end && open.some(({ char }) => char === mark.char)) {
+    while (sign.closes && sign.start < sign.end && open.some(({ char }) => char === sign.char)) {
       const opener = open.at(-1)
 
-      if (opener?.char !== mark.char || opener.start < stray || (opener.length !== mark.length && opener.length < 3 && mark.length < 3)) {
+      if (opener?.char !== sign.char || opener.start < stray || (opener.length !== sign.length && opener.length < 3 && sign.length < 3)) {
         return undefined
       }
 
-      const length = Math.min(2, opener.end - opener.start, mark.end - mark.start)
+      const length = Math.min(2, opener.end - opener.start, sign.end - sign.start)
       opener.end -= length
-      pairs.push({ from: opener.end, to: mark.start, length, style: mark.char === '~' ? { strikethrough: true } : length === 2 ? { bold: true } : { italic: true } })
-      mark.start += length
+      pairs.push({ from: opener.end, to: sign.start, length, style: sign.char === '~' ? { strikethrough: true } : length === 2 ? { bold: true } : { italic: true } })
+      sign.start += length
 
       if (opener.start === opener.end) {
         open.pop()
       }
     }
 
-    if (mark.start < mark.end) {
-      if (mark.opens) {
-        open.push(mark)
-      } else if (mark.closes) {
-        stray = mark.start
+    if (sign.start < sign.end) {
+      if (sign.opens) {
+        open.push(sign)
+      } else if (sign.closes) {
+        stray = sign.start
       }
     }
   }
@@ -109,25 +110,34 @@ function pairsOf(marks: Marks[]): Pair[] | undefined {
   return pairs
 }
 
-/** Two texts in the same style. */
-const isAlike = (a: Style, b: Style) => a.bold === b.bold && a.italic === b.italic && a.strikethrough === b.strikethrough && a.code === b.code
+/** Two texts in the same style, as a reply has it or as it is drawn, where a heading's has a line under it too. */
+export const isSameStyle = (a: Style & { underline?: true }, b: Style & { underline?: true }): boolean =>
+  a.bold === b.bold && a.italic === b.italic && a.underline === b.underline && a.strikethrough === b.strikethrough && a.code === b.code
 
-/** `pieces` without those of no text, and texts of one style beside each other as one. */
-function joined(pieces: Piece[]): Piece[] {
-  const kept: Piece[] = []
+/** `parts` of a text, those beside each other that are one as what `asOne` makes of them. */
+export function joined<T>(parts: readonly T[], asOne: (last: T, part: T) => T | undefined): T[] {
+  const kept: T[] = []
 
-  for (const piece of pieces) {
+  for (const part of parts) {
     const last = kept.at(-1)
+    const one = last === undefined ? undefined : asOne(last, part)
 
-    if (piece.is === 'text' && last?.is === 'text' && isAlike(last, piece)) {
-      last.text += piece.text
-    } else if (piece.is !== 'text' || piece.text !== '') {
-      kept.push(piece.is === 'text' ? { ...piece } : piece)
+    if (one === undefined) {
+      kept.push(part)
+    } else {
+      kept[kept.length - 1] = one
     }
   }
 
   return kept
 }
+
+/** `pieces` without those of no text, and texts of one style beside each other as one. */
+const inStyles = (pieces: Piece[]): Piece[] =>
+  joined(
+    pieces.filter(piece => piece.is !== 'text' || piece.text !== ''),
+    (last, piece) => (last.is === 'text' && piece.is === 'text' && isSameStyle(last, piece) ? { ...last, text: last.text + piece.text } : undefined),
+  )
 
 /** Whether no link may lead to `address`: a click could run something, by what was looked up there. */
 type IsBarred = (address: string) => boolean
@@ -336,9 +346,9 @@ function piecesOf(text: string, puts: Put[], isBarred: IsBarred): Piece[] | unde
     return held.some(({ to: end }, i) => end > (held[i + 1]?.from ?? end)) ? [{ from, to, draw: untold }] : held
   }
 
-  /** The marks of emphasis from `from` to `to` that stand in none of `held`. */
-  const marksIn = (from: number, to: number, held: Held[]): Marks[] => {
-    const marks: Marks[] = []
+  /** The signs of emphasis from `from` to `to` that stand in none of `held`. */
+  const signsIn = (from: number, to: number, held: Held[]): Sign[] => {
+    const signs: Sign[] = []
     let past = from
 
     for (const { from: start, to: end } of [...held, { from: to, to }]) {
@@ -357,19 +367,19 @@ function piecesOf(text: string, puts: Put[], isBarred: IsBarred): Piece[] | unde
         const isLeft = !isBlank(after) && (!isPunctuation(after) || isBlank(before) || isPunctuation(before))
         const isRight = !isBlank(before) && (!isPunctuation(before) || isBlank(after) || isPunctuation(after))
         const [opens, closes] = char === '_' ? [isLeft && (!isRight || isPunctuation(before)), isRight && (!isLeft || isPunctuation(after))] : [isLeft, isRight]
-        marks.push({ char, start: at, end: at + found.length, length: found.length, opens, closes })
+        signs.push({ char, start: at, end: at + found.length, length: found.length, opens, closes })
       }
 
       past = end
     }
 
-    return marks
+    return signs
   }
 
   /** The pieces from `from` to `to`, the text of a line or of a label (`isLabel`), in `style`. */
   const read = (from: number, to: number, index: number, style: Style, isLabel: boolean): Piece[] => {
     const held = heldIn(from, to, index, isLabel)
-    const pairs = pairsOf(marksIn(from, to, held))
+    const pairs = pairsOf(signsIn(from, to, held))
 
     if (pairs === undefined) {
       return untold()
@@ -413,7 +423,7 @@ function piecesOf(text: string, puts: Put[], isBarred: IsBarred): Piece[] | unde
       at = turn.to
     }
 
-    return isTold ? joined(pieces) : []
+    return isTold ? inStyles(pieces) : []
   }
 
   const pieces = read(0, text.length, 0, {}, false)
@@ -445,24 +455,25 @@ function boxed(blocks: Outline<Piece[]>[] | undefined): Outline<Piece[]>[] | und
 /** What may be a link in a block no more is known of. */
 const MAY_LINK = /\]\(|:\/\/|www\.|#\d|<[^\s<>]+[:@]/i
 
-/** Whether any text of a block holds a link or a file that runs. */
-function holdsName(block: Outline<Piece[]>): boolean {
-  const isName = ({ is }: Piece) => is !== 'text'
-
+/** The texts of a block, in the order they stand. */
+export function textsOf(block: Outline<Piece[]>): Piece[][] {
   switch (block.kind) {
     case 'paragraph':
     case 'heading':
-      return block.text.some(isName)
+      return [block.text]
     case 'list':
-      return block.items.some(({ blocks }) => blocks.some(holdsName))
+      return block.items.flatMap(({ blocks }) => blocks.flatMap(textsOf))
     case 'quote':
-      return block.blocks.some(holdsName)
+      return block.blocks.flatMap(textsOf)
     case 'table':
-      return block.rows.some(row => row.some(cell => cell.some(isName)))
+      return block.rows.flat()
     default:
-      return false
+      return []
   }
 }
+
+/** Whether any text of a block holds a link or a file that runs. */
+const holdsName = (block: Outline<Piece[]>): boolean => textsOf(block).some(text => text.some(({ is }) => is !== 'text'))
 
 /** `outline` with its texts as pieces, each of `changes` written in the text it stands in; undefined where that cannot be told. */
 function drawnBy(outline: Outline, changes: Written[], isBarred: IsBarred): Outline<Piece[]> | undefined {

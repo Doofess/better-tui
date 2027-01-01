@@ -21,7 +21,7 @@ export type NameAlone = { is: 'name'; icon: Icon; text: string }
 export const headingMarks = (level: number): Marks => (level === 1 ? { bold: true, italic: true, underline: true } : { bold: true })
 
 /** The room a line has, in cells, and what stands before a name (`labelIcon`). */
-export type Line = { room: number; icons: Readonly<Record<Icon, string>> }
+export type Space = { room: number; icons: Readonly<Record<Icon, string>> }
 
 /**
  * What stands before and after a link's `name`. The blanks at the ends of its fill are U+00A0, as those in `icon` are: no
@@ -38,7 +38,7 @@ function endsOf(name: string, icon: string, room: number): [before: string, afte
 }
 
 /** The spans that draw a piece, `around` the marks of the text it stands in. */
-function spansOfPiece(piece: Piece | NameAlone, { room, icons }: Line, around: Marks): Span[] {
+function spansOfPiece(piece: Piece | NameAlone, { room, icons }: Space, around: Marks): Span[] {
   if (piece.is === 'text') {
     const { is, text, code, ...marks } = piece
     return [{ is: code ? 'code' : is, text, marks: { ...around, ...marks } }]
@@ -77,10 +77,10 @@ function spansOfPiece(piece: Piece | NameAlone, { room, icons }: Line, around: M
 }
 
 /** The spans that draw `pieces` in the lines of a Text. */
-export const spansOf = (pieces: readonly (Piece | NameAlone)[], line: Line, around: Marks = {}): Span[] => pieces.flatMap(piece => spansOfPiece(piece, line, around))
+export const spansOf = (pieces: readonly (Piece | NameAlone)[], space: Space, around: Marks = {}): Span[] => pieces.flatMap(piece => spansOfPiece(piece, space, around))
 
 /** The spans of a line of a reply's block, in `room` cells with its lead. */
-export const spansIn = ({ lead, text, marks }: TextLine, { room, icons }: Line): Span[] => spansOf(text, { room: room - lead.length, icons }, marks)
+export const spansIn = ({ lead, text, marks }: TextLine, { room, icons }: Space): Span[] => spansOf(text, { room: room - lead.length, icons }, marks)
 
 /** What a span comes to as it is drawn: a link's Text, its Link and the label, any other's Text and its string. */
 export const sizeOf = ({ is, text }: Span): Size => ({ nodes: is === 'link' ? 3 : 2, characters: text.length })

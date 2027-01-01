@@ -3,7 +3,7 @@
  * row must be known: a bar before it in a quote, the blanks and borders around it in a table. Any other Claude Code breaks.
  */
 import { cellsOf } from './bar'
-import type { Piece } from './pieces'
+import { isSameStyle, joined, type Piece } from './pieces'
 import type { Span } from './spans'
 
 /**
@@ -48,35 +48,15 @@ function tokensOf(spans: readonly Span[]): Token[] {
 }
 
 /** Whether `b` goes on with `a` in one look. */
-const isOneWith = (a: Span, b: Span): boolean =>
-  a.is === b.is &&
-  (a.is === 'link' && b.is === 'link' ? a.href === b.href : true) &&
-  a.marks.bold === b.marks.bold &&
-  a.marks.italic === b.marks.italic &&
-  a.marks.underline === b.marks.underline &&
-  a.marks.strikethrough === b.marks.strikethrough
+const isOneWith = (a: Span, b: Span): boolean => a.is === b.is && (a.is === 'link' && b.is === 'link' ? a.href === b.href : true) && isSameStyle(a.marks, b.marks)
 
 /** `spans` with those beside each other of one look as one. */
-export function joined(spans: readonly Span[]): Span[] {
-  const kept: Span[] = []
-
-  for (const span of spans) {
-    const last = kept.at(-1)
-
-    if (last !== undefined && isOneWith(last, span)) {
-      kept[kept.length - 1] = { ...last, text: last.text + span.text }
-    } else {
-      kept.push(span)
-    }
-  }
-
-  return kept
-}
+export const inLooks = (spans: readonly Span[]): Span[] => joined(spans, (last, span) => (isOneWith(last, span) ? { ...last, text: last.text + span.text } : undefined))
 
 /** The spans of a row: the blanks at its ends are no part of a name, so that no filled blank stands apart from it. */
 function spansOfRow(tokens: readonly Token[]): Span[] {
   const [first, last] = [tokens.findIndex(({ is }) => is === 'word'), tokens.findLastIndex(({ is }) => is === 'word')]
-  return joined(tokens.flatMap(({ parts }, i) => (i < first || i > last ? parts.map((span): Span => ({ is: 'text', text: span.text, marks: span.marks })) : parts)))
+  return inLooks(tokens.flatMap(({ parts }, i) => (i < first || i > last ? parts.map((span): Span => ({ is: 'text', text: span.text, marks: span.marks })) : parts)))
 }
 
 /**

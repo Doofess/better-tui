@@ -6,18 +6,12 @@
 // `node tests/reply-draws.test.mjs --seed 2 --replies 50000 [--at <a commit, or a folder that holds hooks/>]`.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { parseArgs } from "node:util";
 import { repliesAt } from "./replies.mjs";
-import { drawnReply, WORLDS } from "./reply-cases.mjs";
+import { drawAsked, drawnReply, WORLDS } from "./reply-cases.mjs";
 import { faultsIn, KNOWN, LEFT, leadsTo, placeOf, RULES } from "./reply-rules.mjs";
 import { excuseOf, faultsOf, searchReplies } from "./reply-search.mjs";
 
-const { values: options } = parseArgs({ options: { seed: { type: "string", default: "1" }, replies: { type: "string", default: "4000" }, at: { type: "string" } } });
-const [seed, count] = ["seed", "replies"].map((name) => {
-  // `50,000` is no number, and a draw of none would pass.
-  if (!/^\d+$/.test(options[name]) || (name === "replies" && Number(options[name]) === 0)) throw new Error(`--${name} "${options[name]}": a whole number`);
-  return Number(options[name]);
-});
+const { seed, count, options } = drawAsked({ at: { type: "string" } });
 const { linkedReply } = await repliesAt(options.at);
 
 /** A fault as whoever reads the failure needs it: the reply to try, and how to draw it by hand. */

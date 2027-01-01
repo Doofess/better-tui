@@ -10,10 +10,10 @@ import { cellsOf } from './bar'
 import { inItem } from './breaks'
 import { ARTIFACT_MARK, artifactMark, fitsLink, type Marks } from './links'
 import type { Item, Outline } from './markdown'
-import type { Piece } from './pieces'
+import { type Piece, textsOf } from './pieces'
 import { quoteRows } from './quotes'
 import { shownLine } from './shown'
-import { headingMarks, type Line, type Span } from './spans'
+import { headingMarks, type Space, type Span } from './spans'
 import { tableRows } from './tables'
 
 export type Told = Outline<Piece[]>
@@ -55,23 +55,6 @@ function isKnown(piece: Piece): boolean {
   const text = textOf(piece)
 
   return (piece.is !== 'link' || (fitsLink(piece.href) && artifactMark(piece.href) !== undefined)) && !FROM_RIGHT.test(text) && text.split('\n').every(line => shownLine(line) === line)
-}
-
-/** The texts of a block, in the order they stand. */
-const textsOf = (block: Told): Piece[][] => {
-  switch (block.kind) {
-    case 'paragraph':
-    case 'heading':
-      return [block.text]
-    case 'list':
-      return block.items.flatMap(({ blocks }) => blocks.flatMap(textsOf))
-    case 'quote':
-      return block.blocks.flatMap(textsOf)
-    case 'table':
-      return block.rows.flat()
-    default:
-      return []
-  }
 }
 
 /** Whether `line` is drawn as Claude Code draws it in `room` cells. */
@@ -148,7 +131,12 @@ const IN_ITEM: ReadonlySet<string> = new Set([
   'paragraph _ code',
   'list _ paragraph',
   'code . paragraph',
+  'code _ paragraph',
+  'code _ list',
   'heading . paragraph',
+  'heading _ paragraph',
+  'heading . list',
+  'heading _ list',
 ] satisfies `${Told['kind']} ${'.' | '_'} ${Told['kind']}`[])
 
 /** What a block ends in: a list in what its last item does, which may be nothing, and a quote in what its last block does. */
@@ -249,13 +237,13 @@ function listLines({ first, items }: Extract<Told, { kind: 'list' }>, edge: stri
 }
 
 /** The lines that draw `block` in the `room` of a reply's text, undefined where Claude Code is to draw it. */
-export function linesOf(block: Told, line: Line): OwnLine[] | undefined {
+export function linesOf(block: Told, space: Space): OwnLine[] | undefined {
   switch (block.kind) {
     case 'paragraph':
     case 'heading':
     case 'list': {
       const lines = block.kind === 'list' ? listLines(block, '', 0) : [textLine('', block)]
-      return lines?.every(own => isDrawable(own, line.room)) ? lines : undefined
+      return lines?.every(own => isDrawable(own, space.room)) ? lines : undefined
     }
     case 'quote':
     case 'table': {
@@ -263,7 +251,7 @@ export function linesOf(block: Told, line: Line): OwnLine[] | undefined {
         return undefined
       }
 
-      const rows = block.kind === 'quote' ? quoteRows(block, line) : tableRows(block, line)
+      const rows = block.kind === 'quote' ? quoteRows(block, space) : tableRows(block, space)
       return rows?.map(row => ({ row }))
     }
     default:

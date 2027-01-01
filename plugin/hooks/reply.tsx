@@ -12,7 +12,7 @@ import type { OwnLine } from './lines'
 import { spanTrees } from './named'
 import { INDENT, layoutOf, type ReplyPart } from './parts'
 import { type Linking, shownReply } from './replies'
-import { type Line, sizeOf, type Span, spansIn } from './spans'
+import { sizeOf, type Space, type Span, spansIn } from './spans'
 
 /** Claude Code's bullet where it was seen, on Windows; a Mac's was not, and is likely another. */
 const BULLET = '●'
@@ -55,7 +55,7 @@ export function replyReader(): (text: string, linking: Linking, view: View, know
 
 type El = Pick<Elements['terminal'], 'Box' | 'Text' | 'Link' | 'Markdown'>
 /** How the plugin's blocks look: the names' `ink`, the icons before them, and the window's `columns`. */
-type Look = { ink: Partial<NameInk>; icons: Line['icons']; columns: number }
+type Look = { ink: Partial<NameInk>; icons: Space['icons']; columns: number }
 
 /** The boxes and the bullet around a part, and the box around them all. */
 const AROUND: Size = { nodes: 8, characters: 2 }
@@ -90,6 +90,7 @@ function lineTree(el: El, { line, spans }: Drawn, ink: Look['ink'], room: number
   }
 
   if ('code' in line) {
+    // Code alone: it holds no link, and a reply with a tag Claude Code hides is never drawn here (parts.ts, `HIDDEN_TAG`).
     return (
       <Box marginTop={line.gap} flexDirection="column">
         <Markdown text={line.code} />

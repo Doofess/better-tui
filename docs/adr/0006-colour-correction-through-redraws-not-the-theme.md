@@ -32,7 +32,7 @@ Such a file's stand-in path is its whole name, by which Claude Code may colour t
 in the default plans folder or the one the `plansDirectory` setting names, keeps Claude Code's result, one of its own:
 `/plan to preview` (2.1.358, observed). The links and the inline code in Claude's
 replies keep Claude Code's colours: no mod can give them others short of drawing the whole reply (since 2027-01-01, the
-block they stand in: the last update below).
+block they stand in: the update on Doofess/better-tui#131 below).
 
 Update (2026-12-31): the diff the mod draws has fills of its own, softer than Claude Code's, so that code can be coloured
 on them (the owner's Q203 of 2026-12-30 on Doofess/better-tui#105, built in Doofess/better-tui#115). The owner picked the
@@ -167,7 +167,9 @@ drawing garbles a reply wherever the two are not row for row the same, and redra
 `shared/notes/claude-code/2026-12-31-replies-drawn-by-the-plugin-to-the-cell-2.1.358.md`). So nothing lies over anything, and
 Claude Code's blocks are its own: those before the first of the mod's as a row of its own (`next()`), the later ones in a
 `Markdown` element, or as such a row too where the element would draw something else: a table that is long there, a line of
-code it would cut.
+code that Claude Code cuts, and a link to anything but `https:`, `http:` or `file:`, as `vscode:` or `docs/`, which the
+element draws as text (2.1.358, observed for `vscode:`: agent-wiki
+`shared/notes/claude-code/2027-01-01-reply-dot-list-shapes-and-links-in-markdown-2.1.358.md`).
 
 But for the names, the mod's blocks have Claude Code's cells (`tests/reply-parts.test.mjs`, held to `tests/reply-cells.json`).
 Where a cell was not seen the block stays Claude Code's, with its blue links:
@@ -175,10 +177,12 @@ Where a cell was not seen the block stays Claude Code's, with its blue links:
 - the first block on a Mac, whose bullet is likely not the `●` seen on Windows;
 - one with letters read from the right, as Hebrew, with a character no one sees, or with an address longer than a `Link` takes;
 - a paragraph with no blank line between it and a fence below it, any block with none between it and a table or HTML (and
-  a quote, until the last update below), a heading or a list with none below a fence, and one after a comment or HTML that may
-  go on past a blank line;
+  a quote, until the update on Doofess/better-tui#132 below), a heading or a list with none below a fence, and one after a
+  comment or HTML that may go on past a blank line;
 - the whole reply for a screen reader, with `maxProseWidth` set, under `NO_COLOR`, where the terminal shows no links, for a
-  summary, a block that goes on with a reply, and past what Claude Code takes of a mod (`plugin/hooks/limits.ts`).
+  summary, a block that goes on with a reply, and past what Claude Code takes of a mod (`plugin/hooks/limits.ts`);
+- the whole reply too where it holds a tag that Claude Code hides in one (`<context>` and three more, read in 2.1.358's
+  binary), even in code: no mod's drawing hides it, and a pair of them may stand around several blocks.
 
 What it costs, in ctrl+o alone: a blank row more above a reply whose first block is the mod's (the owner's Q220), and one less
 above a long table or cut code that stands after one of the mod's blocks. A copy of the mod's blocks, and of those after them,
@@ -189,19 +193,21 @@ Update (2027-01-01, later that day): lists too (Doofess/better-tui#133). Each bl
 the reply's own edge, where Claude Code has it. A list is drawn whole or not at all, and every cell of one was seen, or is of
 a kind that was: where one was not, the list stays Claude Code's. Of the 9,570 lists in the owner's replies that may hold a
 name the mod drew 96 of 100 in a window of 130 columns when this was built, and since then also those with an item that goes
-on with a text below a list in it and a blank line (1.5 of 100). What is left is mostly a text whose pieces cannot be told,
-and:
+on with a text below a list in it and a blank line (1.5 of 100), and those that go on below code and a blank line, or below a
+heading with a blank line or with a list (2 lists, as few are written so). What is left is mostly a text whose pieces cannot be
+told, and:
 
 - a quote, a table, HTML or a rule in an item, a heading below other blocks of one or too long for a row, and a list that
   starts an item;
-- code or a heading in a list in another, code with a list or more code below it, and two lists side by side in an item;
+- code or a heading in a list in another; and in an item code below a heading, a list or other code, a list below code with no
+  blank line between them, and two lists side by side;
 - a list counted from 0, one lettered past `z`, and a numbered one below the fourth level;
 - a blank line after an empty item or a heading's, two after one that ends in code or a list, and a line that ends in blanks;
 - a list with a paragraph right below it, and one that ends in a heading and has any block below it.
 
 Of those, a list with a quote in an item has no pieces at all: some readers give what stands below such a quote to the item,
-and some to the quote. What cannot be told goes to a row of Claude Code's own where its text may hold code or a table, as a
-`Markdown` element would wrap a line of code that Claude Code cuts.
+and some to the quote. What cannot be told goes to a row of Claude Code's own where its text may hold code, a table or a link
+that a `Markdown` element draws otherwise.
 
 Two things Claude Code adds to a text, the mod adds too, as seen in its cells and its binary (2.1.358; agent-wiki
 `shared/notes/claude-code/2026-12-31-a-name-that-wraps-and-a-live-reply-drawn-by-the-plugin-2.1.358.md`): in an item the blank

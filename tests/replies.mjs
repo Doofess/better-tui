@@ -1,4 +1,4 @@
-// Replies rewritten in Node, outside Claude Code (Doofess/better-tui#103): the plugin's own `linkedReply`, loaded from this
+// Replies rewritten in Node, outside Claude Code (Doofess/better-tui#103): the plugin's own `readReply`, loaded from this
 // checkout, another folder or any commit, with what is at each path said by name. `scripts/replies.mjs` draws and compares
 // replies with it, and the drawn replies (reply-draws.test.mjs) hold it to their rules.
 import { statSync } from "node:fs";
@@ -68,17 +68,17 @@ export function worldOf(name, system) {
 }
 
 /**
- * A version's `linkedReply`, given a reply and a world (`worldOf`): the reply as Claude Code is to draw it, what was
- * answered of each path `asked` for, the paths whose files `run`, and what gives its `blocks`, undefined for a version before
- * Doofess/better-tui#129. An answer the plugin does not know is refused, as it would pass for a file that is not there, or
- * for one that is.
+ * `linkedReply` by a version's own code (`readReply`, before Doofess/better-tui#129 its `linkedReply`), given a reply and a
+ * world (`worldOf`): the reply as Claude Code is to draw it, what was answered of each path `asked` for, the paths whose files
+ * `run`, and what gives its `blocks`, undefined for a version before that. An answer the plugin does not know is refused, as it
+ * would pass for a file that is not there, or for one that is.
  */
 export async function repliesAt(at) {
   const hooks = hooksOf(at);
   // A version before Doofess/better-tui#86 knows of no file that runs.
   const before = { clickRuns: () => false };
   const [replies, running] = await Promise.all(["replies.ts", "runs.ts"].map((file) => new URL(file, hooks)).map((url) => (isThere(url) ? import(url) : before)));
-  if (replies.linkedReply === undefined) throw new Error(`no plugin/hooks/replies.ts in "${at}"`);
+  if (replies.readReply === undefined && replies.linkedReply === undefined) throw new Error(`no plugin/hooks/replies.ts in "${at}"`);
 
   return {
     async linkedReply(reply, { whatIsAt, runs, isMac, editors = [], root, home }) {
