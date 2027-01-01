@@ -327,27 +327,43 @@ for (const command of [
   'git revert abc',
   'git clean -fd',
   'node gen.mjs && git pull',
+  'git pull -q --ff-only',
+  'git switch -q main',
+  'git switch -c other',
+  'git merge --no-ff -m "x" other',
+  'git -C ../other pull',
+  'git reset',
+  'git reset a.txt',
+  'git stash list',
 ]) {
   test(`under the files of \`${command}\` stands that they may be git's changes`, async ($, on) => {
     beneath(on, { command })
     const time = engine(on)
     await start($)
-    expect(rowsOf(await drawn($, time, RAN(ONE)))).toEqual(['Claude Code: the output', ...ONE_ROWS, GIT, `  ⎿  ${NOTE}`])
+    expect(rowsOf(await drawn($, time, RAN(ONE)))).toEqual(['Claude Code: the output', ONE_ROWS[0], GIT, `  ⎿  ${NOTE}`])
   })
 }
 
-// These two groups were not seen, but follow from what was: the forms above with a word on how git is to do or to tell of
-// them, or among other steps; then, as none of ten others of git's commands draws the sentence, not even those that write
-// files, the ones that write none.
 for (const [command, isSaid] of [
-  ['git pull -q --ff-only', true],
+  // The forms seen, put together and among other steps.
   ['cd /c/dev/a && git switch -q --detach origin/main; git log --oneline -3 | head', true],
   ['git fetch -q origin 2>&1 && git merge --no-ff -m "Merge the other; it is done" origin/other', true],
   ["cat > a.txt <<'EOF' && git checkout -q main\nit's a line\nEOF", true],
+  ['git -C "$dir" switch -q -c other && git commit -m "after a git pull"', true],
   ['git diff --stat > a.txt', false],
+  ['git -C ../other log -1', false],
+  ['git commit -q -m "after a git pull" && git push # then git pull there', false],
   ["node x.mjs && git add -A && git commit -q -m 'pull it; merge it' && git push", false],
   ["git commit -F - <<'EOF'\nIt's a merge\n\nand a pull\nEOF\ngit log -1", false],
   // Seen (section 7 of the note).
+  ['echo "git pull"', false],
+  ["echo 'git pull'", false],
+  ['echo x # git pull', false],
+  ['git log', false],
+  ['git diff', false],
+  ['git add .', false],
+  ['git fetch', false],
+  ['git push', false],
   ['git apply p.patch', false],
   ['git am p.mbox', false],
   ['git status', false],
@@ -365,42 +381,46 @@ for (const [command, isSaid] of [
     beneath(on, { command })
     const time = engine(on)
     await start($)
-    expect(rowsOf(await drawn($, time, RAN(ONE)))).toEqual(['Claude Code: the output', ...ONE_ROWS, ...(isSaid ? [GIT] : []), `  ⎿  ${NOTE}`])
+    expect(rowsOf(await drawn($, time, RAN(ONE)))).toEqual(['Claude Code: the output', ...(isSaid ? [ONE_ROWS[0], GIT] : ONE_ROWS), `  ⎿  ${NOTE}`])
   })
 }
 
 // Whether Claude Code draws the sentence for each is not known.
 for (const command of [
-  'git reset HEAD a.txt',
-  'git reset --hard && git reset a.txt',
-  'git stash list',
+  'git reset --soft HEAD~1',
+  'git pull && git rm a.txt',
   'git stash push -m x',
+  'git stash show',
   'git checkout -- a.txt',
   'git checkout -b other',
   'git checkout --theirs a.txt',
   'git checkout $(cat ref)',
-  'git switch -c other',
   'git merge --abort',
   'git clean -n',
   'git rm a.txt',
   'git worktree remove ../w',
-  'git -C ../other pull',
+  'git -c core.pager=cat log',
   'git --no-pager log',
   'git.exe pull',
   '/usr/bin/git pull',
   '"C:/Program Files/Git/cmd/git.exe" pull',
   'git',
   'gh pr checkout 12',
-  'echo "git pull"',
+  // Quoted or in a comment, and yet run, or not surely read as what it is.
   "bash -c 'git pull'",
-  'git commit -m "after a git pull"',
-  'node x.mjs # git pull',
+  'eval "git pull"',
+  '"git" pull',
+  'echo "$(git pull)"',
+  'echo "`git pull`"',
+  'echo "say \\"git pull\\""',
   "# it's git pull\nnode x.mjs",
   'x=$(git rev-parse HEAD) && node x.mjs',
   'if git pull; then node x.mjs; fi',
   '(cd a && git pull)',
   'A=1 git pull',
   "python - <<'EOF'\ngit pull\nEOF",
+  'python - <<EOF # x\ngit pull\nEOF',
+  'git commit -m "$(cat <<\'EOF\'\nafter a git pull\nEOF\n)"',
   'python - <<EOF\nrun(["git", "pull"])\nEOF',
 ]) {
   test(`the files of ${JSON.stringify(command)} are Claude Code's to draw, whole`, async ($, on) => {
@@ -418,10 +438,26 @@ test("the sentence on git's step stands under each result it is true of, after t
   const time = engine(on)
   await start($)
   const target = (id: string) => ({ ...RAN(ONE, { diff: { ...past(ONE, 4), shared: true }, props: { tool_use_id: id } }), requestId: id }) as never
-  const rows = [...ONE_ROWS, '  ⎿  … +4 files changed', ...LISTED(1, 2, 3), '     +1 more', GIT, SHARED]
+  const rows = [ONE_ROWS[0], '  ⎿  … +4 files changed', ...LISTED(1, 2, 3), '     +1 more', GIT, SHARED]
   expect(rowsOf(await drawn($, time, target('b1')))).toEqual(['Claude Code: the output', ...rows, `  ⎿  ${NOTE}`])
   expect(rowsOf(await drawn($, time, target('b2')))).toEqual(['Claude Code: the output', ...rows])
 })
+
+// As Claude Code has each of these, folded: its heads count every line, with none of the lines and no `… +1 line` (the same
+// section). The last are too long to draw with their lines.
+for (const [what, files, heads] of [
+  ['files made and removed', [changed('a.txt'), created('b.txt', ['+a', '+b']), deleted('c.txt', ['-a'])], ['Updated a.txt +1 -1', 'Created b.txt +2', 'Deleted c.txt -1']],
+  ['a diff of 41 lines', [changed('a.txt', lines('+', 41))], ['Updated a.txt +41']],
+  ['diffs that are too long together', ['a.txt', 'b.txt'].map(name => changed(name, [`+${'x'.repeat(60_000)}`])), ['Updated a.txt +1', 'Updated b.txt +1']],
+] as const) {
+  test(`under the sentence on git's step ${what} are told by their heads alone`, async ($, on) => {
+    beneath(on, { command: 'git pull' })
+    const time = engine(on)
+    await start($)
+    const rows = rowsOf(await drawn($, time, RAN(files as unknown as Changed[]))).map(row => row.replace('\u{F15C} ', ''))
+    expect(rows).toEqual(['Claude Code: the output', ...heads.map(head => `  ⎿  ${head}`), GIT, `  ⎿  ${NOTE}`])
+  })
+}
 
 test('the sentence stands under files that have no diff too', async ($, on) => {
   beneath(on, { command: 'git pull' })

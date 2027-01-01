@@ -112,8 +112,8 @@ const ROW = { nodes: 12, characters: 200 }
 
 /**
  * The rows of the changed files: each file's with its diff under it, the names of those that have none, then what Claude
- * Code says under them: of git, where a step of the command's can move the working tree (`isGits`), and its note, where this
- * result is the one that has it (`hasNote`). `nameOf` gives a file's name by its path. Undefined where they are more than
+ * Code says under them: of git, where a step of the command's can move the working tree (`isGits`), with no diff under any
+ * file then, and its note, where this result is the one that has it (`hasNote`). `nameOf` gives a file's name by its path. Undefined where they are more than
  * Claude Code takes from a plugin in one drawing, whose characters are `printed` already.
  */
 export function changedRows(
@@ -131,7 +131,8 @@ export function changedRows(
   const names = [...files, ...others.named].map(({ filePath }) => shownLine(nameOf(filePath).text))
   const rows = names.length + 6
   const around = { nodes: rows * ROW.nodes, characters: printed + rows * ROW.characters + names.join('').length }
-  const diffs = rowsTogether(files, around, LINES)
+  // Claude Code shows no line of a diff that may be git's own doing, but for the full view.
+  const diffs = rowsTogether(isGits ? [] : files, around, LINES)
 
   return (
     diffs && [
