@@ -392,6 +392,29 @@ test("whether a table keeps its icons is its own: in a list too, each of two by 
   assert.equal(await handed(TIGHT, 30), named);
 });
 
+test("a row that has but begun, a lone `|`, changes nothing in whether a table keeps its icons, nor for what stands after it", async () => {
+  const named = TIGHT_TABLE(fileLink("src/a/b.ts"));
+  for (const begun of ["\n|", "\n|\n|", "\n|\n| b | c |"]) {
+    assert.deepEqual([begun, await handed(`${TIGHT}${begun}`, 29)], [begun, `${TIGHT_BARE}${begun}`]);
+    assert.deepEqual([begun, await handed(`${TIGHT}${begun}`, 30)], [begun, `${named}${begun}`]);
+  }
+  assert.equal(await handed(`${TIGHT}\n|\n\nsee a.ts\n\n${TIGHT}\n|`, 29), `${TIGHT_BARE}\n|\n\nsee ${fileLink("a.ts")}\n\n${TIGHT_BARE}\n|`);
+});
+
+test("a cell past those of its table's head, which Claude Code does not draw, counts for nothing, and an icon in it goes with the table's others", async () => {
+  // A `|` in code ends its cell too.
+  const words = "one two six ten red blue green white black brown grey pink gold lime teal plum";
+  const split = (name) => tableOf(["File", "What"], [name("src/a/b.ts"), words], [name("c.ts"), "runs `a || b` here"]);
+  assert.equal(await handed(split((path) => `\`${path}\``), 60), split((path) => fileLink(path)));
+
+  const past = (name) => tableOf(["a", "b"], ["x", "y", name("c.ts"), "y".repeat(40)], [name("src/a/b.ts"), "123456789"]);
+  for (const [columns, icon] of [[30, ICONS.file], [29, ""]]) assert.equal(await handed(past((path) => `\`${path}\``), columns), past((path) => fileLink(path, icon)), `at ${columns}`);
+
+  // What may be a link to an artifact leaves no name its icon, but for one that is not drawn.
+  const page = (name, icon) => tableOf(["a"], [name, `[${icon}x](https://claude.ai/artifact/my-page)`]);
+  assert.equal(await handed(page("`a.ts`", ""), 130), page(fileLink("a.ts"), ICONS.web));
+});
+
 test("lines that only look like a table, as a text goes on over them, keep their icons, but for some right below an item", async () => {
   const named = TIGHT_TABLE(fileLink("src/a/b.ts"));
   const farIn = (text) => text.replace("\n", "\n    ");
@@ -1026,6 +1049,20 @@ function faultsOfIcons(whole, markdown) {
   return faults;
 }
 
+/** A reply with the rows of each of its tables written with the cells `marked` draws of them alone: as many as the head has. */
+const evened = (reply) =>
+  tablesIn(tokensOf(reply)).reduce((text, { raw, rows }) => {
+    const [head, delimiters] = raw.split("\n");
+    const own = rows.map((row) => `| ${row.map((cell) => cell.text.replaceAll("|", "\\|")).join(" | ")} |`);
+    return text.replace(raw, () => `${[head, delimiters, ...own].join("\n")}${/\n*$/.exec(raw)[0]}`);
+  }, reply);
+
+/** What is wrong with the icons of the tables in the `markdown` Claude Code is handed, by the one it is handed for the same reply `evened`: what a table has beside the cells that are drawn takes none of theirs, and leaves none. */
+function faultsOfUndrawn(markdown, even) {
+  const [own, others] = [markdown, even].map((text) => tablesIn(tokensOf(text)).map(({ header, rows }) => [header, ...rows].flat().reduce((sum, cell) => sum + (cell.text.match(ICON)?.length ?? 0), 0)));
+  return isDeepStrictEqual(own, others) ? [] : [`tables of ${own} icons, and of ${others} with no cell that is not drawn`];
+}
+
 for (const [what, drawn, kinds, share] of [
   // Of replies as they come nearly all is drawn; less than half of this draw would be a layout that gives up.
   ["replies", (index) => textOf(drawnReply(seed, index)), { paragraph: "P", heading: "H" }, 0.5],
@@ -1053,6 +1090,7 @@ for (const [what, drawn, kinds, share] of [
         // What a quote or a table holds is read as `marked` does, as these draw more of them than reply-pieces.test.mjs. In no
         // window: a table that is cut in this one is handed over without the icons its pieces have.
         if (what === "quotes" || what === "tables") faults.push(...faultsOfBlocks(reply, inNone.text, inNone.blocks()).map(({ what }) => ({ what, reply, index, on: world.name })));
+        if (what === "tables") faults.push(...faultsOfUndrawn(read.markdown, (await linkedReply(evened(reply), world, columns)).text).map((what) => ({ what, reply, index, on: `${world.name}, ${columns} columns` })));
         named += read.blocks.filter((block) => block.holdsName && block.kind in kinds && block.drawn() !== undefined).length;
         own += (parts ?? []).filter((part) => part.by === "plugin" && Object.values(kinds).includes(kindOf(part))).length;
       }
@@ -1110,6 +1148,14 @@ test("the judge finds an icon gone where no table is cut, one of several in a ta
   for (const [lead, text] of [["- a\n  * \n", bare], ["- a\n\n    > b\n", name], ["> b\n", name]]) {
     assert.notDeepEqual(faultsOfIcons(below(lead, name, name), below(lead, bare, text)), [], lead);
   }
+});
+
+test("the judge finds a table whose icons go or stay by what it has beside the cells that are drawn", () => {
+  assert.equal(evened("see\n\n| a |\n|---|\n| `b || c` |\n| d\\|e | f |\n|\n\n| g |"), "see\n\n| a |\n|---|\n| `b |\n| d\\|e |\n|  |\n\n| g |");
+  const [named, bare] = [ICONS.file, ""].map((icon) => (more) => `${tableOf(["a"], [fileLink("a.ts", icon), ...more])}\n|`);
+  assert.deepEqual(faultsOfUndrawn(named([fileLink("b.ts")]), named([])), []);
+  assert.notDeepEqual(faultsOfUndrawn(named([]), bare([])), []);
+  assert.notDeepEqual(faultsOfUndrawn(bare([]), named([])), []);
 });
 
 test("the judge finds a row of a quote or a table broken, filled or drawn otherwise", async () => {

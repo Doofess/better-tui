@@ -514,6 +514,9 @@ function writerOf(changes: Written[]) {
   return { write, isDone: () => next === changes.length }
 }
 
+/** A table's `rows` as they are drawn, each of as many cells as the first, its head: what is more is left out, and one that is missing is empty. */
+const asDrawn = (rows: Piece[][][]): Piece[][][] => rows.map(row => (rows[0] ?? []).map((_, column) => row[column] ?? []))
+
 /** `outline` with its texts as pieces, each of `changes` written in the text it stands in; undefined where that cannot be told. */
 function drawnBy(outline: Outline, changes: Written[], isBarred: IsBarred): Outline<Piece[]> | undefined {
   const { write, isDone } = writerOf(changes)
@@ -551,8 +554,7 @@ function drawnBy(outline: Outline, changes: Written[], isBarred: IsBarred): Outl
       }
       case 'table': {
         const rows = all(block.rows.map(row => all(row.map(cell => read(cell, true)))))
-        // Each row as many cells as the head.
-        return rows && { ...block, rows: rows.map(row => block.aligned.map((_, column) => row[column] ?? [])) }
+        return rows && { ...block, rows: asDrawn(rows) }
       }
       default:
         return block
@@ -588,8 +590,9 @@ function atMost(text: string): string {
 /** What stands from `at` to `end` of a reply's Markdown becomes `text`. */
 export type Swap = { at: number; end: number; text: string }
 /**
- * A table with a name's icon in it: its `rows`, its head first, each cell in pieces, and what takes its `icons` out of the
- * Markdown. A cell whose pieces cannot be told is one text, no shorter than its own (`atMost`).
+ * A table with a name's icon in it: its `rows` as they are drawn, its head first, each cell in pieces, and what takes its
+ * `icons` out of the Markdown, one in a cell that is not drawn among them: it goes or stays with the others, and no one sees
+ * it. A cell whose pieces cannot be told is one text, no shorter than its own (`atMost`).
  */
 export type IconTable = { rows: Piece[][][]; icons: Swap[] }
 
@@ -600,7 +603,9 @@ export function iconTables(tables: Run[][][], changes: Written[], isBarred: IsBa
   let longer = 0
 
   return tables.flatMap(rows => {
-    const [first, last] = [rows[0]?.[0], rows.at(-1)?.at(-1)]
+    // Of any row, as one that has but begun, a lone `|`, has no cell.
+    const cells = rows.flat()
+    const [first, last] = [cells[0], cells.at(-1)]
     const own: Written[] = []
     const icons: Swap[] = []
 
@@ -626,7 +631,8 @@ export function iconTables(tables: Run[][][], changes: Written[], isBarred: IsBa
       return piecesOf(text, puts, isBarred) ?? [{ is: 'text', text: atMost(text) }]
     }
 
-    return [{ icons, rows: rows.map(row => row.map(read)) }]
+    // Each cell is read, drawn or not, as the changes are written in their turn.
+    return [{ icons, rows: asDrawn(rows.map(row => row.map(read))) }]
   })
 }
 
