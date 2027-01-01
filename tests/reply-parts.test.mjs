@@ -392,6 +392,31 @@ test("whether a table keeps its icons is its own: in a list too, each of two by 
   assert.equal(await handed(TIGHT, 30), named);
 });
 
+test("lines that only look like a table, as a text goes on over them, keep their icons, but for some right below an item", async () => {
+  const named = TIGHT_TABLE(fileLink("src/a/b.ts"));
+  const farIn = (text) => text.replace("\n", "\n    ");
+  const indented = (text) => text.replace(/^/gm, "  ").trimStart();
+  for (const [reply, drawn, tables] of [
+    // The paragraph of a quote in a list, and the same below a blank line.
+    [`- a\n\n    > b\n${TIGHT}`, `- a\n\n    > b\n${named}`, 0],
+    [`- a\n\n    > b\n\n${TIGHT}`, `- a\n\n    > b\n\n${TIGHT_BARE}`, 1],
+    // Under the head a line as far in as code.
+    [farIn(TIGHT), farIn(named), 0],
+    [`- a\n\n  ${farIn(TIGHT)}`, `- a\n\n  ${farIn(TIGHT_BARE)}`, 1],
+    // An item's own text, and the same below a blank line.
+    [`- a\n${TIGHT}`, `- a\n${named}`, 0],
+    [`- a\n\n${TIGHT}`, `- a\n\n${TIGHT_BARE}`, 1],
+    // Right below an item that text may go on with from further left, for some lines and not for others, it is taken for a
+    // table: names with no icon are less to lose than the end of each row.
+    [`- a\n  * # b\n${TIGHT}`, `- a\n  * # b\n${TIGHT_BARE}`, 1],
+    [`- a\n  * \n${TIGHT}`, `- a\n  * \n${TIGHT_BARE}`, 0],
+    [`- a\n  ===\n${TIGHT}`, `- a\n  ===\n${TIGHT_BARE}`, 0],
+    [`- a\n  0. ---\n     - b\n  ${indented(TIGHT)}`, `- a\n  0. ---\n     - b\n  ${indented(TIGHT_BARE)}`, 0],
+  ]) {
+    assert.deepEqual([reply, tablesIn(tokensOf(reply)).length, await handed(reply, 29)], [reply, tables, drawn]);
+  }
+});
+
 test("without its icon a file that runs is the code it was, or text beside other code, and a web link and a label in bold are what they were", async () => {
   for (const [wrote, drawn] of [
     ["`setup.exe`", "`setup.exe`"],
@@ -954,28 +979,48 @@ function faultsOfParts({ markdown, blocks, parts }, columns) {
 const ICON = /[➚▤]\u00A0/g;
 /** The tables of a Markdown that Claude Code draws as tables, in none of its quotes, and the links anywhere in some tokens. */
 const tablesIn = (tokens = []) => tokens.flatMap((token) => (token.type === "table" ? [token] : token.type === "list" ? token.items.flatMap((item) => tablesIn(item.tokens)) : []));
-const linksIn = (tokens = []) => tokens.flatMap((token) => [...(token.type === "link" ? [`${nameOf(bared(token.text))} ${token.href}`] : []), ...[token, ...(token.items ?? []), ...(token.type === "table" ? [token.header, ...token.rows].flat() : [])].flatMap(({ tokens }) => linksIn(tokens))]);
+const linksIn = (tokens = []) => tokens.flatMap((token) => [...(token.type === "link" ? [`${bared(nameOf(token.text))} ${token.href}`] : []), ...[token, ...(token.items ?? []), ...(token.type === "table" ? [token.header, ...token.rows].flat() : [])].flatMap(({ tokens }) => linksIn(tokens))]);
 /** A Markdown without its icons, and without what code alone is marked with, which a name that runs has after its icon and may have or not without. */
 const bared = (markdown) => markdown.replace(ICON, "").replace(/[`\\]/g, "");
 /** A label less the folders and the line a name has behind its icon alone, where Claude wrote neither. */
-const nameOf = (label) => label.replace(/[*_]/g, "").replace(/^.*\/|:\d+(?:-\d+)?$/g, "");
-const textAlone = (markdown) => bared(markdown).replace(/\[([^[\]]*)\]\(/g, (_, label) => `[${nameOf(label)}](`);
+const nameOf = (label) => label.replace(/[*_`]/g, "").replace(/^.*(?:\/|\\(?=[a-z\d]))|:\d+(?:-\d+)?$/gi, "");
+const textAlone = (markdown) => bared(markdown.replace(/\[([^[\]]*)\]\(/g, (_, label) => `[${nameOf(label)}](`));
+
+/**
+ * The icons gone from lines that look like a table and are an item's text, as no blank line stands between the item and their
+ * head, which is left of its text or beside a list that is none for some. Which it is `marked` tells by more than the plugin
+ * reads, which takes them for a table (`tables` of markdown.ts).
+ */
+function goneBelowItems(whole, markdown) {
+  const [before, after] = [whole, markdown].map((text) => text.split("\n"));
+  const inTables = new Set(tablesIn(tokensOf(whole)).flatMap(({ raw }) => raw.split("\n").map((line) => line.trim())));
+  const isBlank = (line) => line.trim() === "";
+  const indentOf = (line) => line.search(/\S/);
+  const isItems = (above, head) => /^\s*(?:[*+-]|\d{1,9}[.)])(?:\s|$)/.test(above) || indentOf(above) > indentOf(head);
+  /** Whether line `i` is in a table by its looks, under the last head before it, with an item and no quote's text right above that. */
+  const isBelowItem = (i) => {
+    const lines = before.slice(before.findLastIndex((line, n) => n < i && isBlank(line)) + 1, i + 2);
+    const head = lines.findLastIndex((line, n) => /^[\s:|-]*-[\s:|-]*$/.test(lines[n + 1] ?? "") && `${line}${lines[n + 1]}`.includes("|"));
+    const above = lines.slice(0, Math.max(0, head));
+    return above.some((line) => isItems(line, lines[head])) && !above.some((line) => /^\s*>/.test(line));
+  };
+  const gone = (line, i) => (line.match(ICON)?.length ?? 0) - (after[i]?.match(ICON)?.length ?? 0);
+  return before.reduce((sum, line, i) => sum + (gone(line, i) > 0 && !inTables.has(line.trim()) && isBelowItem(i) ? gone(line, i) : 0), 0);
+}
 
 /**
  * What is wrong with the `markdown` Claude Code is handed in a window, by the one it is handed in none, where every name has its
- * icon: a table with some of its icons, another line than a table's row changed, another text, and a link gone, new or leading
- * elsewhere.
+ * icon: a table with some of its icons, one out of a table gone but for `goneBelowItems`, another text, and a link gone, new or
+ * leading elsewhere.
  */
 function faultsOfIcons(whole, markdown) {
   const faults = [];
   const [before, after] = [whole, markdown].map(tokensOf);
   const counts = [before, after].map((tokens) => tablesIn(tokens).map(({ raw }) => raw.match(ICON)?.length ?? 0));
-  const lines = markdown.split("\n");
-  // A table goes on up to a blank line, its rows with a `|` or none, below the line under its head.
-  const isRow = (i) => lines.slice(0, i + 2).some((line, n) => /^[\s>|:-]*-[\s|:-]*$/.test(line) && lines.slice(n, i).every((own) => own.trim() !== ""));
-  const changed = whole.split("\n").filter((line, i) => line !== lines[i] && !isRow(i));
+  const all = [whole, markdown].map((text) => text.match(ICON)?.length ?? 0);
+  const gone = counts[0].reduce((sum, count, i) => sum + count - counts[1][i], 0);
   if (counts[0].length !== counts[1].length || counts[1].some((count, i) => count !== 0 && count !== counts[0][i])) faults.push(`tables of ${counts[1]} icons, not ${counts[0]} or none`);
-  if (changed.length > 0) faults.push(`lines changed that are no table's: ${JSON.stringify(changed)}`);
+  if (all[0] - all[1] !== gone && all[0] - all[1] !== gone + goneBelowItems(whole, markdown)) faults.push(`${all[0] - all[1]} icons gone, and ${gone} of them in a table`);
   if (textAlone(whole) !== textAlone(markdown)) faults.push(`another text: ${JSON.stringify(markdown)}`);
   if (!isDeepStrictEqual(linksIn(before), linksIn(after))) faults.push(`other links: ${JSON.stringify(linksIn(after))}, not ${JSON.stringify(linksIn(before))}`);
   return faults;
@@ -1056,6 +1101,14 @@ test("the judge finds an icon gone where no table is cut, one of several in a ta
   assert.deepEqual(faultsOfIcons(whole, markdown), []);
   for (const broken of [markdown.replace(ICON, ""), whole.replace("|[▤\u00A0", "|["), markdown.replace("[x]", "[y]"), markdown.replace("app/b.ts", "app/c.ts"), markdown.replace(/\[x\]\([^)]*\)/, "x")]) {
     assert.notDeepEqual(faultsOfIcons(whole, broken), [], broken);
+  }
+
+  // Of text that looks like a table, that right below an item alone may lose its icons, and no other line beside it.
+  const [name, bare] = [fileLink("a.ts"), fileLink("a.ts", "")];
+  const below = (lead, named, text) => `${lead}${tableOf(["a"], [named])}\n\n${text}`;
+  assert.deepEqual(faultsOfIcons(below("- a\n  * \n", name, name), below("- a\n  * \n", bare, name)), []);
+  for (const [lead, text] of [["- a\n  * \n", bare], ["- a\n\n    > b\n", name], ["> b\n", name]]) {
+    assert.notDeepEqual(faultsOfIcons(below(lead, name, name), below(lead, bare, text)), [], lead);
   }
 });
 

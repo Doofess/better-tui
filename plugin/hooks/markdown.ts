@@ -135,7 +135,7 @@ type Definition = Run & { name: string; address: string }
  * A reply's `runs`, its link `definitions`, the lines that are surely `code`: in a fence, indented, or in HTML, and what is
  * `guarded`: text that may end elsewhere for some, a quote in a list, as one run whose lines may be `runs` too. `tops` are
  * its blocks as they stand in one another, and `tables` the rows of each table in no quote, its head first, one in a block
- * that is in doubt too.
+ * that is in doubt too, and one that may be an item's text.
  */
 export type Blocks = { runs: Run[]; definitions: Definition[]; code: Run[]; guarded: Run[]; tops: TopBlock[]; tables: Run[][][] }
 
@@ -630,7 +630,10 @@ export function blocksOf(reply: string): Blocks {
       isTable = true
       rows = [cells]
 
-      if (quotes === 0) {
+      // No table where a text goes on over it: that of a quote in a list, and one whose next line is as far in as code, which
+      // the outline has as a table all the same. Right below an item, left of its text, a table may be the item's text too: it
+      // is among these, as names with no icon are less to lose than the end of each row.
+      if (quotes === 0 && listed === undefined && column - (items.at(-1) ?? 0) < 4) {
         tables.push(rows)
       }
 

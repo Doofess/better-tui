@@ -327,7 +327,9 @@ columns, and 4 in one of 130; now none is.
   icons for nothing (7 of the 1,253 tables of the note).
 - A label that reads as another file's keeps the path beside it, `old.ts (src/bar.ts)`, in a table that is cut too: the link
   is to hide nothing, and that may still take such a table over the edge.
-- In a quote Claude Code draws no table, and the names keep their icons.
+- In a quote Claude Code draws no table, and the names keep their icons, as do those in lines that a quote's text in a list
+  goes on over. Right below a list's item, with no blank line between and left of its text, what looks like a table may be a
+  table or the item's text, and the mod does not tell which: it is taken for a table, so a name in such a text may have no icon.
 
 The reason (the owner, 2026-12-19): better-tui is built to be fit for Anthropic's official plugin directory. It never
 changes a setting silently and may only encourage a change, and it must look right out of the box with nothing
