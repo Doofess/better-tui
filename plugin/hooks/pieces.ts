@@ -34,11 +34,13 @@ export type Piece = ({ is: 'text' } & Styled) | { is: 'link'; href: string; icon
  */
 export type ReplyBlock = { start: number; end: number; kind: Outline['kind']; at: number; markdown: string; holdsName: boolean; drawn: () => Outline<Piece[]> | undefined }
 
+/** What stands from `start` to `end` of a text becomes `text`. */
+export type Swap = { start: number; end: number; text: string }
 /**
- * A change of the reply (replies.ts) as it was written: what stood from `start` to `end` is `text` now, in which `put` is an
- * icon or, with its icon and marks, the name of a file that runs, and `bare` what it is without that icon.
+ * A change of the reply (replies.ts) as it was written: what stood there is `text` now, in which `put` is an icon or, with its
+ * icon and marks, the name of a file that runs, and `bare` what it is without that icon.
  */
-export type Written = { start: number; end: number; text: string; put?: Put | undefined; bare?: string | undefined }
+export type Written = Swap & { put?: Put | undefined; bare?: string | undefined }
 /** From `at` to `end` of a text the plugin has put an `icon`, or the name `runs` after it. */
 type Put = { at: number; end: number; icon?: Icon | undefined; runs?: string | undefined }
 
@@ -587,41 +589,56 @@ function atMost(text: string): string {
   return `${shown}${text.slice(past)}`
 }
 
-/** What stands from `at` to `end` of a reply's Markdown becomes `text`. */
-export type Swap = { at: number; end: number; text: string }
 /**
- * A table with a name's icon in it: its `rows` as they are drawn, its head first, each cell in pieces, and what takes its
- * `icons` out of the Markdown, one in a cell that is not drawn among them: it goes or stays with the others, and no one sees
- * it. A cell whose pieces cannot be told is one text, no shorter than its own (`atMost`).
+ * Goes over `changes` of a text in the order they stand: `passed` are those not passed yet that start before a place, each with
+ * the place `at` which it stands once all are made, and `placeOf` where a place goes that all those passed stand before.
  */
-export type IconTable = { rows: Piece[][][]; icons: Swap[] }
+function cursorOver<T extends Swap>(changes: readonly T[]) {
+  let next = 0
+  // How much longer those passed have made the text.
+  let longer = 0
+
+  const passed = (place: number): (T & { at: number })[] => {
+    const own: (T & { at: number })[] = []
+
+    for (let change = changes[next]; change !== undefined && change.start < place; change = changes[next]) {
+      own.push({ ...change, at: change.start + longer })
+      longer += change.text.length - (change.end - change.start)
+      next++
+    }
+
+    return own
+  }
+
+  return { passed, placeOf: (place: number) => place + longer }
+}
+
+/**
+ * A table with a name's icon in it: its `rows` as they are drawn, its head first, each cell in pieces, and `iconsOut`, what
+ * takes its icons out of the Markdown. One in a cell that is not drawn is among them: it goes or stays with the others, and no
+ * one sees it. A cell whose pieces cannot be told is one text, no shorter than its own (`atMost`).
+ */
+export type IconTable = { rows: Piece[][][]; iconsOut: Swap[] }
 
 /** Those of a reply's `tables` (`blocksOf`) that hold a name's icon, `changes` written in them. */
 export function iconTables(tables: Run[][][], changes: Written[], isBarred: IsBarred): IconTable[] {
-  // The first change not passed yet, and how much longer those before it have made the text.
-  let next = 0
-  let longer = 0
+  const { passed } = cursorOver(changes)
 
   return tables.flatMap(rows => {
     // Of any row, as one that has but begun, a lone `|`, has no cell.
     const cells = rows.flat()
     const [first, last] = [cells[0], cells.at(-1)]
-    const own: Written[] = []
-    const icons: Swap[] = []
 
-    for (let change = changes[next]; change !== undefined && first !== undefined && last !== undefined && change.start <= last.at + last.text.length; change = changes[next]) {
-      const { start, end, text, bare } = change
-
-      if (start >= first.at) {
-        own.push(change)
-        icons.push(...(bare === undefined ? [] : [{ at: start + longer, end: start + longer + text.length, text: bare }]))
-      }
-
-      longer += text.length - (end - start)
-      next++
+    if (first === undefined || last === undefined) {
+      return []
     }
 
-    if (icons.length === 0) {
+    passed(first.at)
+    // One may stand right at its end.
+    const own = passed(last.at + last.text.length + 1)
+    const iconsOut = own.flatMap(({ at, text, bare }) => (bare === undefined ? [] : [{ start: at, end: at + text.length, text: bare }]))
+
+    if (iconsOut.length === 0) {
       return []
     }
 
@@ -632,7 +649,7 @@ export function iconTables(tables: Run[][][], changes: Written[], isBarred: IsBa
     }
 
     // Each cell is read, drawn or not, as the changes are written in their turn.
-    return [{ icons, rows: asDrawn(rows.map(row => row.map(read))) }]
+    return [{ iconsOut, rows: asDrawn(rows.map(row => row.map(read))) }]
   })
 }
 
@@ -645,31 +662,25 @@ export function withSwaps(markdown: string, blocks: () => ReplyBlock[], swaps: S
   let text = ''
   let past = 0
 
-  for (const { at, end, text: own } of swaps) {
-    text += `${markdown.slice(past, at)}${own}`
+  for (const { start, end, text: own } of swaps) {
+    text += `${markdown.slice(past, start)}${own}`
     past = end
   }
 
   text += markdown.slice(past)
 
   const moved = () => {
-    // The first swap not passed yet, and how much longer those before it have made the text.
-    let next = 0
-    let longer = 0
+    const { passed, placeOf } = cursorOver(swaps)
 
     /** Where a place has gone, each asked for no earlier than the last: one where a swap stands is before it. */
-    const placeOf = (place: number): number => {
-      for (let swap = swaps[next]; swap !== undefined && swap.at < place; swap = swaps[next]) {
-        longer += swap.text.length - (swap.end - swap.at)
-        next++
-      }
-
-      return place + longer
+    const goneTo = (place: number): number => {
+      passed(place)
+      return placeOf(place)
     }
 
     return blocks().map(block => {
-      const at = placeOf(block.at)
-      return { ...block, at, markdown: text.slice(at, placeOf(block.at + block.markdown.length)) }
+      const at = goneTo(block.at)
+      return { ...block, at, markdown: text.slice(at, goneTo(block.at + block.markdown.length)) }
     })
   }
 
@@ -678,28 +689,14 @@ export function withSwaps(markdown: string, blocks: () => ReplyBlock[], swaps: S
 
 /** The blocks of a reply, `tops` as markdown.ts finds them, and `markdown` what `changes`, in the order they stand, make of it. */
 export function blocksWith(tops: TopBlock[], changes: Written[], markdown: string, isBarred: IsBarred): ReplyBlock[] {
-  // The first change not passed yet, and how much longer those before it have made the text.
-  let next = 0
-  let longer = 0
-
-  /** The changes not passed that start before `end`. */
-  const passed = (end: number): Written[] => {
-    const first = next
-
-    for (let change = changes[next]; change !== undefined && change.start < end; change = changes[next]) {
-      longer += change.text.length - (change.end - change.start)
-      next++
-    }
-
-    return changes.slice(first, next)
-  }
+  const { passed, placeOf } = cursorOver(changes)
 
   return tops.map(({ start, end, kind, outline }) => {
     passed(start)
-    const from = start + longer
+    const at = placeOf(start)
     // One may stand right at its end.
     const own = passed(end + 1)
-    const block = { start, end, kind, at: from, markdown: markdown.slice(from, end + longer) }
+    const block = { start, end, kind, at, markdown: markdown.slice(at, placeOf(end)) }
 
     if (own.length === 0 && !MAY_LINK.test(block.markdown)) {
       return { ...block, holdsName: false, drawn: () => outline && drawnBy(outline, own, isBarred) }
