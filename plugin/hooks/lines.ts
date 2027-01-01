@@ -7,6 +7,7 @@
  * that was not seen has none, and is Claude Code's to draw.
  */
 import { cellsOf } from './bar'
+import { inItem } from './breaks'
 import { ARTIFACT_MARK, artifactMark, fitsLink, type Marks } from './links'
 import type { Item, Outline } from './markdown'
 import type { Piece } from './pieces'
@@ -89,16 +90,6 @@ function isDrawable(line: Flowing, room: number): boolean {
 
   return own >= ROOM_MIN && isOneRow && text.every(isKnown)
 }
-
-/**
- * A number that reads as an item's mark, and the blank before it: in an item Claude Code makes that U+00A0, so that no row
- * starts with such a number (2.1.358, read: the binary's offset 117544544, and what takes its place beside `list_item` at
- * 109576002; observed: the note of 2026-12-31-a-name-that-wraps-and-a-live-reply-drawn-by-the-plugin-2.1.358.md).
- */
-const MARK_LIKE = / (\d{1,9}[.)])(?!\w)/g
-
-/** An item's text as Claude Code draws it. Code is as it was written (observed), and a link's label is a name's. */
-const inItem = (pieces: readonly Piece[]): Piece[] => pieces.map(piece => (piece.is === 'text' && !piece.code ? { ...piece, text: piece.text.replace(MARK_LIKE, '\u00A0$1') } : piece))
 
 /** A paragraph or a heading behind `lead`, which only one in an item has, a heading with the marks Claude Code gives its level. */
 const textLine = (lead: string, block: Extract<Told, { kind: 'paragraph' | 'heading' }>): Flowing => ({

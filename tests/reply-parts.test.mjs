@@ -177,6 +177,8 @@ test("a quote has its bar on every row, and where a line goes on no mark and no 
     ["> **Note**\r\n> > see `src/a.ts`, then go on and on\r\n> > c", ["▎ Note", "▎ ▎ see < ▤ src/a.ts >, then", "▎ go on and on", "▎ ▎ c"]],
     ["> Do:\n> * one `src/a.ts`\n>   * two goes on for more than a row\n> 9. a\n> 10) b", ["▎ Do:", "▎ - one < ▤ src/a.ts >", "▎   - two goes on for more", "▎ than a row", "▎ 9. a", "▎ 10. b"]],
     ["> - `src/a.ts`", ["▎ - < ▤ src/a.ts >"]],
+    // None of these numbers reads as an item's, so none has another blank before it outside a quote.
+    ["> - `src/a.ts` 1.2.17 b `3.`\n> - [12. it](src/a.ts) 3.5 MB", ["▎ - < ▤ src/a.ts > 1.2.17 b 3.", "▎ - < ▤ 12. it > 3.5 MB"]],
     // A full row, and no blank before the word after it.
     ["> `src/a.ts` 123456789 1234 b", ["▎ < ▤ src/a.ts > 123456789", "▎ 1234 b"]],
   ]) {

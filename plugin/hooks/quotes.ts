@@ -4,7 +4,7 @@
  * italics behind a bar on each row. What a quote or a list in it puts before a line is a part of that line's text, so that
  * where the line goes on, on a row of its own, there is none, and no indent.
  */
-import { rowsOf } from './breaks'
+import { isOtherInItem, rowsOf } from './breaks'
 import type { Told } from './lines'
 import { type Line, type Span, spansOf } from './spans'
 
@@ -69,11 +69,10 @@ function rowsIn({ is, lead, text }: Quoted, { room, icons }: Line): Span[][] | u
   const marks = { italic: true } as const
   const start: Span[] = is === 'text' ? [] : [{ is: is === 'bar' ? 'bar' : 'text', text: lead, marks }]
   const spans = spansOf(text, { room: room - lead.length, icons }, marks)
-  const said = spans.map(span => span.text).join('')
+  const saidOf = (own: readonly Span[]) => own.map(span => span.text).join('')
 
-  // An item's text over two lines, and a number in one that reads as a mark: outside a quote the blank before it is another
-  // (`MARK_LIKE` of lines.ts).
-  if (is === 'item' && /\n|\s\d+[.)]/.test(said)) {
+  // An item's text over two lines, and one Claude Code draws with another blank outside a quote: neither was seen in one.
+  if (is === 'item' && (saidOf(spans).includes('\n') || isOtherInItem(text))) {
     return undefined
   }
 
@@ -81,7 +80,7 @@ function rowsIn({ is, lead, text }: Quoted, { room, icons }: Line): Span[][] | u
   const rows = rowsOf([...start, ...lines], room, false)
 
   // A row of no more than the lead, before a word with no room beside it.
-  return lead !== '' && rows?.some(row => row.map(span => span.text).join('') === lead.trimEnd()) ? undefined : rows
+  return lead !== '' && rows?.some(row => saidOf(row) === lead.trimEnd()) ? undefined : rows
 }
 
 /** The rows that draw a quote in the `room` of a reply's text, undefined where one of them was not seen. */

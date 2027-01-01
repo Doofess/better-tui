@@ -1,9 +1,27 @@
 /**
- * A text broken into rows by the plugin (Doofess/better-tui#132), where what stands beside each row must be known: a bar
- * before it in a quote, the blanks and borders around it in a table. Any other text Claude Code breaks.
+ * Where a reply's text breaks into rows. The plugin breaks it itself (Doofess/better-tui#132) where what stands beside each
+ * row must be known: a bar before it in a quote, the blanks and borders around it in a table. Any other Claude Code breaks.
  */
 import { cellsOf } from './bar'
+import type { Piece } from './pieces'
 import type { Span } from './spans'
+
+/**
+ * A number that reads as an item's mark, and the blank before it: in an item Claude Code makes that U+00A0, so that no row
+ * starts with such a number (2.1.358, read: the binary's offset 117544544, and what takes its place beside `list_item` at
+ * 109576002; observed: agent-wiki shared/notes/claude-code/2026-12-31-a-name-that-wraps-and-a-live-reply-drawn-by-the-
+ * plugin-2.1.358.md).
+ */
+const MARK_LIKE = / (\d{1,9}[.)])(?!\w)/g
+
+/** Whether `piece` holds such a number. Code is as it was written (observed), and a link's label is a name's. */
+const holdsMarkLike = (piece: Piece): boolean => piece.is === 'text' && !piece.code && piece.text.search(MARK_LIKE) >= 0
+
+/** Whether Claude Code draws an item's text otherwise than as it stands (`inItem`). */
+export const isOtherInItem = (pieces: readonly Piece[]): boolean => pieces.some(holdsMarkLike)
+
+/** An item's text as Claude Code draws it. */
+export const inItem = (pieces: readonly Piece[]): Piece[] => pieces.map(piece => (piece.is === 'text' && holdsMarkLike(piece) ? { ...piece, text: piece.text.replace(MARK_LIKE, '\u00A0$1') } : piece))
 
 /** A word, a blank or a line's end: its `parts`, each of one span, and the cells it takes. */
 type Token = { is: 'word' | 'blank' | 'end'; parts: Span[]; cells: number }

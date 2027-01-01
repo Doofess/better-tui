@@ -219,15 +219,17 @@ A table is measured twice. Where it fits as a table with its names as the mod dr
 of their fill, the mod draws it. Any other is Claude Code's, with the names of before and never wider ones, which could turn
 it into a list: in a `Markdown` element where it is short with those, else as a row of its own (the owner's Q219). Of the 435
 tables in the owner's replies that may hold a name the mod drew 81 of 100 in a window of 130 columns when this was built and
-45 of 100 in one of 80; nearly all the rest are long. Of 55 such quotes it drew 26. What was not seen, and so stays Claude
-Code's:
+45 of 100 in one of 80; most of the rest are long (61 of 81 at 130 columns), and five at 130 are so only with the wider names.
+Of 55 such quotes it drew 29. What was not seen, and so stays Claude Code's:
 
-- a quote or a table with no blank line between it and the block above or below: 18 of the 55 quotes stand right below a
-  paragraph;
+- a quote or a table with no blank line between it and the block above or below: 21 of the 55 quotes have none above them,
+  nearly all right below a paragraph;
+- a quote in a window where a row of it is full to its last cell and a later break goes by whether the blank after that row,
+  which is not shown, takes a cell of the next: a quote of four rows or more is so at one to three widths of ten;
 - in a quote: a heading, code, a table or a rule, a list after a blank line or with a paragraph below it, a quote below one,
   a third quote in two others, and one in a quote that holds more than one paragraph;
-- in a list in a quote: blank lines, an item that is empty, goes on over two lines or ends in a blank, one with a word such as
-  `3.` in it, a numbered list in another, and one counted from 0;
+- in a list in a quote: blank lines, an item that is empty, goes on over two lines or ends in a blank, one with a word that
+  reads as an item's number in it, a numbered list in another, and one counted from 0;
 - two blank lines in a quote, or one at its start or end;
 - in either, a link to an artifact, whose `⧉` was not seen there, and a row that breaks where two blanks stand or a word is
   wider than it.
