@@ -179,6 +179,9 @@ const ROWS = [
   "/export README.md", "/export README.md, docs/plan.md", "/export setup.exe README.md docs/plan.md", "README.md the_docs docs/plan.md", "README.md\ndocs/plan.md and setup.exe",
   "Conversation exported to: C:\\dev\\app\\plugin\\hooks\\links.tsx", "\"my notes/plan.md\" docs/plan.md", `${"x".repeat(30)} README.md docs/plan.md`, "src/מסמך.md ו-README.md", "日本 README.md 日本 docs/plan.md",
   "README.md docs/plan.md ab cd README.md ef gh setup.exe ij README.md, README.md", "README.md  docs/plan.md ", "no name in it", "",
+  // A prompt, an answer and a notice, as each is handed over.
+  "Look at README.md.\n\n  1. First @docs/plan.md, then run setup.exe\n  2. And \"my notes/plan.md\" too\n", "תסתכל על README.md ואז על src/מסמך.md בבקשה",
+  "· Keep README.md and docs/plan.md? → Yes, but not setup.exe\n· What then? → docs/plan.md", "Agent \"Fix README.md links\" finished · 1h 22m 57s",
 ];
 
 test("at every width a text with names keeps its rows, and a name goes without its icon or its blanks only where they would change one", () => {
@@ -212,6 +215,37 @@ test("at every width a text with names keeps its rows, and a name goes without i
     }
   }
 });
+
+test("a line with a tab or a character no one sees has names in their look only where it is one row with the most cells those may take", () => {
+  const drawn = (text, room) => shownAs(inItsRows(pieces(text), "#\u00A0", room)).replaceAll("\u00A0", "~");
+
+  // 8 cells for the tab, 13 for the words, 4 for the look.
+  assert.equal(drawn("\tsee README.md", 25), "\tsee [~#~README.md~]");
+  assert.equal(drawn("\tsee README.md", 24), "\tsee [#~README.md]");
+  assert.equal(drawn("\tsee README.md", 23), "\tsee [#~README.md]");
+  assert.equal(drawn("\tsee README.md", 22), "\tsee [README.md]");
+  // On more rows than one none has the look, and each other line has its own rows.
+  assert.equal(drawn("\tsee README.md\nREADME.md", 15), "\tsee [README.md]\n[~#~README.md~]");
+  // `<U+200F>`, as Claude Code may spell it out.
+  assert.equal(drawn("\u200F README.md", 22), "\u200F [~#~README.md~]");
+  assert.equal(drawn("\u200F README.md", 21), "\u200F [#~README.md]");
+
+  for (const text of ["\tsee README.md", "README.md\tx docs/plan.md", "a\tb\tREADME.md\tsetup.exe\tc", "\t\tREADME.md", "  README.md \t docs/plan.md word\t"]) {
+    for (let room = 1; room <= 70; room++) {
+      const all = pieces(text);
+
+      // To the next multiple of 8 cells, as Claude Code draws a prompt's (2.1.358, observed: agent-wiki shared/notes/claude-code/
+      // 2026-12-31-control-characters-in-prompts-replies-and-rows-2.1.358.md), and no cell at all.
+      for (const tabs of [expanded, (line) => line.replaceAll("\t", "")]) {
+        const rows = (found) => wrapped(tabs(textOf(found)), room).length;
+        assert.ok(rows(inItsRows(all, "#\u00A0", room)) <= rows(all), `${JSON.stringify(text)} in ${room}`);
+      }
+    }
+  }
+});
+
+/** `line` with the blanks each tab in it leads over. */
+const expanded = (line) => line.split("\t").reduce((before, after) => `${before}${" ".repeat(8 - (cellsOf(before) % 8))}${after}`);
 
 /**
  * Whether the name `own` at `at` is whole on a row that may take more: not one that ends within a word, where that is cut would
@@ -268,6 +302,20 @@ test("a long text is read at once, whatever is in it", () => {
     assert.equal(textOf(all), text, what);
     // At most 50 ms on the owner's PC (2026-12-31); one read again from each of its characters takes over a second.
     assert.ok(took < 600, `${what}: ${Math.round(took)} ms`);
+  }
+});
+
+test("a long text with a name is laid in its rows at once, in any script, as at each step of a scroll", () => {
+  const name = { kind: "link", text: "README.md", href: "file:///a" };
+
+  for (const text of ["word ".repeat(19_000), "a".repeat(95_000), "שלום ".repeat(19_000), "ש".repeat(95_000), "日".repeat(95_000), `${"日本 ".repeat(25)}\n`.repeat(1200)]) {
+    const start = performance.now();
+    const drawn = inItsRows([{ kind: "text", text: `${text} ` }, name], "#\u00A0", 300);
+    const took = performance.now() - start;
+
+    assert.equal(drawn[1].text, "\u00A0#\u00A0README.md\u00A0");
+    // At most 50 ms on the owner's PC (2027-01-01); a row counted again at each of its characters takes near a second.
+    assert.ok(took < 300, `${text.slice(0, 5)}: ${Math.round(took)} ms`);
   }
 });
 
