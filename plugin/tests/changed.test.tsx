@@ -2,7 +2,7 @@ import type { RenderElement } from 'claude-code'
 import { expect, test } from 'claude-code/testing'
 
 import { codeInk, diffInk, nameInk, palette } from '../hooks/register'
-import { childrenOf, CWD, engine, laidOut, LONG, nodesOf, propsOf, start, textOf, type On, type Raise } from './engine'
+import { childrenOf, CWD, engine, HOME, laidOut, LONG, nodesOf, propsOf, start, textOf, type On, type Raise } from './engine'
 
 /**
  * The files a shell command changed, under its output (Doofess/better-tui#127): a Bash result in, its rows out. Claude
@@ -269,6 +269,21 @@ test('a file named with no diff has the look of a tool row, and one that was rem
     ['     ', [NAMED('run.bat'), undefined, names.runs, undefined]],
     ['     ', [NAMED('back.txt'), undefined, undefined, undefined], [' (deleted)', undefined, dim, undefined]],
   ].map(row => row.map(piece => (typeof piece === 'string' ? [piece] : piece))))
+})
+
+test('a changed file in the home folder stands after a ~, with a diff and without, and its link leads to it', async ($, on) => {
+  beneath(on)
+  const time = engine(on, { files: { [`${HOME}/a b/x.txt`]: 'x', [`${HOME}/y.png`]: 'x' } })
+  await start($)
+  await laidOut($, 1)
+  const inHome = (name: string) => `${HOME}/${name}`.replace(/\//g, '\\')
+  const file = { ...changed('x.txt'), filePath: inHome('a b/x.txt') }
+  const tree = await drawn($, time, RAN([file], { diff: { moreFiles: 1, changedFiles: [file.filePath, inHome('y.png')] } }))
+  const names = (childrenOf(tree) as RenderElement[]).flatMap(piecesOf).filter(([, href]) => href !== undefined)
+  expect(names.map(([text, href]) => [text, href])).toEqual([
+    [LINKED('~\\a b\\x.txt'), 'file:///C:/Users/me/a%20b/x.txt'],
+    [LINKED('~\\y.png'), 'file:///C:/Users/me/y.png'],
+  ])
 })
 
 test('a deleted file has its icon alone over its diff too, though it is there again', async ($, on) => {

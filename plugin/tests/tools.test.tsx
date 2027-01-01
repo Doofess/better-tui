@@ -37,7 +37,7 @@ test('describeTool names each tool in plain words', () => {
   expect(describeTool('PowerShell', { command: 'ls' }, 'C:/dev')).toEqual({ site: 'shell', verb: ['Running', 'Ran'], detail: 'ls' })
   expect(describeTool('Edit', { file_path: 'C:/dev/a/b.py' }, 'C:/dev')).toEqual({ site: 'edit', verb: ['Editing', 'Edited'], detail: 'a/b.py' })
   expect(describeTool('Edit', { file_path: 'C:\\dev\\a\\b.py' }, 'C:\\dev').detail).toBe('a/b.py')
-  expect(describeTool('MultiEdit', { file_path: 'D:\\other\\b.py' }, 'C:/dev').detail).toBe('D:/other/b.py')
+  expect(describeTool('MultiEdit', { file_path: 'D:\\other\\b.py' }, 'C:/dev').detail).toBe('D:\\other\\b.py')
   expect(describeTool('Write', { file_path: 'C:/dev/n.md' }, 'C:/dev')).toEqual({ site: 'write', verb: ['Writing', 'Wrote'], detail: 'n.md' })
   expect(describeTool('NotebookEdit', { notebook_path: 'C:/dev/n.ipynb' }, 'C:/dev')).toEqual({ site: 'edit', verb: ['Editing', 'Edited'], detail: 'n.ipynb' })
   expect(describeTool('Read', { file_path: 'C:/dev/x/y.ts' }, 'C:/dev')).toEqual({ site: 'read', verb: ['Reading', 'Read'], detail: 'x/y.ts' })
@@ -50,6 +50,26 @@ test('describeTool names each tool in plain words', () => {
   expect(describeTool('mcp__plugin_context7_context7__query-docs', {}, 'C:/dev')).toEqual({ site: 'mcp', verb: ['Calling', 'Called'], detail: 'plugin_context7_context7 query-docs' })
   expect(describeTool('Mystery', { n: 3, s: 'x'.repeat(80), t: 'short' }, 'C:/dev')).toEqual({ site: 'tool', verb: ['Using', 'Used'], detail: 'Mystery short' })
   expect(describeTool('Mystery', null, 'C:/dev').detail).toBe('Mystery')
+})
+
+test('describeTool gives a path from the home folder after a ~, one in the project from there, and any other as given', () => {
+  const detail = (path: string, tool = 'Write') => describeTool(tool, tool === 'NotebookEdit' ? { notebook_path: path } : { file_path: path }, 'C:\\Users\\me\\work', 'C:\\Users\\me').detail
+
+  for (const tool of ['Write', 'Edit', 'MultiEdit', 'Read', 'NotebookEdit']) {
+    expect([tool, detail('C:\\Users\\me\\AppData\\Local\\Temp\\notes.txt', tool)]).toEqual([tool, '~\\AppData\\Local\\Temp\\notes.txt'])
+  }
+
+  // Claude writes a path with either slash, and Windows reads any case of it.
+  expect(detail('C:/Users/me/AppData/notes.txt')).toBe('~\\AppData\\notes.txt')
+  expect(detail('c:\\users\\ME\\a.txt')).toBe('~\\a.txt')
+  expect(detail('C:\\Users\\me\\work\\docs\\a.txt')).toBe('docs/a.txt')
+  expect(detail('C:\\Users\\meg\\a.txt')).toBe('C:\\Users\\meg\\a.txt')
+  expect(detail('C:\\Users\\me')).toBe('C:\\Users\\me')
+  expect(describeTool('Grep', { pattern: 'foo', path: 'C:\\Users\\me\\logs' }, 'C:/dev', 'C:/Users/me').detail).toBe('foo in ~\\logs')
+  expect(describeTool('Read', { file_path: '/home/u/a.txt' }, '/home/u/p', '/home/u').detail).toBe('~/a.txt')
+  expect(describeTool('Read', { file_path: '/home/U/a.txt' }, '/home/u/p', '/home/u').detail).toBe('/home/U/a.txt')
+  // Where nothing says which folder is the home folder.
+  expect(describeTool('Read', { file_path: 'C:\\Users\\me\\a.txt' }, 'C:/dev', '').detail).toBe('C:\\Users\\me\\a.txt')
 })
 
 test('describeTool survives input that is not the expected shape', () => {
