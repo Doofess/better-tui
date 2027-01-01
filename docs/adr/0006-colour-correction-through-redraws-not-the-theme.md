@@ -251,6 +251,26 @@ Of the two left of the 55, one has a list below a heading and more that was not 
 long with its names as the mod draws them, it is a row of Claude Code's own: whether a `Markdown` element draws the `⧉` in a
 table was not seen.
 
+Update (2027-01-01, later that day): the two places the release before had left plain (the owner's Q226;
+Doofess/better-tui#136).
+
+- The row of a shell command, `Ran Check README.md`, is a line as a question's is, read from the session's folder, or in an
+  agent's own conversation from the agent's: whose call it is the mod hears as the conversation keeps it, and where that
+  agent's folder is not known a relative name has its icon alone. Its description alone is read for names, as it is a
+  sentence of Claude's: a word of a command, a pattern or what a command printed may look like a file and be none.
+- The card of a slash command. Of its head the arguments are read (`/export out.txt`), not the command, which reads as a path
+  from the drive. Of its output the mod draws one row of plain text that names a file, `Conversation exported to: <path>`, in
+  Claude Code's words, mark and place (2.1.358, observed: agent-wiki shared/notes/claude-code/
+  2026-12-31-every-place-a-file-name-shows-2.1.358.md, its folded row 12). Claude Code reads an output as Markdown, so one in
+  which that may change a character stays its own. So do an error, several lines, and a line that does not fit the card's row:
+  their cells were seen since (agent-wiki shared/notes/claude-code/
+  2027-01-01-names-in-shell-descriptions-and-command-cards-2.1.358.md, "Claude Code's own cells in the card"), and the mod
+  does not draw them. The card has the rows it would have with its words alone, at every width: a name's icon and blanks take
+  only the cells its own row has to spare, every name's blanks go before any icon, and one with room for neither is its word,
+  still the link, or in the colour of a file that runs. So the mod works out where Claude Code breaks the head, by the rule
+  seen for the heading of a new file, and adds nothing in a row where that is not known (a tab) or in a word cut in two
+  (measured: the same note, "Fault: a card gains a row").
+
 Update (2027-01-01, last): a new file's name stands once (Doofess/better-tui#135; the owner, on a picture of 1.2.16: a second
 row with the same name is a waste). Its result says `Wrote 8 lines`, no more, where the tool row above it shows the name whole,
 as a link or as a file that runs. The two are drawn by two hooks, neither of which sees the other's drawing, so the row leaves

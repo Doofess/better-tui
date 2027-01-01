@@ -134,10 +134,10 @@ export type What = 'file' | 'folder' | 'none'
 
 /**
  * What the lookups said is at each path (`known`), and in which `round` it was asked. Each tool
- * call that finishes begins a new round (`outdate`), as it may have written, renamed or deleted any file: an answer of an
- * earlier one is asked again by the next draw that wants it, and nothing before. `asked` holds the lookups of this round
- * under way, and `wanted` the paths tool rows and cards wait to have looked up, each with whether it was drawn as if a
- * file is there.
+ * call or slash command that finishes begins a new round (`outdate`), as it may have written, renamed or deleted any file: an
+ * answer of an earlier one is asked again by the next draw that wants it, and nothing before. `asked` holds the lookups of
+ * this round under way, and `wanted` the paths tool rows and cards wait to have looked up, each with whether it was drawn as
+ * if a file is there.
  */
 export type Files = {
   known: Map<string, { what: What; round: number }>
@@ -198,7 +198,7 @@ export function whatIsAt($: EngineInterface, files: Files, path: string): What |
   return asked
 }
 
-/** A tool call has finished: what was not there may be now, and what was may be gone. */
+/** A tool call or a slash command has finished: what was not there may be now, and what was may be gone. */
 export function outdate(files: Files): void {
   files.round++
   files.asked.clear()

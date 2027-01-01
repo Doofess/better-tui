@@ -7,6 +7,7 @@
 import type { Elements, RenderElement } from 'claude-code'
 
 import { cellsOf, charactersOf } from './bar'
+import { wrapped } from './breaks'
 import type { CodeInk, NameInk } from './colour'
 import { CONNECTOR } from './diff'
 import { fileAt, linkTree } from './links'
@@ -342,57 +343,6 @@ function wroteWords(content: string): Run[] {
 
 /** What stands between those words and the file's path, where the heading names it. */
 const TO = ' to '
-
-/**
- * `text` in the rows Claude Code breaks it into where a row holds `width` cells (2.1.358, observed on its own headings at
- * 20 to 130 columns): between words, whose blank stays at its row's end; a word longer than a row is cut anywhere, and
- * begins on a row of its own only where that takes no more rows. After a full row the blank begins the next one, and
- * takes a cell there, though it is not drawn. The rows together are `text`.
- */
-function wrapped(text: string, width: number): string[] {
-  const rows: string[] = []
-  let row = ''
-  const end = () => {
-    rows.push(row)
-    row = ''
-  }
-
-  text.split(' ').forEach((word, i) => {
-    if (i > 0) {
-      if (cellsOf(row) >= width) {
-        end()
-      }
-
-      row += ' '
-    }
-
-    const cells = cellsOf(word)
-    const room = width - cellsOf(row)
-
-    if (cells <= width) {
-      if (cells > room) {
-        end()
-      }
-
-      row += word
-      return
-    }
-
-    if (Math.floor((cells - 1) / width) <= Math.floor((cells - room - 1) / width)) {
-      end()
-    }
-
-    for (const character of charactersOf(word)) {
-      if (cellsOf(row + character) > width) {
-        end()
-      }
-
-      row += character
-    }
-  })
-
-  return [...rows, row]
-}
 
 /**
  * The path Claude Code is handed in place of `path`, for the heading that `wroteHeading`'s is laid over: a relative one,

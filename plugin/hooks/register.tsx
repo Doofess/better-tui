@@ -24,7 +24,7 @@ import { type IconSet, iconAt, iconText, labelIcon, type SymbolSet, type ToolSit
 import { type AgentColour, chipFill, chipOf, type CodeInk, codeInk, conversions, correct, type DiffInk, diffInk, type Kind, kindOf, type NameInk, nameInk, PILL_COLOUR, palette, REFERENCE, REFERENCE_COLOURS, tracks, type Palette, type Role } from './colour'
 import { changedRows, changedTree } from './changed'
 import { changedFiles } from './changes'
-import { answersOf, noticeOf, refusedOf, saidTree, taskNoticeTree } from './claude-rows'
+import { answersOf, noticeOf, printedOf, printedTree, refusedOf, saidTree, taskNoticeTree } from './claude-rows'
 import { addPlugin, colourOf, type Definitions, definitions, keptColour, lookedUpBefore } from './definitions'
 import { diffTree } from './diff'
 import { movesTree } from './gitstep'
@@ -33,7 +33,7 @@ import { callRow, fetchTree, fileOfRow, fileRow, groupTree, isPlan, madeFile, ma
 import { CYCLE_HINT, DEFAULT_HINT, hintLine, type HintPiece } from './hint'
 import { folders, noColourIn } from './home'
 import { cutName, cutTo, type FileAt, fileAt, type Files, isNetwork, type Linked, linkTree, nameOnRow, outdate, pathOutside, pathShown, placeAt, relative, type RowName, webLink, whatIsAt } from './links'
-import { namedPieces, namedText, type PiecedText, plainText } from './named'
+import { namedPieces, namedText, type PiecedText, plainText, withNamesInRows, wordsOf } from './named'
 import { fileGiven, fileNamesIn, inOneLine, piecesOf, piecesOfFile, type TextPiece, WHOLE } from './names'
 import { badgeLinks, gitlabHost, remoteRepo } from './remotes'
 import { patchOf } from './patch'
@@ -1310,6 +1310,8 @@ const filesChanged = atom({ plugin: 'better-tui', key: 'filesChanged' } as const
 
 /** The tool rows whose detail is a file's path. */
 const FILE_SITES: ReadonlySet<ToolSite> = new Set<ToolSite>(['edit', 'write', 'read'])
+/** The tools whose detail, where it is a sentence of Claude's, is read for the files it names; a web search's is not. */
+const NAMING_SITES: ReadonlySet<ToolSite> = new Set<ToolSite>(['question', 'shell'])
 
 /** The file a tool row's detail names, whatever its name, as the tool gave the path whole; undefined for any other row. */
 async function fileNamed($: EngineInterface, d: Described, root: string): Promise<FileAt | undefined> {
@@ -2030,6 +2032,16 @@ export const register: Register = on => {
       capMap(noticeOwners, ROW_RESULTS_KEPT)
     }
 
+    if (e.agentId !== undefined) {
+      for (const { type, id, name } of e.message.content) {
+        if (type === 'tool_use' && SHELL_TOOLS.has(asString(name))) {
+          shellOwners.set(asString(id), e.agentId)
+        }
+      }
+
+      capMap(shellOwners, ROW_RESULTS_KEPT)
+    }
+
     if (e.agentId === undefined && (e.door === 'prompt' || e.door === 'delivery')) {
       const row = { uuid: e.uuid, door: e.door, name: e.message.name, origin: e.origin.kind, text }
       await serial(() => bindRow($, row, pending)).catch(() => undefined)
@@ -2357,6 +2369,12 @@ export const register: Register = on => {
   // whose folder a file the notice names then is, or the session's own (null). One that is not here may be either's: a
   // conversation that was resumed keeps none of its rows anew, and a hot reload empties the map.
   const noticeOwners = new Map<string, string | null>()
+
+  // The agent that ran a shell command, by the call's id, as nothing its row is drawn from says it: the files its description
+  // names are of that agent's folder. One that is not here is taken for the session's own: a conversation that was resumed
+  // keeps no row anew, and no agent's own was seen to open there (2.1.358: agent-wiki shared/notes/claude-code/
+  // 2026-12-30-wrote-row-in-a-subagents-transcript-and-on-resize-2.1.358.md).
+  const shellOwners = new Map<string, string>()
 
   // A call that went to the background (run_in_background, ctrl+b, a timeout) answers with the task's id.
   const backgrounded = (answer: { result?: unknown }) => {
@@ -2709,12 +2727,14 @@ export const register: Register = on => {
   })
 
   // A slash command may change the commands with no turn to end (/plugin, /reload-plugins, /clear): every one raises
-  // command.run, the engine's own too (d.ts), so the names go stale once it has run.
+  // command.run, the engine's own too (d.ts), so the names go stale once it has run. So does what is known of the files, as
+  // after a tool call: `/export` writes one, and its card names it.
   on('command.run', async (_, e, next) => {
     try {
       return await next(e)
     } finally {
       commandsFresh = false
+      outdate(files)
     }
   })
 
@@ -2800,15 +2820,22 @@ export const register: Register = on => {
     const ink = await inkOf($, colouring)
     const { command, args, isErrored } = e.props
     const role: Role = isErrored ? 'error' : 'permission'
-    const colour = ink[role]
     const icons = await drawnIcons($, glyphs, waiting)
+    // Between the card's bars and the blank beside each.
+    const room = (e.viewport?.columns ?? 120) - 4
+    // The arguments alone are read for files' names (Doofess/better-tui#136): `/export` reads as a path from the drive.
+    const given = await findNames($, naming, shownText(args))
+    const before = { kind: 'text', text: shownText(`${iconText(icons, 'command')}/${command}${args === '' ? '' : ' '}`) } as const
+    const head = { ...given, pieces: [before, ...given.pieces] }
+    const printed = printedOf(e.props, room)
+    const output = printed === undefined ? undefined : printedTree($.ui.resolve(e), await findNames($, naming, printed), room, ink.dim)
 
     return (
       <Box flexDirection="column" borderStyle="round" borderColor={ink[markOf(role)]} paddingX={1}>
-        <Text color={colour} bold>
-          {shownText(`${iconText(icons, 'command')}/${command}${args === '' ? '' : ` ${args}`}`)}
+        <Text color={ink[role]} bold>
+          {withNamesInRows($.ui.resolve(e), head, room) ?? wordsOf(head)}
         </Text>
-        {inner}
+        {output ?? inner}
       </Box>
     )
   })
@@ -2969,8 +2996,11 @@ export const register: Register = on => {
     const state: RowState = isInterrupted ? 'stopped' : isErrored ? 'failed' : stillRunning ? 'running' : 'done'
     const { lead, verb, mark, room, detail, said, href, runsOnClick } = await rowIn($, naming, d, state, root, e.viewport?.columns ?? 120)
     const names = await namesInk($, colouring)
-    // The files a question names are in its words (Doofess/better-tui#130), which are cut as any row's.
-    const question = d.site === 'question' && detail !== '' ? await findNames($, naming, detail) : undefined
+    // The files a question (Doofess/better-tui#130) or a shell command's description (Doofess/better-tui#136) names are in
+    // its words, which are cut as any row's. Any other detail, a command itself among them, is no text to find names in.
+    const owner = shellOwners.get(e.props.tool_use_id)
+    const from = owner === undefined ? undefined : (known(owner)?.cwd ?? null)
+    const sentence = d.isSentence && NAMING_SITES.has(d.site) && detail !== '' ? await findNames($, naming, detail, from) : undefined
 
     // The icon, the verb and a plain detail in the text colour: a verb in the lavender (`permission`) stood too near the
     // link's blue (Doofess/better-tui#108, the owner's Q202). A name, an address or a command is drawn from the left, as a
@@ -2985,8 +3015,8 @@ export const register: Register = on => {
         </Text>
         <Text color={ink.text}> </Text>
         {href !== undefined && linkTree($.ui.resolve(e), { text: said, href }, names)}
-        {question !== undefined && <Text color={ink.text}>{namedPieces($.ui.resolve(e), inOneLine(question.pieces, question.icon, room).pieces, names)}</Text>}
-        {question === undefined && href === undefined && said !== '' && (
+        {sentence !== undefined && <Text color={ink.text}>{namedPieces($.ui.resolve(e), inOneLine(sentence.pieces, sentence.icon, room).pieces, names)}</Text>}
+        {sentence === undefined && href === undefined && said !== '' && (
           <Text color={runsOnClick ? names.runs : ink.text} dir={d.isSentence ? undefined : 'ltr'}>
             {said}
           </Text>

@@ -4,9 +4,10 @@
  */
 
 import { cellsOf } from './bar'
+import { wrapped } from './breaks'
 import { keeping } from './kept'
 import { cutName, cutTo, type FileAt, fileAt, looksLikePath, nameIn } from './links'
-import { shownLine } from './shown'
+import { isShownAsIs, shownLine } from './shown'
 
 /** The most files one text asks for, always the same ones, so that a second draw asks for no more. */
 export const FILES_ASKED = 200
@@ -255,4 +256,74 @@ export function inOneLine(pieces: readonly TextPiece[], icon: string, room: numb
   const shown = drawn.filter(({ text }) => text !== '')
 
   return { pieces: shown, cells: shown.reduce((sum, { text }) => sum + cellsOf(text), 0) }
+}
+
+/** A row of a text, from its `start` to its `end`, and the cells it has to `spare`. */
+type Row = { start: number; end: number; spare: number }
+
+/**
+ * The rows of `text` in `room` cells. One that starts or ends within a word has no cell to spare, as more in it would move the
+ * place the word is cut at, and nor has one of a line with a character whose cells are not known, a tab among them.
+ */
+function rowsIn(text: string, room: number): Row[] {
+  let at = 0
+  const isInWord = (place: number) => place > 0 && /^[^ \n]{2}$/.test(text.slice(place - 1, place + 1))
+
+  return text.split('\n').flatMap(line => {
+    const isKnown = isShownAsIs(line)
+    const rows = wrapped(line, room).map(row => {
+      const [start, end] = [at, at + row.length]
+      at = end
+
+      return { start, end, spare: isKnown && !isInWord(start) && !isInWord(end) ? room - cellsOf(row) : 0 }
+    })
+    at++
+
+    return rows
+  })
+}
+
+/**
+ * `pieces` with each name's text as it is to stand where the text keeps the rows it has with no look at all, for Claude Code
+ * to break into `room` cells (Doofess/better-tui#136). What a row has to spare its names share, those that stand first before
+ * the others: first their `icon`s, then the blanks at the ends of a link's fill. So a name with no room gives up its blanks,
+ * then its icon, one that runs too, and no word and no link. The blank at a row's end counts, as one past a full row would
+ * take a cell of the next. A name that is on two rows has neither.
+ */
+export function inItsRows(pieces: readonly TextPiece[], icon: string, room: number): TextPiece[] {
+  const rows = rowsIn(pieces.map(({ text }) => text).join(''), room)
+  let [at, next] = [0, 0]
+  const placed = pieces.map(piece => {
+    const start = at
+    at += piece.text.length
+
+    while ((rows[next]?.end ?? at) < at) {
+      next++
+    }
+
+    const row = rows[next]
+    return { piece, row: piece.kind === 'text' || row === undefined || row.start > start ? undefined : row, hasIcon: false, hasEnds: false }
+  })
+  /** Whether `row` had `cells` to spare, which are then taken. */
+  const takes = (row: Row | undefined, cells: number): boolean => {
+    if (row === undefined || row.spare < cells) {
+      return false
+    }
+
+    row.spare -= cells
+    return true
+  }
+
+  for (const name of placed) {
+    name.hasIcon = takes(name.row, cellsOf(icon))
+  }
+
+  for (const name of placed) {
+    name.hasEnds = name.hasIcon && name.piece.kind === 'link' && takes(name.row, 2)
+  }
+
+  return placed.map(({ piece, hasIcon, hasEnds }) => {
+    const text = piece.kind === 'text' ? piece.text : `${hasIcon ? icon : ''}${shownLine(piece.text)}`
+    return { ...piece, text: hasEnds ? `\u00A0${text}\u00A0` : text }
+  })
 }
