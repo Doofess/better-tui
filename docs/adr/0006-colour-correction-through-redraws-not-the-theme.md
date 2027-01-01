@@ -31,7 +31,8 @@ every new file, with a link to the file where a click opens it, as Claude Code's
 Such a file's stand-in path is its whole name, by which Claude Code may colour the preview (`CMakeLists.txt`). A new plan,
 in the default plans folder or the one the `plansDirectory` setting names, keeps Claude Code's result, one of its own:
 `/plan to preview` (2.1.358, observed). The links and the inline code in Claude's
-replies keep Claude Code's colours: no mod can give them others short of drawing the whole reply.
+replies keep Claude Code's colours: no mod can give them others short of drawing the whole reply (since 2027-01-01, the
+block they stand in: the last update below).
 
 Update (2026-12-31): the diff the mod draws has fills of its own, softer than Claude Code's, so that code can be coloured
 on them (the owner's Q203 of 2026-12-30 on Doofess/better-tui#105, built in Doofess/better-tui#115). The owner picked the
@@ -124,14 +125,37 @@ results that name a file the mod draws over nine in ten. It stays Claude Code's
 - in the full view (ctrl+o), and under `NO_COLOR`.
 
 Update (2027-01-01): the mod reads a reply as blocks and pieces, to draw the blocks that hold a link itself
-(Doofess/better-tui#124, built in Doofess/better-tui#129; nothing draws from them yet, and the Markdown Claude Code is handed
-is the same to the byte). The pieces are read from that Markdown (`plugin/hooks/pieces.ts`), at the places it was changed at,
+(Doofess/better-tui#124, built in Doofess/better-tui#129; the Markdown Claude Code is handed is the same to the byte). The pieces are read from that Markdown (`plugin/hooks/pieces.ts`), at the places it was changed at,
 so there is one finding of links and not two. They say what Claude Code 2.1.358 was seen to draw, to be read again after each
 engine update. What is not known to be drawn so is said for its block, which stays Claude Code's: a quote in a list, a block
 that some readers end elsewhere, a text whose marks of emphasis cross or are left over, a web address in inline code or one
 whose end is not plain, a link in a link's label, HTML with marks or links in it, a tab, a line that ends in a `\`, and a link
 to a file that runs that the rewriting misses. The tests hold every block told to `marked`'s reading
 (`tests/reply-pieces.test.mjs`), with no exceptions.
+
+Update (2027-01-01, the same day): the mod draws the paragraphs and headings of a reply that hold a link or a file that runs,
+their names in the look of a tool row's, and Claude Code every other block (Doofess/better-tui#131;
+`plugin/hooks/parts.ts` says which, `plugin/hooks/reply.tsx` draws them). Of the ways tried, a cover over Claude Code's own
+drawing garbles a reply wherever the two are not row for row the same, and redrawing every reply loses more (agent-wiki
+`shared/notes/claude-code/2026-12-31-replies-drawn-by-the-plugin-to-the-cell-2.1.358.md`). So nothing lies over anything, and
+Claude Code's blocks are its own: those before the first of the mod's as a row of its own (`next()`), the later ones in a
+`Markdown` element, or as such a row too where the element would draw something else: a table that is long there, a line of
+code it would cut.
+
+But for the names, the mod's blocks have Claude Code's cells (`tests/reply-parts.test.mjs`, held to `tests/reply-cells.json`).
+Where a cell was not seen the block stays Claude Code's, with its blue links:
+
+- lists, quotes and tables, until they are built (Doofess/better-tui#132, Doofess/better-tui#133);
+- the first block on a Mac, whose bullet is likely not the `●` seen on Windows;
+- one with letters read from the right, as Hebrew, with a character no one sees, or with an address longer than a `Link` takes;
+- one with no blank line between it and a fence, a quote, a table or HTML below it, a heading with none below a list, a fence,
+  a quote or a table, and one after a comment or HTML that may go on past a blank line;
+- the whole reply for a screen reader, with `maxProseWidth` set, under `NO_COLOR`, where the terminal shows no links, for a
+  summary, a block that goes on with a reply, and past what Claude Code takes of a mod (`plugin/hooks/limits.ts`).
+
+What it costs, in ctrl+o alone: a blank row more above a reply whose first block is the mod's (the owner's Q220), and one less
+above a long table or cut code that stands after one of the mod's blocks. A copy of the mod's blocks, and of those after them,
+holds their indent, and another plugin's `CodeBlock` hook is not asked for code in a `Markdown` element.
 
 The reason (the owner, 2026-12-19): better-tui is built to be fit for Anthropic's official plugin directory. It never
 changes a setting silently and may only encourage a change, and it must look right out of the box with nothing

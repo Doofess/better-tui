@@ -8,6 +8,7 @@ import { type FileAt, fileAt, looksLikePath, placeAt, relative, webLink, type Wh
 import { blocksOf, definitionName, definitionsIn, matchAt, type Part, partsOf, type Run, targetAt, unescaped } from './markdown'
 import { BEFORE, FILES_ASKED, lineOf, LOOSE_UNDERSCORE, type Named, namesIn, pathsOfWord, type Stretch, WORD_MAX } from './names'
 import { blocksWith, type Icon, type ReplyBlock, type Written } from './pieces'
+import { shownMarkdown } from './shown'
 
 /**
  * What a reply is linked with: each icon with the blanks after it, the host of the session's own GitLab, null for none
@@ -1148,8 +1149,7 @@ function inTurn(places: Change[][]): Change[] {
  * side, those of links and paths before those of mere words in backticks, and past `FILES_ASKED` of them none is. Itself,
  * byte for byte, where it holds no such place. And the same `reply` as `blocks`, for the plugin to draw itself, read as they
  * are asked for from that Markdown and the places it was changed at, so that the two never tell a link differently. They are
- * of the very text given here: a caller that reads a reply twice, as it is and as it is shown (`shownMarkdown`), draws the
- * blocks of the reading whose Markdown it uses.
+ * of the very text given here (`shownReply` reads a reply as it is shown).
  */
 export async function readReply(reply: string, linking: Linking): Promise<{ markdown: string; blocks: () => ReplyBlock[] }> {
   const blocks = blocksOf(reply)
@@ -1203,6 +1203,22 @@ export async function readReply(reply: string, linking: Linking): Promise<{ mark
   }
 
   return { markdown, blocks: () => blocksWith(blocks.tops, written, markdown, isBarred) }
+}
+
+/**
+ * `reply` as it is shown, its control characters as their pictures (`shownMarkdown`): the `markdown` Claude Code draws it
+ * from whole, and what the plugin draws, the `blocks` of the Markdown `shown`. The two are one but where nothing in the reply
+ * was changed, which goes on as it came: Claude Code refuses a text the mod changed that holds a control character, and
+ * would draw the reply as written, its link to a file that runs too. The pictures are put in before the reply is read, not
+ * after: a form feed ends an address and its picture does not, so `[x](my\fsetup.exe)`, no link as written, is one to a file
+ * that runs once drawn.
+ */
+export async function shownReply(reply: string, linking: Linking): Promise<{ markdown: string; shown: string; blocks: () => ReplyBlock[] }> {
+  const asWritten = await readReply(reply, linking)
+  const pictured = shownMarkdown(reply)
+  const { markdown: shown, blocks } = pictured === reply ? asWritten : await readReply(pictured, linking)
+
+  return { markdown: asWritten.markdown === reply ? reply : shown, shown, blocks }
 }
 
 /** `readReply`'s Markdown alone. */

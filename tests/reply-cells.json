@@ -1,0 +1,301 @@
+[
+  {"columns": 130, "reply": "# H1 with [link](https://example.com/l)\n\n## H2 with `code` [link](https://example.com/l)\n\n### H3 [link](https://example.com/l)\n\n#### H4 [link](https://example.com/l)\n\n##### H5\n\n###### H6 **bold**", "rows": [
+    [["● ", ""], ["H1 with ", "BIU"], ["link", "BIU", "https://example.com/l"]],
+    [],
+    [["  ", ""], ["H2 with ", "B"], ["code ", "BC"], ["link", "B", "https://example.com/l"]],
+    [],
+    [["  ", ""], ["H3 ", "B"], ["link", "B", "https://example.com/l"]],
+    [],
+    [["  ", ""], ["H4 ", "B"], ["link", "B", "https://example.com/l"]],
+    [],
+    [["  ", ""], ["H5", "B"]],
+    [],
+    [["  H6 bold", "B"]]
+  ]},
+  {"columns": 130, "reply": "Para above.\n## Heading directly under text [link](https://example.com/l)\nText directly under heading.\n\nSetext title [link](https://example.com/l)\n===\n\nSetext two\n---\nafter", "rows": [
+    [["● Para above.", ""]],
+    [["  ", ""], ["Heading directly under text ", "B"], ["link", "B", "https://example.com/l"]],
+    [],
+    [["  Text directly under heading.", ""]],
+    [],
+    [["  ", ""], ["Setext title ", "BIU"], ["link", "BIU", "https://example.com/l"]],
+    [],
+    [["  ", ""], ["Setext two", "B"]],
+    [],
+    [["  ", "B"], ["after", ""]]
+  ]},
+  {"columns": 130, "reply": "before the rule [link](https://example.com/l)\n\n---\n\nafter the rule\n***\nlast", "rows": [
+    [["● before the rule ", ""], ["link", "", "https://example.com/l"]],
+    [],
+    [["  ---", ""]],
+    [],
+    [["  after the rule", ""]],
+    [["  ---", ""]],
+    [["  last", ""]]
+  ]},
+  {"columns": 130, "reply": "hard break by two spaces  \nsecond line [link](https://example.com/l)\\\nthird after backslash<br>fourth after br", "rows": [
+    [["● hard break by two spaces", ""]],
+    [["  second line ", ""], ["link", "", "https://example.com/l"]],
+    [["  third after backslash<br>fourth after br", ""]]
+  ]},
+  {"columns": 130, "reply": "~~struck words~~ and ~single~ tilde, about ~100 to ~200 and [link](https://example.com/l)\n\n- [ ] task open [link](https://example.com/l)\n- [x] task done\n- [X] caps", "rows": [
+    [["● ", ""], ["struck words", "S"], [" and ~single~ tilde, about ~100 to ~200 and ", ""], ["link", "", "https://example.com/l"]],
+    [],
+    [["  - [ ] task open ", ""], ["link", "", "https://example.com/l"]],
+    [["  - [x] task done", ""]],
+    [["  - [x] caps", ""]]
+  ]},
+  {"columns": 130, "reply": "<div>a block of html [link](https://example.com/l)</div>\n\nText with <b>inline html</b> and <!-- a comment --> and <kbd>K</kbd> [link](https://example.com/l)\n\n<details><summary>sum</summary>\nbody\n</details>\n\nend &amp; &lt;x&gt; &copy; \\* \\[not a link\\]", "rows": [
+    [["● <div>a block of html [link](https://example.com/l)</div>", ""]],
+    [],
+    [["  Text with <b>inline html</b> and <!-- a comment --> and <kbd>K</kbd> ", ""], ["link", "", "https://example.com/l"]],
+    [],
+    [["  <details><summary>sum</summary>", ""]],
+    [["  body", ""]],
+    [["  </details>", ""]],
+    [],
+    [["  end &amp; &lt;x&gt; &copy; * [not a link]", ""]]
+  ]},
+  {"columns": 130, "reply": "***bold italic [link](https://example.com/l)*** and __under bold__ _it_ `a ``b`` c` and ![image](https://example.com/i.png) and <https://example.com/auto> and bare https://example.com/bare. www.example.com mail a@b.com and [titled](https://example.com/t \"Title\") and [same](https://example.com/s) [https://example.com/s](https://example.com/s) [rel](docs/manual.md) [anchor](#x) [mail](mailto:a@b.com) owner/repo#12 ref[1][r]\n\n[r]: https://example.com/ref", "rows": [
+    [["● ", ""], ["bold italic ", "BI"], ["link", "BI", "https://example.com/l"], [" and ", ""], ["under bold ", "B"], ["it ", "I"], ["a ``b`` c ", "C"], ["and image (https://example.com/i.png) and ", ""], ["https://example.com/auto", "", "https://example.com/auto"], [" and bare", ""]],
+    [["  ", ""], ["https://example.com/bare", "", "https://example.com/bare"], [". ", ""], ["www.example.com", "", "http://www.example.com"], [" mail a@b.com and ", ""], ["titled", "", "https://example.com/t"], [" (https://example.com/t) (\"Title\") and ", ""], ["same", "", "https://example.com/s"]],
+    [["  ", ""], ["https://example.com/s", "", "https://example.com/s"], [" ", ""], ["rel", "", "docs/manual.md"], [" ", ""], ["anchor", "", "#x"], [" mail (a@b.com) ", ""], ["owner/repo#12", "", "https://github.com/owner/repo/issues/12"], [" ref[1][r]", ""]],
+    [],
+    [["  [r]: ", ""], ["https://example.com/ref", "", "https://example.com/ref"]]
+  ]},
+  {"columns": 130, "reply": "    indented code [link](https://example.com/l)\n    line two\n\nafter\n\n\n\n\nmany blanks [link](https://example.com/l)\n\n```\nfence no lang\n```\n```py\nx = 1\n```\ntight after fence [link](https://example.com/l)", "rows": [
+    [["● indented code [link](https://example.com/l)", ""]],
+    [["  line two", ""]],
+    [["  after", ""]],
+    [],
+    [["  many blanks ", ""], ["link", "", "https://example.com/l"]],
+    [],
+    [["  ", ""], ["fence no lang", "C"]],
+    [["  ", "C"], ["x = 1", ""]],
+    [["  tight after fence ", ""], ["link", "", "https://example.com/l"]]
+  ]},
+  {"columns": 130, "reply": "aaaa bbbb cccc dddd eeee ffff gggg hhhh iiii jjjj kkkk llll [mmmm nnnn oooo](https://example.com/w) pppp qqqq rrrr ssss tttt uuuu vvvv wwww xxxx yyyy zzzz\n\none two three four five six seven eight nine ten eleven **bold run that will cross the edge of the row** twelve *italic run that crosses* thirteen `inline code that crosses the edge` fourteen [x](https://example.com/x) end\n\nstart https://example.com/averyveryveryveryveryveryveryveryveryveryveryveryveryveryveryverylongwordwithnobreaksatallinit [and a link](https://example.com/y) after it, then word-with-hyphens-that-go-on-and-on-and-on-and-on-and-on-and-on-and-on done\n\n漢字テスト漢字テスト漢字テスト漢字テスト漢字テスト漢字テスト漢字テスト [漢字リンク漢字リンク](https://example.com/z) 漢字テスト漢字テスト漢字テスト漢字テスト漢字テスト漢字テスト  two  spaces   three, a soft\nline break here and a [last](https://example.com/e) one", "rows": [
+    [["● aaaa bbbb cccc dddd eeee ffff gggg hhhh iiii jjjj kkkk llll ", ""], ["mmmm nnnn oooo", "", "https://example.com/w"], [" pppp qqqq rrrr ssss tttt uuuu vvvv wwww xxxx yyyy", ""]],
+    [["  zzzz", ""]],
+    [],
+    [["  one two three four five six seven eight nine ten eleven ", ""], ["bold run that will cross the edge of the row ", "B"], ["twelve ", ""], ["italic run that", "I"]],
+    [["  crosses ", "I"], ["thirteen ", ""], ["inline code that crosses the edge ", "C"], ["fourteen ", ""], ["x", "", "https://example.com/x"], [" end", ""]],
+    [],
+    [["  start ", ""], ["https://example.com/averyveryveryveryveryveryveryveryveryveryveryveryveryveryveryverylongwordwithnobreaksatallinit", "", "https://example.com/averyveryveryveryveryveryveryveryveryveryveryveryveryveryveryverylongwordwithnobreaksatallinit"], [" ", ""], ["and a ", "", "https://example.com/y"]],
+    [["  ", ""], ["link", "", "https://example.com/y"], [" after it, then word-with-hyphens-that-go-on-and-on-and-on-and-on-and-on-and-on-and-on done", ""]],
+    [],
+    [["  漢字テスト漢字テスト漢字テスト漢字テスト漢字テスト漢字テスト漢字テスト ", ""], ["漢字リンク漢字リンク", "", "https://example.com/z"]],
+    [["  漢字テスト漢字テスト漢字テスト漢字テスト漢字テスト漢字テスト  two  spaces   three, a soft", ""]],
+    [["  line break here and a ", ""], ["last", "", "https://example.com/e"], [" one", ""]]
+  ]},
+  {"columns": 80, "reply": "# H1 with [link](https://example.com/l)\n\n## H2 with `code` [link](https://example.com/l)\n\n### H3 [link](https://example.com/l)\n\n#### H4 [link](https://example.com/l)\n\n##### H5\n\n###### H6 **bold**", "rows": [
+    [["● ", ""], ["H1 with ", "BIU"], ["link", "BIU", "https://example.com/l"]],
+    [],
+    [["  ", ""], ["H2 with ", "B"], ["code ", "BC"], ["link", "B", "https://example.com/l"]],
+    [],
+    [["  ", ""], ["H3 ", "B"], ["link", "B", "https://example.com/l"]],
+    [],
+    [["  ", ""], ["H4 ", "B"], ["link", "B", "https://example.com/l"]],
+    [],
+    [["  ", ""], ["H5", "B"]],
+    [],
+    [["  H6 bold", "B"]]
+  ]},
+  {"columns": 80, "reply": "Para above.\n## Heading directly under text [link](https://example.com/l)\nText directly under heading.\n\nSetext title [link](https://example.com/l)\n===\n\nSetext two\n---\nafter", "rows": [
+    [["● Para above.", ""]],
+    [["  ", ""], ["Heading directly under text ", "B"], ["link", "B", "https://example.com/l"]],
+    [],
+    [["  Text directly under heading.", ""]],
+    [],
+    [["  ", ""], ["Setext title ", "BIU"], ["link", "BIU", "https://example.com/l"]],
+    [],
+    [["  ", ""], ["Setext two", "B"]],
+    [],
+    [["  ", "B"], ["after", ""]]
+  ]},
+  {"columns": 80, "reply": "before the rule [link](https://example.com/l)\n\n---\n\nafter the rule\n***\nlast", "rows": [
+    [["● before the rule ", ""], ["link", "", "https://example.com/l"]],
+    [],
+    [["  ---", ""]],
+    [],
+    [["  after the rule", ""]],
+    [["  ---", ""]],
+    [["  last", ""]]
+  ]},
+  {"columns": 80, "reply": "hard break by two spaces  \nsecond line [link](https://example.com/l)\\\nthird after backslash<br>fourth after br", "rows": [
+    [["● hard break by two spaces", ""]],
+    [["  second line ", ""], ["link", "", "https://example.com/l"]],
+    [["  third after backslash<br>fourth after br", ""]]
+  ]},
+  {"columns": 80, "reply": "~~struck words~~ and ~single~ tilde, about ~100 to ~200 and [link](https://example.com/l)\n\n- [ ] task open [link](https://example.com/l)\n- [x] task done\n- [X] caps", "rows": [
+    [["● ", ""], ["struck words", "S"], [" and ~single~ tilde, about ~100 to ~200 and ", ""], ["link", "", "https://example.com/l"]],
+    [],
+    [["  - [ ] task open ", ""], ["link", "", "https://example.com/l"]],
+    [["  - [x] task done", ""]],
+    [["  - [x] caps", ""]]
+  ]},
+  {"columns": 80, "reply": "<div>a block of html [link](https://example.com/l)</div>\n\nText with <b>inline html</b> and <!-- a comment --> and <kbd>K</kbd> [link](https://example.com/l)\n\n<details><summary>sum</summary>\nbody\n</details>\n\nend &amp; &lt;x&gt; &copy; \\* \\[not a link\\]", "rows": [
+    [["● <div>a block of html [link](https://example.com/l)</div>", ""]],
+    [],
+    [["  Text with <b>inline html</b> and <!-- a comment --> and <kbd>K</kbd> ", ""], ["link", "", "https://example.com/l"]],
+    [],
+    [["  <details><summary>sum</summary>", ""]],
+    [["  body", ""]],
+    [["  </details>", ""]],
+    [],
+    [["  end &amp; &lt;x&gt; &copy; * [not a link]", ""]]
+  ]},
+  {"columns": 80, "reply": "***bold italic [link](https://example.com/l)*** and __under bold__ _it_ `a ``b`` c` and ![image](https://example.com/i.png) and <https://example.com/auto> and bare https://example.com/bare. www.example.com mail a@b.com and [titled](https://example.com/t \"Title\") and [same](https://example.com/s) [https://example.com/s](https://example.com/s) [rel](docs/manual.md) [anchor](#x) [mail](mailto:a@b.com) owner/repo#12 ref[1][r]\n\n[r]: https://example.com/ref", "rows": [
+    [["● ", ""], ["bold italic ", "BI"], ["link", "BI", "https://example.com/l"], [" and ", ""], ["under bold ", "B"], ["it ", "I"], ["a ``b`` c ", "C"], ["and image", ""]],
+    [["  (https://example.com/i.png) and ", ""], ["https://example.com/auto", "", "https://example.com/auto"], [" and bare", ""]],
+    [["  ", ""], ["https://example.com/bare", "", "https://example.com/bare"], [". ", ""], ["www.example.com", "", "http://www.example.com"], [" mail a@b.com and ", ""], ["titled", "", "https://example.com/t"]],
+    [["  (https://example.com/t) (\"Title\") and ", ""], ["same", "", "https://example.com/s"], [" ", ""], ["https://example.com/s", "", "https://example.com/s"], [" ", ""], ["rel", "", "docs/manual.md"], [" ", ""], ["anchor", "", "#x"]],
+    [["  mail (a@b.com) ", ""], ["owner/repo#12", "", "https://github.com/owner/repo/issues/12"], [" ref[1][r]", ""]],
+    [],
+    [["  [r]: ", ""], ["https://example.com/ref", "", "https://example.com/ref"]]
+  ]},
+  {"columns": 80, "reply": "    indented code [link](https://example.com/l)\n    line two\n\nafter\n\n\n\n\nmany blanks [link](https://example.com/l)\n\n```\nfence no lang\n```\n```py\nx = 1\n```\ntight after fence [link](https://example.com/l)", "rows": [
+    [["● indented code [link](https://example.com/l)", ""]],
+    [["  line two", ""]],
+    [["  after", ""]],
+    [],
+    [["  many blanks ", ""], ["link", "", "https://example.com/l"]],
+    [],
+    [["  ", ""], ["fence no lang", "C"]],
+    [["  ", "C"], ["x = 1", ""]],
+    [["  tight after fence ", ""], ["link", "", "https://example.com/l"]]
+  ]},
+  {"columns": 80, "reply": "aaaa bbbb cccc dddd eeee ffff gggg hhhh iiii jjjj kkkk llll [mmmm nnnn oooo](https://example.com/w) pppp qqqq rrrr ssss tttt uuuu vvvv wwww xxxx yyyy zzzz\n\none two three four five six seven eight nine ten eleven **bold run that will cross the edge of the row** twelve *italic run that crosses* thirteen `inline code that crosses the edge` fourteen [x](https://example.com/x) end\n\nstart https://example.com/averyveryveryveryveryveryveryveryveryveryveryveryveryveryveryverylongwordwithnobreaksatallinit [and a link](https://example.com/y) after it, then word-with-hyphens-that-go-on-and-on-and-on-and-on-and-on-and-on-and-on done\n\n漢字テスト漢字テスト漢字テスト漢字テスト漢字テスト漢字テスト漢字テスト [漢字リンク漢字リンク](https://example.com/z) 漢字テスト漢字テスト漢字テスト漢字テスト漢字テスト漢字テスト  two  spaces   three, a soft\nline break here and a [last](https://example.com/e) one", "rows": [
+    [["● aaaa bbbb cccc dddd eeee ffff gggg hhhh iiii jjjj kkkk llll ", ""], ["mmmm nnnn oooo", "", "https://example.com/w"]],
+    [["  pppp qqqq rrrr ssss tttt uuuu vvvv wwww xxxx yyyy zzzz", ""]],
+    [],
+    [["  one two three four five six seven eight nine ten eleven ", ""], ["bold run that will", "B"]],
+    [["  cross the edge of the row ", "B"], ["twelve ", ""], ["italic run that crosses ", "I"], ["thirteen ", ""], ["inline code", "C"]],
+    [["  that crosses the edge ", "C"], ["fourteen ", ""], ["x", "", "https://example.com/x"], [" end", ""]],
+    [],
+    [["  start ", ""], ["https://example.com/averyveryveryveryveryveryveryveryveryveryveryveryver", "", "https://example.com/averyveryveryveryveryveryveryveryveryveryveryveryveryveryveryverylongwordwithnobreaksatallinit"]],
+    [["  ", ""], ["yveryveryverylongwordwithnobreaksatallinit", "", "https://example.com/averyveryveryveryveryveryveryveryveryveryveryveryveryveryveryverylongwordwithnobreaksatallinit"], [" ", ""], ["and a link", "", "https://example.com/y"], [" after it, then", ""]],
+    [["  word-with-hyphens-that-go-on-and-on-and-on-and-on-and-on-and-on-and-on done", ""]],
+    [],
+    [["  漢字テスト漢字テスト漢字テスト漢字テスト漢字テスト漢字テスト漢字テスト", ""]],
+    [["  ", ""], ["漢字リンク漢字リンク", "", "https://example.com/z"]],
+    [["  漢字テスト漢字テスト漢字テスト漢字テスト漢字テスト漢字テスト  two  spaces", ""]],
+    [["  three, a soft", ""]],
+    [["  line break here and a ", ""], ["last", "", "https://example.com/e"], [" one", ""]]
+  ]},
+  {"columns": 45, "reply": "# H1 with [link](https://example.com/l)\n\n## H2 with `code` [link](https://example.com/l)\n\n### H3 [link](https://example.com/l)\n\n#### H4 [link](https://example.com/l)\n\n##### H5\n\n###### H6 **bold**", "rows": [
+    [["● ", ""], ["H1 with ", "BIU"], ["link", "BIU", "https://example.com/l"]],
+    [],
+    [["  ", ""], ["H2 with ", "B"], ["code ", "BC"], ["link", "B", "https://example.com/l"]],
+    [],
+    [["  ", ""], ["H3 ", "B"], ["link", "B", "https://example.com/l"]],
+    [],
+    [["  ", ""], ["H4 ", "B"], ["link", "B", "https://example.com/l"]],
+    [],
+    [["  ", ""], ["H5", "B"]],
+    [],
+    [["  H6 bold", "B"]]
+  ]},
+  {"columns": 45, "reply": "Para above.\n## Heading directly under text [link](https://example.com/l)\nText directly under heading.\n\nSetext title [link](https://example.com/l)\n===\n\nSetext two\n---\nafter", "rows": [
+    [["● Para above.", ""]],
+    [["  ", ""], ["Heading directly under text ", "B"], ["link", "B", "https://example.com/l"]],
+    [],
+    [["  Text directly under heading.", ""]],
+    [],
+    [["  ", ""], ["Setext title ", "BIU"], ["link", "BIU", "https://example.com/l"]],
+    [],
+    [["  ", ""], ["Setext two", "B"]],
+    [],
+    [["  ", "B"], ["after", ""]]
+  ]},
+  {"columns": 45, "reply": "before the rule [link](https://example.com/l)\n\n---\n\nafter the rule\n***\nlast", "rows": [
+    [["● before the rule ", ""], ["link", "", "https://example.com/l"]],
+    [],
+    [["  ---", ""]],
+    [],
+    [["  after the rule", ""]],
+    [["  ---", ""]],
+    [["  last", ""]]
+  ]},
+  {"columns": 45, "reply": "hard break by two spaces  \nsecond line [link](https://example.com/l)\\\nthird after backslash<br>fourth after br", "rows": [
+    [["● hard break by two spaces", ""]],
+    [["  second line ", ""], ["link", "", "https://example.com/l"]],
+    [["  third after backslash<br>fourth after br", ""]]
+  ]},
+  {"columns": 45, "reply": "~~struck words~~ and ~single~ tilde, about ~100 to ~200 and [link](https://example.com/l)\n\n- [ ] task open [link](https://example.com/l)\n- [x] task done\n- [X] caps", "rows": [
+    [["● ", ""], ["struck words", "S"], [" and ~single~ tilde, about ~100", ""]],
+    [["  to ~200 and ", ""], ["link", "", "https://example.com/l"]],
+    [],
+    [["  - [ ] task open ", ""], ["link", "", "https://example.com/l"]],
+    [["  - [x] task done", ""]],
+    [["  - [x] caps", ""]]
+  ]},
+  {"columns": 45, "reply": "<div>a block of html [link](https://example.com/l)</div>\n\nText with <b>inline html</b> and <!-- a comment --> and <kbd>K</kbd> [link](https://example.com/l)\n\n<details><summary>sum</summary>\nbody\n</details>\n\nend &amp; &lt;x&gt; &copy; \\* \\[not a link\\]", "rows": [
+    [["● <div>a block of html", ""]],
+    [["  [link](https://example.com/l)</div>", ""]],
+    [],
+    [["  Text with <b>inline html</b> and <!-- a", ""]],
+    [["  comment --> and <kbd>K</kbd> ", ""], ["link", "", "https://example.com/l"]],
+    [],
+    [["  <details><summary>sum</summary>", ""]],
+    [["  body", ""]],
+    [["  </details>", ""]],
+    [],
+    [["  end &amp; &lt;x&gt; &copy; * [not a link]", ""]]
+  ]},
+  {"columns": 45, "reply": "***bold italic [link](https://example.com/l)*** and __under bold__ _it_ `a ``b`` c` and ![image](https://example.com/i.png) and <https://example.com/auto> and bare https://example.com/bare. www.example.com mail a@b.com and [titled](https://example.com/t \"Title\") and [same](https://example.com/s) [https://example.com/s](https://example.com/s) [rel](docs/manual.md) [anchor](#x) [mail](mailto:a@b.com) owner/repo#12 ref[1][r]\n\n[r]: https://example.com/ref", "rows": [
+    [["● ", ""], ["bold italic ", "BI"], ["link", "BI", "https://example.com/l"], [" and ", ""], ["under bold ", "B"], ["it ", "I"], ["a ``b``", "C"]],
+    [["  c ", "C"], ["and image (https://example.com/i.png) and", ""]],
+    [["  ", ""], ["https://example.com/auto", "", "https://example.com/auto"], [" and bare", ""]],
+    [["  ", ""], ["https://example.com/bare", "", "https://example.com/bare"], [". ", ""], ["www.example.com", "", "http://www.example.com"]],
+    [["  mail a@b.com and ", ""], ["titled", "", "https://example.com/t"]],
+    [["  (https://example.com/t) (\"Title\") and ", ""], ["same", "", "https://example.com/s"]],
+    [["  ", ""], ["https://example.com/s", "", "https://example.com/s"], [" ", ""], ["rel", "", "docs/manual.md"], [" ", ""], ["anchor", "", "#x"], [" mail", ""]],
+    [["  (a@b.com) ", ""], ["owner/repo#12", "", "https://github.com/owner/repo/issues/12"], [" ref[1][r]", ""]],
+    [],
+    [["  [r]: ", ""], ["https://example.com/ref", "", "https://example.com/ref"]]
+  ]},
+  {"columns": 45, "reply": "    indented code [link](https://example.com/l)\n    line two\n\nafter\n\n\n\n\nmany blanks [link](https://example.com/l)\n\n```\nfence no lang\n```\n```py\nx = 1\n```\ntight after fence [link](https://example.com/l)", "rows": [
+    [["● indented code [link](https://example.com/l)", ""]],
+    [["  line two", ""]],
+    [["  after", ""]],
+    [],
+    [["  many blanks ", ""], ["link", "", "https://example.com/l"]],
+    [],
+    [["  ", ""], ["fence no lang", "C"]],
+    [["  ", "C"], ["x = 1", ""]],
+    [["  tight after fence ", ""], ["link", "", "https://example.com/l"]]
+  ]},
+  {"columns": 45, "reply": "aaaa bbbb cccc dddd eeee ffff gggg hhhh iiii jjjj kkkk llll [mmmm nnnn oooo](https://example.com/w) pppp qqqq rrrr ssss tttt uuuu vvvv wwww xxxx yyyy zzzz\n\none two three four five six seven eight nine ten eleven **bold run that will cross the edge of the row** twelve *italic run that crosses* thirteen `inline code that crosses the edge` fourteen [x](https://example.com/x) end\n\nstart https://example.com/averyveryveryveryveryveryveryveryveryveryveryveryveryveryveryverylongwordwithnobreaksatallinit [and a link](https://example.com/y) after it, then word-with-hyphens-that-go-on-and-on-and-on-and-on-and-on-and-on-and-on done\n\n漢字テスト漢字テスト漢字テスト漢字テスト漢字テスト漢字テスト漢字テスト [漢字リンク漢字リンク](https://example.com/z) 漢字テスト漢字テスト漢字テスト漢字テスト漢字テスト漢字テスト  two  spaces   three, a soft\nline break here and a [last](https://example.com/e) one", "rows": [
+    [["● aaaa bbbb cccc dddd eeee ffff gggg hhhh", ""]],
+    [["  iiii jjjj kkkk llll ", ""], ["mmmm nnnn oooo", "", "https://example.com/w"], [" pppp", ""]],
+    [["  qqqq rrrr ssss tttt uuuu vvvv wwww xxxx", ""]],
+    [["  yyyy zzzz", ""]],
+    [],
+    [["  one two three four five six seven eight", ""]],
+    [["  nine ten eleven ", ""], ["bold run that will cross", "B"]],
+    [["  the edge of the row ", "B"], ["twelve ", ""], ["italic run that", "I"]],
+    [["  crosses ", "I"], ["thirteen ", ""], ["inline code that crosses", "C"]],
+    [["  the edge ", "C"], ["fourteen ", ""], ["x", "", "https://example.com/x"], [" end", ""]],
+    [],
+    [["  start ", ""], ["https://example.com/averyveryveryvery", "", "https://example.com/averyveryveryveryveryveryveryveryveryveryveryveryveryveryveryverylongwordwithnobreaksatallinit"]],
+    [["  ", ""], ["veryveryveryveryveryveryveryveryveryveryver", "", "https://example.com/averyveryveryveryveryveryveryveryveryveryveryveryveryveryveryverylongwordwithnobreaksatallinit"]],
+    [["  ", ""], ["yverylongwordwithnobreaksatallinit", "", "https://example.com/averyveryveryveryveryveryveryveryveryveryveryveryveryveryveryverylongwordwithnobreaksatallinit"], [" ", ""], ["and a ", "", "https://example.com/y"]],
+    [["  ", ""], ["link", "", "https://example.com/y"], [" after it, then", ""]],
+    [["  word-with-hyphens-that-go-on-and-on-and-on-", ""]],
+    [["  and-on-and-on-and-on-and-on done", ""]],
+    [],
+    [["  漢字テスト漢字テスト漢字テスト漢字テスト漢", ""]],
+    [["  字テスト漢字テスト漢字テスト", ""]],
+    [["  ", ""], ["漢字リンク漢字リンク", "", "https://example.com/z"], [" 漢字テスト漢字テスト漢", ""]],
+    [["  字テスト漢字テスト漢字テスト漢字テスト  two", ""]],
+    [["   spaces   three, a soft", ""]],
+    [["  line break here and a ", ""], ["last", "", "https://example.com/e"], [" one", ""]]
+  ]},
+  {"columns": 60, "reply": "First line with a [link](https://example.com/s) here\nsecond line after a soft break.\n\n```ts\nconst a = 1\n```", "rows": [
+    [["● First line with a ", ""], ["link", "", "https://example.com/s"], [" here", ""]],
+    [["  second line after a soft break.", ""]],
+    [],
+    [["  const a = 1", ""]]
+  ]}
+]

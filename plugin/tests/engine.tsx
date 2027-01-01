@@ -139,10 +139,11 @@ export const settings = (profile: object, more: object = {}) =>
  * Where the engine runs, as `$.session.info()` names it (2.1.352 d.ts SessionInfo at 17516, `platform?: 'macos' |
  * 'windows' | 'wsl' | 'linux' | 'unknown'` at 17549, "the engine always gives it"; `transcriptPath` the one field it
  * always has; engine 2.1.353). `platform` is read again at every call; unset, Windows, the system the tests' files are,
- * never the host's, as a system may have Symbol icons of its own.
+ * never the host's, as a system may have Symbol icons of its own. `isScreenReader` can change, and is to be read at each
+ * use (d.ts 2.1.358 SessionInfo at 17580).
  */
-export const runsOn = (on: On, platform: () => string = () => 'windows') =>
-  on('session.info', () => ({ value: { transcriptPath: '', platform: platform() } }) as never)
+export const runsOn = (on: On, platform: () => string = () => 'windows', isScreenReader: () => boolean = () => false) =>
+  on('session.info', () => ({ value: { transcriptPath: '', platform: platform(), isScreenReader: isScreenReader() } }) as never)
 
 /** The world beneath the plugin, each answer read again at every call, so a test can change it as it goes. */
 export const engine = (
@@ -169,6 +170,8 @@ export const engine = (
     calls?: string[]
     /** The operating system `$.session.info()` names (d.ts SessionInfo.platform); unset, windows. */
     platform?: () => string
+    /** Whether Claude Code runs for a screen reader; unset, not. */
+    isScreenReader?: () => boolean
     /**
      * What Windows answers when asked how scripts open: the lines its process prints, or undefined for one that ends
      * badly; `asked` gets each process's argv. Unset, no Windows folder is named, so nothing can be asked.
@@ -212,7 +215,7 @@ export const engine = (
     const named = { ...parts, model: options.model?.() ?? parts.model, ...(label === undefined ? {} : { modelLabel: label }) }
     return { value: { ...figures, context: { ...figures.context, breakdown: named } } as never }
   })
-  runsOn(on, options.platform)
+  runsOn(on, options.platform, options.isScreenReader)
   // The event's own result (d.ts VcsDetectResult: a VcsWorkingCopy, or null outside one). Its folders go back in the
   // form the engine asked in (`ON_WINDOWS`'s why): the engine holds `root` to be absolute on its own system and at or
   // above the folder it asked about.
@@ -464,6 +467,12 @@ export const REPLY = (text: string, props: object = {}, extra: object = {}) =>
     viewport: { columns: 120, rows: 30 },
     ...extra,
   }) as const
+
+/**
+ * A block Claude Code draws the whole of, from the Markdown the mod hands on: a summary. Of any other reply the mod draws the
+ * paragraphs and headings that hold a name itself (drawn.test.tsx).
+ */
+export const WHOLE_REPLY = (text: string, extra: object = {}) => REPLY(text, { isSummary: true }, extra)
 
 /** The status line as the engine asks for it (d.ts StatusLine; `text` null with no command or an empty one, observed). */
 export const STATUS = (columns: number, text: string | null = null) =>
