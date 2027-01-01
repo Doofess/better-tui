@@ -1,5 +1,5 @@
 import { atom, derive, read, update } from 'claude-code'
-import type { EngineInterface, Register, SessionContextBreakdown, Timer } from 'claude-code'
+import type { Elements, EngineInterface, Register, RenderElement, SessionContextBreakdown, Timer } from 'claude-code'
 
 import type { BarData, PromptTimes, TurnRecord } from '../types'
 import {
@@ -22,18 +22,25 @@ import { envBackground, fragmentFolders, isSettingsText, readBackground, resolve
 import { nerdFont, terminalFont, vscodeFont, vscodeSettings } from './font'
 import { type IconSet, iconAt, iconText, labelIcon, type SymbolSet, type ToolSite } from './icons'
 import { type AgentColour, chipFill, chipOf, type CodeInk, codeInk, conversions, correct, type DiffInk, diffInk, type Kind, kindOf, type NameInk, nameInk, PILL_COLOUR, palette, REFERENCE, REFERENCE_COLOURS, tracks, type Palette, type Role } from './colour'
+import { changedRows, changedTree } from './changed'
+import { changedFiles } from './changes'
+import { answersOf, noticeOf, refusedOf, saidTree, taskNoticeTree } from './claude-rows'
 import { addPlugin, colourOf, type Definitions, definitions, keptColour, lookedUpBefore } from './definitions'
 import { diffTree } from './diff'
-import { callRow, fetchTree, field, fileOfRow, fileRow, groupTree, isPlan, madeFile, madeTree, noticeTree, previewTree, readTree, SHELL_TOOLS, searchTree, shellTree, wroteHeading, wroteTree } from './results'
+import { movesTree } from './gitstep'
+import { field } from './records'
+import { callRow, fetchTree, fileOfRow, fileRow, groupTree, isPlan, madeFile, madeTree, noticeTree, previewTree, readTree, SHELL_TOOLS, searchTree, shellTree, wroteHeading, wroteTree } from './results'
 import { CYCLE_HINT, DEFAULT_HINT, hintLine, type HintPiece } from './hint'
 import { folders, noColourIn } from './home'
-import { cutName, cutTo, type FileAt, fileAt, type Files, isNetwork, type Linked, linkTree, nameIn, outdate, pathShown, placeAt, relative, webLink, whatIsAt } from './links'
+import { cutName, cutTo, type FileAt, fileAt, type Files, isNetwork, type Linked, linkTree, nameOnRow, outdate, pathShown, placeAt, relative, type RowName, webLink, whatIsAt } from './links'
+import { namedPieces, namedText, type PiecedText, plainText } from './named'
+import { fileGiven, fileNamesIn, inOneLine, piecesOf, piecesOfFile, type TextPiece } from './names'
 import { badgeLinks, gitlabHost, remoteRepo } from './remotes'
 import { patchOf } from './patch'
-import { linkedReply } from './replies'
+import { type Reply, replyReader, replyTree } from './reply'
 import { separatorSpan } from './row'
 import { clickRuns, isScript, namesScript, type Opening, scriptEditors } from './runs'
-import { shownLine, shownMarkdown, shownText } from './shown'
+import { shownLine, shownText } from './shown'
 import { type Found, themeFor, type Themed } from './theme'
 
 export type { BarData, Overflow, Palette, Role, TurnRecord }
@@ -150,8 +157,8 @@ type AgentRowParts = {
   cutHead: (nameCut: number) => Promise<Run[]>
   /** The agent's type, the name the head shows. */
   type: string
-  /** What the agent does now. */
-  activity: string
+  /** What the agent does now, the files it names among it. */
+  activity: PiecedText
   /** Its elapsed time; undefined where it has none to keep (a finished agent the mod never saw), its tokens alone. */
   time: string | undefined
   /** Its token figure (`72k`). */
@@ -163,10 +170,10 @@ type AgentRowParts = {
 /**
  * An agent row laid out to its columns, the transcript's and the task list's (#408, the owner's Q30 and Q31): the
  * activity cut first, then, with no cell left for it, dropped with its gap, then the gap before the figures narrowed,
- * then the name cut, then last of all the tokens dropped (`narrowFit`), so the row stays one line. `activity` comes
- * with its gap, empty when dropped; `gap` is the spaces before `figures`.
+ * then the name cut, then last of all the tokens dropped (`narrowFit`), so the row stays one line. `activity` is as the row
+ * draws it (`inOneLine`), undefined when dropped; `gap` is the spaces before `figures`.
  */
-async function fitAgentRow(parts: AgentRowParts): Promise<{ head: Run[]; activity: string; gap: number; figures: string }> {
+async function fitAgentRow(parts: AgentRowParts): Promise<{ head: Run[]; activity?: readonly TextPiece[]; gap: number; figures: string }> {
   const tokenText = parts.time === undefined ? parts.tokens : ` · ${parts.tokens}`
   const whole = `${parts.time ?? ''}${tokenText}`
   // The row's cells but for the activity, its gap and the gap before the figures.
@@ -174,21 +181,28 @@ async function fitAgentRow(parts: AgentRowParts): Promise<{ head: Run[]; activit
   const room = spare - ACTION_GAP - TAIL_GAP
 
   if (room >= 1) {
-    const activity = `${' '.repeat(ACTION_GAP)}${cut(parts.activity, room)}`
-    const gap = parts.toEdge && Number.isFinite(spare) ? Math.max(TAIL_GAP, spare - [...activity].length) : TAIL_GAP
+    const { pieces, cells } = inOneLine(parts.activity.pieces, parts.activity.icon, room)
+    const gap = parts.toEdge && Number.isFinite(spare) ? Math.max(TAIL_GAP, spare - ACTION_GAP - cells) : TAIL_GAP
 
-    return { head: parts.head, activity, gap, figures: whole }
+    return { head: parts.head, activity: pieces, gap, figures: whole }
   }
 
   const fit = narrowFit(spare, parts.toEdge ? Number.POSITIVE_INFINITY : TAIL_GAP, parts.type.length - 1, parts.time === undefined ? 0 : tokenText.length)
 
   return {
     head: fit.nameCut > 0 ? await parts.cutHead(fit.nameCut) : parts.head,
-    activity: '',
     gap: fit.gap,
     figures: fit.keepTokens ? whole : (parts.time ?? ''),
   }
 }
+
+/** What an agent row draws of what the agent does, its pieces as the row has room for them, after the gap. */
+const activityTree = (el: Pick<Elements['terminal'], 'Text' | 'Link'>, pieces: readonly TextPiece[], text: string | undefined, names: Partial<NameInk>) => (
+  <el.Text color={text}>
+    {' '.repeat(ACTION_GAP)}
+    {namedPieces(el, pieces, names)}
+  </el.Text>
+)
 
 /** Where an agent row is drawn: the transcript's tool row, or the task list under the hint line. */
 type AgentPlace = 'transcript' | 'taskList'
@@ -305,6 +319,9 @@ export function capMap(map: Map<string, unknown> | Set<string>, cap: number, liv
 
   return dropped
 }
+
+/** The path a call that works on one file was given: a notebook's, or any other file's. */
+const givenPath = (input: unknown): string => asString(field(input, 'file_path') ?? field(input, 'notebook_path'))
 
 /** The place in the icon set (icons.ts), a verb pair (present, past) and a detail for one tool call, in plain words. */
 export function describeTool(tool: string, input: unknown, cwd: string): Described {
@@ -455,6 +472,13 @@ export type AgentRecord = {
   finishedAt?: number
   tokens: number
   action?: string
+  /** The file `action` ends with, for a tool that takes one. */
+  file?: GivenFile
+  /**
+   * The folder it works in, its own copy of the project's or the session's, as the session said at its last step; none
+   * where that is not known.
+   */
+  cwd?: string
   /** The id of the agent whose loop spawned it (agent.spawn's `parentAgentId`); absent when the main loop did. */
   parent?: string
   /** Ended by a stop, not by its own answer (TaskStop, a kill): its rows read `(stopped)` (#424). */
@@ -485,6 +509,7 @@ export function agentRow(a: AgentRecord, now: number) {
     model: a.model === undefined ? undefined : shownLine(modelName(a.model)),
     effort: a.effort,
     action: finished ? (a.action === 'remote' ? 'remote' : 'done') : shownLine(a.action ?? a.description),
+    file: finished || a.action === undefined ? undefined : a.file,
     elapsed: fmtElapsed((a.finishedAt ?? now) - a.startedAt),
     tokens: fmtTokens(a.tokens),
   }
@@ -572,6 +597,12 @@ async function bump($: Parameters<typeof update>[0], record: AgentRecord): Promi
     await update($, agentChange, n => n + 1)
   }
 }
+
+/**
+ * The folder the agent `id` works in (d.ts 2.1.358 AgentInfo.cwd at 277: "The directory it works in: its own (a worktree),
+ * else the session's"), undefined where the session's list refuses or does not hold it.
+ */
+const folderOf = async ($: EngineInterface, id: string): Promise<string | undefined> => (await $.agent.list().catch(() => [])).find(agent => agent.id === id)?.cwd
 
 /** Ends a record that still runs, as of now. */
 async function end($: EngineInterface, record: AgentRecord): Promise<void> {
@@ -967,7 +998,7 @@ async function inkOf($: EngineInterface, colouring: Colouring): Promise<Ink> {
   return colouring.none ? NO_INK : inkFor(await read($, backgroundAtom)).ink
 }
 
-/** The colours of a link and of a file that runs in a tool row and a new file's heading, none under NO_COLOR. */
+/** The colours of a link and of a file that runs in a tool row, a new file's heading and a text, none under NO_COLOR. */
 async function namesInk($: EngineInterface, colouring: Colouring): Promise<Partial<NameInk>> {
   colouring.none ??= await noColourIn($)
 
@@ -1194,14 +1225,30 @@ const TEST_LINK = 'links'
  */
 const editorsAtom = atom({ plugin: 'better-tui', key: 'editors' } as const, null as string[] | null)
 
+/** The system this runs on, as Claude Code names it; undefined where it does not say. */
+async function platformOf($: EngineInterface, sources: Sources): Promise<string | undefined> {
+  sources.platform ??= (await $.session.info().catch(() => undefined))?.platform
+
+  return sources.platform
+}
+
+/**
+ * Whether Claude Code draws the `●` here that the mod puts before a reply, a notice and the result of a question: it was seen
+ * on Windows, and a Mac's is likely another, so there each that starts with one is Claude Code's to draw.
+ */
+async function hasBullet($: EngineInterface, sources: Sources): Promise<boolean> {
+  const platform = await platformOf($, sources)
+
+  return platform === 'windows' || platform === 'linux' || platform === 'wsl'
+}
+
 /**
  * How files open here (`clickRuns`), for a draw that names a script (`hasScript`) or none. As a draw starts no process, the
  * first that names one on Windows has it asked once the draw is over, and until then no script opens in an editor; the
  * answer, none among them, stands for as long as the module does, so one process is started, not one a conversation.
  */
 async function openingOf($: EngineInterface, sources: Sources, pending: Set<string>, hasScript: boolean): Promise<Opening> {
-  sources.platform ??= (await $.session.info().catch(() => undefined))?.platform
-  const { platform } = sources
+  const platform = await platformOf($, sources)
 
   if (platform !== 'windows' || !hasScript) {
     return { isMac: platform === 'macos', editors: null }
@@ -1247,7 +1294,7 @@ async function putHeard($: EngineInterface, { links, editors }: Sources): Promis
  */
 const gitlabHostAtom = atom({ plugin: 'better-tui', key: 'gitlabHost' } as const, null as string | null)
 
-/** Bumped when a lookup after the draw says other than tool rows were drawn by, a file there or gone: those rows redraw. */
+/** Bumped when a lookup after the draw says other than rows and cards were drawn by, a file there or gone: those redraw. */
 const filesChanged = atom({ plugin: 'better-tui', key: 'filesChanged' } as const, 0)
 
 /** The tool rows whose detail is a file's path. */
@@ -1280,20 +1327,229 @@ async function linkOf($: EngineInterface, files: Files, d: Described, root: stri
     return d.site === 'webFetch' ? webLink(d.detail, await read($, gitlabHostAtom)) : undefined
   }
 
-  const known = files.known.get(file.path)
-  const isFile = known?.what === 'file'
-
-  // Only a row that waits for an answer is drawn again with it: one changed file does not have every row ask anew.
-  if (known?.round !== files.round) {
-    await read($, filesChanged)
-    lookUpAfter($, files, file.path, isFile)
-  }
-
-  if (!isFile) {
+  if (!(await filesAmong($, files, [file.path])).has(file.path)) {
     return undefined
   }
 
   return clickRuns(file.path, await opening(file.path)) ? 'runs' : { text: d.detail, href: file.href }
+}
+
+/** Which of `paths` are files, by the last answers, for a draw, which reads none: any other is asked for once it is over. */
+async function filesAmong($: EngineInterface, files: Files, paths: readonly string[]): Promise<ReadonlySet<string>> {
+  const there = new Set(paths.filter(path => files.known.get(path)?.what === 'file'))
+  const old = paths.filter(path => files.known.get(path)?.round !== files.round)
+
+  // Only what waits for an answer is drawn again with it: one changed file does not have every row ask anew.
+  if (old.length > 0) {
+    await read($, filesChanged)
+  }
+
+  for (const path of old) {
+    lookUpAfter($, files, path, there.has(path))
+  }
+
+  return there
+}
+
+/** The one result of a session, by its call, with Claude Code's note on the files a command changed. */
+type Noted = { session?: string; id?: string }
+
+/**
+ * Whether each Bash call's command has a git step that can move the working tree (`movesTree`), by the call's id: undefined
+ * where that is not known, or no command was found for the id. `reading` is a read of the transcript under way.
+ */
+type GitSteps = { known: Map<string, boolean | undefined>; reading?: Promise<void> }
+
+/**
+ * The most calls kept: more than the transcript's rows that one read gives (4096, d.ts 2.1.358, 3862), or the oldest would
+ * have it read at each draw.
+ */
+const STEPS_KEPT = 10_000
+
+/** Keeps what the `input` of the Bash call `id` says of its git steps. */
+function keepSteps({ known }: GitSteps, id: string, input: unknown): void {
+  const command = field(input, 'command')
+  known.set(id, typeof command === 'string' ? movesTree(command) : undefined)
+  capMap(known, STEPS_KEPT)
+}
+
+/**
+ * What is known of the git steps of the Bash call `id`, whose result has no command (d.ts 2.1.358 ToolResult, 15468). The
+ * call's row has told it (`keepSteps`), but for a result drawn before its row, as a resumed session's may be, or after a hot
+ * reload: then the transcript is read, once for all the results drawn meanwhile. Rejects where it cannot be.
+ */
+async function stepsOf($: EngineInterface, steps: GitSteps, id: string): Promise<boolean | undefined> {
+  if (!steps.known.has(id)) {
+    const readAll = async () => {
+      for (const { tool_use_id, tool, input } of (await $.session.messages()).flatMap(({ toolUses }) => toolUses)) {
+        if (tool === 'Bash' && !steps.known.has(tool_use_id)) {
+          keepSteps(steps, tool_use_id, input)
+        }
+      }
+    }
+
+    steps.reading ??= readAll().finally(() => {
+      steps.reading = undefined
+    })
+    await steps.reading
+
+    // One the transcript does not hold is not looked for again at each draw.
+    if (!steps.known.has(id)) {
+      steps.known.set(id, undefined)
+    }
+  }
+
+  return steps.known.get(id)
+}
+
+/** What the mod holds for a text with files' names in it: how files open, what was looked up, the colours and the icons. */
+type Naming = { sources: Sources; files: Files; colouring: Colouring; glyphs: Glyphs; pending: Set<string> }
+
+/** The file a tool was given, by its path as given, where a text ends with its name, which stands from `at` on. */
+type GivenFile = { path: string; at: number }
+
+/**
+ * `text`, plain and as it is shown (shown.ts), with the files it names in the look of a tool row's (`fileNamesIn`,
+ * Doofess/better-tui#128): a relative path from the folder `from`, the session's with none given, null for one not known. The
+ * one at its end is a tool's own where `given` says so. A file is there by the last answer, as for a tool row
+ * (`filesAmong`). The text alone under NO_COLOR, where the terminal shows no links, and where anything fails.
+ */
+async function findNames($: EngineInterface, { sources, files, colouring, glyphs, pending }: Naming, text: string, from?: string | null, given?: GivenFile): Promise<PiecedText> {
+  try {
+    const ink = await namesInk($, colouring)
+
+    if (colouring.none || !(await read($, linksAtom))) {
+      return plainText(text)
+    }
+
+    const root = await $.session.root()
+    const base = { from: from === undefined ? root : from, root, home: (given?.path ?? text).includes('~') ? (await folders($)).home : '' }
+    const own = given && fileGiven(given.path, base)
+    const found = given === undefined ? fileNamesIn(text, base) : []
+    const there = await filesAmong($, files, [...new Set([...found.map(({ file }) => file.path), ...(own === undefined ? [] : [own.path])])])
+    const opening = await openingOf($, sources, pending, [...there].some(isScript))
+    const kindAt = (path: string) => (there.has(path) ? (clickRuns(path, opening) ? 'runs' : 'link') : undefined)
+    const pieces = given === undefined ? piecesOf(text, found, kindAt) : piecesOfFile(text, given.at, own, kindAt)
+
+    return { pieces, icon: labelIcon(await drawnIcons($, glyphs, pending), 'file'), ink }
+  } catch {
+    // A guard: a hook that fails shows the user an error line, and costs the whole card.
+    return plainText(text)
+  }
+}
+
+/**
+ * The rows of the files a shell command changed (`changedRows`, Doofess/better-tui#127), each name written and looked up as
+ * an Edit's row has it, by what the hooks module holds. Not under NO_COLOR, as the fills are a diff's reading. The note
+ * under them stands where `noted` says, which the first result of a session that is drawn, the call `id`'s, sets. Undefined
+ * for a result that is Claude Code's to draw: too long a one, and one whose git steps (`steps`) it may tell of or not.
+ */
+async function changedIn(
+  $: EngineInterface,
+  { changes, printed }: NonNullable<ReturnType<typeof changedFiles>>,
+  { id, columns }: { id: string; columns: number },
+  { sources, files, glyphs, pending }: Naming,
+  { noted, steps }: { noted: Noted; steps: GitSteps },
+  el: Parameters<typeof changedRows>[0],
+) {
+  const isGits = await stepsOf($, steps, id)
+
+  if (isGits === undefined) {
+    return undefined
+  }
+
+  const root = await $.session.root()
+  const named = new Map<string, RowName>()
+
+  for (const { filePath, what } of [...changes.files, ...changes.others.named]) {
+    const row = describeTool('Edit', { file_path: filePath }, root)
+    // One the command removed is told of as gone, whatever came to its place since.
+    const found = what === 'deleted' ? undefined : await linkOf($, files, row, root, path => openingOf($, sources, pending, isScript(path)))
+    named.set(filePath, { text: row.detail, found })
+  }
+
+  const { ink, diff, code, names } = inkFor(await read($, backgroundAtom))
+  const icon = iconText(await drawnIcons($, glyphs, pending), 'file')
+  const inks = { ...diff, ...names, code, gutter: ink.dim, connector: ink.dim, success: ink.success, error: ink.error }
+
+  const characters = printed === undefined ? 0 : printed.stdout.length + printed.stderr.length
+  const session = await $.session.id()
+
+  // Nothing is waited for from here on, so of results drawn at the same time one alone takes the note, and one that is
+  // Claude Code's to draw after all takes none.
+  const hasNote = noted.session !== session || noted.id === id
+  const rows = changedRows(el, changes, path => named.get(path) as RowName, { icon, printed: characters, columns, isGits, hasNote }, inks)
+
+  if (hasNote && rows !== undefined) {
+    noted.session = session
+    noted.id = id
+  }
+
+  return rows
+}
+
+/**
+ * One of Claude's replies as it is to be drawn in a window of `columns` (`replyReader`), as written where the terminal shows
+ * no links and where anything fails.
+ */
+async function replyFor($: EngineInterface, { sources, files, glyphs, pending }: Naming, readOnce: ReturnType<typeof replyReader>, text: string, columns: number | undefined): Promise<Reply> {
+  try {
+    if (await read($, linksAtom)) {
+      const icons = await drawnIcons($, glyphs, pending)
+      const opening = await openingOf($, sources, pending, namesScript(text))
+      const said = {
+        isMac: opening.isMac,
+        web: labelIcon(icons, 'web'),
+        file: labelIcon(icons, 'file'),
+        ownGitlab: await read($, gitlabHostAtom),
+        // The folder the session started in, as for a tool row's path: a shell's `cd` does not move it.
+        root: await $.session.root(),
+        home: text.includes('~') ? (await folders($)).home : '',
+      }
+      const linking = { ...said, runs: (path: string) => clickRuns(path, opening), whatIsAt: (path: string) => whatIsAt($, files, path) }
+
+      return await readOnce(text, linking, { columns, hasBullet: await hasBullet($, sources) }, [said, opening.editors, files.round])
+    }
+  } catch {
+    // As written.
+  }
+
+  return { markdown: text, parts: undefined }
+}
+
+/**
+ * The tree of a reply with a part of the mod's own (`replyTree`), undefined where Claude Code draws the whole of it, as it did
+ * before the mod drew any: what has none, a summary, whose mark only its own drawing has, under NO_COLOR, for a screen
+ * reader, which names who speaks by it, where `maxProseWidth` narrows its text and not a mod's (2.1.358, observed), one that
+ * goes on after another block of the reply, which was never seen, and where anything fails.
+ */
+async function drawnReply(
+  $: EngineInterface,
+  { colouring, glyphs, pending }: Naming,
+  el: Parameters<typeof replyTree>[0],
+  { parts }: Reply,
+  { props, viewport }: { props: { isFirstOfReply: boolean; isSummary?: boolean }; viewport?: { columns: number } },
+  claudeRow: Parameters<typeof replyTree>[3],
+): Promise<RenderElement | undefined> {
+  try {
+    if (parts === undefined || viewport === undefined || !props.isFirstOfReply || props.isSummary) {
+      return undefined
+    }
+
+    const ink = await namesInk($, colouring)
+
+    // Read at each draw, as either may be set while the session runs.
+    if (colouring.none || (await $.session.info()).isScreenReader || ((await $.settings.read({ key: 'maxProseWidth' })) ?? null) !== null) {
+      return undefined
+    }
+
+    const icons = await drawnIcons($, glyphs, pending)
+
+    return await replyTree(el, parts, { ink, icons: { web: labelIcon(icons, 'web'), file: labelIcon(icons, 'file') }, columns: viewport.columns }, claudeRow)
+  } catch {
+    // A guard: a hook that fails shows the user an error line, and costs the whole reply.
+    return undefined
+  }
 }
 
 /**
@@ -1697,8 +1953,14 @@ export const register: Register = on => {
   // (2.1.346, observed: agent-wiki shared/notes/claude-code/2026-12-14-mod-effort-model-live-signals-2.1.346.md, A2).
   // Only the main conversation's own output row, a user row at the door `command` whose text is the output's
   // (observed there: no agentId, door `command`): a response, a tool result or a prompt that quotes one sets nothing.
+  // A notice is of the conversation that keeps it: an agent's, of a command that agent ran, or the session's (`noticeOwners`).
   on('session.append', async ($, e, next) => {
     const text = e.message.content.map(block => (block.type === 'text' ? block.text : '')).join('')
+
+    if (text.includes('<task-notification>')) {
+      noticeOwners.set(e.uuid, e.agentId ?? null)
+      capMap(noticeOwners, ROW_RESULTS_KEPT)
+    }
 
     if (e.agentId === undefined && (e.door === 'prompt' || e.door === 'delivery')) {
       const row = { uuid: e.uuid, door: e.door, name: e.message.name, origin: e.origin.kind, text }
@@ -1889,10 +2151,20 @@ export const register: Register = on => {
       await keepTicking($, seconds, 1000, () => any(runs), () => update($, agentTick, n => n + 1))
     }
 
-    // The effort is the step's own, known before it streams: the row shows it from the first step's start.
-    if (record !== undefined && e.effort !== undefined && record.effort !== String(e.effort)) {
-      record.effort = String(e.effort)
-      await bump($, record)
+    // The effort is the step's own, known before it streams: the row shows it from the first step's start, and from then on
+    // the files it names in the agent's own folder. The tools of the step before have run, and may have changed files: those
+    // of an agent in the foreground raise no tool.call here (below).
+    if (record !== undefined) {
+      const effort = e.effort === undefined ? record.effort : String(e.effort)
+      const cwd = await folderOf($, e.agentId)
+      const isNews = record.effort !== effort || record.cwd !== cwd
+      record.effort = effort
+      record.cwd = cwd
+      outdate(files)
+
+      if (isNews) {
+        await bump($, record)
+      }
     }
 
     const result = yield* next(e)
@@ -1914,8 +2186,9 @@ export const register: Register = on => {
     const last = result.toolUses.at(-1)
 
     if (last !== undefined) {
-      const d = describeTool(last.name, last.input as Record<string, unknown>, await $.session.cwd())
+      const d = describeTool(last.name, last.input as Record<string, unknown>, record.cwd ?? (await $.session.cwd()))
       record.action = `${d.verb[0]} ${d.detail}`
+      record.file = FILE_SITES.has(d.site) && d.detail !== '' ? { path: givenPath(last.input), at: d.verb[0].length + 1 } : undefined
     }
 
     // One bump when the step ends, and none when it changed nothing the row shows.
@@ -2004,6 +2277,15 @@ export const register: Register = on => {
   /** The most ids kept: the oldest go past it, as a row that old has long scrolled away. */
   const ROW_RESULTS_KEPT = 2000
 
+  // The input of each call that asks Claude's questions, by its id, as its row was last drawn: a refused call's result holds
+  // no question (`refusedOf`), and is drawn after the row (2.1.358, observed). A hot reload empties it, and draws both again.
+  const asked = new Map<string, unknown>()
+
+  // Whose conversation keeps a notice, by the row's id, as nothing the row is drawn from says it: an agent's, by its id, of
+  // whose folder a file the notice names then is, or the session's own (null). One that is not here may be either's: a
+  // conversation that was resumed keeps none of its rows anew, and a hot reload empties the map.
+  const noticeOwners = new Map<string, string | null>()
+
   // A call that went to the background (run_in_background, ctrl+b, a timeout) answers with the task's id.
   const backgrounded = (answer: { result?: unknown }) => {
     const id = answer.result === undefined ? undefined : (answer.result as { backgroundTaskId?: string }).backgroundTaskId
@@ -2015,8 +2297,13 @@ export const register: Register = on => {
     return id !== undefined && id !== ''
   }
 
-  // The files the tool rows (`linkOf`) and the replies link, as last looked up.
+  // The files the tool rows (`linkOf`), the cards and the replies link, as last looked up.
   const files: Files = { known: new Map(), round: 0, asked: new Map(), wanted: new Map() }
+  /** What a text with files' names in it is drawn by (`findNames`). */
+  const naming: Naming = { sources, files, colouring, glyphs, pending: waiting }
+  const noted: Noted = {}
+  const steps: GitSteps = { known: new Map() }
+  const readOnce = replyReader()
 
   // Any tool call may have written, renamed or deleted a file, so once it finishes each is asked for again by the next
   // draw that wants it. Its own file is looked up here, before its finished row is drawn, as a draw reads no file. The
@@ -2367,6 +2654,17 @@ export const register: Register = on => {
       shells.delete(ended)
     }
 
+    const notice = e.surface === 'terminal' ? noticeOf(e.props) : undefined
+
+    if (e.surface === 'terminal' && notice !== undefined && (await hasBullet($, sources))) {
+      // What an agent did, or ran, is of its own folder (`AgentRecord.cwd`), not known for one the mod never saw at work, nor
+      // where no one says who ran a command.
+      const owner = notice.isAgent ? ended : noticeOwners.get(e.requestId)
+      const named = await findNames($, naming, notice.text, owner === null ? undefined : (known(owner)?.cwd ?? null))
+
+      return taskNoticeTree($.ui.resolve(e), notice, named, e.viewport?.columns ?? 120, (await inkOf($, colouring)).dim) ?? next(e)
+    }
+
     if (e.surface !== 'terminal' || e.props.origin.kind !== 'composer') {
       return next(e)
     }
@@ -2400,13 +2698,16 @@ export const register: Register = on => {
     const { value } = await $.state.get({ plugin: 'better-tui', key: 'promptTimes' })
     const at = rowTime(Array.isArray(value) ? value : [], e.requestId, promptKey(text))
     const header = `${iconText(icons, 'prompt')}You prompted${at === null ? '' : ` · ${clock(at)}`}`
+    // Between the card's bars and the blank beside each.
+    const room = (e.viewport?.columns ?? 120) - 4
+    const body = namedText($.ui.resolve(e), await findNames($, naming, shownText(promptText(text))), room)
 
     return (
       <Box flexDirection="column" borderStyle="round" borderColor={ink.claudeMark} paddingX={1}>
         <Text color={ink.claude} bold>
           {header}
         </Text>
-        <Text>{shownText(promptText(text))}</Text>
+        <Text>{body}</Text>
       </Box>
     )
   })
@@ -2442,10 +2743,21 @@ export const register: Register = on => {
 
   on('ui.render', { component: 'ToolUse' }, async ($, e, next) => {
     const { tool, input, isErrored, isInterrupted, isExpanded } = e.props
+
+    // For its result, which has no command (`stepsOf`): here, whoever draws the row.
+    if (tool === 'Bash') {
+      keepSteps(steps, e.props.tool_use_id, input)
+    }
+
     // A call with its output is finished (d.ts: undefined while it runs): any plugin's session.append hook leaves
     // `isRunning` true on a finished call (2.1.353, agent-wiki
     // shared/notes/claude-code/2026-12-20-q419-group-lines-verbose-webfetch-2.1.353.md, #443).
     const stillRunning = e.props.isRunning === true && e.props.output === undefined
+
+    if (tool === 'AskUserQuestion') {
+      asked.set(e.props.tool_use_id, input)
+      capMap(asked, ROW_RESULTS_KEPT)
+    }
 
     // The full view (ctrl+o) in the fullscreen layout, where each call is a row of its own and its result its own
     // ToolResult (d.ts 2.1.353 ToolGroup, 15518): the rows Claude Code's pictures show, in its words and the palette's
@@ -2513,6 +2825,9 @@ export const register: Register = on => {
         // With no cell left for the description, it drops whole with its gap, then the name shortens (#408, Q30), as on
         // a seen agent's row.
         const name = agentName(ink, colour, type, Math.max(0, full - columns))
+        // The call says a folder only where it kept the agent's own (d.ts 2.1.358 BuiltinToolResults Agent `worktreePath` at
+        // 27200): with none, the agent may have worked in the session's, or in a copy since removed.
+        const task = await findNames($, naming, shownLine(asString(field(input, 'description'))), asString(field(e.props.output, 'worktreePath')) || null)
 
         return (
           <Box flexDirection="row">
@@ -2521,7 +2836,7 @@ export const register: Register = on => {
               {verb}
             </Text>
             {name.map(run => <Text color={run.color} backgroundColor={run.backgroundColor}>{run.text}</Text>)}
-            {room >= 1 && <Text color={ink.text}>{`${' '.repeat(ACTION_GAP)}${cut(shownLine(asString(field(input, 'description'))), room)}`}</Text>}
+            {room >= 1 && activityTree($.ui.resolve(e), inOneLine(task.pieces, task.icon, room).pieces, ink.text, task.ink)}
           </Box>
         )
       }
@@ -2538,6 +2853,7 @@ export const register: Register = on => {
       // The agent's name on a chip of the colour its definition sets (#331, #348), else in the text colour.
       // A background agent's row never stops running by interruption: its stop is the record's (#424).
       const mark = isInterrupted || record.stopped === true ? ' (stopped)' : isErrored ? ' ✗' : ''
+      const activity = await findNames($, naming, row.action, record.cwd ?? null, row.file)
       // Laid out to the row's columns, so it stays one line (`fitAgentRow`: the engine wraps a row wider than its
       // columns, and puts nothing before a ToolUse tree, 2.1.353).
       const fit = await fitAgentRow({
@@ -2546,7 +2862,7 @@ export const register: Register = on => {
         head: await drawnHead($, ink, defs, waiting, row, icons, 'transcript'),
         cutHead: nameCut => drawnHead($, ink, defs, waiting, row, icons, 'transcript', nameCut),
         type: row.type,
-        activity: row.action,
+        activity,
         time: row.elapsed,
         tokens: row.tokens,
         toEdge: false,
@@ -2556,7 +2872,7 @@ export const register: Register = on => {
         <Box flexDirection="row">
           <Text color={ink.text}>{agentIcon}</Text>
           {fit.head.map(run => <Text color={run.color} backgroundColor={run.backgroundColor} bold={run.bold}>{run.text}</Text>)}
-          {fit.activity !== '' && <Text color={ink.text}>{fit.activity}</Text>}
+          {fit.activity !== undefined && activityTree($.ui.resolve(e), fit.activity, ink.text, activity.ink)}
           {mark === ' ✗' && <Text color={ink.errorMark}>{mark}</Text>}
           {mark === ' (stopped)' && <Text color={ink.text}>{mark}</Text>}
           <Text color={ink.text}>{`${' '.repeat(fit.gap)}${fit.figures}`}</Text>
@@ -2578,13 +2894,14 @@ export const register: Register = on => {
     // not, and a page's before its link alone (Doofess/better-tui#112).
     const found = state === 'running' ? undefined : await linkOf($, files, d, root, path => openingOf($, sources, waiting, isScript(path)))
     const icon = iconText(icons, d.site === 'webFetch' ? 'web' : 'file')
-    const linked = found === 'runs' ? undefined : found
     // A control character in a name or a command has Claude Code refuse the row (Doofess/better-tui#119).
     const detail = shownLine(d.detail)
-    const whole = nameIn(linked === undefined ? detail : shownLine(linked.text), icon, room, found === 'runs' ? 'runs' : linked === undefined ? 'plain' : 'link')
-    const link = linked === undefined || whole === undefined ? undefined : { text: whole, href: linked.href }
-    const plain = FILE_SITES.has(d.site) && detail !== '' ? (whole ?? cutName(detail, icon, room)) : cutTo(detail, room)
+    const isFile = FILE_SITES.has(d.site) && detail !== ''
+    const cut = (text: string) => cutTo(text, room)
+    const { text: said, href } = isFile || found !== undefined ? nameOnRow({ text: d.detail, found }, icon, room, isFile ? cutName : cut) : { text: cut(detail) }
     const names = await namesInk($, colouring)
+    // The files a question names are in its words (Doofess/better-tui#130), which are cut as any row's.
+    const question = d.site === 'question' && detail !== '' ? await findNames($, naming, detail) : undefined
 
     // The icon, the verb and a plain detail in the text colour: a verb in the lavender (`permission`) stood too near the
     // link's blue (Doofess/better-tui#108, the owner's Q202). A name, an address or a command is drawn from the left, as a
@@ -2598,10 +2915,11 @@ export const register: Register = on => {
           {verb}
         </Text>
         <Text color={ink.text}> </Text>
-        {link !== undefined && linkTree($.ui.resolve(e), link, names)}
-        {link === undefined && plain !== '' && (
+        {href !== undefined && linkTree($.ui.resolve(e), { text: said, href }, names)}
+        {question !== undefined && <Text color={ink.text}>{namedPieces($.ui.resolve(e), inOneLine(question.pieces, question.icon, room).pieces, names)}</Text>}
+        {question === undefined && href === undefined && said !== '' && (
           <Text color={found === 'runs' ? names.runs : ink.text} dir={d.isSentence ? undefined : 'ltr'}>
-            {plain}
+            {said}
           </Text>
         )}
         {state === 'failed' && <Text color={ink.errorMark}>{mark}</Text>}
@@ -2614,11 +2932,21 @@ export const register: Register = on => {
   // theme: an Edit or Write diff (#416, `diffTree`), and (#419, hooks/results.tsx) a shell's, a whole file's read's and a
   // search's block in the full view and a fetch's line in the folded view. Of a file a Write made, the heading
   // (Doofess/better-tui#100 and #112, `wroteTree`), and on a light background the preview of its code under that
-  // (Doofess/better-tui#120, `previewTree`). Every other result, and one whose shape the mod does not know, stays
-  // the engine's, as do an error's text (the d.ts: an errored result "draws the error text and not `output`", a text no
-  // prop holds), the other surfaces and NO_COLOR, under which a diff's fills are its reading.
+  // (Doofess/better-tui#120, `previewTree`). Of a shell command's, the files it changed (hooks/changed.tsx). Of Claude's
+  // questions, answered or refused, one that names a file, in the folded view (Doofess/better-tui#130, `saidTree`). Every
+  // other result, and one whose shape the mod does not know, stays the engine's, as do any other error's text (the d.ts: an
+  // errored result "draws the error text and not `output`", a text no prop holds), the other surfaces and NO_COLOR, under
+  // which a diff's fills are its reading.
   on('ui.render', { component: 'ToolResult' }, async ($, e, next) => {
     const { tool, output, isErrored, isExpanded } = e.props
+    const columns = e.viewport?.columns ?? 120
+
+    if (e.surface === 'terminal' && tool === 'AskUserQuestion') {
+      const said = isExpanded === true || !(await hasBullet($, sources)) ? undefined : isErrored ? refusedOf(asked.get(e.props.tool_use_id), output) : answersOf(output)
+
+      return (said && saidTree($.ui.resolve(e), said.heading, await findNames($, naming, said.text), columns, (await inkOf($, colouring)).dim)) ?? next(e)
+    }
+
     // The palette's dim grey, which NO_COLOR leaves undefined, as it does every colour.
     const { dim } = e.surface === 'terminal' && !isErrored ? await inkOf($, colouring) : NO_INK
 
@@ -2626,13 +2954,23 @@ export const register: Register = on => {
       return next(e)
     }
 
-    const columns = e.viewport?.columns ?? 120
     const patch = patchOf(tool, output)
 
     if (patch !== undefined) {
       const { diff, code } = inkFor(await read($, backgroundAtom))
 
       return diffTree($.ui.resolve(e), patch, { ...diff, code, gutter: dim, connector: dim }, columns) ?? next(e)
+    }
+
+    // The files a shell command changed, in the folded view (`changedRows`, Doofess/better-tui#127). A guard: whatever fails
+    // stands before `next` is handed the output alone, or the files would be gone from the screen.
+    const changed = isExpanded === true ? undefined : changedFiles(tool, output)
+
+    if (changed !== undefined) {
+      const { printed } = changed
+      const rows = await changedIn($, changed, { id: e.props.tool_use_id, columns }, naming, { noted, steps }, $.ui.resolve(e)).catch(() => undefined)
+
+      return rows === undefined ? next(e) : changedTree($.ui.resolve(e), printed && (await next({ ...e, props: { ...e.props, output: printed } })), rows)
     }
 
     // A new file (`wroteHeading`, Doofess/better-tui#100, #112): in every view, as each has one. On a light background its
@@ -2826,6 +3164,7 @@ export const register: Register = on => {
     // A stopped agent reads `(stopped)` after its activity, as on its transcript row (#424): its record's stop, or the
     // task's own status, `killed` (d.ts 2.1.352, AgentInfo.taskStatus), for one the mod never saw or whose stop it missed.
     const mark = record?.stopped === true || props.taskStatus === KILLED ? ' (stopped)' : ''
+    const activity = await findNames($, naming, row.action, props.cwd, row.file)
     // Laid out as the transcript's row (`fitAgentRow`), but that the gap before the time and tokens reaches the body's
     // right edge. A finished agent the mod never saw has no time to keep: its tokens alone, which then never drop.
     const fit = await fitAgentRow({
@@ -2834,7 +3173,7 @@ export const register: Register = on => {
       head: await drawnHead($, ink, defs, waiting, row, icons, 'taskList'),
       cutHead: nameCut => drawnHead($, ink, defs, waiting, row, icons, 'taskList', nameCut),
       type: row.type,
-      activity: row.action,
+      activity,
       time: record === undefined && !running ? undefined : row.elapsed,
       tokens: row.tokens,
       toEdge: true,
@@ -2843,7 +3182,7 @@ export const register: Register = on => {
     return (
       <Box flexDirection="row">
         {fit.head.map(run => <Text color={run.color} backgroundColor={run.backgroundColor} bold={run.bold}>{run.text}</Text>)}
-        {fit.activity !== '' && <Text color={ink.text}>{fit.activity}</Text>}
+        {fit.activity !== undefined && activityTree($.ui.resolve(e), fit.activity, ink.text, activity.ink)}
         {mark !== '' && <Text color={ink.text}>{mark}</Text>}
         <Text color={ink.text}>{`${' '.repeat(fit.gap)}${fit.figures}`}</Text>
       </Box>
@@ -2851,42 +3190,22 @@ export const register: Register = on => {
   })
 
   // A reply's links and files (d.ts 2.1.358 AssistantMessage, 15315), each with its icon, in the Markdown Claude Code
-  // draws the reply from (`linkedReply`), a file a click would run highlighted with no link, one Claude wrote to it taken
-  // off (Doofess/better-tui#86); the stored message and `/copy` keep the original. Only where the terminal
-  // shows links, as Claude Code writes the address after every label where it does not. A rewrite that fails leaves the
-  // reply as written.
+  // draws the reply from (replies.ts), a file a click would run highlighted with no link, one Claude wrote to it taken off
+  // (Doofess/better-tui#86), and the paragraphs, headings, lists, quotes and short tables that hold one drawn here, in a tool
+  // row's look (reply.tsx, Doofess/better-tui#131 to #133); the stored message and `/copy` keep the original. Only where the
+  // terminal shows links, as Claude Code writes the address after every label where it does not. A reading that fails leaves
+  // the reply as written, and a drawing that does, or that is not the mod's to make (`drawnReply`), leaves the whole of it to
+  // Claude Code.
   on('ui.render', { component: 'AssistantMessage' }, async ($, e, next) => {
-    let { text } = e.props
-
-    if (e.surface === 'terminal' && (await read($, linksAtom))) {
-      try {
-        const icons = await drawnIcons($, glyphs, waiting)
-        const opening = await openingOf($, sources, waiting, namesScript(text))
-        const reading = {
-          runs: (path: string) => clickRuns(path, opening),
-          isMac: opening.isMac,
-          web: labelIcon(icons, 'web'),
-          file: labelIcon(icons, 'file'),
-          ownGitlab: await read($, gitlabHostAtom),
-          // The folder the session started in, as for a tool row's path: a shell's `cd` does not move it.
-          root: await $.session.root(),
-          home: text.includes('~') ? (await folders($)).home : '',
-          whatIsAt: (path: string) => whatIsAt($, files, path),
-        }
-        const linked = await linkedReply(text, reading)
-
-        // Claude Code refuses a text the mod changed that holds a control character, and would draw the reply as written, its
-        // link to a file that runs too. One with nothing changed goes on as it came. The pictures are put in before the reply
-        // is read, not after: a form feed ends an address and its picture does not, so `[x](my\fsetup.exe)`, no link as
-        // written, is one to a file that runs once drawn.
-        const shown = shownMarkdown(text)
-        text = linked === text || shown === text ? linked : await linkedReply(shown, reading)
-      } catch {
-        // As written.
-      }
+    if (e.surface !== 'terminal') {
+      return next(e)
     }
 
-    return next(text === e.props.text ? e : { ...e, props: { ...e.props, text } })
+    const { text } = e.props
+    const reply = await replyFor($, naming, readOnce, text, e.viewport?.columns)
+    const claudeRow = async (markdown: string, isFirstOfReply: boolean) => next({ ...e, props: { ...e.props, text: markdown, isFirstOfReply } })
+
+    return (await drawnReply($, naming, $.ui.resolve(e), reply, e, claudeRow)) ?? next(reply.markdown === text ? e : { ...e, props: { ...e.props, text: reply.markdown } })
   })
 
   // The mod's row of the band above the prompt (d.ts 2.1.353 AbovePrompt, 15968: each plugin that hooks it is asked for

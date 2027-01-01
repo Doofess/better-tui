@@ -8,19 +8,47 @@
 /** A stretch of a reply that Markdown reads by itself: a paragraph, a heading, a table's cell. `at` is its place. */
 export type Run = { at: number; text: string }
 
-/** A line of a reply without its end, `eol`, at its place `at`. */
-type Line = { at: number; text: string; eol: string }
+/** A line of a reply without its end, `eol`, at its place `at`, and how many blank ones stand before it, set as it is read. */
+type Line = { at: number; text: string; eol: string; blanks: number }
+
+/** Where the cells of a table's column stand, as its delimiters say. */
+export type Align = 'left' | 'center' | 'right' | undefined
+
+/**
+ * What a block is, with what stands in it, each text in it a `Text`: here its place in the reply, and in pieces.ts what is
+ * drawn of it. A list has its mark (`-`, or what follows its numbers) and the `first` of its numbers, undefined with none;
+ * a table's first row is its head. Code, and what else is drawn as it is written, HTML and a rule (`other`), has its own
+ * lines as `source`, without the marks and the indent of what it stands in. `isApart` where a blank line parts it from the
+ * block before it.
+ */
+export type Outline<Text = Run> = { isApart: boolean } & (
+  | { kind: 'paragraph'; text: Text }
+  | { kind: 'heading'; level: number; text: Text }
+  | { kind: 'list'; mark: string; first: number | undefined; items: Item<Text>[] }
+  | { kind: 'quote'; blocks: Outline<Text>[] }
+  | { kind: 'table'; aligned: Align[]; rows: Text[][] }
+  | { kind: 'code' | 'other'; source: string }
+)
+
+/** An item of a list: how many blank lines part it from the one before it, and its blocks, none in an empty one. */
+export type Item<Text = Run> = { blanks: number; blocks: Outline<Text>[] }
+
+/**
+ * A block at the top level of a reply, from the `start` of its first line to the `end` of its last. Its `outline` is
+ * undefined where some may read the text otherwise: what stands in it, or where it ends, up to `end`.
+ */
+export type TopBlock = { start: number; end: number; kind: Outline['kind']; outline: Outline | undefined }
 
 function linesOf(reply: string): Line[] {
   const lines: Line[] = []
   let at = 0
 
   for (const end of reply.matchAll(/\r\n|\r|\n/g)) {
-    lines.push({ at, text: reply.slice(at, end.index), eol: end[0] })
+    lines.push({ at, text: reply.slice(at, end.index), eol: end[0], blanks: 0 })
     at = end.index + end[0].length
   }
 
-  return [...lines, { at, text: reply.slice(at), eol: '' }]
+  return [...lines, { at, text: reply.slice(at), eol: '', blanks: 0 }]
 }
 
 /** Past the blanks at `pos` of `text`, which is at column `column`: a tab reaches the next fourth column. */
@@ -67,10 +95,15 @@ const LONG_HTML = [
   [/^<![a-z]/i, />/],
 ] as const
 
-/** The start of such HTML, anywhere in a line. */
-const LONG_TAG = /<(?:[!?]|(?:pre|script|style|textarea)(?=[\s>]|$))/i
+/** The tags that start HTML wherever they start a line; any other does so alone on its line, and is text's in a paragraph. */
+const BLOCK_TAG =
+  /^<\/?(?:address|article|aside|base|basefont|blockquote|body|caption|center|col|colgroup|dd|details|dialog|dir|div|dl|dt|fieldset|figcaption|figure|footer|form|frame|frameset|h[1-6]|head|header|hr|html|iframe|legend|li|link|main|menu|menuitem|meta|nav|noframes|ol|optgroup|option|p|param|search|section|summary|table|tbody|td|tfoot|th|thead|title|tr|track|ul)(?=[\s/>]|$)/i
+const LONE_TAG = /^<\/?[a-z][a-z\d-]*(?:\s[^<>]*)?>[ \t]*$/i
 
-const startsBlock = (rest: string): boolean => rest.startsWith('>') || FENCE.test(rest) || RULE.test(rest) || HEADING.test(rest) || BULLET.test(rest) || HTML.test(rest)
+/** The start of HTML that goes on past a blank line (`LONG_HTML`), anywhere in a text. */
+export const LONG_TAG = /<(?:[!?]|(?:pre|script|style|textarea)(?=[\s>]|$))/i
+
+export const startsBlock = (rest: string): boolean => rest.startsWith('>') || FENCE.test(rest) || RULE.test(rest) || HEADING.test(rest) || BULLET.test(rest) || HTML.test(rest)
 
 /** A link definition anywhere in a reply: brackets with no address may then be a link. */
 const DEFINITIONS =/^[ \t>]*(?:(?:[*+-]|\d{1,9}[.)])[ \t]+)*\[(?:\\.|[^[\]\\])+\]:/m
@@ -100,9 +133,106 @@ type Definition = Run & { name: string; address: string }
 
 /**
  * A reply's `runs`, its link `definitions`, the lines that are surely `code`: in a fence, indented, or in HTML, and what is
- * `guarded`: text that may end elsewhere for some, a quote in a list, as one run whose lines may be `runs` too.
+ * `guarded`: text that may end elsewhere for some, a quote in a list, as one run whose lines may be `runs` too. `tops` are
+ * its blocks as they stand in one another.
  */
-export type Blocks = { runs: Run[]; definitions: Definition[]; code: Run[]; guarded: Run[] }
+export type Blocks = { runs: Run[]; definitions: Definition[]; code: Run[]; guarded: Run[]; tops: TopBlock[] }
+
+/** A heading's text, its marks before and after it left out. */
+function headingRun(at: number, text: string): Run {
+  const start = /^#*[ \t]*/.exec(text)?.[0].length ?? 0
+  const own = text.slice(start).trimEnd()
+  const bare = own.replace(/#+$/, '')
+
+  return { at: at + start, text: bare === '' || /[ \t]$/.test(bare) ? bare.trimEnd() : own }
+}
+
+/** How each column of a table is aligned, by the row under its head. */
+const alignedBy = (delimiters: string): Align[] =>
+  cellsIn(0, delimiters).map(({ text }) => {
+    const [isFromLeft, isFromRight] = [text.trim().startsWith(':'), text.trim().endsWith(':')]
+    return isFromLeft && isFromRight ? 'center' : isFromRight ? 'right' : isFromLeft ? 'left' : undefined
+  })
+
+/**
+ * The top blocks of a reply, noted line by line as `blocksOf` finds them, and what of it is in doubt: of the blocks that
+ * such a stretch touches one is made, with no outline.
+ */
+class TopBlocks {
+  private readonly tops: { start: number; end: number; outline: Outline }[] = []
+  private readonly doubts: { start: number; end: number; next: number }[] = []
+  private readonly reply: string
+
+  constructor(reply: string) {
+    this.reply = reply
+  }
+
+  /** Adds `block`, on the lines from `first` to `last`, to the blocks it stands in, `around`, or as a top block. */
+  add(block: Outline, around: Outline[] | undefined, first: Line, last = first) {
+    if (around === undefined) {
+      this.tops.push({ start: first.at, end: last.at + last.text.length, outline: block })
+    } else {
+      block.isApart &&= around.length > 0
+      around.push(block)
+      this.reach(last)
+    }
+  }
+
+  /** The last top block goes on to the end of `line`. */
+  reach(line: Line) {
+    const top = this.tops.at(-1)
+
+    if (top !== undefined) {
+      top.end = Math.max(top.end, line.at + line.text.length)
+    }
+  }
+
+  last(): Outline | undefined {
+    return this.tops.at(-1)?.outline
+  }
+
+  /**
+   * The lines from `first` to `last` may be read otherwise, and so the last top block too, unless `first` starts a block of
+   * its own for all: at the left edge after a blank line, with nothing open before it (`isOpen`).
+   */
+  doubt(first: Line, last: Line, isOpen: boolean) {
+    const isOwn = !isOpen && first.blanks > 0 && /^\S/.test(first.text)
+    const end = last.at + last.text.length
+    const doubt = { start: isOwn ? first.at : Math.min(first.at, this.tops.at(-1)?.start ?? first.at), end, next: end + last.eol.length }
+
+    // One that begins where the last ends goes on with it.
+    for (let last = this.doubts.at(-1); last !== undefined && last.next >= doubt.start; last = this.doubts.at(-1)) {
+      doubt.start = Math.min(doubt.start, last.start)
+      this.doubts.pop()
+    }
+
+    this.doubts.push(doubt)
+  }
+
+  read(): TopBlock[] {
+    const stretches = [...this.tops, ...this.doubts.map(doubt => ({ ...doubt, outline: undefined }))].sort((a, b) => a.start - b.start)
+    // Those that touch, as one, and with one in doubt what may go on with it: the next line, and after a blank one, where it
+    // is a list, another item or text further in.
+    const joined: { start: number; end: number; outlines: (Outline | undefined)[] }[] = []
+
+    for (const { start, end, outline } of stretches) {
+      const last = joined.at(-1)
+      const mayGoOn = outline?.isApart === false || outline?.kind === 'list' || /[ \t]/.test(this.reply.charAt(start))
+
+      if (last === undefined || (start >= last.end && !(mayGoOn && last.outlines.includes(undefined)))) {
+        joined.push({ start, end, outlines: [outline] })
+      } else {
+        last.end = Math.max(last.end, end)
+        last.outlines.push(outline)
+      }
+    }
+
+    return joined.map(({ start, end, outlines }) => {
+      const [outline, other] = outlines.flatMap(one => one ?? [])
+      return { start, end, kind: outline === undefined || other !== undefined ? 'other' : outline.kind, outline: outlines.length === 1 ? outline : undefined }
+    })
+  }
+}
 
 /** What a line of a quote in a list opens with, before its text: its own marks, and those of a list or a heading in it. */
 const LISTED_MARKS = /^(?:>[ \t]?|(?:[*+-]|\d{1,9}[.)])[ \t]{1,4}(?=\S)|#{1,6}[ \t]+(?=\S)| {1,3}(?=\S))+/
@@ -111,14 +241,16 @@ const LISTED_MARKS = /^(?:>[ \t]?|(?:[*+-]|\d{1,9}[.)])[ \t]{1,4}(?=\S)|#{1,6}[ 
  * The blocks of `reply`. Its runs are its text, without fenced and indented code, HTML, link definitions and quotes in
  * lists (`guarded`). A paragraph's run holds blanks for the quote marks and the indent its later lines start with. They end early
  * where a fence may be open for Claude Code and closed here, or the other way round: from there code and text could be
- * swapped.
+ * swapped. All that is passed over so, or is not sure to be read as here, is in doubt in `tops` too.
  */
 export function blocksOf(reply: string): Blocks {
   const runs: Run[] = []
   const definitions: Definition[] = []
   const code: Run[] = []
   const guarded: Run[] = []
-  const blocks = { runs, definitions, code, guarded }
+  const noted = new TopBlocks(reply)
+  const lines = linesOf(reply)
+  const blocks = (): Blocks => ({ runs, definitions, code, guarded, tops: noted.read() })
   // The quotes a line stands in, and the column each list item around it starts its text at.
   let quotes = 0
   let items: number[] = []
@@ -130,13 +262,125 @@ export function blocksOf(reply: string): Blocks {
   // The end of what is being passed over, and whether that is HTML.
   let skipTo: RegExp | undefined
   let isHtml = false
-  let paragraph: { line: Line; from: number }[] = []
+  // Its lines from where their text starts, each `isOdd` that some may read with blanks of its own, or as another block's.
+  let paragraph: { line: Line; from: number; isOdd: boolean }[] = []
   let isTable = false
   // The paragraph of a quote in a list, or of an item after one, while its lines go on, and the columns such items start at.
   let listed: Run | undefined
   let outer: number[] = []
   // The fence open in such a quote: its first marks, what a line in it starts with, and how far in its item's text starts.
   let listedFence: { mark: string; quoted: RegExp; base: number } | undefined
+
+  // For the outline: the blocks of each quote open and of each item in `items`, those the paragraph or table read stands
+  // in, the table's rows, the code or HTML whose lines go on, the last such code that is so by its indent, and the line that
+  // `isDoubtful` starts with.
+  const inQuotes: Outline[][] = []
+  const inItems: Outline[][] = []
+  let home: Outline[] | undefined
+  let rows: Run[][] = []
+  let written: { block: { source: string }; line: number } | undefined
+  let indented: { source: string } | undefined
+  let doubtful: Line | undefined
+
+  /** The blocks that what stands here is one of, undefined at the top level. */
+  const around = () => inItems[items.length - 1] ?? inQuotes[quotes - 1]
+
+  /** The lines from `first` to `last` may be read otherwise. */
+  const doubt = (first: Line, last = first) => noted.doubt(first, last, fence !== undefined || skipTo !== undefined || listedFence !== undefined)
+
+  /** The last of the first `count` lines that holds anything. */
+  const lastOf = (count: number) => lines.findLast(({ text }, nth) => nth < count && !BLANK_LINE.test(text))
+
+  /** Ends what `isDoubtful` says before line `nth`. */
+  const endDoubt = (nth: number) => {
+    if (doubtful !== undefined) {
+      doubt(doubtful, lastOf(nth))
+    }
+
+    doubtful = undefined
+    isDoubtful = false
+  }
+
+  /** Ends the reading at `line`: the rest of the reply may be read otherwise. */
+  const unread = (line: Line): Blocks => {
+    const first = doubtful ?? paragraph[0]?.line ?? line
+    noteParagraph()
+    doubt(first, lastOf(lines.length))
+    return blocks()
+  }
+
+  /** What `line` holds past `pos`, without the indent of the item it stands in. */
+  const ownText = ({ text }: Line, pos: number): string => {
+    const base = pos + (items.at(-1) ?? 0)
+    let from = pos
+
+    while (from < base && text[from] === ' ') {
+      from++
+    }
+
+    return text.slice(from)
+  }
+
+  /** Notes code or HTML that starts on `line`, its text from `pos` on, `nth` of the reply's lines. */
+  const noteWritten = (kind: 'code' | 'other', line: Line, pos: number, nth: number) => {
+    const block = { kind, isApart: line.blanks > 0, source: ownText(line, pos) }
+    noted.add(block, around(), line)
+    written = { block, line: nth }
+  }
+
+  /** Adds `line` to it, with the blank ones passed since. */
+  const goOn = (line: Line, pos: number, nth: number) => {
+    if (written !== undefined) {
+      written.block.source += `${'\n'.repeat(nth - written.line)}${ownText(line, pos)}`
+      written.line = nth
+      noted.reach(line)
+    }
+  }
+
+  /** Notes the paragraph read, or the heading of `level` it is by the line under it. */
+  const noteParagraph = (level = 0) => {
+    const [first, last] = [paragraph[0], paragraph.at(-1)]
+
+    if (first === undefined || last === undefined) {
+      return
+    }
+
+    const text = { at: first.line.at + first.from, text: joined(paragraph) }
+    const isApart = first.line.blanks > 0
+    noted.add(level === 0 ? { kind: 'paragraph', isApart, text } : { kind: 'heading', isApart, level, text }, home, first.line, last.line)
+
+    for (const { line } of paragraph.filter(({ isOdd }) => isOdd)) {
+      doubt(line)
+    }
+  }
+
+  /** Passes over the paragraph read, which some may read otherwise. */
+  const drop = () => {
+    noteParagraph()
+
+    for (const { line } of paragraph) {
+      doubt(line)
+    }
+
+    paragraph = []
+  }
+
+  /** Notes an item that starts on `line` with `mark`, in the list before it where that is one of the same mark. */
+  const noteItem = (line: Line, mark: string) => {
+    const siblings = around()
+    const list = siblings === undefined ? noted.last() : siblings.at(-1)
+    const own: Outline[] = []
+    const kind = mark.slice(-1)
+
+    if (list?.kind === 'list' && list.mark === kind) {
+      list.items.push({ blanks: line.blanks, blocks: own })
+      noted.reach(line)
+    } else {
+      noted.add({ kind: 'list', isApart: line.blanks > 0, mark: kind, first: mark.length > 1 ? Number.parseInt(mark, 10) : undefined, items: [{ blanks: 0, blocks: own }] }, siblings, line)
+    }
+
+    inItems[items.length] = own
+  }
 
   /** Whether `rest`, a quote in a list, is a fence's first line, which it then opens. */
   const opensListed = (rest: string): boolean => {
@@ -165,10 +409,11 @@ export function blocksOf(reply: string): Blocks {
 
   const joined = (lines: typeof paragraph) => lines.map(({ line, from }, i) => `${i === 0 ? '' : ' '.repeat(from)}${line.text.slice(from)}${line.eol}`).join('')
 
-  const flush = () => {
+  const flush = (level = 0) => {
     const [first] = paragraph
 
     if (first !== undefined) {
+      noteParagraph(level)
       let text = joined(paragraph)
       let at = first.line.at + first.from
 
@@ -190,7 +435,9 @@ export function blocksOf(reply: string): Blocks {
     isTable = false
   }
 
-  for (const line of linesOf(reply)) {
+  let blanks = 0
+
+  for (const [nth, line] of lines.entries()) {
     const { text } = line
     let pos = 0
     let depth = 0
@@ -202,6 +449,7 @@ export function blocksOf(reply: string): Blocks {
         listed = undefined
       } else {
         listed.text += `${' '.repeat(from)}${text.slice(from)}${line.eol}`
+        doubt(line)
       }
     }
 
@@ -219,14 +467,17 @@ export function blocksOf(reply: string): Blocks {
 
     let { pos: at, column } = pastBlanks(text, pos, 0)
     const isBlank = at === text.length
+    line.blanks = blanks
+    blanks = isBlank ? blanks + 1 : 0
 
     if (listedFence !== undefined) {
+      doubt(line)
       const { mark, quoted, base } = listedFence
       const held = depth === quotes && column >= base && column - base < 4 ? quoted.exec(text.slice(at))?.[1] : undefined
 
       // Its quote ends first: so does the fence for some, and goes on for others.
       if (held === undefined) {
-        return blocks
+        return unread(line)
       }
 
       code.push(line)
@@ -240,7 +491,12 @@ export function blocksOf(reply: string): Blocks {
       flush()
 
       if (fence !== undefined || (skipTo !== undefined && skipTo !== BLANK_LINE)) {
-        return blocks
+        return unread(line)
+      }
+
+      // HTML in a quote is over with its marks for some.
+      if (skipTo !== undefined && !isBlank) {
+        doubt(line)
       }
 
       if (quotes === 0) {
@@ -248,13 +504,28 @@ export function blocksOf(reply: string): Blocks {
         outer = [...outer, ...items].filter(item => item <= mark)
       }
 
-      quotes = depth
       items = []
+
+      // As far in as an item before it, a quote is that one's.
+      if (depth > 0 && outer.length > 0) {
+        doubt(line)
+      }
+
+      for (quotes = Math.min(quotes, depth); quotes < depth; quotes++) {
+        const inQuote: Outline[] = []
+        noted.add({ kind: 'quote', isApart: line.blanks > 0, blocks: inQuote }, around(), line)
+        inQuotes[quotes] = inQuote
+      }
     }
 
     // Left of an item's text it is over, but for a paragraph that goes on.
     if (depth === 0 && !isBlank && (paragraph.length === 0 || startsBlock(text.slice(at)))) {
       outer = outer.filter(item => item <= column)
+    }
+
+    // The item's own text after the quote in it, where no list is known any more.
+    if (depth === 0 && !isBlank && outer.length > 0) {
+      doubt(line)
     }
 
     if (fence !== undefined) {
@@ -263,16 +534,17 @@ export function blocksOf(reply: string): Blocks {
 
       // Code left of its list item's text: the fence ends there for some, and goes on for others.
       if (!isBlank && column < base) {
-        return blocks
+        return unread(line)
       }
 
       code.push(line)
+      goOn(line, pos, nth)
 
       if (rest.startsWith(fence) && column - base < 4 && /^[`~]+[ \t]*$/.test(rest)) {
         const marks = rest.trimEnd()
 
         if (marks !== marks.charAt(0).repeat(marks.length) || rest.includes('\t')) {
-          return blocks
+          return unread(line)
         }
 
         fence = undefined
@@ -282,6 +554,11 @@ export function blocksOf(reply: string): Blocks {
     }
 
     if (skipTo !== undefined) {
+      // Left of its item's text the HTML is over for some.
+      if (!isBlank && column < (items.at(-1) ?? 0)) {
+        doubt(line)
+      }
+
       while (!isBlank && column < (items.at(-1) ?? 0)) {
         items.pop()
       }
@@ -290,13 +567,19 @@ export function blocksOf(reply: string): Blocks {
         code.push(line)
       }
 
+      if (!isHtml && !isBlank) {
+        doubt(line)
+      } else if (!(isBlank && skipTo === BLANK_LINE)) {
+        goOn(line, pos, nth)
+      }
+
       if (skipTo.test(text.slice(pos))) {
         skipTo = undefined
         isHtml = false
       } else if (skipTo === BLANK_LINE && !isHtml && column - (items.at(-1) ?? 0) < 4 && opensListed(text.slice(at))) {
         continue
       } else if (skipTo === BLANK_LINE && (FENCE_LIKE.test(text) || LONG_TAG.test(text))) {
-        return blocks
+        return unread(line)
       } else if (skipTo === BLANK_LINE && !isHtml && text.startsWith('>', at)) {
         // Another paragraph of a quote in a list whose first came after the item's own text.
         guard(line, at)
@@ -318,6 +601,11 @@ export function blocksOf(reply: string): Blocks {
       continue
     }
 
+    // What an item holds from the line under its mark on: some draw it there, and not beside the mark.
+    if (isBare && depth === quotes && column >= (items.at(-1) ?? 0)) {
+      doubt(line)
+    }
+
     isBare = false
     const isFirst = isAfterBlank
     isAfterBlank = false
@@ -328,7 +616,8 @@ export function blocksOf(reply: string): Blocks {
 
       // As many cells as the head, or it is no table, or one the two read differently.
       if (cells.length !== cellsIn(0, text.slice(at)).length) {
-        paragraph = []
+        drop()
+        doubt(line)
         skipTo = BLANK_LINE
         continue
       }
@@ -337,6 +626,14 @@ export function blocksOf(reply: string): Blocks {
       flush()
       runs.push(...cells)
       isTable = true
+      rows = [cells]
+
+      // `- |` is an item for some.
+      if (head.isOdd || BULLET.test(text.slice(at))) {
+        doubt(head.line, line)
+      }
+
+      noted.add({ kind: 'table', isApart: head.line.blanks > 0, aligned: alignedBy(text.slice(at)), rows }, home, head.line, line)
       continue
     }
 
@@ -354,7 +651,7 @@ export function blocksOf(reply: string): Blocks {
       }
 
       if (items.length === 0 && isFirst) {
-        isDoubtful = false
+        endDoubt(nth)
       }
 
       const isFarIn = column - (isDoubtful && !isMarked ? 0 : (items.at(-1) ?? 0)) >= 4
@@ -375,18 +672,20 @@ export function blocksOf(reply: string): Blocks {
             guarded.push({ at: first.line.at + first.from, text: joined(paragraph) })
           }
 
-          paragraph = []
+          drop()
+          doubt(line)
           skipTo = BLANK_LINE
         }
 
         flush()
 
         if (isListed && opensListed(rest)) {
+          doubt(line)
           break
         }
 
         if (FENCE_LIKE.test(rest)) {
-          return blocks
+          return unread(line)
         }
 
         // After a quote in it an item's own text goes on, where no list is known any more.
@@ -400,6 +699,17 @@ export function blocksOf(reply: string): Blocks {
         // How far in a list code starts is not sure.
         if (skipTo === undefined && items.length === 0 && !isDoubtful && !isOfItem && !rest.startsWith('>')) {
           code.push(line)
+          const siblings = around()
+
+          // Lines of it with nothing but blank ones between them are one block.
+          if (written !== undefined && (siblings === undefined ? noted.last() : siblings.at(-1)) === written.block && indented === written.block) {
+            goOn(line, pos, nth)
+          } else {
+            noteWritten('code', line, pos, nth)
+            indented = written?.block
+          }
+        } else {
+          doubt(line)
         }
 
         break
@@ -410,10 +720,12 @@ export function blocksOf(reply: string): Blocks {
         if (/^(?:=+|-+)[ \t]*$/.test(rest)) {
           // Under an address in angle brackets it is a rule for some.
           if (paragraph.some(({ line: held, from }) => held.text.startsWith('<', from))) {
-            paragraph = []
+            drop()
+            doubt(line)
           }
 
-          flush()
+          flush(rest.startsWith('=') ? 1 : 2)
+          noted.reach(line)
           break
         }
 
@@ -421,9 +733,11 @@ export function blocksOf(reply: string): Blocks {
         // paragraph leaves open could then end after it, and what is as far in as code be code.
         if (/^(?:(?!1[.)])\d|(?:[*+-]|\d+[.)])[ \t]*$)/.test(rest) && isBlock) {
           if (partsOf(paragraph.map(({ line: held, from }) => held.text.slice(from)).join('\n')) === undefined) {
-            return blocks
+            return unread(line)
           }
 
+          doubtful ??= paragraph[0]?.line ?? line
+          doubt(doubtful)
           isDoubtful = true
         }
       }
@@ -431,19 +745,27 @@ export function blocksOf(reply: string): Blocks {
       const opened = FENCE.exec(rest)
 
       if (opened !== null) {
+        // Beside an item's mark that is text for some, it opens none for them.
+        if (isDoubtful && isMarked) {
+          return unread(line)
+        }
+
         flush()
+        noteWritten('code', line, isMarked ? at : pos, nth)
         fence = opened[1] ?? opened[2]
         break
       }
 
       if (RULE.test(rest)) {
         flush()
+        noteWritten('other', line, isMarked ? at : pos, nth)
         break
       }
 
       if (HEADING.test(rest)) {
         flush()
         runs.push({ at: line.at + at, text: rest })
+        noted.add({ kind: 'heading', isApart: line.blanks > 0, level: /^#+/.exec(rest)?.[0].length ?? 1, text: headingRun(line.at + at, rest) }, around(), line)
         break
       }
 
@@ -454,10 +776,11 @@ export function blocksOf(reply: string): Blocks {
         const after = pastBlanks(text, at + bullet, column + bullet)
         const gap = after.column - column - bullet
         const isEmpty = after.pos === text.length
+        noteItem(line, rest.slice(0, bullet))
         items.push(column + bullet + (isEmpty || gap > 4 ? 1 : gap))
 
         if (items.length > NESTED_MAX) {
-          return blocks
+          return unread(line)
         }
 
         if (isEmpty) {
@@ -467,10 +790,15 @@ export function blocksOf(reply: string): Blocks {
 
         const blanks = text.slice(at + bullet, after.pos)
 
+        // After a tab some keep blanks of the text.
+        if (blanks.includes('\t')) {
+          doubt(line)
+        }
+
         // A tab beside another blank: what follows is indented code for some, text for others.
         if (blanks.includes('\t') && blanks !== '\t') {
           if (FENCE_LIKE.test(rest) || LONG_TAG.test(rest)) {
-            return blocks
+            return unread(line)
           }
 
           skipTo = BLANK_LINE
@@ -490,8 +818,16 @@ export function blocksOf(reply: string): Blocks {
 
         // A tag the line does not end, or longer HTML in a quote, a list or another tag: where it ends is not sure.
         if (!/>|^<[!?]/.test(rest) || (isOpen && (quotes > 0 || items.length > 0)) || (end === undefined && LONG_TAG.test(rest))) {
-          return blocks
+          return unread(line)
         }
+
+        // Text for some, and that of the paragraph or the table right before it. And after a comment in an item some read
+        // the next line as the item's, wherever it starts.
+        if (end === undefined ? !BLOCK_TAG.test(rest) && ((!isMarked && line.blanks === 0) || !LONE_TAG.test(rest)) : items.length > 0) {
+          doubt(line)
+        }
+
+        noteWritten('other', line, isMarked ? at : pos, nth)
 
         skipTo = end === undefined ? BLANK_LINE : isOpen ? end : undefined
         isHtml = skipTo !== undefined
@@ -499,7 +835,15 @@ export function blocksOf(reply: string): Blocks {
       }
 
       if (isTable) {
-        runs.push(...cellsIn(line.at + at, rest))
+        const cells = cellsIn(line.at + at, rest)
+        runs.push(...cells)
+        rows.push(cells)
+        noted.reach(line)
+
+        if (depth !== quotes || column < (items.at(-1) ?? 0)) {
+          doubt(line)
+        }
+
         break
       }
 
@@ -509,21 +853,32 @@ export function blocksOf(reply: string): Blocks {
         flush()
 
         if (FENCE_LIKE.test(rest) || LONG_TAG.test(rest)) {
-          return blocks
+          return unread(line)
         }
 
+        doubt(line)
         skipTo = BLANK_LINE
         break
       }
 
-      paragraph.push({ line, from: at })
+      const base = items.at(-1) ?? 0
+
+      if (paragraph.length === 0) {
+        home = around()
+      }
+
+      // Further in than its block's text, or behind a tab, its blanks show for some (2.1.358 keeps those of `> a\n    b`), and
+      // what looks like the row under a table's head is one where a list's item goes on with its text.
+      const isOdd = (column !== base && column !== 0) || text.slice(pos, at).includes('\t') || (rest.includes('|') && DELIMITERS.test(rest))
+      paragraph.push({ line, from: at, isOdd })
       break
     }
   }
 
   flush()
+  endDoubt(lines.length)
 
-  return blocks
+  return blocks()
 }
 
 /** What may be a link's definition (`DEFINITION`) anywhere in a reply, in any list or quote. */

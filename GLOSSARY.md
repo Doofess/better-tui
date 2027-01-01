@@ -87,7 +87,7 @@ The Claude Code theme a session draws its own text in; built-in Auto follows the
 _Avoid_: colour scheme (that is the terminal's), palette (that is the mod's)
 
 **Reference colours**:
-The colours Claude Code's dark theme draws, as on the reference background #0C0C0C; every colour better-tui draws or writes starts from them or from one of its own, but for the blue of the links in Claude's replies, which is Claude Code's own.
+The colours Claude Code's dark theme draws, as on the reference background #0C0C0C; every colour better-tui draws or writes starts from them or from one of its own, but for a few that are Claude Code's own, in the theme the session has: in Claude's replies the blue of a link that Claude Code draws, as in a long table, the colour of inline code and the bullet; and the dot of a notice and of the result of a question.
 _Avoid_: base colours (a theme's base is something else), default colours
 
 **Colour correction**:
@@ -95,7 +95,7 @@ Moving a reference colour to the current terminal background so it keeps its hue
 _Avoid_: colour mapping, recolouring
 
 **Generated theme**:
-One of the two Claude Code themes better-tui writes from the reference colours, one for dark terminal backgrounds and one for light, each for the latest background of its kind; an optional extra a user may pick, as better-tui colour-corrects without it.
+One of the two Claude Code themes better-tui writes from the reference colours, one for dark terminal backgrounds and one for light, both there from the first session on, each for the latest background of its kind that a session read (until one did, for #0C0C0C or #F6F5F3); an optional extra a user may pick, as better-tui colour-corrects without it.
 _Avoid_: better-tui theme, custom theme (any user can write one)
 
 **Palette**:
@@ -121,7 +121,7 @@ _Avoid_: theme, colour scheme
 ### Session cards
 
 **Prompt card**:
-One of the user's prompts, drawn as a coloured card headed with the time it was sent.
+One of the user's prompts, drawn as a coloured card headed with the time it was sent. A file it names is a file link, or a file that runs, in the look of a tool row, and the rest is as it was typed.
 
 **Command card**:
 A slash command's output, drawn as a violet card of its own.
@@ -129,21 +129,33 @@ A slash command's output, drawn as a violet card of its own.
 **Tool row**:
 A tool call shrunk to one short row: an icon and a few words. The icon and the verb, in bold, are in the text colour, white on dark and black on light. The file icon stands before every file's name, linked or not. What can be clicked, a file link or a web link, stands with its icon on a soft blue fill with a blank at each end, over a solid line, all of it the link; a file that runs is amber on dark and green on light, with no fill and no line. In a narrow row the two blanks go first, then the icon; a name that does not fit whole is no link, and a file's is cut short with its icon before it. Under NO_COLOR the line alone marks a link.
 
+**Changed files**:
+The files a shell command created, updated or deleted, which Claude Code lists under the command's output: up to five of them each over its diff, `Updated ▤ config.json +3 -1`, a long diff folded after 40 lines, then how many more there are, three of those by name (`▤ old.png (deleted)`), a sentence where a git step in the command, such as `git pull`, may have made the changes, with no diff under any file then, and under the first such list of a session a note on where it comes from. better-tui draws them in Claude Code's words and places, a name as on a tool row, one of a deleted file plain after its icon, and the diffs its own. A list Claude Code only counts or says it has no diff of, one better-tui does not know the drawing of, as after some git steps (`git rm a.txt`), and any in the full view (ctrl+o) or under NO_COLOR is Claude Code's own, whole.
+_Avoid_: edited files (an Edit's), file changes
+
 **File link**:
-A file's path, or in one of Claude's replies the description Claude gave it, that opens the file when clicked, an icon before it: in a reply in the blue of Claude Code's own links, on a tool row and in the heading over a new file's lines (`Wrote 2 lines to ▤ todo.txt`) on a soft fill over a solid line. A label that reads as another path than the file's, or is another file's name, has the file's path beside it: `old.ts (▤ src/bar.ts)`. Only a file that exists gets one, and never one that runs: any where a tool row, backticks or a link names it, and in plain text one whose name reads as a path, as `LICENSE` or `notes` may be any word there.
+A file's path, or in one of Claude's replies the description Claude gave it, that opens the file when clicked, an icon before it: on a tool row, in a prompt card, among the changed files, on an agent row, in the notice of an agent or a background command, in a question of Claude's and its answer, in the heading over a new file's lines (`Wrote 2 lines to ▤ todo.txt`) and in a reply's paragraphs, headings, lists, quotes and short tables on a soft fill over a solid line, and in the blocks of a reply that Claude Code draws (a long table) in the blue of its own links. A label that reads as another path than the file's, or is another file's name, has the file's path beside it: `old.ts (▤ src/bar.ts)`. Only a file that exists gets one, and never one that runs: any where a tool row, backticks or a link names it, and in plain text, a prompt's too, one whose name reads as a path, as `LICENSE` or `notes` may be any word there. Where no one says which folder a name is of, as in the notice of a command in a conversation that was resumed, a relative one has the file icon alone and is no link. On a Mac a notice and the result of a question are Claude Code's own, with none. In a prompt an `@` stands before the link, and a name with blanks is one in quotes.
 _Avoid_: path link
 
 **File that runs**:
-A file that a click would run, install or mount and not show, such as `setup.exe`, `install.bat` or a disk image, told by its name's ending; a script such as `app.js` too, unless the PC is known to open it in an editor, and on a Mac a file whose name has no ending (`tool`, `python3.12`), which may be a program. One named in text is highlighted alone, and only where it exists: the file icon and its name with no link, in a reply in the colour of inline code, on a tool row in amber on a dark background and green on a light one. So is one that a Write made, in the heading over its lines, in the tool row's colour: `Wrote 2 lines to ▤ install.bat`. A link Claude wrote to one, there or not, loses the link and keeps its text, and one's `file://` address reads as its path. So do a link and an address that lead to a network or device path (`\\server\share`, `COM1`), with no icon.
+A file that a click would run, install or mount and not show, such as `setup.exe`, `install.bat` or a disk image, told by its name's ending; a script such as `app.js` too, unless the PC is known to open it in an editor, and on a Mac a file whose name has no ending (`tool`, `python3.12`), which may be a program. One named in text is highlighted alone, and only where it exists: the file icon and its name with no link, in the blocks of a reply that Claude Code draws in the colour of inline code, and everywhere else, a reply's paragraphs, headings, lists, quotes and short tables among it, in a tool row's colour, amber on a dark background and green on a light one. So is one that a Write made, in the heading over its lines, in the tool row's colour: `Wrote 2 lines to ▤ install.bat`. A link Claude wrote to one, there or not, loses the link and keeps its text, and one's `file://` address reads as its path. So do a link and an address that lead to a network or device path (`\\server\share`, `COM1`), with no icon.
 _Avoid_: executable (an installer or a shortcut is none), unsafe file
 
 **Web link**:
-A web page's address, or the label Claude gave it, that opens the page when clicked, an icon before it, with the look a file link has there: in a reply Claude Code's blue, on a tool row a soft fill over a solid line.
+A web page's address, or the label Claude gave it, that opens the page when clicked, an icon before it, with the look a file link has there.
 _Avoid_: URL, external link
 
 **Short address**:
 How a web link with no label of its own reads on screen while it opens the whole address: `better-tui#55` for a GitHub issue or pull request, `tool#12` for a GitLab issue and `tool!12` for a merge request, `code.claude.com/…/hooks.md` for a long address. GitLab's hold on gitlab.com and on the server of the session's own GitLab remote; on any other server the address keeps its host in sight.
 _Avoid_: short URL, short link (services that redirect)
+
+**Reply piece**:
+A stretch of the text in one of Claude's replies as the screen shows it: text in one style, a link with its label and where it leads, or a file that runs (`Piece` in `plugin/hooks/pieces.ts`). A reply is read as its blocks (a paragraph, a heading, a list, a quote, a table, code), and the text in each as reply pieces. The plugin draws a paragraph, a heading, a list, a quote or a short table that holds a link or a file that runs from its reply pieces; every other block is Claude Code's to draw, one whose reply pieces cannot be told exactly among them, and a whole list, quote or table with one such text in it.
+_Avoid_: piece (an item of the status bar), span (what one is drawn as: a stretch in one look, its icon and blanks in it, of which a link over two lines has several), token (a word or a blank, by which the plugin breaks a text into rows), segment
+
+**Short table**:
+A table in one of Claude's replies that fits the window as a table, by Claude Code's own rule: every word in its column and no cell over four rows. better-tui draws one that holds a link or a file that runs, if it is still short with their fill. Any other is a long table, which Claude Code may draw as a list, a record for each row, and it is always Claude Code's.
+_Avoid_: small table, narrow table
 
 **Test link**:
 The link of no height better-tui has Claude Code draw above the prompt and measures, to learn whether the terminal shows links.
@@ -177,7 +189,7 @@ _Avoid_: NF icons, glyphs
 A word with a joined arrow (`Branch →`, `Repo →`), the fallback where no icon can be drawn safely: on the status bar, where neither a Nerd Font icon nor a Symbol icon (`⚷`, `☍`) can be, `Repo →  owner/name │ Branch →  main`.
 
 **Agent row**:
-A subagent's row, drawn in the transcript and the task list: its head (its state in the transcript, the word `Subagent` in the task list), its agent chip, model and effort, what it is doing, how long it has run and the tokens it has used. The transcript's icon and state are in the text colour, as a tool row's icon and verb are.
+A subagent's row, drawn in the transcript and the task list: its head (its state in the transcript, the word `Subagent` in the task list), its agent chip, model and effort, what it is doing, how long it has run and the tokens it has used. The transcript's icon and state are in the text colour, as a tool row's icon and verb are. The file it works on, and one its description names, is a file link, or a file that runs, in the look of a tool row, from the agent's own folder; where that folder is not known a relative name has the file icon alone, and no link.
 
 **Agent chip**:
 An agent's name in black on a block of its colour, the colour the conversation's own chip for that agent takes.

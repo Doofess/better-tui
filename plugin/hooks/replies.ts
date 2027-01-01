@@ -6,11 +6,9 @@
 
 import { type FileAt, fileAt, looksLikePath, placeAt, relative, webLink, type What } from './links'
 import { blocksOf, definitionName, definitionsIn, matchAt, type Part, partsOf, type Run, targetAt, unescaped } from './markdown'
-
-/** The most files one reply asks for, always the same ones, so that a second draw asks for no more. */
-const FILES_ASKED = 200
-/** The longest word read for a path or an address: neither may be so long (links.tsx). */
-const WORD_MAX = 4096
+import { BEFORE, FILES_ASKED, lineOf, LOOSE_UNDERSCORE, type Named, namesIn, pathsOfWord, type Stretch, WORD_MAX } from './names'
+import { blocksWith, type Icon, type ReplyBlock, type Written } from './pieces'
+import { shownMarkdown } from './shown'
 
 /**
  * What a reply is linked with: each icon with the blanks after it, the host of the session's own GitLab, null for none
@@ -28,8 +26,12 @@ export type Linking = {
   whatIsAt: (path: string) => What | Promise<What>
 }
 
-/** What stands from `start` to `end` becomes `text`, or `besideCode` where what is drawn before it ends in a backtick, which would join its own. */
-type Change = { start: number; end: number; text: string; besideCode?: string }
+/**
+ * What stands from `start` to `end` becomes `text`, or `besideCode` where what is drawn before it ends in a backtick, which
+ * would join its own. `icon` is the one the text holds, and `runs` the name of a file that runs, which is all that stands
+ * after the first `lead` characters.
+ */
+type Change = { start: number; end: number; text: string; besideCode?: string; icon?: Icon; runs?: { name: string; lead: number } }
 
 /**
  * The changes that make one link, or none, where each of `files` is there as a file, each of `folders` as a folder, each
@@ -150,9 +152,6 @@ const bareAddress = (address: string): string =>
 /** What a character beside emphasis marks must be for them to read the same beside a link: a blank, a mark, or none. */
 const NO_LETTER = /^[\s\p{P}\p{S}]?$/u
 
-/** What may stand before a text of its own: after anything else it is the end of a longer one (`a/b`, `x=b`). */
-const BEFORE = /^[\s([{<>"'\u2018\u201C\u2013\u2014\u2192*_~:,;|]?$/
-
 /**
  * Whether a link may stand from `start` to `end` of `text`: what is before it leaves its `[` alone, and emphasis around
  * it holds. Emphasis marks read by the characters beside them, and a link puts a mark, `[` and `)`, where the text may
@@ -230,49 +229,12 @@ const readsAsPath = (label: string): boolean => looksLikePath(label) || /^(?:\S+
 /** A line said in words after a path in a label: `(line 3)`, `, lines 3-5`, `at line 3`, `(L3-L5)`. */
 const SAID_LINE = /(?<=[^\s,:])(?:[\s,:]+[([]?|[([])(?:(?:at|on|from) )?(?:lines? |L)\d+(?: ?(?:[-\u2013,]|to|and) ?L?\d+)*[)\]]?$/i
 
-/** A path and the line after it, '' for none. */
-type Named = { path: string; line: string }
-
-/** The line after a path, as compilers and editors write one, or as a web page does (`#L12`). */
-const LINE = /(?::\d+(?::\d+)?|\(\d+(?:,\d+)?\)|#L(\d+))$/
-/** The same or a range of lines after a path in backticks or in a link, where a blank may be part of the name. */
-const LINES = /(?<=\S)(?::\d+(?::\d+|-\d+)?|\(\d+(?:,\d+)?\)|#L(\d+)(?:-L?(\d+))?)$/
-
-/** A page's line or lines written as the others are: `#L12` is `:12`, `#L12-L20` is `:12-20`. */
-const lineOf = (from: string | undefined, to: string | undefined): string => (from === undefined ? '' : `:${from}${to === undefined ? '' : `-${to}`}`)
-
-/** `text` as a path and the line `rule` finds after it. */
-function splitLine(text: string, rule = LINE): Named {
-  const found = rule.exec(text)
-
-  return found === null ? { path: text, line: '' } : { path: text.slice(0, found.index), line: lineOf(found[1], found[2]) || found[0] }
-}
-
-/** What a text that is a path may name: a file with a line after it, but first one whose own name ends so, `LICENSE(1)`. */
-function namesIn(text: string): Named[] {
-  const split = splitLine(text, LINES)
-
-  return split.line.startsWith('(') ? [{ path: text, line: '' }, split] : [split]
-}
-
 /**
  * What code in backticks holds that no file's name does, as most of it is a command or an expression: a line break, a
  * pattern's or a tag's mark, a quote (but an apostrophe, `Claude's plan.md`), an address, an option's `-`. It is never
  * looked up.
  */
 const NO_NAME = /[\r\n*<>|"`]|(?<![\p{L}\p{N}])'|'(?![\p{L}\p{N}])|:\/\/|^-/u
-
-/**
- * What stands around a path in a word of text: brackets, quotes, what ends a sentence, an `'s`, and the marks of
- * emphasis, which the screen does not show. An underscore is a mark or the name's own, so it is read both ways.
- */
-const WRAPS = [
-  [/^(?:[(["'`<{*]|~~)*/, /(?:['’]s|[.,;:?!'"`\]}>*]|~~)*$/],
-  [/^(?:[(["'`<{*_]|~~)*/, /(?:['’]s|[.,;:?!'"`\]}>*_]|~~)*$/],
-] as const
-
-/** An underscore Markdown could read as emphasis: beside no letter or digit. */
-const LOOSE_UNDERSCORE = /(?:^|[^\p{L}\p{N}_])_|_(?![\p{L}\p{N}_])/u
 
 /** What ends in a web address that goes on: `[x](a.exe)` right after one is a part of it. A link's own target is none. */
 const IN_ADDRESS = /(?<!\]\()(?:https?:\/\/|www\.)[^\s<]*$/i
@@ -282,27 +244,6 @@ const IN_ADDRESS = /(?<!\]\()(?:https?:\/\/|www\.)[^\s<]*$/i
  * with a `:` and anything after it, as that name is taken for the scheme (`<run.py:3-5>`). One letter alone is a drive.
  */
 const isTagLink = ({ kind, text }: Part): boolean => kind === 'tag' && /^[a-z][a-z\d+.-]+:/i.test(text)
-
-/** Where the path and its line may stand in a word of text, the likelier first. */
-function pathsIn(word: string): { from: number; to: number }[] {
-  const found = WRAPS.map(([lead, trail]) => {
-    const from = lead.exec(word)?.[0].length ?? 0
-    let to = word.length
-
-    for (;;) {
-      to = from + word.slice(from, to).replace(trail, '').length
-
-      if (LINE.test(word.slice(from, to)) || word[to - 1] !== ')') {
-        return { from, to }
-      }
-
-      to--
-    }
-  })
-  const [own, bare] = found
-
-  return own === undefined || bare === undefined || (own.from === bare.from && own.to === bare.to) || LOOSE_UNDERSCORE.test(word.slice(bare.from, bare.to)) ? found.slice(0, 1) : found
-}
 
 /** `text` with what an address writes as `%20` read as what it stands for; as it is where it is no such text. */
 function decoded(text: string): string {
@@ -372,6 +313,64 @@ function isLoneText(label: string, before: string): boolean {
   )
 }
 
+/** Where the path a link's target names is on this PC, `never` where no link may lead there. */
+function placeOf(path: string, { root, home }: Linking): FileAt | 'never' | undefined {
+  const place = placeAt(path, root, home)
+  // `next.js/` is a folder's path, barred by its name: what is there says whether it is one.
+  const bare = path.replace(/(?:[\\/]\.?)+$/, '')
+
+  return place === 'never' && bare !== '' && bare !== path ? (placeAt(bare, root, home) ?? place) : place
+}
+
+/** Whether an address with no scheme reads as a site's, though `.com` runs: `www.example.com`, `example.com/a?b`. */
+function isSite(address: string, { runs }: Linking): boolean {
+  const [host = ''] = address.split(/[/:?#]/, 1)
+  const isNamed = SITE.test(host) || /^www\.[a-z\d.-]+$/i.test(host)
+
+  return isNamed && (/\.com$/i.test(host) || !runs(host)) && !/(?:^|[\\/])\.\.(?:[\\/]|$)/.test(decoded(address))
+}
+
+/**
+ * What bars a link to `address`, undefined for nothing: a click on it could run something, or reach another PC or a
+ * device. `running` are the files it could run, `isDocument` where only a name with the address's `#` in it is one, and
+ * `asWritten` the readings in which the link stays, all of it looked up: a folder, which runs nothing, a site no file has
+ * the name of, or a document that is there, with no file of the whole name.
+ */
+function barTo(address: string, linking: Linking): { running: string[]; isDocument: boolean; asWritten: Reading[] } | undefined {
+  const isOfSite = isSite(address, linking)
+  // A site's port and its query are no part of a file's name, nor for a terminal is what comes after any `?`.
+  const read = isOfSite ? address.replace(/^([^/:?#]+):\d+/, '$1').replace(/\?.*$/s, '') : address
+  const targets = targetFiles(read).map(target => ({ ...target, file: placeOf(target.path, linking) }))
+  const pathsOf = (isWhole: boolean) => targets.flatMap(({ file, isWhole: is }) => (is === isWhole && file !== undefined && file !== 'never' ? [file.path] : []))
+  const own = pathsOf(false).filter(linking.runs)
+  const wholes = pathsOf(true).filter(linking.runs)
+  const isNever = targets.some(({ file }) => file === 'never')
+  const cut = targets.flatMap(({ path }) => (path.includes('?') ? (fileAt(path.slice(0, path.indexOf('?')), linking.root, linking.home) ?? []) : []))
+  const isCut = cut.some(({ path }) => linking.runs(path))
+  const running = [...own, ...wholes]
+
+  if (!isNever && !isCut && running.length === 0) {
+    return undefined
+  }
+
+  const isDocument = !isNever && !isCut && own.length === 0 && !isOfSite
+  const asWritten = (): Reading[] => {
+    if (isNever || isCut) {
+      return []
+    }
+
+    if (isOfSite) {
+      return [{ files: [], without: running, changes: [] }]
+    }
+
+    // With no path before the `#`, a place in Claude's own text (`#install.sh`), there is nothing more to be there.
+    const isFolder: Reading = { files: [], folders: isDocument ? pathsOf(false) : own, without: wholes, changes: [] }
+    return isDocument ? [...pathsOf(false).map(path => ({ files: [path], without: wholes, changes: [] })), isFolder] : [isFolder]
+  }
+
+  return { running, isDocument, asWritten: asWritten() }
+}
+
 /**
  * What a run is: a reply's `text`, a `guarded` stretch that is not sure to be read as one, of which only what may not stay
  * as written is changed (`unlinked` below), or a link's `definition`, which Claude Code writes out (2.1.358, observed:
@@ -394,83 +393,32 @@ function placesIn({ at, text }: Run, kind: Kind, linking: Linking, definitions: 
     return places
   }
 
-  const change = (start: number, end: number, to: string): Change => ({ start: at + start, end: at + end, text: to })
+  const change = (start: number, end: number, to: string, icon?: Icon): Change => ({ start: at + start, end: at + end, text: to, ...(icon === undefined ? {} : { icon }) })
   /** Whether a \ that is no text itself stands right before `start`. */
   const isEscapedAt = (start: number): boolean => (/\\*$/.exec(text.slice(Math.max(0, start - WORD_MAX), start))?.[0].length ?? 0) % 2 === 1
   const fileLink = (shown: string, { href }: FileAt, title = '', marks = '') => `[${linking.file}${marks}${asText(shown)}${marks}](${href}${title})`
 
   /**
-   * What stands from `start` to `end` as `shown` alone, after `icon`: inline code, which Claude Code draws in a colour and
-   * never as a link (2.1.358, observed: agent-wiki shared/notes/claude-code/
+   * What stands from `start` to `end` as `shown` alone, after the file icon where the file is there: inline code, which
+   * Claude Code draws in a colour and never as a link (2.1.358, observed: agent-wiki shared/notes/claude-code/
    * 2026-12-29-which-endings-run-and-unlinked-highlight-2.1.358.md, section 2). The icon's blank is one no line ends at.
    * Beside a backtick, which would join its own, or with a bar, which ends a table's cell, it is text. A \ before it that
    * writes no mark, as before the `f` of an address, would write the backtick, so it is written as the \ it shows; and a web
    * address ends at a `<`, and else at a blank.
    */
-  const highlight = (start: number, end: number, shown: string, icon: string): Change => {
+  const highlight = (start: number, end: number, shown: string, isThere = false): Change => {
+    const icon = isThere ? linking.file : ''
     const isCode = !shown.includes('|') && text[end] !== '`'
     const isAfterAddress = text[start] === '<' && /(?:https?:\/\/|www\.)[^\s<]*$/i.test(text.slice(Math.max(0, start - WORD_MAX), start))
     const before = icon === '' && isEscapedAt(start) ? '\\' : `${isAfterAddress ? ' ' : ''}${icon}`
-    return { ...change(start, end, `${before}${isCode ? asCode(shown) : asLabelText(shown)}`), besideCode: `${before}${isCode && icon !== '' ? asCode(shown) : asLabelText(shown)}` }
-  }
-
-  /** Where the path a link's target names is on this PC, `never` where no link may lead there. */
-  const placeOf = (path: string): FileAt | 'never' | undefined => {
-    const place = placeAt(path, linking.root, linking.home)
-    // `next.js/` is a folder's path, barred by its name: what is there says whether it is one.
-    const bare = path.replace(/(?:[\\/]\.?)+$/, '')
-
-    return place === 'never' && bare !== '' && bare !== path ? (placeAt(bare, linking.root, linking.home) ?? place) : place
-  }
-
-  /** Whether an address with no scheme reads as a site's, though `.com` runs: `www.example.com`, `example.com/a?b`. */
-  const isSite = (address: string): boolean => {
-    const [host = ''] = address.split(/[/:?#]/, 1)
-    const isNamed = SITE.test(host) || /^www\.[a-z\d.-]+$/i.test(host)
-
-    return isNamed && (/\.com$/i.test(host) || !linking.runs(host)) && !/(?:^|[\\/])\.\.(?:[\\/]|$)/.test(decoded(address))
-  }
-
-  /**
-   * What bars a link to `address`, undefined for nothing: a click on it could run something, or reach another PC or a
-   * device. `running` are the files it could run, `isDocument` where only a name with the address's `#` in it is one, and
-   * `asWritten` the readings in which the link stays, all of it looked up: a folder, which runs nothing, a site no file has
-   * the name of, or a document that is there, with no file of the whole name.
-   */
-  const barOf = (address: string): { running: string[]; isDocument: boolean; asWritten: Reading[] } | undefined => {
-    const isOfSite = isSite(address)
-    // A site's port and its query are no part of a file's name, nor for a terminal is what comes after any `?`.
-    const read = isOfSite ? address.replace(/^([^/:?#]+):\d+/, '$1').replace(/\?.*$/s, '') : address
-    const targets = targetFiles(read).map(target => ({ ...target, file: placeOf(target.path) }))
-    const pathsOf = (isWhole: boolean) => targets.flatMap(({ file, isWhole: is }) => (is === isWhole && file !== undefined && file !== 'never' ? [file.path] : []))
-    const own = pathsOf(false).filter(linking.runs)
-    const wholes = pathsOf(true).filter(linking.runs)
-    const isNever = targets.some(({ file }) => file === 'never')
-    const cut = targets.flatMap(({ path }) => (path.includes('?') ? (fileAt(path.slice(0, path.indexOf('?')), linking.root, linking.home) ?? []) : []))
-    const isCut = cut.some(({ path }) => linking.runs(path))
-    const running = [...own, ...wholes]
-
-    if (!isNever && !isCut && running.length === 0) {
-      return undefined
+    return {
+      ...change(start, end, `${before}${isCode ? asCode(shown) : asLabelText(shown)}`, isThere ? 'file' : undefined),
+      besideCode: `${before}${isCode && isThere ? asCode(shown) : asLabelText(shown)}`,
+      runs: { name: shown, lead: before.length - icon.length },
     }
-
-    const isDocument = !isNever && !isCut && own.length === 0 && !isOfSite
-    const asWritten = (): Reading[] => {
-      if (isNever || isCut) {
-        return []
-      }
-
-      if (isOfSite) {
-        return [{ files: [], without: running, changes: [] }]
-      }
-
-      // With no path before the `#`, a place in Claude's own text (`#install.sh`), there is nothing more to be there.
-      const isFolder: Reading = { files: [], folders: isDocument ? pathsOf(false) : own, without: wholes, changes: [] }
-      return isDocument ? [...pathsOf(false).map(path => ({ files: [path], without: wholes, changes: [] })), isFolder] : [isFolder]
-    }
-
-    return { running, isDocument, asWritten: asWritten() }
   }
+
+  const barOf = (address: string) => barTo(address, linking)
 
   /** `said` with the address of each file no link may lead to, which a terminal would make a link of, as its path. */
   const withPaths = (said: string): string =>
@@ -491,10 +439,10 @@ function placesIn({ at, text }: Run, kind: Kind, linking: Linking, definitions: 
     const shown = named === undefined ? said : `${named.path}${named.line}`
 
     return [
-      ...bar.running.map(path => ({ files: [path], changes: [highlight(start, end, shown, linking.file)] })),
+      ...bar.running.map(path => ({ files: [path], changes: [highlight(start, end, shown, true)] })),
       ...(bar.isDocument ? asDocument.map(reading => ({ ...reading, without: bar.running })) : []),
       ...bar.asWritten,
-      { files: [], changes: [highlight(start, end, shown, '')] },
+      { files: [], changes: [highlight(start, end, shown)] },
     ]
   }
 
@@ -515,12 +463,12 @@ function placesIn({ at, text }: Run, kind: Kind, linking: Linking, definitions: 
 
     // A mark in the address could end the emphasis one before it starts.
     if (link !== undefined && canLink(text, start, end) && !isSplit) {
-      places.push([{ files: [], changes: [change(start, end, `[${linking.web}${asText(label ?? link.text)}](${address})`)] }])
+      places.push([{ files: [], changes: [change(start, end, `[${linking.web}${asText(label ?? link.text)}](${address})`, 'web')] }])
     }
   }
 
   /** What may be a path and its line, each from its `start` to its `end`. */
-  const addPath = (names: (Named & { start: number; end: number })[]) => {
+  const addPath = (names: Stretch[]) => {
     const readings = names.flatMap(({ start, end, path, line }): Reading[] => {
       const file = fileAt(path, linking.root, linking.home)
 
@@ -529,7 +477,7 @@ function placesIn({ at, text }: Run, kind: Kind, linking: Linking, definitions: 
       }
 
       const shown = `${path}${line}`
-      const drawn = linking.runs(file.path) ? highlight(start, end, shown, linking.file) : change(start, end, fileLink(shown, file))
+      const drawn = linking.runs(file.path) ? highlight(start, end, shown, true) : change(start, end, fileLink(shown, file), 'file')
 
       return [{ files: [file.path], changes: [drawn], isWord: !looksLikePath(path) }]
     })
@@ -575,8 +523,7 @@ function placesIn({ at, text }: Run, kind: Kind, linking: Linking, definitions: 
 
         noteMarks(word)
       } else if (!word.includes('://') && /^\s?$/.test((start === from ? text[from - 1] : '') ?? '') && (end < to || /^\s?$/.test(text[to] ?? ''))) {
-        const names = pathsIn(word).map(path => ({ start: start + path.from, end: start + path.to, ...splitLine(word.slice(path.from, path.to)) }))
-        addPath(names.filter(name => looksLikePath(name.path) && BEFORE.test(text[name.start - 1] ?? '')))
+        addPath(pathsOfWord(word).map(name => ({ ...name, start: start + name.start, end: start + name.end })))
       }
     }
   }
@@ -585,9 +532,9 @@ function placesIn({ at, text }: Run, kind: Kind, linking: Linking, definitions: 
   const codeIn = (label: Part) => (partsOf(label.text) ?? []).filter(part => part.kind === 'code')
 
   /** An icon at the start of a label, and `code` in it without its backticks, as it has a colour of its own. */
-  const underIcon = (label: Part, icon: string, code: Part[]): Change[] => {
+  const underIcon = (label: Part, icon: Icon, code: Part[]): Change[] => {
     const from = label.start + 1
-    return [change(from, from, icon), ...code.map(part => change(from + part.start, from + part.end, asText(part.text.trim())))]
+    return [change(from, from, linking[icon], icon), ...code.map(part => change(from + part.start, from + part.end, asText(part.text.trim())))]
   }
 
   /** A web link: the icon in its label, which else stays, but for its backticks. */
@@ -602,7 +549,7 @@ function placesIn({ at, text }: Run, kind: Kind, linking: Linking, definitions: 
 
     if (isAddress(name)) {
       if (bareAddress(name) === bareAddress(address)) {
-        places.push([{ files: [], changes: [change(label.start + 1, label.end - 1, `${linking.web}${asText(link.text)}`)] }])
+        places.push([{ files: [], changes: [change(label.start + 1, label.end - 1, `${linking.web}${asText(link.text)}`, 'web')] }])
         return
       }
 
@@ -612,14 +559,14 @@ function placesIn({ at, text }: Run, kind: Kind, linking: Linking, definitions: 
       }
     }
 
-    places.push([{ files: [], changes: underIcon(label, linking.web, code) }])
+    places.push([{ files: [], changes: underIcon(label, 'web', code) }])
   }
 
   /**
    * A link whose label reads as another path than its file's, or is another file's name: `old.ts (▤ src/bar.ts)`, so that
    * the link hides nothing. One a strike before the link could end in is drawn so too.
    */
-  const besideLabel = (label: Part, end: number, link: string): Change[] => [change(label.start, label.start + 1, ''), change(label.end - 1, end, ` (${link})`)]
+  const besideLabel = (label: Part, end: number, link: string): Change[] => [change(label.start, label.start + 1, ''), change(label.end - 1, end, ` (${link})`, 'file')]
 
   /** The readings of a link to a file: under its path where the label names it, else under the label, which describes it. */
   const fileReadings = (label: Part, { address, title, end }: { address: string; title: string; end: number }): Reading[] => {
@@ -660,7 +607,7 @@ function placesIn({ at, text }: Run, kind: Kind, linking: Linking, definitions: 
       const name = same ?? names.find(name => isItsEnd(name.path))
 
       if (name !== undefined) {
-        return [{ files: [file.path], changes: [change(label.start, end, fileLink(`${same?.path ?? path}${name.line || target.line}`, file, title, name.marks))] }]
+        return [{ files: [file.path], changes: [change(label.start, end, fileLink(`${same?.path ?? path}${name.line || target.line}`, file, title, name.marks), 'file')] }]
       }
 
       if (hasAddress) {
@@ -680,7 +627,7 @@ function placesIn({ at, text }: Run, kind: Kind, linking: Linking, definitions: 
 
       return [
         ...known.map(other => ({ files: [other, file.path], changes: besides })),
-        { files: [file.path], changes: [...underIcon(label, linking.file, codeIn(label).filter(isText)), change(label.end, end, `(${file.href}${title})`)] },
+        { files: [file.path], changes: [...underIcon(label, 'file', codeIn(label).filter(isText)), change(label.end, end, `(${file.href}${title})`)] },
       ]
     })
   }
@@ -886,8 +833,8 @@ function placesIn({ at, text }: Run, kind: Kind, linking: Linking, definitions: 
 
       const [start, end] = [isFirst ? label.start : piece.start, isLast ? target.end : piece.end]
       const shown = withPaths(shownLabel(piece.said))
-      const there = piece === named ? outer.running.map(path => ({ files: [path], changes: [highlight(start, end, shown, linking.file)] })) : []
-      unlinked.push({ start, end, place: [...there, ...stays, ...outer.asWritten.map(reading => ({ ...reading, changes: marks })), { files: [], changes: [highlight(start, end, shown, '')] }] })
+      const there = piece === named ? outer.running.map(path => ({ files: [path], changes: [highlight(start, end, shown, true)] })) : []
+      unlinked.push({ start, end, place: [...there, ...stays, ...outer.asWritten.map(reading => ({ ...reading, changes: marks })), { files: [], changes: [highlight(start, end, shown)] }] })
     }
 
     for (const [i, { label: own, end }] of inner.entries()) {
@@ -1200,9 +1147,11 @@ function inTurn(places: Change[][]): Change[] {
  * `reply` as Claude Code is to draw it: each web link and each file that is there a link with its icon, and one that a
  * click would run the icon and its name, highlighted, with no link (Doofess/better-tui#86). The files are looked up side by
  * side, those of links and paths before those of mere words in backticks, and past `FILES_ASKED` of them none is. Itself,
- * byte for byte, where it holds no such place.
+ * byte for byte, where it holds no such place. And the same `reply` as `blocks`, for the plugin to draw itself, read as they
+ * are asked for from that Markdown and the places it was changed at, so that the two never tell a link differently. They are
+ * of the very text given here (`shownReply` reads a reply as it is shown).
  */
-export async function linkedReply(reply: string, linking: Linking): Promise<string> {
+export async function readReply(reply: string, linking: Linking): Promise<{ markdown: string; blocks: () => ReplyBlock[] }> {
   const blocks = blocksOf(reply)
   const definitions = definitionsIn(reply, blocks)
   const placesOf = (runs: Run[], kind: Kind) => runs.flatMap(run => placesIn(run, kind, linking, definitions))
@@ -1231,14 +1180,43 @@ export async function linkedReply(reply: string, linking: Linking): Promise<stri
     every.every(some => some.some(isAsItSays))
   const holding = new Set(readings.filter(isAsItSays))
   const holds = (reading: Reading) => holding.has(reading)
+  const written: Written[] = []
   let drawn = ''
   let at = 0
 
-  for (const { start, end, text, besideCode = text } of inTurn(places.map(place => place.find(holds)?.changes ?? []))) {
+  for (const { start, end, besideCode, icon, runs, ...change } of inTurn(places.map(place => place.find(holds)?.changes ?? []))) {
     drawn += reply.slice(at, start)
-    drawn += drawn.endsWith('`') ? besideCode : text
+    const text = drawn.endsWith('`') ? (besideCode ?? change.text) : change.text
+    const from = icon === undefined ? 0 : text.indexOf(linking[icon])
+    const put = runs !== undefined ? { at: runs.lead, end: text.length, icon, runs: runs.name } : icon !== undefined ? { at: from, end: from + linking[icon].length, icon } : undefined
+    written.push({ start, end, text, put })
+    drawn += text
     at = end
   }
 
-  return `${drawn}${reply.slice(at)}`
+  const markdown = `${drawn}${reply.slice(at)}`
+
+  /** Whether no link may lead to `address`, by what was looked up: one still there is one the places above miss. */
+  const isBarred = (address: string): boolean => {
+    const bar = barTo(address, linking)
+    return bar !== undefined && !bar.asWritten.some(isAsItSays)
+  }
+
+  return { markdown, blocks: () => blocksWith(blocks.tops, written, markdown, isBarred) }
+}
+
+/**
+ * `reply` as it is shown, its control characters as their pictures (`shownMarkdown`): the `markdown` Claude Code draws it
+ * from whole, and what the plugin draws, the `blocks` of the Markdown `shown`. The two are one but where nothing in the reply
+ * was changed, which goes on as it came: Claude Code refuses a text the mod changed that holds a control character, and
+ * would draw the reply as written, its link to a file that runs too. The pictures are put in before the reply is read, not
+ * after: a form feed ends an address and its picture does not, so `[x](my\fsetup.exe)`, no link as written, is one to a file
+ * that runs once drawn.
+ */
+export async function shownReply(reply: string, linking: Linking): Promise<{ markdown: string; shown: string; blocks: () => ReplyBlock[] }> {
+  const asWritten = await readReply(reply, linking)
+  const pictured = shownMarkdown(reply)
+  const { markdown: shown, blocks } = pictured === reply ? asWritten : await readReply(pictured, linking)
+
+  return { markdown: asWritten.markdown === reply ? reply : shown, shown, blocks }
 }

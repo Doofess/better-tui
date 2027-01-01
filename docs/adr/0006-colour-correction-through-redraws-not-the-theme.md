@@ -31,7 +31,8 @@ every new file, with a link to the file where a click opens it, as Claude Code's
 Such a file's stand-in path is its whole name, by which Claude Code may colour the preview (`CMakeLists.txt`). A new plan,
 in the default plans folder or the one the `plansDirectory` setting names, keeps Claude Code's result, one of its own:
 `/plan to preview` (2.1.358, observed). The links and the inline code in Claude's
-replies keep Claude Code's colours: no mod can give them others short of drawing the whole reply.
+replies keep Claude Code's colours: no mod can give them others short of drawing the whole reply (since 2027-01-01, the
+block they stand in: the update on Doofess/better-tui#131 below).
 
 Update (2026-12-31): the diff the mod draws has fills of its own, softer than Claude Code's, so that code can be coloured
 on them (the owner's Q203 of 2026-12-30 on Doofess/better-tui#105, built in Doofess/better-tui#115). The owner picked the
@@ -84,6 +85,171 @@ the key that shows the rest. Claude Code's preview stays for
 - unfolded, a file of more code than the reader takes for one text (1,000 to 1,400 lines of this repository's code, more where
   lines are short; 10 of the 160) or whose pieces are more than Claude Code takes nodes for. Folded, its first rows are in
   colour.
+
+Update (2026-12-31): a file named in the user's own prompt card has the look of a tool row's name (the owner's Q218 on
+Doofess/better-tui#124, built in Doofess/better-tui#128), found by the rule replies have for a word outside backticks
+(`plugin/hooks/names.ts`) and drawn in place in the text (`plugin/hooks/named.tsx`), the first of the texts that are to share
+the two. The blanks the mod adds, at the ends of the fill and after the icon, are U+00A0, as Claude Code else parts the icon
+from its name at a line's end (2.1.358, observed). What it costs: four cells more for each link, two for a file that runs, and
+those blanks in a copied text. A card is drawn from the last answers and asks for its files once drawn, as a tool row does, so
+a prompt never waits for a disk; it asks for 200 files at most. The names stay plain text under `NO_COLOR`, where the terminal
+shows no links, past the 200, and in a prompt that would come to more than Claude Code draws (`plugin/hooks/limits.ts`).
+
+Update (2027-01-01): more rows share the two (Doofess/better-tui#130).
+
+- An agent's row, in the conversation and in the task list. The time and tokens keep their place, so its line gives up what a
+  tool row does: the blanks of the fill, the icon, then the link and the name's end. A name is looked for in the agent's own
+  folder, which may be a worktree, as the session's list of agents says it at each of its steps. Where that is not known the
+  name has its icon alone, no link: the session's folder may hold another copy of the file. That a word names a file at all
+  is then taken from the session's folder, as a worktree holds the same names.
+- The row of a question Claude asked, `Asked you Keep README.md?`, a line of the same kind, from the session's folder.
+- The notice of an agent or a background command that finished, waits, failed or was stopped. An agent's, and that of a
+  command an agent ran, is read from the agent's own folder, as its row is. Whose command it was the mod hears as the notice
+  is stored, and never in a conversation that was resumed: there a relative name has its icon alone, no link, in the notices
+  of the session's own commands too.
+- The result of Claude's questions, answered or refused. A refused call's result holds no question, so the mod keeps those of
+  the call as its row is drawn.
+
+The mod draws the last two (`plugin/hooks/claude-rows.tsx`) in Claude Code's words, marks and place, measured cell by cell
+(2.1.358, observed: agent-wiki shared/notes/claude-code/
+2027-01-01-how-claude-code-draws-question-answers-and-task-notices-2.1.358.md), and hands the text to Claude Code whole, which
+breaks it by words as its own. It draws them only where they name a file, and leaves to Claude Code every shape not seen there,
+several notices merged into one, a monitor's, a workflow's, and answers with notes, a time-out or another round; and both on a
+Mac, as a reply's first block there, since its dot is likely not the `●` seen on Windows. The list of
+agents started together (`5 background agents launched`) stays Claude Code's: it raises no event for the mod to answer
+(2.1.358, observed in a conversation that was resumed).
+
+The dot of those two is the one mark here not in the mod's palette. It has the theme's own colour (`success` and the like), as
+the same rows with no file in them stay Claude Code's, and one conversation showed two greens. So on a theme of the wrong kind
+it reads no better than theirs.
+
+Update (2027-01-01): the files a shell command changed, which Claude Code lists under the command's output, are drawn by the
+mod too, so that a file's name has one look (the same Q218, built in Doofess/better-tui#127): each name as on a tool row, over
+the mod's own diff, in Claude Code's words and places as read from its cells (2.1.358), to be read again after each engine
+update. `plugin/hooks/changes.ts` reads the result and `plugin/hooks/changed.tsx` draws it. What the command printed stays
+Claude Code's: it is handed the result without the list, and nothing is asked of it for a command that printed nothing, which
+it would then say in words. A long diff is folded after 40 lines, as Claude Code folds it there; one under an Edit is folded
+by neither. Claude Code's note on where the list comes from stands under one result of a session: the first the mod draws
+has it, for as long as the mod runs. A result left to Claude Code can have Claude Code's own beside it.
+
+Under each result of a command with a git step that can move the working tree (`git pull`) Claude Code says that the changes
+may be git's, and in the folded view leaves out every line of their diffs. So does the mod. Claude Code finds the step in the
+command's text, which a result does not hold: the mod has it from the call's own row, or from the transcript where the result
+is drawn first. How Claude Code reads the text is not known, only what it said of some seventy commands. So
+`plugin/hooks/gitstep.ts` holds the forms seen, with what leaves a step what it is (`-q`, `-C x`), and the git commands
+seen to have no sentence by their first words alone: what may follow them (`git log --oneline`) is taken to change nothing.
+
+A list is the mod's or Claude Code's as a whole, never some files each, as one hook draws them all. Of the owner's own 1,885
+results that name a file the mod draws over nine in ten. It stays Claude Code's
+
+- where the command has a git step of any other form (`git rm`, `git worktree remove`), or the word `git` in a place Claude
+  Code may read as a step or not (`$(git …)`, `bash -c "git …"`, a heredoc): 141 of them; where a `<<` is left that the mod
+  reads no heredoc from, as of one whose end it does not find; and where no command is found for the call;
+- where its cells for some part of it were not read: a list of names cut short (at 200), a diff not to be had while another
+  command ran, a field of the result the mod does not know, and what says more than what was printed, as after a test run that
+  failed;
+- where it names no file: a git command it takes no diff of, one with no diff to be had, or none but another command's;
+- where the diffs together are more than Claude Code takes in one drawing, which folded ones seldom are;
+- in the full view (ctrl+o), and under `NO_COLOR`.
+
+Update (2027-01-01): the mod reads a reply as blocks and pieces, to draw the blocks that hold a link itself
+(Doofess/better-tui#124, built in Doofess/better-tui#129; the Markdown Claude Code is handed is the same to the byte). The pieces are read from that Markdown (`plugin/hooks/pieces.ts`), at the places it was changed at,
+so there is one finding of links and not two. They say what Claude Code 2.1.358 was seen to draw, to be read again after each
+engine update. What is not known to be drawn so is said for its block, which stays Claude Code's: a quote in a list, a block
+that some readers end elsewhere, a text whose marks of emphasis cross or are left over, a web address in inline code or one
+whose end is not plain, a link in a link's label, HTML with marks or links in it, a tab, a line that ends in a `\`, and a link
+to a file that runs that the rewriting misses. The tests hold every block told to `marked`'s reading
+(`tests/reply-pieces.test.mjs`), with no exceptions.
+
+Update (2027-01-01, the same day): the mod draws the paragraphs and headings of a reply that hold a link or a file that runs,
+their names in the look of a tool row's, and Claude Code every other block (Doofess/better-tui#131;
+`plugin/hooks/parts.ts` says which, `plugin/hooks/reply.tsx` draws them). Of the ways tried, a cover over Claude Code's own
+drawing garbles a reply wherever the two are not row for row the same, and redrawing every reply loses more (agent-wiki
+`shared/notes/claude-code/2026-12-31-replies-drawn-by-the-plugin-to-the-cell-2.1.358.md`). So nothing lies over anything, and
+Claude Code's blocks are its own: those before the first of the mod's as a row of its own (`next()`), the later ones in a
+`Markdown` element, or as such a row too where the element would draw something else: a table that is long there, a line of
+code that Claude Code cuts, and a link to anything but `https:`, `http:` or `file:`, as `vscode:` or `docs/`, which the
+element draws as text (2.1.358, observed for `vscode:`: agent-wiki
+`shared/notes/claude-code/2027-01-01-reply-dot-list-shapes-and-links-in-markdown-2.1.358.md`).
+
+But for the names, the mod's blocks have Claude Code's cells (`tests/reply-parts.test.mjs`, held to `tests/reply-cells.json`).
+Where a cell was not seen the block stays Claude Code's, with its blue links:
+
+- the first block on a Mac, whose bullet is likely not the `●` seen on Windows;
+- one with letters read from the right, as Hebrew, with a character no one sees, or with an address longer than a `Link` takes;
+- a paragraph with no blank line between it and a fence below it, any block with none between it and a table or HTML (and
+  a quote, until the update on Doofess/better-tui#132 below), a heading or a list with none below a fence, and one after a
+  comment or HTML that may go on past a blank line;
+- the whole reply for a screen reader, with `maxProseWidth` set, under `NO_COLOR`, where the terminal shows no links, for a
+  summary, a block that goes on with a reply, and past what Claude Code takes of a mod (`plugin/hooks/limits.ts`);
+- the whole reply too where it holds a tag that Claude Code is taken to hide in one, even in code: no mod's drawing hides it,
+  and a pair of them may stand around several blocks. Its types say that it hides some, and not which; `<context>` and three
+  more are those its binary has patterns for (2.1.358, read, not observed).
+
+What it costs, in ctrl+o alone: a blank row more above a reply whose first block is the mod's (the owner's Q220), and one less
+above such a row of Claude Code's own that stands after one of the mod's blocks: a long table, cut code, a link the element
+would draw as text, or a block that cannot be told and may hold one of them. A copy of the mod's blocks, and of those after them,
+holds their indent, and another plugin's `CodeBlock` hook is not asked for code in a `Markdown` element.
+
+Update (2027-01-01, later that day): lists too (Doofess/better-tui#133). Each block the mod draws is now lines
+(`plugin/hooks/lines.ts`), a list's each behind the indent and the mark of its item; code in an item is a `Markdown` element at
+the reply's own edge, where Claude Code has it. A list is drawn whole or not at all, and every cell of one was seen, or is of
+a kind that was: where one was not, the list stays Claude Code's. Of the 9,570 lists in the owner's replies that may hold a
+name the mod drew 96 of 100 in a window of 130 columns when this was built, and since then also those with an item that goes
+on with a text below a list in it and a blank line (1.5 of 100), and those that go on below code and a blank line, or below a
+heading with a blank line or with a list (2 lists, as few are written so). What is left is mostly a text whose pieces cannot be
+told, and:
+
+- a quote, a table, HTML or a rule in an item, a heading below other blocks of one or too long for a row, and a list that
+  starts an item;
+- code or a heading in a list in another; and in an item code below a heading, a list or other code, a list below code with no
+  blank line between them, and two lists side by side;
+- a list counted from 0, one lettered past `z`, and a numbered one below the fourth level;
+- a blank line after an empty item or a heading's, two after one that ends in code or a list, and a line that ends in blanks;
+- a list with a paragraph right below it, and one that ends in a heading and has any block below it.
+
+Of those, a list with a quote in an item has no pieces at all: some readers give what stands below such a quote to the item,
+and some to the quote. What cannot be told goes to a row of Claude Code's own where its text may hold code, a table or a link
+that a `Markdown` element draws otherwise.
+
+Two things Claude Code adds to a text, the mod adds too, as seen in its cells and its binary (2.1.358; agent-wiki
+`shared/notes/claude-code/2026-12-31-a-name-that-wraps-and-a-live-reply-drawn-by-the-plugin-2.1.358.md`): in an item the blank
+before a word that reads as an item's number, as `3.`, is U+00A0, so that no row starts with it; and before a link to an artifact on
+claude.ai stands `⧉`. The mod draws that mark before the link's fill, joined to it, where Claude Code has a blank a row may
+end at. Which of the address patterns in the binary the mark goes by is not known, so a block with an address that only some
+of them take, as one on another claude.ai host, stays Claude Code's.
+
+Update (2027-01-01, after the lists): quotes and short tables too (Doofess/better-tui#132; `plugin/hooks/quotes.ts` and
+`plugin/hooks/tables.ts`, held to cells of both in `tests/reply-cells.json`). What stands beside each row of one, a bar or the
+blanks and borders, must be known, so the mod breaks their texts into rows itself (`plugin/hooks/breaks.ts`), by the rules seen
+in Claude Code's own; any other text Claude Code breaks. A quote's bar is a grey of its own, as no mod can draw Claude Code's
+faint one (the owner's Q218).
+
+A table is measured twice. Where it fits as a table with its names as the mod draws them, two cells wider each for the blanks
+of their fill, the mod draws it. Any other is Claude Code's, with the names of before and never wider ones, which could turn
+it into a list: in a `Markdown` element where it is short with those, else as a row of its own (the owner's Q219). Of the 435
+tables in the owner's replies that may hold a name the mod drew 81 of 100 in a window of 130 columns when this was built and
+45 of 100 in one of 80; most of the rest are long (61 of 81 at 130 columns), and five at 130 are so only with the wider names.
+Of 55 such quotes it drew 29 at first, and 53 once the shapes most of the others had were seen: one right below a paragraph, a
+list beside a paragraph in one, and a row that is full to its last cell, after which the blank that is not shown takes a cell of
+the next. What was not seen, and so stays Claude Code's:
+
+- a table with no blank line between it and the block above or below, and a quote with none between it and a rule, HTML or a
+  table;
+- a quote right below a list, and that list: there Claude Code draws no bar on a row where a line goes on, and how wide such a
+  row is was not seen;
+- a quote that ends in a heading and has any block below it, and that block;
+- in a quote: code, a table or a rule, any block but a paragraph below a heading, a heading below any other or below a blank
+  line, two lists with a blank line between them, a quote below a blank line or with anything below it, a third quote in two
+  others, and one in a quote that holds more than one paragraph;
+- in a list in a quote: blank lines, an item that is empty, goes on over two lines or ends in a blank, one with a word that
+  reads as an item's number in it, a numbered list in another, and one counted from 0;
+- two blank lines in a quote, or one at its start or end;
+- in either, a row that breaks where two blanks stand or a word is wider than it.
+
+Of the two left of the 55, one has a list below a heading and more that was not seen, and one cannot be told. Where a table with a link to an artifact is
+long with its names as the mod draws them, it is a row of Claude Code's own: whether a `Markdown` element draws the `⧉` in a
+table was not seen.
 
 The reason (the owner, 2026-12-19): better-tui is built to be fit for Anthropic's official plugin directory. It never
 changes a setting silently and may only encourage a change, and it must look right out of the box with nothing

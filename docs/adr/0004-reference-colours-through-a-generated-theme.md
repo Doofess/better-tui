@@ -13,7 +13,14 @@ one once in `/theme`; a host app that starts Claude Code on the other kind of ba
 sessions through `--settings`. The mod's own rows draw from the same corrected colours in every session.
 
 Update (2026-12-27): the links' blue is the exception, Claude Code's own and not corrected (Doofess/better-tui#66).
-Since 2026-12-30 that holds in Claude's replies alone (Doofess/better-tui#112, ADR 0006).
+Since 2026-12-30 that holds in Claude's replies alone (Doofess/better-tui#112, ADR 0006), and since 2027-01-01 only in what
+Claude Code draws of them (Doofess/better-tui#131).
+
+Update (2026-12-31): a session's start leaves both themes in the config folder, for `/theme` to list on a PC that only
+ever sees one kind of background (the owner's report of that day, Doofess/better-tui#126; until then such a PC had one).
+The theme of the session's own kind is kept current as before. The other kind's is written only where there is no file of
+it, for that kind's reference background (`#f6f5f3` or `#0C0C0C`), and never over a file that is there, whatever is in it.
+The first session that reads a background of that kind brings it to its own, as it does any theme of its kind.
 
 ## Considered Options
 

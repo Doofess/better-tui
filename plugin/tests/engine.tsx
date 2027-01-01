@@ -139,16 +139,19 @@ export const settings = (profile: object, more: object = {}) =>
  * Where the engine runs, as `$.session.info()` names it (2.1.352 d.ts SessionInfo at 17516, `platform?: 'macos' |
  * 'windows' | 'wsl' | 'linux' | 'unknown'` at 17549, "the engine always gives it"; `transcriptPath` the one field it
  * always has; engine 2.1.353). `platform` is read again at every call; unset, Windows, the system the tests' files are,
- * never the host's, as a system may have Symbol icons of its own.
+ * never the host's, as a system may have Symbol icons of its own. `isScreenReader` can change, and is to be read at each
+ * use (d.ts 2.1.358 SessionInfo at 17580).
  */
-export const runsOn = (on: On, platform: () => string = () => 'windows') =>
-  on('session.info', () => ({ value: { transcriptPath: '', platform: platform() } }) as never)
+export const runsOn = (on: On, platform: () => string = () => 'windows', isScreenReader: () => boolean = () => false) =>
+  on('session.info', () => ({ value: { transcriptPath: '', platform: platform(), isScreenReader: isScreenReader() } }) as never)
 
 /** The world beneath the plugin, each answer read again at every call, so a test can change it as it goes. */
 export const engine = (
   on: On,
   options: {
     usage?: () => object
+    /** The session's id; unset, one that stays. */
+    session?: () => string
     model?: () => string
     label?: () => string | undefined
     /** The summary breakdown (`breakdown`), less its model and label; undefined, the answer holds none. */
@@ -167,6 +170,8 @@ export const engine = (
     calls?: string[]
     /** The operating system `$.session.info()` names (d.ts SessionInfo.platform); unset, windows. */
     platform?: () => string
+    /** Whether Claude Code runs for a screen reader; unset, not. */
+    isScreenReader?: () => boolean
     /**
      * What Windows answers when asked how scripts open: the lines its process prints, or undefined for one that ends
      * badly; `asked` gets each process's argv. Unset, no Windows folder is named, so nothing can be asked.
@@ -192,6 +197,8 @@ export const engine = (
   // d.ts SessionMeasureResult: `{ changed }`, echoed by core.
   on('session.measure', (_, e) => ({ changed: e.changed }))
   on('session.cwd', () => ({ value: CWD }))
+  // d.ts 2.1.358 `$.session.id()` (3919): a string, another after /clear, /resume and /branch.
+  on('session.id', () => ({ value: options.session?.() ?? 's1' }))
   on('session.root', () => ({ value: CWD }))
   on('session.model', () => ({ value: options.model?.() ?? 'claude-opus-5-5' }))
   // The display name comes with a summary breakdown (d.ts SessionContextBreakdown.modelLabel; observed as
@@ -208,7 +215,7 @@ export const engine = (
     const named = { ...parts, model: options.model?.() ?? parts.model, ...(label === undefined ? {} : { modelLabel: label }) }
     return { value: { ...figures, context: { ...figures.context, breakdown: named } } as never }
   })
-  runsOn(on, options.platform)
+  runsOn(on, options.platform, options.isScreenReader)
   // The event's own result (d.ts VcsDetectResult: a VcsWorkingCopy, or null outside one). Its folders go back in the
   // form the engine asked in (`ON_WINDOWS`'s why): the engine holds `root` to be absolute on its own system and at or
   // above the folder it asked about.
@@ -461,6 +468,12 @@ export const REPLY = (text: string, props: object = {}, extra: object = {}) =>
     ...extra,
   }) as const
 
+/**
+ * A block Claude Code draws the whole of, from the Markdown the mod hands on: a summary. Of any other reply the mod draws the
+ * paragraphs, headings, lists, quotes and short tables that hold a name itself (drawn.test.tsx).
+ */
+export const WHOLE_REPLY = (text: string, extra: object = {}) => REPLY(text, { isSummary: true }, extra)
+
 /** The status line as the engine asks for it (d.ts StatusLine; `text` null with no command or an empty one, observed). */
 export const STATUS = (columns: number, text: string | null = null) =>
   ({
@@ -531,6 +544,24 @@ export const themeHint = async ($: Raise, maxRows = 5) => {
   const row = (await ui.findAll({ type: 'Text' })).find(t => t.text.startsWith(HINT_START))
   await ui.unmount()
   return row === undefined ? undefined : { text: row.text, color: row.props.color }
+}
+
+/**
+ * The notice of a background task as a conversation keeps it, by the id `uuid` its row is drawn by, before that row is drawn:
+ * the main one's a prompt, an agent's an attachment with the agent's id (d.ts 2.1.358 SessionAppendInput at 16873; both
+ * observed in the live probe of agent-wiki shared/notes/claude-code/
+ * 2027-01-01-how-claude-code-draws-question-answers-and-task-notices-2.1.358.md, section C; the attachment's door:
+ * 2026-12-14-prompt-typed-over-running-turn.md there, item 2).
+ */
+export const noticeKept = ($: Raise, uuid: string, agentId?: string) => {
+  const content = [{ type: 'text', text: '<task-notification>\n<task-id>b1</task-id>\n</task-notification>' }]
+
+  return $.session.append({
+    ...(agentId === undefined
+      ? { message: { type: 'user', role: 'user', content }, door: 'prompt', origin: { kind: 'task-notification' } }
+      : { message: { type: 'attachment', name: 'queued_command', role: 'user', isMeta: true, content }, door: 'delivery', origin: { kind: 'engine' }, agentId }),
+    uuid,
+  } as never)
 }
 
 /** What an element of a drawn tree holds; nothing where the node is a string, or none. */

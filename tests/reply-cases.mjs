@@ -1,7 +1,19 @@
 // The replies drawn at random (Doofess/better-tui#103), and the files, folders and systems they are drawn for. A value added
 // to a list here is drawn in every place and beside every other with no more said; what a name runs or leads to is
 // spelled in reply-rules.mjs, for the names of this file.
+import { parseArgs } from "node:util";
 import { SYSTEMS } from "./replies.mjs";
+
+/** What a test of the drawn replies is run with: the `seed` and the `count` of them (`--seed 2 --replies 50000`), and the `options` of its own. */
+export function drawAsked(own = {}) {
+  const { values: options } = parseArgs({ options: { seed: { type: "string", default: "1" }, replies: { type: "string", default: "4000" }, ...own } });
+  const [seed, count] = ["seed", "replies"].map((name) => {
+    // `50,000` is no number, and a draw of none would pass.
+    if (!/^\d+$/.test(options[name]) || (name === "replies" && Number(options[name]) === 0)) throw new Error(`--${name} "${options[name]}": a whole number`);
+    return Number(options[name]);
+  });
+  return { seed, count, options };
+}
 
 /** The files that are there, by their path from the session's folder: some run everywhere, some on one system alone. */
 export const FILES = [
@@ -158,4 +170,80 @@ export function drawnReply(seed, index) {
 
   const reply = blocks(times(1, 3, () => block(1)), isOnce(6) ? "\n" : "\n\n");
   return isOnce(12) ? { parts: [reply], write: ([text]) => text.replaceAll("\n", "\r\n") } : reply;
+}
+
+/** What an item of a drawn list, a quote or a table says, names far the likeliest: how a text is read is `drawnReply`'s to try. */
+const SAID = ["word", "`src/a.ts`", "[the file](src/a.ts:12)", "src/a.ts", "`setup.exe`", "[x](setup.exe)", "https://x.com/a", "[it](https://claude.ai/artifact/AbCdEfGhJkLmNpQrStUvWx)", "**bold**", "`code`", "see 3. and 4), `5. x`", "long enough to wrap over more than one row"];
+
+/**
+ * Reply `index` of `seed` that is a list, now and then with text around it: nested up to four deep, of any mark and number,
+ * tight, loose and looser, with boxes, and with each kind of block in an item, at its start too.
+ */
+export function drawnList(seed, index) {
+  const below = randomFrom(Math.imul(seed, 0x27d4eb2f) ^ Math.imul(index + 1, 0x165667b1));
+  const one = (list) => list[below(list.length)];
+  const isOnce = (n) => below(n) === 0;
+  const many = (least, most, make) => Array.from({ length: least + below(most - least + 1) }, make);
+
+  const text = () => many(1, 4, () => one(SAID)).join(" ");
+  const fence = () => `\`\`\`ts\n${one(["let a = 1", "a\n\n  b", "x".repeat(60)])}\n\`\`\``;
+  const heading = () => `${"#".repeat(1 + below(3))} ${text()}`;
+  const odd = [fence, heading, () => `> ${text()}`, () => "---", () => `| a |\n|---|\n| ${text()} |`, () => "<div>a</div>"];
+
+  const list = (depth) => {
+    const [mark, first] = [one(["-", "-", "-", "*", ".", ".", ")"]), one([1, 1, 1, 2, 9, 26, 99, 0])];
+    const gap = one(["\n", "\n", "\n\n", "\n\n", "\n\n\n", "\n  \n"]);
+    const inner = () => (depth > 0 ? list(depth - 1) : text());
+    const item = (_, i) => {
+      const lead = /[.)]/.test(mark) ? `${first + i}${mark} ` : `${mark} `;
+      const start = isOnce(20) ? "" : isOnce(12) ? one([...odd, inner])() : `${isOnce(6) ? one(["[ ] ", "[x] ", "[X] "]) : ""}${text()}`;
+      const more = many(0, 2, () => `${one(["\n", "\n", "\n\n", "\n\n\n"])}${one([inner, inner, inner, text, fence, one(odd)])()}`);
+      return `${lead}${[start, ...more].join("").replace(/\n(?=[^\n])/g, `\n${" ".repeat(lead.length)}`)}`.trimEnd();
+    };
+    return many(1, 4, item).join(gap);
+  };
+
+  return `${isOnce(3) ? `${text()}${one(["\n", "\n\n"])}` : ""}${list(3)}${isOnce(3) ? `${one(["\n\n", "\n\n\n"])}${one([text, heading])()}` : ""}`;
+}
+
+/** Reply `index` of `seed` that is a quote, now and then with text around it: of texts, lists and quotes, and now and then any other block. */
+export function drawnQuote(seed, index) {
+  const below = randomFrom(Math.imul(seed, 0x1b873593) ^ Math.imul(index + 1, 0xcc9e2d51));
+  const one = (list) => list[below(list.length)];
+  const isOnce = (n) => below(n) === 0;
+  const many = (least, most, make) => Array.from({ length: least + below(most - least + 1) }, make);
+
+  const line = () => many(1, 5, () => one(SAID)).join(isOnce(20) ? "  " : " ");
+  const text = () => many(1, 3, line).join(one(["\n", "\n", "  \n", "\\\n"]));
+  const items = (depth) => {
+    const mark = one(["-", "-", "*", "1.", "9)"]);
+    const item = (_, i) => `${/\d/.test(mark) ? `${Number.parseInt(mark) + i}${mark.at(-1)}` : mark} ${line()}${depth > 0 && isOnce(4) ? `\n${items(depth - 1).replace(/^/gm, "   ")}` : ""}`;
+    return many(1, 3, item).join(isOnce(8) ? "\n\n" : "\n");
+  };
+  const quoted = (said) => said.replace(/^(?=([^\n]?))/gm, (_, first) => (first === "" ? one([">", "> "]) : isOnce(30) ? ">" : "> "));
+  const odd = [() => `# ${line()}`, () => "```\na\n```", () => `| a |\n|---|\n| ${line()} |`, () => "---", () => ""];
+  const quote = (depth) => {
+    const more = () => `${one(["\n", "\n", "\n\n", "\n\n", "\n\n\n"])}${isOnce(10) ? one(odd)() : one([text, () => items(1), () => (depth > 0 ? quote(depth - 1) : text())])()}`;
+    return quoted(`${isOnce(8) ? items(1) : text()}${many(0, 2, more).join("")}`);
+  };
+
+  const beside = () => one([line, line, line, () => `# ${line()}`, () => `- ${line()}`, () => "```\na\n```", () => "---"])();
+  const gap = () => one(["\n", "\n\n"]);
+
+  return `${isOnce(3) ? `${beside()}${gap()}` : ""}${quote(1)}${isOnce(3) ? `${gap()}${beside()}` : ""}`;
+}
+
+/** Reply `index` of `seed` that is a table, now and then with text around it: of few columns or many, aligned anyhow, with wide characters, empty cells and long ones. */
+export function drawnTable(seed, index) {
+  const below = randomFrom(Math.imul(seed, 0x38b34ae5) ^ Math.imul(index + 1, 0xa1e38b93));
+  const one = (list) => list[below(list.length)];
+  const isOnce = (n) => below(n) === 0;
+  const many = (least, most, make) => Array.from({ length: least + below(most - least + 1) }, make);
+
+  const cell = () => (isOnce(8) ? "" : many(1, isOnce(4) ? 9 : 2, () => one([...SAID, "漢字テスト", "✅ yes", "1", "12.5 MB", "a\\|b", "`a  b`"])).join(" "));
+  const count = 1 + below(isOnce(5) ? 9 : 4);
+  const row = (make) => `| ${Array.from({ length: count }, make).join(" | ")} |`;
+  const table = [row(cell), row(() => one(["---", "---", ":--", ":-:", "--:"])), ...many(1, 4, () => row(cell))].join("\n");
+
+  return `${isOnce(3) ? `${one(SAID)}\n\n` : ""}${table}${isOnce(3) ? `\n\n${one(SAID)}` : ""}`;
 }

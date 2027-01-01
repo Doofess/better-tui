@@ -4,7 +4,7 @@ import { expect, test } from 'claude-code/testing'
 
 import { cellsOf } from '../hooks/bar'
 import { clickRuns, editorsIn, fileAt, looksLikePath, nameInk, palette, REFERENCE, shortAddress } from '../hooks/register'
-import { BAND, CWD, conversations, copy, engine, IN_VSCODE, LONG, laidOut, type On, type Raise, REPLY, start, themeSetting } from './engine'
+import { BAND, CWD, conversations, copy, engine, IN_VSCODE, LONG, laidOut, type On, type Raise, start, themeSetting, WHOLE_REPLY } from './engine'
 
 /** A finished call's row as the engine asks for it (d.ts 2.1.353 ToolUse at 15400). */
 const ROW = (tool: string, input: object, props: object = {}, columns = 120) =>
@@ -30,9 +30,9 @@ const drawn = async ($: Raise, target: ReturnType<typeof ROW>) => {
 const FILE = (name: string) => ` \u{F15C} ${name} `
 const PAGE = (name: string) => ` \u{F08E} ${name} `
 
-/** A reply as the plugin hands it to Claude Code. */
+/** A reply as the plugin hands it to Claude Code, which draws the whole of it. */
 const replied = async ($: Raise, text: string) => {
-  const ui = await $.ui.mount(REPLY(text))
+  const ui = await $.ui.mount(WHOLE_REPLY(text))
   const shown = (await ui.find({ type: 'Text' }))?.text
   await ui.unmount()
   return shown

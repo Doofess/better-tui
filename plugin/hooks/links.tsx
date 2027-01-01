@@ -8,6 +8,7 @@ import type { Elements, EngineInterface } from 'claude-code'
 import { cellsOf, cutEnd } from './bar'
 import type { NameInk } from './colour'
 import { isBundle, mayRun } from './runs'
+import { shownLine } from './shown'
 
 /** A mark at a word's ends that is its sentence's (a bracket, a quote, a full stop), so the word is no path as it stands. */
 const WRAPPED = /^[(["'`<{]|[)\].,;:'"`}>]$/
@@ -135,8 +136,8 @@ export type What = 'file' | 'folder' | 'none'
  * What the lookups said is at each path (`known`), and in which `round` it was asked. Each tool
  * call that finishes begins a new round (`outdate`), as it may have written, renamed or deleted any file: an answer of an
  * earlier one is asked again by the next draw that wants it, and nothing before. `asked` holds the lookups of this round
- * under way, and `wanted` the paths tool rows wait to have looked up, each with whether the row was drawn as if a file
- * is there.
+ * under way, and `wanted` the paths tool rows and cards wait to have looked up, each with whether it was drawn as if a
+ * file is there.
  */
 export type Files = {
   known: Map<string, { what: What; round: number }>
@@ -206,13 +207,36 @@ export function outdate(files: Files): void {
 /** A link: what it shows and where it goes. */
 export type Linked = { text: string; href: string }
 
+/** How a text is marked, beside its colours. */
+export type Marks = { bold?: true; italic?: true; underline?: true; strikethrough?: true }
+
+/** Whether a `Link` takes `address`, each character past ASCII counted as the nine it may take percent-encoded. */
+export const fitsLink = (address: string): boolean => address.replace(/[^!-~]/g, '%EF%BF%BD').length <= HREF_MAX
+
+/**
+ * The address of an artifact, a page Claude published on claude.ai: one that each of the patterns in Claude Code's binary
+ * takes that may be that of `artifactMark` (2.1.358, offsets 107739984, 108395404 and 117082143), and one that only some do.
+ */
+const ARTIFACT = /^https:\/\/claude\.ai\/(?:code\/)?artifact\/(?:[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}|[1-9A-HJ-NP-Za-km-z]{22})\/?$/
+const MAY_BE_ARTIFACT = /claude\.ai\/(?:code\/)?(?:artifact|frame)\//i
+
+/**
+ * What Claude Code draws before a link to an artifact in a reply (2.1.358, observed: agent-wiki shared/notes/claude-code/
+ * 2026-12-31-a-name-that-wraps-and-a-live-reply-drawn-by-the-plugin-2.1.358.md, "which addresses get `⧉`"). Its blank is U+00A0
+ * here, so that it goes to the next line with the link.
+ */
+export const ARTIFACT_MARK = '⧉\u00A0'
+
+/** What Claude Code draws before a link to `address` in a reply, undefined where that is not known. */
+export const artifactMark = (address: string): string | undefined => (ARTIFACT.test(address) ? ARTIFACT_MARK : MAY_BE_ARTIFACT.test(address) ? undefined : '')
+
 /**
  * A web address as a link under its short address (`shortAddress`, which `ownGitlab` is for). Undefined for any other
- * text, for one with a control character in it, as for a file's path (`placeAt`), and for one longer than a link takes, each
- * character past ASCII counted as the nine it may take percent-encoded: its short address would hide it.
+ * text, for one with a control character in it, as for a file's path (`placeAt`), and for one longer than a link takes
+ * (`fitsLink`): its short address would hide it.
  */
 export function webLink(address: string, ownGitlab: string | null): Linked | undefined {
-  if (!/^https?:\/\/[^\s\p{Cc}]+$/iu.test(address) || address.replace(/[^!-~]/g, '%EF%BF%BD').length > HREF_MAX) {
+  if (!/^https?:\/\/[^\s\p{Cc}]+$/iu.test(address) || !fitsLink(address)) {
     return undefined
   }
 
@@ -220,17 +244,18 @@ export function webLink(address: string, ownGitlab: string | null): Linked | und
 }
 
 /**
- * The one place a link is drawn, on a tool row and in a new file's heading (Doofess/better-tui#112): all of its text the
- * link, on a soft fill, over a solid line, or over the line alone under NO_COLOR, where `ink` is empty. The line is the
- * terminal's own underline, as a plain one alone takes the place of the dots Windows Terminal draws under each link
- * (2.1.358, observed: agent-wiki shared/notes/claude-code/2026-12-30-look-of-a-link-what-can-be-done-2.1.358.md). It is
+ * The one place a link is drawn, on a tool row, in a new file's heading, among the files a shell command changed and in a
+ * text (Doofess/better-tui#112, #127, #128): all of its text the link, on a soft fill, over a solid line, or over the line
+ * alone under NO_COLOR, where `ink` is empty. The line is the terminal's own underline, as a plain one alone takes the place
+ * of the dots Windows Terminal draws under each link (2.1.358, observed: agent-wiki shared/notes/claude-code/2026-12-30-look-of-a-link-what-can-be-done-2.1.358.md). It is
  * drawn from the left (`dir`), or a Hebrew name with no Nerd Font icon before it has its ending at the left end (observed).
+ * In a reply it has the `marks` Claude gave it too, bold and the like.
  */
-export function linkTree(el: Pick<Elements['terminal'], 'Text' | 'Link'>, link: Linked, ink: Partial<NameInk>) {
+export function linkTree(el: Pick<Elements['terminal'], 'Text' | 'Link'>, link: Linked, ink: Partial<NameInk>, marks: Marks = {}) {
   const { Link, Text } = el
 
   return (
-    <Text color={ink.link} backgroundColor={ink.fill} underline dir="ltr">
+    <Text {...marks} color={ink.link} backgroundColor={ink.fill} underline dir="ltr">
       <Link href={link.href} label={link.text} />
     </Text>
   )
@@ -256,6 +281,20 @@ export const cutTo = (text: string, room: number): string => (room <= 0 ? '' : c
 export function cutName(name: string, icon: string, room: number): string {
   const cut = cutTo(name, room - cellsOf(icon))
   return cut === '' || cut === '…' ? cutTo(name, room) : `${icon}${cut}`
+}
+
+/** The name of a row's file or page, and what was found of it: the link it is, or that the file `runs` when clicked. */
+export type RowName = { text: string; found: Linked | 'runs' | undefined }
+
+/**
+ * A row's name as it stands in `room` cells: whole, a link with its address (`linkTree` draws it), or as `cut` has it, which
+ * is no link.
+ */
+export function nameOnRow({ text, found }: RowName, icon: string, room: number, cut = cutName): { text: string; href?: string } {
+  const link = found === 'runs' ? undefined : found
+  const whole = nameIn(shownLine(link?.text ?? text), icon, room, found === 'runs' ? 'runs' : link === undefined ? 'plain' : 'link')
+
+  return whole === undefined ? { text: cut(shownLine(text), icon, room) } : { text: whole, href: link?.href }
 }
 
 /** Forward slashes, relative to `cwd` when under it, else as given. */
