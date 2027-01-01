@@ -673,11 +673,10 @@ function New-NodeCommand([string]$name, [string[]]$arguments) {
   'node ' + ($words -join ' ')
 }
 function New-TurnHook([string]$file) { [ordered]@{ type = 'command'; command = (New-NodeCommand 'turn-end.mjs' $file) } }
-$hooks = [ordered]@{}
-if ($Then -or $keyList.Count) {   # -Keys wait for a turn's end the same way (Doofess/claude-setup#444)
-  $hooks['SessionStart'] = @([ordered]@{ matcher = 'startup'; hooks = @(New-TurnHook $startMarker) })
-  $hooks['Stop'] = @([ordered]@{ hooks = @(New-TurnHook $marker) })
-}
+# Why the SessionStart hook in every demo (Doofess/better-tui#122): its marker is the demo's sign that it has started,
+# from which capture-mark.ps1 (Get-StartOver) tells when the demo has written its themes.
+$hooks = [ordered]@{ SessionStart = @([ordered]@{ matcher = 'startup'; hooks = @(New-TurnHook $startMarker) }) }
+if ($Then -or $keyList.Count) { $hooks['Stop'] = @([ordered]@{ hooks = @(New-TurnHook $marker) }) }   # -Keys wait for a turn's end the same way (Doofess/claude-setup#444)
 # Why a hold for -Tools (Doofess/claude-setup#236 live check on cdf068f): an agent with no shell cannot wait, so it had finished and its row
 # was gone by the capture. A Read of livecheck-hold.txt waits in hold.mjs until stop-demo.ps1 removes the settings file
 # (at most 300 s, so the timeout is past it), and its marker tells Send-Then the agent is running.
@@ -712,10 +711,9 @@ if ($Shell) {
 $profileMarker = [IO.Path]::ChangeExtension($marker, '.profile')
 if ($Profile -or $tempProfile) {
   $note = New-NodeCommand 'profile-id.mjs' $profileMarker
-  $noteEntry = [ordered]@{ matcher = 'startup'; hooks = @([ordered]@{ type = 'command'; command = $note }) }
-  if ($hooks.Contains('SessionStart')) { $hooks['SessionStart'] += $noteEntry } else { $hooks['SessionStart'] = @($noteEntry) }
+  $hooks['SessionStart'] += [ordered]@{ matcher = 'startup'; hooks = @([ordered]@{ type = 'command'; command = $note }) }
 }
-if ($hooks.Count) { $cfg['hooks'] = $hooks }
+$cfg['hooks'] = $hooks
 # Each line of the marker at $path, which a demo's hook may be writing now; it throws where the file cannot be read.
 # Why shared for writing (Doofess/better-tui#25): [IO.File]::ReadAllLines shares a file for reading alone, so a hook that
 # opened its marker during a poll's read was refused (EBUSY). A hook says nothing of it, so that turn's end or hold was
@@ -968,32 +966,54 @@ function Open-Demo {
   }
   # Why for a shown window too: the type, and the desktop in it, outlive this script in the PowerShell that ran it.
   [LiveW]::Desk = if ($hidden) { $desk } else { [IntPtr]::Zero }
-  $script:launched = $true; $script:writesUntil = $null
+  $script:launched = $true
   if (-not $hidden) { Start-Process $wtExe -ArgumentList $wtLine }
-  # Why a look at the themes each second (Doofess/better-tui#122): a capture killed before it noted what its demo wrote
-  # cannot tell it from a change of the user's.
+  # Why a look at the themes each second (Doofess/better-tui#122): each content the demo writes is known from then on,
+  # even where the user's session writes over it and it comes back.
   for ($i = 0; $i -lt [Math]::Max(15, $Wait) -and $script:h -eq [IntPtr]::Zero; $i++) {
-    Start-Sleep -Seconds 1; $script:h = [LiveW]::Find($title); [void](Add-Notes $themeDir) }
+    Start-Sleep -Seconds 1; $script:h = [LiveW]::Find($title); Watch-Demo }
   $script:opened = Get-Date
   # Let the TUI draw: 5 s at least. Why under 15 s (Doofess/claude-setup#440): better-tui's theme hint shows for the session's first 15 s,
   # so a capture at 15 s landed after it; Wait-BootCanary holds the stop instead.
   $draw = [Math]::Max(5, [Math]::Min($Wait, 60))
-  $script:writesUntil = $script:opened.AddSeconds([Math]::Max(15, $draw))
-  for ($i = 0; $i -lt $draw; $i++) { Start-Sleep -Seconds 1; [void](Add-Notes $themeDir $writesUntil) }
+  for ($i = 0; $i -lt $draw; $i++) { Start-Sleep -Seconds 1; Watch-Demo }
 }
-# A last look at what the demo wrote, its start being over; any later change of the themes is then the user's.
-function Close-Notes {
-  if (-not $launched -or (Add-Notes $themeDir $writesUntil)) { Complete-Notes }
+# Names this capture in the mark with the user's themes saved, just before it launches a demo; a demo it cannot save them
+# for is not launched.
+function Enter-Mark {
+  # Why here: a first demo's hook may have written its sign after that demo's stop, and it is no sign of the second's start.
+  Remove-Item -LiteralPath $startMarker -ErrorAction SilentlyContinue
+  Clear-Captures -Join "livecheck-$token" -Themes $themeDir -Keep:$Keep
+  if ($markFailed) {
+    Write-Output "capture failed: the generated themes in $themeDir were not saved to put back after the demo, so none was started."
+    exit 1
+  }
+  $script:joined = $true; $script:launched = $false
+}
+# Ends this capture's entry in the mark, its demo stopped, or kept with its start over: the themes are put back, unless
+# another capture is under way.
+function Exit-Mark {
+  if (-not $launched) { $script:startOver = [DateTime]::MinValue }   # no demo wrote anything, so any change is the user's
+  Watch-Demo -Stopped
+  $script:joined = $false
+  Clear-Captures -Leave
 }
 # Why held: a launch killed within 10 s of its first frame is a strike, and two strikes turn fullscreen off on this
 # machine until /tui fullscreen or an update (2.1.310), so a demo stops only once it has run 15 s from its window.
-function Wait-BootCanary([string]$why = 'before its stop, past the fullscreen boot canary') {
+function Wait-BootCanary {
   if (-not $script:opened) { return }
   $left = [int][Math]::Ceiling(15 - ((Get-Date) - $script:opened).TotalSeconds)
   if ($left -gt 0) {
-    Write-Output "holding the demo $left s more $why"
+    Write-Output "holding the demo $left s more before its stop, past the fullscreen boot canary"
     Start-Sleep -Seconds $left
   }
+}
+# The one stop of this capture's demo. Why a look at the themes first: the stop takes away the demo's sign that it
+# started. Why caught: the PNG is the result, so a stop that goes wrong is reported, and the capture still counts.
+function Stop-Demo {
+  Wait-BootCanary
+  if ($joined) { Watch-Demo }
+  try { & $stopScript -Token "livecheck-$token" } catch { Write-Output "stop-demo.ps1 failed: $($_.Exception.Message)" }
 }
 # The Terminal profile the demo's tab reported (profile-id.mjs), or '' while it reported none.
 function Read-TabProfile {
@@ -1009,17 +1029,13 @@ function Read-TabProfile {
 $themeDir = [IO.Path]::GetFullPath([IO.Path]::Combine((Get-Location -PSProvider FileSystem).ProviderPath, $configDir, 'themes'))
 $joined = $false     # whether this capture is named in the mark, so its end puts the themes back
 $launched = $false   # whether a demo was started, so the theme files may hold what it wrote
-$writesUntil = $null   # when the demo's start is over, and with it what it writes of itself; unset until its window is up
 $ownerNote = Get-OwnerNote "livecheck-$token"
 # A capture's own profile or scheme name: livecheck- and its 32-hex token.
 $captureName = '^livecheck-[0-9a-f]{32}$'
 # Whether the capture whose entries are named $name still runs, by its note (wt-settings.ps1).
 function Test-InUse([string]$name) {
-  try {
-    $said = "$(@(Read-OwnerNote $name)[0])".Trim() -split ' '
-    $them = Get-Process -Id ([int]$said[0]) -ErrorAction Stop
-    return "$($them.StartTime.ToUniversalTime().Ticks)" -ceq $said[1]
-  } catch { return $false }   # no note, a pid no process has, or one whose start cannot be read: a leftover
+  $said = "$(@(Read-OwnerNote $name)[0])".Trim() -split ' '
+  return Test-SameProcess ($said[0] -as [int]) $said[1]   # no for no note, a pid no process has, or one used again: a leftover
 }
 # The temporary entries in Terminal's settings $doc, each as @{ Kind; Name }, whose names are a capture's: those whose
 # capture still runs (InUse), else those whose capture's note says its removal left them (Stranded), else the rest.
@@ -1205,12 +1221,7 @@ if ($tempProfile -or $addScheme) {
 try {
   # Why named here, last before the demo and inside the try: every refusal is behind, and the finally below runs, an exit
   # included, so nothing but a kill leaves the mark to the next start.
-  Clear-Captures -Join "livecheck-$token" -Themes $themeDir -Keep:$Keep
-  if ($markFailed) {
-    Write-Output "capture failed: the generated themes in $themeDir were not saved to put back after the demo, so none was started."
-    exit 1
-  }
-  $joined = $true
+  Enter-Mark
   # Why --no-chrome (2026-11-30): outside bypass, startup stops on the Claude in Chrome dialog, and its answer is
   # written to the global ~/.claude.json, so a demo could turn Chrome on in the user's own sessions.
   $wtArgs = @('-w', 'new', '--size', "$Columns,$Rows", '--title', $title, '--suppressApplicationTitle', '-d', $dir)
@@ -1261,9 +1272,12 @@ try {
     $got = Read-TabProfile
     if ($got -ne $expectGuid) {
       Write-Output "the demo tab reported Terminal profile '$got', not ${expectGuid}: opening it once more in 10 s"
-      Wait-BootCanary
-      try { & $stopScript -Token "livecheck-$token" } catch { Write-Output "stop-demo.ps1 failed: $($_.Exception.Message)" }
+      Stop-Demo
+      # Why out of the mark and in again (Doofess/better-tui#122): the second demo has a start of its own, and a change of
+      # the user's between the two is saved before it writes over it.
+      Exit-Mark
       Start-Sleep -Seconds 10
+      Enter-Mark
       Open-Demo
       $got = Read-TabProfile
     }
@@ -1273,7 +1287,6 @@ try {
         'Terminal did not open it in that profile, so no picture was taken: this is the capture failing, not the mod.')
     } elseif ($h -ne [IntPtr]::Zero) { Write-Output "the demo tab is in Terminal profile $got, as asked" }
   }
-  if ($writesUntil -and (Get-Date) -ge $writesUntil) { Close-Notes }   # else at the end, once its start is over
   if ($hiddenMissed) { }   # no demo was started, and Skip-Hidden said why
   elseif ($h -eq [IntPtr]::Zero) { Write-Output 'window not found' }
   elseif (-not $tabMissed) {
@@ -1400,16 +1413,11 @@ try {
     $saved = $true
   }
 } finally {
-  Remove-Item -LiteralPath $startMarker -ErrorAction SilentlyContinue   # read only by Send-Then, kept demo or not
   # One stop for the demo, the script's: only the claude.exe carrying this token, then WM_CLOSE to its window.
   # The absolute path, so the kept demo's stop command works from any folder.
   if ($Keep) {
     if ($joined) { Write-Output "kept: stop it with pwsh -NoProfile -File '$stopScript' -Token livecheck-$token" }
-  } else {
-    Wait-BootCanary
-    # Why caught: the PNG is the result. A stop that goes wrong is reported, and the capture still counts.
-    try { & $stopScript -Token "livecheck-$token" } catch { Write-Output "stop-demo.ps1 failed: $($_.Exception.Message)" }
-  }
+  } else { Stop-Demo }
   # Why closed here: a desktop stays while a handle to it is open, and the PowerShell that ran this script may run on.
   if ($desk -ne [IntPtr]::Zero) { [LiveDesk]::Close($desk) }
   # After the stop, so the demo never draws without its entries; all of them in one write, under the lock again.
@@ -1447,12 +1455,15 @@ try {
   Unlock-Terminal   # after the removals, so no entry outlives the lock
   # After the stop, or for a kept demo once its start is over, so the demo writes no theme after its files are put back.
   if ($joined) {
-    if ($Keep) { Wait-BootCanary 'before the themes are put back, as it may still write them' }
-    Close-Notes
-    Clear-Captures -Leave
+    if ($Keep -and $launched) {
+      Write-Output 'the themes are put back once the start of the kept demo is over, as it may still write them'
+      if ($null -eq (Wait-StartOver "livecheck-$token" ([IO.Path]::GetTempPath()) ([IO.File]::GetLastWriteTimeUtc($settings)))) { Get-NoSignLine "livecheck-$token" }
+    }
+    Exit-Mark
     if ($markOthers) { Write-Output "$markOthers more capture(s) under way: the last to end puts the generated themes back" }
     elseif ($Keep -and -not $markFailed) { Write-Output 'the kept demo now draws in the generated themes as they were before it, dark where there was none' }
   }
+  Remove-Item -LiteralPath $startMarker -ErrorAction SilentlyContinue   # a kept demo's too: nothing reads it from here on
 }
 if (-not $saved -or ($Then -and -not ($thenEnded -or $turnShown)) -or ($keyList.Count -and -not $keysPressed) -or ($offBack -and $addScheme) -or $rowsShort -or @($entries | Where-Object { $_.Left }).Count -or $markFailed) { exit 1 }
 exit 0

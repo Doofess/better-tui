@@ -1,7 +1,7 @@
 # A demo window on a hidden desktop (Doofess/better-tui#89): a Windows desktop of the capture's own, livecheck-<token>,
 # which no screen shows and whose windows can never take the user's foreground, and on it a Windows Terminal of the
 # capture's own, a portable copy in the temp folder. capture.ps1 dot-sources it for a hidden capture, stop-demo.ps1 for
-# the stop of one, hidden-clean.ps1 for what a killed one leaves. Initialize-Hidden and Start-HiddenTerminal, which only
+# the stop of one, capture-mark.ps1 for what a killed one leaves. Initialize-Hidden and Start-HiddenTerminal, which only
 # capture.ps1 calls, use its $token, the capture's 32 hex, its Find-WtSettings, and ConvertFrom-Wt of wt-settings.ps1,
 # and set its $hiddenBuild, $hiddenSettings and $desk; the rest uses nothing of its caller's. The facts it rests on: the
 # wiki's shared/notes/claude-code/2026-12-28-live-check-windows-on-hidden-desktop.md.
@@ -53,8 +53,9 @@ public static class LiveDesk {
 }
 "@
 }
-# The folder of the portable copy the capture named $name (livecheck-<token>) runs its Terminal from.
-function Get-HiddenCopy([string]$name) { Join-Path ([IO.Path]::GetTempPath()) "$name.terminal" }
+# The folder of the portable copy the capture named $name (livecheck-<token>) runs its Terminal from, in $temp, that
+# capture's temp folder.
+function Get-HiddenCopy([string]$name, [string]$temp = [IO.Path]::GetTempPath()) { Join-Path $temp "$name.terminal" }
 # The processes that run from that copy: its WindowsTerminal.exe and OpenConsole.exe. Why by the token in their path:
 # the user's own Terminal runs from its package's folder, so no name could tell them apart and no path here is theirs.
 # Why the paths from CIM, not Get-Process: its Path waits 0.8 s on each process that has half ended, and with 15 such

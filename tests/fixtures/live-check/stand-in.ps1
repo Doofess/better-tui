@@ -10,17 +10,41 @@ public class QuietForm : System.Windows.Forms.Form {
     get { var p = base.CreateParams; p.ExStyle |= 0x08000080; return p; } }  // no activation, no taskbar button
 }
 '@
+# What the demo's engine writes as it starts. First its sign that it did, the marker its settings file's turn-end.mjs
+# writes at SessionStart; none with FAKE_NO_SIGN. Then with FAKE_THEME_DIR, the generated themes its plugin writes there,
+# each holding FAKE_THEME_TEXT, else 'demo', and from the capture's second demo on its number too, as that one may draw
+# on another background. With FAKE_STARTED_AGO, the files' times say that it started that many seconds ago, or with a
+# minus from now, and wrote its themes 10 s after its sign.
+function Start-FakeEngine {
+  $started = [DateTime]::UtcNow.AddSeconds(-[double]$env:FAKE_STARTED_AGO)
+  if (-not $env:FAKE_NO_SIGN) {
+    $file = [regex]::Match($global:demoLine, '--settings ("[^"]+"|\S+)').Groups[1].Value.Trim('"')
+    $sign = @((Get-Content -Raw $file | ConvertFrom-Json).hooks.SessionStart | ForEach-Object { $_.hooks } |
+      Where-Object { $_.command -like '*turn-end.mjs*' })[0].command
+    if ($sign) {
+      $sign = [regex]::Matches($sign, '"([^"]+)"')[1].Groups[1].Value
+      [IO.File]::WriteAllText($sign, ''); [IO.File]::SetLastWriteTimeUtc($sign, $started)
+    }
+  }
+  if (-not $env:FAKE_THEME_DIR) { return }
+  $text = if ($env:FAKE_THEME_TEXT) { $env:FAKE_THEME_TEXT } else { 'demo' }
+  if ($global:demos -gt 1) { $text += " $global:demos" }
+  foreach ($kind in 'dark', 'light') {
+    $theme = "$env:FAKE_THEME_DIR\better-tui-$kind.json"
+    [IO.File]::WriteAllText($theme, $text)
+    if ($env:FAKE_STARTED_AGO) { [IO.File]::SetLastWriteTimeUtc($theme, $started.AddSeconds(10)) }
+  }
+}
 function Start-Process { [CmdletBinding()] param([Parameter(Position=0)]$FilePath, $ArgumentList)
   Write-Output "started: $ArgumentList"
   Write-Output "wt: $FilePath"
   Write-Output "demo NO_COLOR=[$env:NO_COLOR]"   # the environment wt hands the demo: capture.ps1's own
   Write-Output "demo FORCE_HYPERLINK=[$env:FORCE_HYPERLINK]"
-  # With FAKE_THEME_DIR, the demo's plugin writes its generated themes there, as the plugin does at session start, each
-  # holding FAKE_THEME_TEXT, else 'demo'.
-  if ($env:FAKE_THEME_DIR) {
-    $text = if ($env:FAKE_THEME_TEXT) { $env:FAKE_THEME_TEXT } else { 'demo' }
-    foreach ($kind in 'dark', 'light') { [IO.File]::WriteAllText("$env:FAKE_THEME_DIR\better-tui-$kind.json", $text) }
-  }
+  # The demo's engine starts at once, or with FAKE_START_WAITS at that wait of the capture's.
+  $global:demos = 1 + $global:demos
+  $global:demoLine = $ArgumentList
+  $global:demoWaits = [int]$env:FAKE_START_WAITS
+  if (-not $global:demoWaits) { Start-FakeEngine; Write-Output "the demo's engine started" }
   # With FAKE_WT_SETTINGS, Terminal's settings file as the tab finds it is kept beside it (.seen).
   if ($env:FAKE_WT_SETTINGS) { Copy-Item -LiteralPath $env:FAKE_WT_SETTINGS -Destination "$env:FAKE_WT_SETTINGS.seen" }
   # With FAKE_WT_TAB, the Terminal profile the tab opens in ('asked': the --profile given): the settings file's
@@ -84,6 +108,7 @@ function Start-Process { [CmdletBinding()] param([Parameter(Position=0)]$FilePat
 # With FAKE_SLEEP_MS, every wait takes that long, for a capture that waits for a real program's window. With FAKE_HOLD,
 # no wait ends while the file it names is there, so a test can keep a capture under way.
 function Start-Sleep { param($Seconds, $Milliseconds)
+  if ($global:demoWaits -and -not --$global:demoWaits) { Start-FakeEngine }
   while ($env:FAKE_HOLD -and [IO.File]::Exists($env:FAKE_HOLD)) { [Threading.Thread]::Sleep(50) }
   if ($env:FAKE_SLEEP_MS) { Microsoft.PowerShell.Utility\Start-Sleep -Milliseconds ([int]$env:FAKE_SLEEP_MS); return }
   if ($env:REAL_MS_SLEEP -and $Milliseconds) { Microsoft.PowerShell.Utility\Start-Sleep -Milliseconds $Milliseconds } }
