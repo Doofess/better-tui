@@ -546,6 +546,24 @@ export const themeHint = async ($: Raise, maxRows = 5) => {
   return row === undefined ? undefined : { text: row.text, color: row.props.color }
 }
 
+/**
+ * The notice of a background task as a conversation keeps it, by the id `uuid` its row is drawn by, before that row is drawn:
+ * the main one's a prompt, an agent's an attachment with the agent's id (d.ts 2.1.358 SessionAppendInput at 16873; both
+ * observed in the live probe of agent-wiki shared/notes/claude-code/
+ * 2027-01-01-how-claude-code-draws-question-answers-and-task-notices-2.1.358.md, section C; the attachment's door:
+ * 2026-12-14-prompt-typed-over-running-turn.md there, item 2).
+ */
+export const noticeKept = ($: Raise, uuid: string, agentId?: string) => {
+  const content = [{ type: 'text', text: '<task-notification>\n<task-id>b1</task-id>\n</task-notification>' }]
+
+  return $.session.append({
+    ...(agentId === undefined
+      ? { message: { type: 'user', role: 'user', content }, door: 'prompt', origin: { kind: 'task-notification' } }
+      : { message: { type: 'attachment', name: 'queued_command', role: 'user', isMeta: true, content }, door: 'delivery', origin: { kind: 'engine' }, agentId }),
+    uuid,
+  } as never)
+}
+
 /** What an element of a drawn tree holds; nothing where the node is a string, or none. */
 export const childrenOf = (node: RenderNode | undefined): RenderNode[] => (typeof node === 'object' && 'children' in node ? ((node.children ?? []) as RenderNode[]) : [])
 export const propsOf = (node: RenderNode | undefined) => (node as { props?: Record<string, unknown> } | undefined)?.props ?? {}

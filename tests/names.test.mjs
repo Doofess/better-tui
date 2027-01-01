@@ -6,7 +6,8 @@ import { test } from "node:test";
 import { hooksOf } from "./plugin-source.mjs";
 import { randomFrom } from "./reply-cases.mjs";
 
-const { fileNamesIn, piecesOf } = await import(new URL("names.ts", hooksOf()).href);
+const { fileGiven, fileNamesIn, inOneLine, piecesOf, piecesOfFile } = await import(new URL("names.ts", hooksOf()).href);
+const { cellsOf } = await import(new URL("bar.ts", hooksOf()).href);
 
 const ROOT = "C:/dev/app";
 const BASE = { from: ROOT, root: ROOT, home: "C:/Users/me" };
@@ -19,8 +20,9 @@ const kindAt = (path) => (path === "C:/Users/me/todo.md" || path === "D:/old/a.m
 
 const pieces = (text, base = BASE) => piecesOf(text, fileNamesIn(text, base), kindAt);
 
-/** A text with each name in it marked: `[README.md]` a link, `{setup.exe}` a file that runs. */
-const marked = (text, base) => pieces(text, base).map((piece) => (piece.kind === "link" ? `[${piece.text}]` : piece.kind === "runs" ? `{${piece.text}}` : piece.text)).join("");
+/** Pieces with each name marked: `[README.md]` a link, `{setup.exe}` a file that runs, `<gone.md>` a name alone. */
+const shownAs = (all) => all.map(({ kind, text }) => ({ link: `[${text}]`, runs: `{${text}}`, name: `<${text}>` })[kind] ?? text).join("");
+const marked = (text, base) => shownAs(pieces(text, base));
 
 test("a word that reads as a path is a name where its file is there, and the marks around it are text", () => {
   for (const [text, drawn] of [
@@ -88,18 +90,77 @@ test("quotes around a path hold all of it, its blanks too, and a sentence in quo
   }
 });
 
-test("a caller that does not know where a relative path starts gets none, and still a whole path", () => {
+test("where a relative path starts from no one knows where, the name of a file the session's folder has is one with no link, a whole path a link, and any other word text", () => {
   const nowhere = { ...BASE, from: null };
 
+  // `<…>` is a name alone. A copy of the project has the same files, so the session's folder says what is a file's name,
+  // and not which file: neither where a click would lead nor that it would run one.
   assert.equal(
-    marked("README.md @docs/plan.md C:/dev/app/README.md ~/todo.md /dev/app/README.md ../app/README.md", nowhere),
-    "README.md @docs/plan.md [C:/dev/app/README.md] [~/todo.md] [/dev/app/README.md] ../app/README.md",
+    marked("README.md @docs/plan.md \"my notes/plan.md\" setup.exe C:/dev/app/README.md ~/todo.md /dev/app/README.md ../app/README.md", nowhere),
+    "<README.md> @<docs/plan.md> \"<my notes/plan.md>\" <setup.exe> [C:/dev/app/README.md] [~/todo.md] [/dev/app/README.md] <../app/README.md>",
   );
-  assert.deepEqual(fileNamesIn("~old/a.md", nowhere), []);
+  assert.equal(marked("Fix and/or in node.js, e.g. gone.md", nowhere), "Fix and/or in node.js, e.g. gone.md");
   // An agent in a folder of its own.
   assert.deepEqual(fileNamesIn("README.md", { ...BASE, from: "C:/dev/other" }).map(({ file }) => file.path), ["C:/dev/other/README.md"]);
   // On a Mac or Linux a path from / is whole.
-  assert.deepEqual(fileNamesIn("a.md /home/u/a.md", { from: null, root: "/home/u", home: "" }).map(({ file }) => file.path), ["/home/u/a.md"]);
+  assert.deepEqual(fileNamesIn("/home/u/a.md", { from: null, root: "/home/u", home: "" }).map(({ file, isPlaced }) => [file.path, isPlaced]), [["/home/u/a.md", true]]);
+});
+
+test("a file a tool was given is all that stands from its place on, whatever its name, and has a link only where it is there and its folder known", () => {
+  const drawn = (text, path, base = BASE) => shownAs(piecesOfFile(text, "Reading ".length, fileGiven(path, base), kindAt));
+
+  assert.equal(drawn("Reading LICENSE", "LICENSE"), "Reading [LICENSE]");
+  assert.equal(drawn("Reading my notes/plan.md", "C:\\dev\\app\\my notes\\plan.md"), "Reading [my notes/plan.md]");
+  assert.equal(drawn("Reading setup.exe", "C:/dev/app/setup.exe"), "Reading {setup.exe}");
+  assert.equal(drawn("Reading gone.md", "C:/dev/app/gone.md"), "Reading <gone.md>");
+  assert.equal(drawn("Reading //server/a.md", "//server/a.md"), "Reading <//server/a.md>");
+  assert.equal(drawn("Reading README.md", "C:/dev/app/README.md", { ...BASE, from: null }), "Reading [README.md]");
+  assert.equal(drawn("Reading README.md", "README.md", { ...BASE, from: null }), "Reading <README.md>");
+  assert.equal(drawn("Reading README.md", "README.md", { ...BASE, from: "C:/dev/copy" }), "Reading <README.md>");
+});
+
+/** A piece as one line draws it, a name after its icon, here `#`. */
+const lineOf = (text, room, base) => inOneLine(pieces(text, base), "#", room);
+
+test("in a line of one row a name gives up the ends of its fill, then its icon, then its link and its end, as in a tool row", () => {
+  const drawn = (text, room) => shownAs(lineOf(text, room).pieces).replaceAll("\u00A0", "~");
+
+  assert.equal(drawn("see docs/plan.md", 19), "see [~#docs/plan.md~]");
+  assert.equal(drawn("see docs/plan.md", 18), "see [#docs/plan.md]");
+  assert.equal(drawn("see docs/plan.md", 16), "see [docs/plan.md]");
+  assert.equal(drawn("see docs/plan.md", 15), "see <#docs/plan…>");
+  assert.equal(drawn("see docs/plan.md", 5), "see <…>");
+  assert.equal(drawn("see docs/plan.md", 4), "see…");
+  // A file that runs has no link to lose, and keeps its icon and colour.
+  assert.equal(drawn("run setup.exe", 13), "run {#setup.e…}");
+  // What follows a name is cut first, and what is left out always leaves its mark.
+  assert.equal(drawn("README.md and more", 20), "[~#README.md~] and mo…");
+  assert.equal(drawn("README.md and more", 13), "[~#README.md~]…");
+  assert.equal(drawn("README.md and more", 12), "[#README.md] …");
+  assert.equal(drawn("README.md and more", 9), "<#README.…>");
+  assert.equal(drawn("README.md docs/plan.md", 40), "[~#README.md~] [~#docs/plan.md~]");
+});
+
+test("at every width a line of one row fits it, says where anything is left out, and links whole names alone", () => {
+  const texts = ["Look at README.md first", "README.md", "run setup.exe", "setup.exe README.md docs/plan.md", "a README.md.", "src/מסמך.md ו-README.md", "日本 README.md 日本", "no name in it", ""];
+
+  for (const text of texts) {
+    for (const base of [BASE, { ...BASE, from: null }]) {
+      for (let room = 0; room <= 60; room++) {
+        const { pieces: drawn, cells } = lineOf(text, room, base);
+        const line = textOf(drawn);
+        const where = `${JSON.stringify(text)} in ${room}: ${JSON.stringify(line)}`;
+
+        assert.ok(cells <= room && cells === cellsOf(line), where);
+        const bare = line.replace(/[#\u00A0]/g, "");
+        assert.ok(bare === text || (bare.endsWith("…") && text.startsWith(bare.slice(0, -1))) || (room === 0 && line === ""), where);
+
+        for (const piece of drawn.filter(({ kind }) => kind === "link")) {
+          assert.equal(kindAt(`${ROOT}/${piece.text.replace(/[#\u00A0]/g, "")}`), "link", where);
+        }
+      }
+    }
+  }
 });
 
 const textOf = (found) => found.map(({ text }) => text).join("");
@@ -146,7 +207,8 @@ test("a text drawn again, as at each step of a scroll, is not read again, and fr
   const at = (from) => fileNamesIn(text, { ...BASE, from });
 
   assert.equal(at(ROOT), at(ROOT));
-  assert.deepEqual([at(ROOT).length, at(null).length, at("").length], [2000, 0, 0]);
+  assert.deepEqual([at(ROOT).length, at(null).length, at("").length], [2000, 2000, 0]);
+  assert.deepEqual([at(ROOT)[0].isPlaced, at(null)[0].isPlaced], [true, false]);
   assert.equal(at("D:/copy")[0].file.path, "D:/copy/README.md");
 });
 
