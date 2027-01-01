@@ -121,7 +121,7 @@ export function cutIcons(tables: readonly IconTable[], { room, icons }: Space): 
   const textsOf = ({ rows }: IconTable) => rows.map(row => row.map(cell => cell.map(piece => `${markOf(piece)}${asToday(piece, icons)}`).join('')))
   const isInDoubt = ({ rows }: IconTable) => rows.some(row => row.some(cell => cell.some(piece => markOf(piece) === undefined)))
 
-  return tables.flatMap(table => (isInDoubt(table) || isCut(textsOf(table), room) ? table.icons : []))
+  return tables.flatMap(table => (isInDoubt(table) || isCut(textsOf(table), room) ? table.iconsOut : []))
 }
 
 /** A line across the table. */

@@ -233,7 +233,7 @@ export function drawnQuote(seed, index) {
   return `${isOnce(3) ? `${beside()}${gap()}` : ""}${quote(1)}${isOnce(3) ? `${gap()}${beside()}` : ""}`;
 }
 
-/** Reply `index` of `seed` that is a table, now and then with text around it: of few columns or many, aligned anyhow, with wide characters, empty cells and long ones. */
+/** Reply `index` of `seed` that is a table, now and then with text around it: of few columns or many, aligned anyhow, with wide characters, empty cells and long ones, rows of more cells than the head, as a `|` in code makes, and some of none. */
 export function drawnTable(seed, index) {
   const below = randomFrom(Math.imul(seed, 0x38b34ae5) ^ Math.imul(index + 1, 0xa1e38b93));
   const one = (list) => list[below(list.length)];
@@ -243,7 +243,8 @@ export function drawnTable(seed, index) {
   const cell = () => (isOnce(8) ? "" : many(1, isOnce(4) ? 9 : 2, () => one([...SAID, "漢字テスト", "✅ yes", "1", "12.5 MB", "a\\|b", "`a  b`"])).join(" "));
   const count = 1 + below(isOnce(5) ? 9 : 4);
   const row = (make) => `| ${Array.from({ length: count }, make).join(" | ")} |`;
-  const table = [row(cell), row(() => one(["---", "---", ":--", ":-:", "--:"])), ...many(1, 4, () => row(cell))].join("\n");
+  const body = () => (isOnce(12) ? "|" : isOnce(8) ? `${row(cell)} ${one(["`a || b`", cell()])} |` : row(cell));
+  const table = [row(cell), row(() => one(["---", "---", ":--", ":-:", "--:"])), ...many(1, 4, body)].join("\n");
 
   return `${isOnce(3) ? `${one(SAID)}\n\n` : ""}${table}${isOnce(3) ? `\n\n${one(SAID)}` : ""}`;
 }
