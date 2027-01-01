@@ -114,7 +114,8 @@ The mod draws the last two (`plugin/hooks/claude-rows.tsx`) in Claude Code's wor
 (2.1.358, observed: agent-wiki shared/notes/claude-code/
 2027-01-01-how-claude-code-draws-question-answers-and-task-notices-2.1.358.md), and hands the text to Claude Code whole, which
 breaks it by words as its own. It draws them only where they name a file, and leaves to Claude Code every shape not seen there,
-several notices merged into one, a monitor's, a workflow's, and answers with notes, a time-out or another round. The list of
+several notices merged into one, a monitor's, a workflow's, and answers with notes, a time-out or another round; and both on a
+Mac, as a reply's first block there, since its dot is likely not the `●` seen on Windows. The list of
 agents started together (`5 background agents launched`) stays Claude Code's: it raises no event for the mod to answer
 (2.1.358, observed in a conversation that was resumed).
 
@@ -134,16 +135,16 @@ has it, for as long as the mod runs. A result left to Claude Code can have Claud
 Under each result of a command with a git step that can move the working tree (`git pull`) Claude Code says that the changes
 may be git's, and in the folded view leaves out every line of their diffs. So does the mod. Claude Code finds the step in the
 command's text, which a result does not hold: the mod has it from the call's own row, or from the transcript where the result
-is drawn first. How Claude Code reads the text is not known, only what it said of some forty commands. So
-`plugin/hooks/gitstep.ts` holds the forms seen, with what leaves a step what it is (`-q`), and takes the git commands that
-write no file of the working tree to have no sentence, as `git log` was seen to have none.
+is drawn first. How Claude Code reads the text is not known, only what it said of some seventy commands. So
+`plugin/hooks/gitstep.ts` holds the forms seen, with what leaves a step what it is (`-q`, `-C x`), and the git commands
+seen to have no sentence by their first words alone: what may follow them (`git log --oneline`) is taken to change nothing.
 
 A list is the mod's or Claude Code's as a whole, never some files each, as one hook draws them all. Of the owner's own 1,885
 results that name a file the mod draws over nine in ten. It stays Claude Code's
 
 - where the command has a git step of any other form (`git rm`, `git worktree remove`), or the word `git` in a place Claude
-  Code may read as a step or not (`$(git …)`, `bash -c "git …"`, a heredoc): 141 of them; and where no command is found for
-  the call;
+  Code may read as a step or not (`$(git …)`, `bash -c "git …"`, a heredoc): 141 of them; where a `<<` is left that the mod
+  reads no heredoc from, as of one whose end it does not find; and where no command is found for the call;
 - where its cells for some part of it were not read: a list of names cut short (at 200), a diff not to be had while another
   command ran, a field of the result the mod does not know, and what says more than what was printed, as after a test run that
   failed;

@@ -12,7 +12,7 @@ import { cellsOf } from './bar'
 import type { ChangedFile, Changes } from './changes'
 import type { NameInk } from './colour'
 import { CONNECTOR, type DiffTreeInk, rowTrees } from './diff'
-import { cutName, type Linked, linkTree, nameIn } from './links'
+import { linkTree, nameOnRow, type RowName } from './links'
 import { countsOf, rowsTogether } from './patch'
 import { besideConnector } from './results'
 import { shownLine } from './shown'
@@ -38,27 +38,19 @@ function othersWords({ files, others: { count }, isPartial }: Changes): string {
 /** What it says before a file's name. */
 const DID = { created: 'Created ', updated: 'Updated ', deleted: 'Deleted ' } as const
 
-/** A changed file's name as a tool row writes it, and what a click on it does there. */
-export type Name = { text: string; found: Linked | 'runs' | undefined }
-
 /** The colours of those rows: the diff's, the names' and the counts'. */
 type ChangedInk = DiffTreeInk & NameInk & { success: string; error: string }
 
-/** A file's name after its `icon` as a tool row has it in `room` cells: a link where it is whole, cut short where it is not. */
-function nameTree(el: El, { text, found }: Name, icon: string, room: number, ink: ChangedInk) {
+/** A file's name after its `icon` as a tool row has it in `room` cells (`nameOnRow`). */
+function nameTree(el: El, name: RowName, icon: string, room: number, ink: ChangedInk) {
   const { Text } = el
-  const shown = shownLine(text)
-  const whole = nameIn(shown, icon, room, found === undefined ? 'plain' : found === 'runs' ? 'runs' : 'link')
+  const { text, href } = nameOnRow(name, icon, room)
 
-  return typeof found === 'object' && whole !== undefined ? (
-    linkTree(el, { text: whole, href: found.href }, ink)
-  ) : (
-    <Text color={found === 'runs' ? ink.runs : undefined}>{whole ?? cutName(shown, icon, room)}</Text>
-  )
+  return href === undefined ? <Text color={name.found === 'runs' ? ink.runs : undefined}>{text}</Text> : linkTree(el, { text, href }, ink)
 }
 
 /** A changed file's row: what became of it, its name, and the lines it was given and has lost, but for none. */
-function headTree(el: El, file: ChangedFile, name: Name, icon: string, columns: number, ink: ChangedInk) {
+function headTree(el: El, file: ChangedFile, name: RowName, icon: string, columns: number, ink: ChangedInk) {
   const { Text } = el
   const { added, removed } = countsOf(file)
   const counts = [
@@ -79,7 +71,7 @@ function headTree(el: El, file: ChangedFile, name: Name, icon: string, columns: 
 }
 
 /** The row of a file that has no diff: its name under the words before it, and whether it is gone. */
-function listedTree(el: El, name: Name, isGone: boolean, icon: string, columns: number, ink: ChangedInk) {
+function listedTree(el: El, name: RowName, isGone: boolean, icon: string, columns: number, ink: ChangedInk) {
   const { Text } = el
   const gone = isGone ? ' (deleted)' : ''
 
@@ -119,7 +111,7 @@ const ROW = { nodes: 12, characters: 200 }
 export function changedRows(
   el: El,
   changes: Changes,
-  nameOf: (filePath: string) => Name,
+  nameOf: (filePath: string) => RowName,
   { icon, printed, columns, isGits, hasNote }: { icon: string; printed: number; columns: number; isGits: boolean; hasNote: boolean },
   ink: ChangedInk,
 ): RenderElement[] | undefined {
