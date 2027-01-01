@@ -5,7 +5,7 @@
  */
 
 import { type FileAt, fileAt, looksLikePath, placeAt, relative, webLink, type What } from './links'
-import { blocksOf, definitionName, definitionsIn, matchAt, type Part, partsOf, type Run, targetAt, unescaped } from './markdown'
+import { blocksOf, definitionName, definitionsIn, FENCE_START, hasEnds, isParted, matchAt, type Part, partsOf, type Run, targetAt, unescaped } from './markdown'
 import { BEFORE, FILES_ASKED, lineOf, LOOSE_UNDERSCORE, type Named, namesIn, pathsOfWord, type Stretch, WORD_MAX } from './names'
 import { INDENT } from './parts'
 import { blocksWith, type Icon, iconTables, type ReplyBlock, withSwaps, type Written } from './pieces'
@@ -382,7 +382,7 @@ function barTo(address: string, linking: Linking): { running: string[]; isDocume
 type Kind = 'text' | 'guarded' | 'definition'
 
 /** The places of one run that may be links, in order. `definitions`: the reply's (`definitionsIn`), null where it holds none. */
-function placesIn({ at, text }: Run, kind: Kind, linking: Linking, definitions: ReadonlyMap<string, string[]> | null): Place[] {
+function placesIn({ at, text, table }: Run, kind: Kind, linking: Linking, definitions: ReadonlyMap<string, string[]> | null): Place[] {
   const isDefinition = kind === 'definition'
   // As the text it is written out as, a definition may hold a link where its address stands: `[1]: [x](setup.exe)`. That of a
   // file loses its scheme alone (`isWrittenOut`).
@@ -390,9 +390,19 @@ function placesIn({ at, text }: Run, kind: Kind, linking: Linking, definitions: 
   const parts = isDefinition ? (partsOf(text) ?? []).filter(isLinkThere) : partsOf(text)
   const places: Place[] = []
 
-  // A line that starts with three backticks and holds more, less those a link takes off, would start a fence.
-  if (parts === undefined || /^[ \t]*`{3}/m.test(text)) {
+  if (parts === undefined || FENCE_START.test(text)) {
     return places
+  }
+
+  /** Whether backticks may come or go up to `end`, in pairs, with the row of a table there split as it was. */
+  const mayTick = (end: number): boolean => table === undefined || at + end <= table.ticksTo
+  /**
+   * `shown` as a label's text (`asLabelText`) in place of what stands from `start` to `end`. In lines that look like a table and
+   * are text its `|` is bare where one there parts two cells: with fewer of them the lines might be a table.
+   */
+  const labelText = (shown: string, start: number, end: number): string => {
+    const written = asLabelText(shown)
+    return table?.isText && isParted(text.slice(start, end)) ? written.replace(/\\\|/g, '|') : written
   }
 
   const change = (start: number, end: number, to: string, icon?: Icon): Change => ({ start: at + start, end: at + end, text: to, ...(icon === undefined ? {} : { icon }) })
@@ -404,18 +414,19 @@ function placesIn({ at, text }: Run, kind: Kind, linking: Linking, definitions: 
    * What stands from `start` to `end` as `shown` alone, after the file icon where the file is there: inline code, which
    * Claude Code draws in a colour and never as a link (2.1.358, observed: agent-wiki shared/notes/claude-code/
    * 2026-12-29-which-endings-run-and-unlinked-highlight-2.1.358.md, section 2). The icon's blank is one no line ends at.
-   * Beside a backtick, which would join its own, or with a bar, which ends a table's cell, it is text. A \ before it that
-   * writes no mark, as before the `f` of an address, would write the backtick, so it is written as the \ it shows; and a web
-   * address ends at a `<`, and else at a blank.
+   * Beside a backtick, which would join its own, with a bar, which ends a table's cell, or in a table's row after a backtick
+   * that has no end, and would have one then (`mayTick`), it is text. A \ before it that writes no mark, as before the `f` of
+   * an address, would write the backtick, so it is written as the \ it shows; and a web address ends at a `<`, and else at a
+   * blank.
    */
   const highlight = (start: number, end: number, shown: string, isThere = false): Change => {
     const icon = isThere ? linking.file : ''
-    const isCode = !shown.includes('|') && text[end] !== '`'
+    const isCode = !shown.includes('|') && text[end] !== '`' && mayTick(end)
     const isAfterAddress = text[start] === '<' && /(?:https?:\/\/|www\.)[^\s<]*$/i.test(text.slice(Math.max(0, start - WORD_MAX), start))
     const before = icon === '' && isEscapedAt(start) ? '\\' : `${isAfterAddress ? ' ' : ''}${icon}`
     return {
-      ...change(start, end, `${before}${isCode ? asCode(shown) : asLabelText(shown)}`, isThere ? 'file' : undefined),
-      besideCode: `${before}${isCode && isThere ? asCode(shown) : asLabelText(shown)}`,
+      ...change(start, end, `${before}${isCode ? asCode(shown) : labelText(shown, start, end)}`, isThere ? 'file' : undefined),
+      besideCode: `${before}${isCode && isThere ? asCode(shown) : labelText(shown, start, end)}`,
       runs: { name: shown, lead: before.length - icon.length },
       ...(isThere ? { bare: highlight(start, end, shown) } : {}),
     }
@@ -1007,10 +1018,23 @@ function placesIn({ at, text }: Run, kind: Kind, linking: Linking, definitions: 
     past = end
   }
 
-  /** The places found, those of `unlinked` first (`inTurn`), and none that overlaps one of these. */
+  /**
+   * Whether the row of a table in which `change` is made is split as it was: each backtick it writes has its end in it, and
+   * where the row's do not pair as its code's (`mayTick`) it neither writes nor takes off any.
+   */
+  const keepsCells = ({ start, end, text: to, besideCode = '', bare }: Change): boolean => {
+    const written = [to, besideCode, bare?.text ?? '', bare?.besideCode ?? '']
+    return mayTick(end - at) ? written.every(hasEnds) : ![text.slice(start - at, end - at), ...written].some(own => own.includes('`'))
+  }
+
+  /**
+   * The places found, those of `unlinked` first (`inTurn`), and none that overlaps one of these, nor in a table one that would
+   * move its text to another cell.
+   */
   const withUnlinked = (): Place[] => {
     const isFree = (place: Place) => !changesOf(place).some(({ start, end }) => unlinked.some(link => start < at + link.end && end > at + link.start))
-    return [...unlinked.map(({ place }) => place), ...places.filter(isFree)]
+    const isKept = (place: Place) => table === undefined || changesOf(place).every(keepsCells)
+    return [...unlinked.map(({ place }) => place), ...places.filter(place => isFree(place) && isKept(place))]
   }
 
   if (kind !== 'text') {

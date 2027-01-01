@@ -233,18 +233,31 @@ export function drawnQuote(seed, index) {
   return `${isOnce(3) ? `${beside()}${gap()}` : ""}${quote(1)}${isOnce(3) ? `${gap()}${beside()}` : ""}`;
 }
 
-/** Reply `index` of `seed` that is a table, now and then with text around it: of few columns or many, aligned anyhow, with wide characters, empty cells and long ones, rows of more cells than the head, as a `|` in code makes, and some of none. */
+/** What a cell holds with a `|` that does not end it: in code, whatever its backticks, or after a `\`. */
+const WITH_A_BAR = ["`a || b`", "`ls | wc`", "``c | `d``", "```e | f```", "`g \\| h`", "`i \\\\| j`", "a\\|b", "\\`k | l\\`", "[`m | n`](src/a.ts)", "[`o | p` q](https://x.com/a)", "[r \\| s](setup.exe)"];
+/** What ends a cell in its middle, or takes the next one's `|` into it, as a backtick that has no end in its own. */
+const ACROSS = ["exit 1 || true", "ls | wc", "[v1 | v2](https://x.com/a)", "[w1 | w2](setup.exe)", "*x | y*", "z\\\\| z", "a ` b", "c `` d", "\\` e", "`f ` g ` h"];
+
+/**
+ * Reply `index` of `seed` that is a table, or looks like one, now and then with text around it: of few columns or many, aligned
+ * anyhow, with wide characters, empty cells and long ones, a `|` in cells and between them (`WITH_A_BAR`, `ACROSS`), rows of
+ * none, of fewer and of more cells than the head, blank ones at the end among them, and now and then another number of columns
+ * under the head.
+ */
 export function drawnTable(seed, index) {
   const below = randomFrom(Math.imul(seed, 0x38b34ae5) ^ Math.imul(index + 1, 0xa1e38b93));
   const one = (list) => list[below(list.length)];
   const isOnce = (n) => below(n) === 0;
   const many = (least, most, make) => Array.from({ length: least + below(most - least + 1) }, make);
 
-  const cell = () => (isOnce(8) ? "" : many(1, isOnce(4) ? 9 : 2, () => one([...SAID, "漢字テスト", "✅ yes", "1", "12.5 MB", "a\\|b", "`a  b`"])).join(" "));
-  const count = 1 + below(isOnce(5) ? 9 : 4);
-  const row = (make) => `| ${Array.from({ length: count }, make).join(" | ")} |`;
-  const body = () => (isOnce(12) ? "|" : isOnce(8) ? `${row(cell)} ${one(["`a || b`", cell()])} |` : row(cell));
-  const table = [row(cell), row(() => one(["---", "---", ":--", ":-:", "--:"])), ...many(1, 4, body)].join("\n");
+  // Half of them have what may make text of the whole, or an unsure one.
+  const [isOdd, count] = [isOnce(2), 1 + below(isOnce(5) ? 9 : 4)];
+  const word = () => (isOdd && isOnce(12) ? one(ACROSS) : isOnce(8) ? one(WITH_A_BAR) : one([...SAID, "漢字テスト", "✅ yes", "1", "12.5 MB", "`a  b`"]));
+  const cell = () => (isOnce(8) ? "" : many(1, isOnce(4) ? 9 : 2, word).join(" "));
+  const row = (make, length = count) => `| ${Array.from({ length }, make).join(" | ")} |`;
+  const body = () => (isOnce(12) ? "|" : isOnce(10) ? row(cell, 1 + below(count)) : isOnce(10) ? `${row(cell)}${one(["|", " |", "  | |"])}` : isOdd && isOnce(8) ? `${row(cell)} ${cell()} |` : row(cell));
+  const columns = isOdd && isOnce(12) ? count + one([-1, 1]) : count;
+  const table = [row(cell), row(() => one(["---", "---", ":--", ":-:", "--:"]), Math.max(1, columns)), ...many(1, 4, body)].join("\n");
 
-  return `${isOnce(3) ? `${one(SAID)}\n\n` : ""}${table}${isOnce(3) ? `\n\n${one(SAID)}` : ""}`;
+  return `${isOnce(3) ? `${one(SAID)}${isOdd && isOnce(4) ? "\n" : "\n\n"}` : ""}${table}${isOnce(3) ? `\n\n${one(SAID)}` : ""}`;
 }

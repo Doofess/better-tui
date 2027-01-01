@@ -158,7 +158,7 @@ A stretch of the text in one of Claude's replies as the screen shows it: text in
 _Avoid_: piece (an item of the status bar), span (what one is drawn as: a stretch in one look, its icon and blanks in it, of which a link over two lines has several), token (a word or a blank, by which the plugin breaks a text into rows), segment
 
 **Short table**:
-A table in one of Claude's replies that fits the window as a table, by Claude Code's own rule: every word in its column and no cell over four rows. better-tui draws one that holds a link or a file that runs, if it is still short with their fill. Any other is a long table, which Claude Code may draw as a list, a record for each row, or cut at the window's edge with a `…`, and it is always Claude Code's. In one it would cut with the icons before the names, the names have none, and a label that names its file is as short as Claude wrote it.
+A table in one of Claude's replies that fits the window as a table, by Claude Code's own rule: every word in its column and no cell over four rows. A `|` in code or behind a `\` ends no cell, and lines with more cells in a row than in the head, blank ones at its end aside, are text and no table. better-tui draws a short one that holds a link or a file that runs, if it is still short with their fill. Any other is a long table, which Claude Code may draw as a list, a record for each row, or cut at the window's edge with a `…`, and it is always Claude Code's, as is one where it is not known how it splits a row, such as one with a backtick that has no end. In one it would cut with the icons before the names, the names have none, and a label that names its file is as short as Claude wrote it.
 _Avoid_: small table, narrow table
 
 **Test link**:
