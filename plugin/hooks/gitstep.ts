@@ -69,7 +69,8 @@ export function movesTree(command: string): boolean | undefined {
     })
     .replace(COMMENT_OR_QUOTED, text => {
       const isComment = text.startsWith('#')
-      const isUnsure = (WORD.test(text) && (MORE.test(text) || (!isComment && (isQuotedRun || QUOTED_GIT.test(text))))) || (!isComment && UNREAD.test(text) && MORE.test(text))
+      // In `"$(cat <<EOF` with no end found, a quote of the heredoc's own may have ended the text too early.
+      const isUnsure = WORD.test(text) ? MORE.test(text) || (!isComment && (isQuotedRun || QUOTED_GIT.test(text))) : !isComment && MORE.test(text) && UNREAD.test(text)
 
       return `${isComment ? '' : 'Q'}${isUnsure ? UNSURE : ''}`
     })

@@ -11,17 +11,14 @@
 import type { Elements, RenderElement, RenderPropsOf, ThemeKey } from 'claude-code'
 
 import { CONNECTOR } from './diff'
-import { type Named, withNames } from './named'
+import { type PiecedText, withNames } from './named'
 import { field, only } from './records'
-import { shownLine } from './shown'
+import { isShownAsIs } from './shown'
 
 type El = Pick<Elements['terminal'], 'Box' | 'Text' | 'Link'>
 
 /** The dot before such a row, where it was seen: on a Mac the mod draws neither (register.tsx, `hasBullet`). */
 const DOT = '● '
-
-/** Whether Claude Code and the mod draw every character of `text` alike, the ends of its lines aside. */
-const isPlain = (text: string) => text.split('\n').every(line => shownLine(line) === line)
 
 /**
  * `text` with a blank for each line's end, as Claude Code draws a question and a notice. Undefined where one stands at an end or
@@ -83,7 +80,7 @@ export function noticeOf({ text, origin, isExpanded, task }: RenderPropsOf['User
   const row = inOneRow(text)
 
   // A task that says its kind is no shell and no agent of this PC's.
-  if (origin.kind !== 'task-notification' || isExpanded || task === undefined || task.type !== undefined || kind === undefined || dot === undefined || row === undefined || !isPlain(row)) {
+  if (origin.kind !== 'task-notification' || isExpanded || task === undefined || task.type !== undefined || kind === undefined || dot === undefined || row === undefined || !isShownAsIs(row)) {
     return undefined
   }
 
@@ -91,7 +88,7 @@ export function noticeOf({ text, origin, isExpanded, task }: RenderPropsOf['User
 }
 
 /** That notice with its files' names, `named` being its text's: undefined where it names none. */
-export function taskNoticeTree(el: El, { dot, time }: Notice, named: Named, columns: number, dim: string | undefined) {
+export function taskNoticeTree(el: El, { dot, time }: Notice, named: PiecedText, columns: number, dim: string | undefined) {
   const { Box, Text } = el
   const text = withNames(el, named, columns - DOT.length)
 
@@ -140,7 +137,7 @@ function questionsOf(value: unknown): { question: string; labels: string[] }[] |
 function saidOf(heading: string, lines: readonly (string | undefined)[]): Said | undefined {
   const text = lines.join('\n')
 
-  return lines.length === 0 || lines.includes(undefined) || !isPlain(text) ? undefined : { heading, text }
+  return lines.length === 0 || lines.includes(undefined) || !isShownAsIs(text) ? undefined : { heading, text }
 }
 
 /**
@@ -203,7 +200,7 @@ export function refusedOf(input: unknown, output: unknown): Said | undefined {
 }
 
 /** Such a result with its files' names, `named` being its text's: undefined where it names none. */
-export function saidTree(el: El, heading: string, named: Named, columns: number, dim: string | undefined) {
+export function saidTree(el: El, heading: string, named: PiecedText, columns: number, dim: string | undefined) {
   const { Box, Text } = el
   const text = withNames(el, named, columns - CONNECTOR.length)
 

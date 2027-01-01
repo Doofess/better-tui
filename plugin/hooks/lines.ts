@@ -12,7 +12,7 @@ import { ARTIFACT_MARK, artifactMark, fitsLink, type Marks } from './links'
 import type { Item, Outline } from './markdown'
 import type { Piece } from './pieces'
 import { quoteRows } from './quotes'
-import { shownLine } from './shown'
+import { isShownAsIs } from './shown'
 import { headingMarks, type Line, type Span } from './spans'
 import { tableRows } from './tables'
 
@@ -54,7 +54,7 @@ export const isWhole = (source: string, room: number): boolean => source.split(/
 function isKnown(piece: Piece): boolean {
   const text = textOf(piece)
 
-  return (piece.is !== 'link' || (fitsLink(piece.href) && artifactMark(piece.href) !== undefined)) && !FROM_RIGHT.test(text) && text.split('\n').every(line => shownLine(line) === line)
+  return (piece.is !== 'link' || (fitsLink(piece.href) && artifactMark(piece.href) !== undefined)) && !FROM_RIGHT.test(text) && isShownAsIs(text)
 }
 
 /** The texts of a block, in the order they stand. */
