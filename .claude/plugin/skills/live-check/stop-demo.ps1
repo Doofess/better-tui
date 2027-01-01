@@ -1,9 +1,10 @@
-param([Parameter(Mandatory)][string]$Token)
+param([Parameter(Mandatory)][string]$Token, [string]$Temp = [IO.Path]::GetTempPath())
 # Stops one live-check demo: the claude.exe whose command line carries this run's settings file, livecheck-<token>.json,
 # then sends WM_CLOSE to its window and deletes that file, also when the demo has already exited. Exit 0 unless the
-# token is wrong, more than one process carries it, or the stop was denied. capture.ps1 calls it too, so a demo is
-# stopped one way only. That an agent stops a demo only through this script is an instruction in the live-check skill,
-# not a guard: no hook enforces it (Doofess/claude-setup#286).
+# token is wrong, more than one process carries it, or the stop was denied. capture.ps1 calls it too, and capture-mark.ps1
+# for a killed capture's demo, so a demo is stopped one way only. That an agent stops a demo only through this script is
+# an instruction in the live-check skill, not a guard: no hook enforces it (Doofess/claude-setup#286).
+# -Temp is the temp folder of the capture that made the demo, where it is not this process's: its files lie there.
 # Why one process and nothing else: Windows Terminal hosts every window, its OpenConsole and conhost serve them, and the
 # user's own session is a claude.exe. So this never stops a parent or any process but the one claude.exe, and, for a
 # hidden demo, the Terminal started for that demo alone from its own copy.
@@ -30,7 +31,7 @@ public static class LiveStop {
 }
 
 $settings = "$Token.json"
-$settingsFile = Join-Path ([IO.Path]::GetTempPath()) $settings   # capture.ps1 writes the demo's settings here
+$settingsFile = Join-Path $Temp $settings  # capture.ps1 writes the demo's settings here
 $demos = @(Get-CimInstance Win32_Process -Filter "Name='claude.exe'" |
   Where-Object { $_.CommandLine -and $_.CommandLine.Contains($settings) })
 if ($demos.Count -gt 1) {
@@ -68,7 +69,7 @@ if ($window -ne [IntPtr]::Zero) {
 # capture's own, started for this one demo, and closing its window ends it; one that stays is stopped by its pid, and
 # only when it runs from this token's copy, so never the user's Terminal.
 . (Join-Path $PSScriptRoot 'hidden-desktop.ps1')
-$copy = Get-HiddenCopy $Token
+$copy = Get-HiddenCopy $Token $Temp
 if (Test-Path -LiteralPath $copy) {
   $desk = [LiveDesk]::Open($Token)
   $closed = $false
@@ -94,8 +95,8 @@ if (Test-Path -LiteralPath $copy) {
   else { Write-Output "took away its Terminal's copy" }
 }
 Remove-Item -LiteralPath $settingsFile -ErrorAction SilentlyContinue
-# A -Then demo's markers, which its hooks write while it runs, so a kept demo's stay until this stop: the turn marker,
-# and the start marker, which a SessionStart hook that ran after capture.ps1's own removal writes again; and a -Tools
+# A demo's markers, which its hooks write while it runs, so a kept demo's stay until this stop: a -Then one's turn marker,
+# and every one's start marker, its sign that it started, which a second demo of the same capture gives afresh; and a -Tools
 # demo's hold marker (hold.mjs), whose wait the settings file's removal above ends; and a -Profile or -Font demo's
 # profile marker (profile-id.mjs), so a second tab of the same capture reports afresh; and a -Shell demo's list file,
 # whose gate (shell-gate.mjs) then refuses every call.

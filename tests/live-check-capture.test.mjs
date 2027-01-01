@@ -6,11 +6,12 @@
 // a kind on capture.ps1's list would start a real Terminal and a real claude on a hidden desktop. The choice between
 // the two, and the hidden way, are tested in live-check-hidden.test.mjs, on a stand-in PC.
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { spawn } from "node:child_process";
+import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { delimiter, join, resolve } from "node:path";
 import { describe, test } from "node:test";
-import { each, LIVE_CHECK, ROOT, runShell, SKIP, tempFolder } from "./live-check.mjs";
+import { each, LIVE_CHECK, ROOT, runShell, SKIP, tempFolder, until, writeAll } from "./live-check.mjs";
 
 const CAPTURE = join(LIVE_CHECK, "capture.ps1");
 const STAND_IN = join(ROOT, "tests", "fixtures", "live-check", "stand-in.ps1");
@@ -36,10 +37,18 @@ function assertOwnLock(lock) {
   assert.notEqual(resolve(lock).toLowerCase(), resolve(pc).toLowerCase(), "a capture test never takes this PC's lock");
 }
 
-/** Run a capture with `args`, its picture in `sub` (not made here) of `folder`, by default a new temp folder; its exit
- * code, output, PNG path, settings file and temp folder. With `cd`, the session moves there and passes -Out relative;
- * `cwd` is the process's own folder, `shell` the PowerShell it runs. */
-async function capture(t, args, { window = true, env = {}, folder = tempFolder(t, "capture test "), sub = "", cd, cwd, shell = "powershell.exe" } = {}) {
+/** Fails unless `mark` names a folder of the test's own for the saved theme files: set, and not this PC's
+ * (capture-mark.ps1's default), where a capture of the owner's may be under way. */
+function assertOwnMark(mark) {
+  assert.ok(mark, "a capture test names a folder of its own in LIVECHECK_MARK");
+  const pc = join(process.env.LOCALAPPDATA ?? "", "better-tui-live-check");
+  assert.ok(!resolve(mark).toLowerCase().startsWith(resolve(pc).toLowerCase()), "a capture test never touches this PC's saved themes");
+}
+
+/** What a capture with `args` is run with, its picture in `sub` (not made here) of `folder`, by default a new temp
+ * folder: the PowerShell's arguments and environment, whether it was asked for a shown window here, its PNG path and
+ * its temp folder. With `cd`, the session moves there and passes -Out relative. */
+function setUp(t, args, { window = true, env = {}, folder = tempFolder(t, "capture test "), sub = "", cd } = {}) {
   const png = join(folder, sub, "a.png");
   const move = cd ? `Set-Location -LiteralPath '${cd}'; ` : "";
   const outArg = cd ? join(sub, "a.png") : png;
@@ -53,6 +62,7 @@ async function capture(t, args, { window = true, env = {}, folder = tempFolder(t
     QUIET_WINDOW: window ? "1" : "",
     CLAUDE_CONFIG_DIR: config,
     LEAD_MACHINE_LOCK: join(config, "machine.lock"),
+    LIVECHECK_MARK: join(config, "mark"),
     TEMP: temp,
     TMP: temp,
     PATH: fakeClaudePath(t),
@@ -62,11 +72,25 @@ async function capture(t, args, { window = true, env = {}, folder = tempFolder(t
   delete full.LEAD_MACHINE_LOCK_HELD;
   // Why: an empty LEAD_MACHINE_LOCK makes machine_lock.py take this PC's own lock, which `npm test` already holds.
   assertOwnLock(full.LEAD_MACHINE_LOCK);
-  const p = await runShell(shell, ["-NoProfile", "-NonInteractive", "-Command", command], { cwd, env: full, timeout: 400000 });
+  assertOwnMark(full.LIVECHECK_MARK);
+  return { shellArgs: ["-NoProfile", "-NonInteractive", "-Command", command], env: full, shown, png, temp };
+}
+
+/** What a capture set up as `at` came to, its PowerShell's end `p`: its exit code, output, PNG path, settings file and
+ * temp folder. */
+function ended({ shown, png, temp }, p) {
   const out = `${p.stdout}${p.stderr}`;
   if (shown) assert.doesNotMatch(out, /hidden (desktop|way)/, "a capture test opens no window but its stand-in");
-  const token = /livecheck-([0-9a-f]{32})/.exec(out)?.[1];
+  // Its own token, which the line wt was started with holds; one of an ended capture may come before it.
+  const token = (/^started: .*livecheck-([0-9a-f]{32})\.json/m.exec(out) ?? /livecheck-([0-9a-f]{32})/.exec(out))?.[1];
   return { code: p.status, out, png, settings: token ? join(temp, `livecheck-${token}.json`) : "", temp };
+}
+
+/** Run a capture with `args`, set up as setUp says; what it came to. `cwd` is the process's own folder, `shell` the
+ * PowerShell it runs. */
+async function capture(t, args, { cwd, shell = "powershell.exe", ...opts } = {}) {
+  const at = setUp(t, args, opts);
+  return ended(at, await runShell(shell, at.shellArgs, { cwd, env: at.env, timeout: 400000 }));
 }
 
 const started = (out) => /^started: (.*)$/m.exec(out)?.[1] ?? "";
@@ -82,12 +106,12 @@ async function kept(t, args, opts) {
  * folder is not made. The run, as capture gives it. */
 async function assertRefused(t, args, name, opts) {
   const run = await capture(t, args, { window: false, sub: "new", ...opts });
-  const { code, out, png } = run;
+  const { code, out, png, temp } = run;
   assert.ok(!existsSync(join(png, "..")), `${JSON.stringify(args)} left the picture's folder behind`);
+  assert.deepEqual(readdirSync(temp).filter((f) => /^livecheck-.*\.json$/.test(f)), [], JSON.stringify(args));
   assert.equal(code, 1, `${JSON.stringify(args)}\n${out}`);
   assert.match(out, /refused/, JSON.stringify(args));
   if (name) assert.ok(out.includes(name), `${JSON.stringify(args)}: no ${name} in\n${out}`);
-  assert.doesNotMatch(out, /livecheck-[0-9a-f]{32}\.json/, JSON.stringify(args));
   assert.ok(!out.includes("started:"), JSON.stringify(args));
   return run;
 }
@@ -111,6 +135,50 @@ function checkout(t, themes = {}) {
   return root;
 }
 
+/** The engine's part (FAKE_CLAUDE) in a temp folder: a cmd.exe named claude.exe, which runs each line typed into it,
+ * and the Stop hook's input. The stand-in writes stop.cmd there, which runs the Stop hook, turn-end.mjs. */
+function fakeEngine(t) {
+  const folder = tempFolder(t, "fake engine ");
+  const fake = join(folder, "claude.exe");
+  writeFileSync(fake, readFileSync(join(process.env.SystemRoot, "System32", "cmd.exe")));
+  const transcript = join(folder, "transcript.jsonl");
+  writeFileSync(transcript, '{"type":"user"}\n');
+  writeFileSync(join(folder, "stop.json"), JSON.stringify({ hook_event_name: "Stop", transcript_path: transcript }));
+  return { folder, stop: join(folder, "stop.cmd"), env: { FAKE_CLAUDE: fake, FAKE_STOP_INPUT: join(folder, "stop.json") } };
+}
+
+const SETTINGS = `{
+    // a comment Terminal keeps
+    "defaultProfile": "{61c54bbd-c2c6-5271-96e7-009a87ff44bf}",
+    "profiles": {
+        "defaults": { "font": { "face": "JetBrainsMono Nerd Font" } },
+        "list": [
+            { "guid": "{61c54bbd-c2c6-5271-96e7-009a87ff44bf}", "name": "Windows PowerShell", },
+            /* the check's own */
+            { "guid": "{0d5ae3b4-4f0c-4b6e-9a51-3c8f2b7e1a90}", "name": "LiveCheck Plain", "font": { "face": "Consolas" } },
+        ],
+    },
+    "schemes": [
+        // a scheme of the user's own
+        { "name": "Mine", "background": "#101010", },
+    ],
+}`;
+
+/** A stand-in Terminal: an unpackaged build (wt.exe beside WindowsTerminal.exe) first on PATH, every folder holding
+ * this PC's own wt.exe left out, and its settings file under a stand-in LOCALAPPDATA. */
+function terminal(t, text = SETTINGS) {
+  const local = tempFolder(t, "capture local ");
+  const bin = join(local, "bin");
+  mkdirSync(bin);
+  writeFileSync(join(bin, "wt.exe"), "");
+  writeFileSync(join(bin, "WindowsTerminal.exe"), "");
+  const file = join(local, "Microsoft", "Windows Terminal", "settings.json");
+  mkdirSync(join(file, ".."), { recursive: true });
+  writeFileSync(file, text);
+  const path = process.env.PATH.split(delimiter).filter((p) => p && !existsSync(join(p, "wt.exe")));
+  return { file, env: { LOCALAPPDATA: local, PATH: fakeClaudePath(t, [bin, ...path].join(delimiter)) } };
+}
+
 const slashes = (p) => p.replaceAll("\\", "/");
 
 describe("capture.ps1, a demo window's screenshot", { skip: SKIP, concurrency: true }, () => {
@@ -119,6 +187,12 @@ describe("capture.ps1, a demo window's screenshot", { skip: SKIP, concurrency: t
     assert.throws(() => assertOwnLock(undefined), /lock file of its own/);
     assert.throws(() => assertOwnLock(join(tmpdir(), "claude-lead-machine.lock")), /never takes this PC's lock/);
     assert.doesNotThrow(() => assertOwnLock(join(tmpdir(), "capture config x", "machine.lock")));
+  });
+
+  test("a capture test never touches this PC's saved themes", () => {
+    assert.throws(() => assertOwnMark(""), /folder of its own/);
+    assert.throws(() => assertOwnMark(join(process.env.LOCALAPPDATA, "better-tui-live-check", "themes")), /never touches/);
+    assert.doesNotThrow(() => assertOwnMark(join(tmpdir(), "capture config x", "mark")));
   });
 
   test("a saved PNG exits 0 and cleans up, though the demo had exited", async (t) => {
@@ -385,27 +459,6 @@ describe("capture.ps1, a demo window's screenshot", { skip: SKIP, concurrency: t
     await assertRefused(t, ["-PluginDir", probe, "-Theme", "custom:probe-mod:y"], "loads no y.json");
   });
 
-  test("the generated themes the demo writes are put back as they were", async (t) => {
-    const config = tempFolder(t, "capture themes ");
-    const themes = join(config, "themes");
-    mkdirSync(themes);
-    const light = Buffer.from('\uFEFF{"name": "better-tui light"}\r\n');
-    writeFileSync(join(themes, "better-tui-light.json"), light);
-    writeFileSync(join(themes, "other.json"), "{}");
-    for (const window of [true, false]) {
-      const { out } = await capture(t, ["-Theme", "custom:better-tui-light"], {
-        window,
-        env: { FAKE_THEME_DIR: themes, CLAUDE_CONFIG_DIR: config },
-      });
-      assert.deepEqual(readFileSync(join(themes, "better-tui-light.json")), light, out);
-      assert.deepEqual(readdirSync(themes).sort(), ["better-tui-light.json", "other.json"], out);
-      assert.match(out, /put back better-tui-light\.json/);
-      assert.match(out, /took out better-tui-dark\.json/);
-    }
-    const { out } = await capture(t, []);
-    assert.doesNotMatch(out, /put back|took out/);
-  });
-
   test("a burst saves its frames in order, in a folder it makes, then stops the demo", async (t) => {
     const { code, out, png } = await capture(t, ["-Frames", "3", "-Interval", "100"], {
       env: { REAL_MS_SLEEP: "1" },
@@ -433,18 +486,6 @@ describe("capture.ps1, a demo window's screenshot", { skip: SKIP, concurrency: t
     assert.ok(out.includes(`kept: stop it with pwsh -NoProfile -File '${stop}' -Token livecheck-`), out);
     assert.ok(existsSync(settings), "the kept demo's settings stay until its stop");
   });
-
-  /** The engine's part (FAKE_CLAUDE) in a temp folder: a cmd.exe named claude.exe, which runs each line typed into it,
-   * and the Stop hook's input. The stand-in writes stop.cmd there, which runs the Stop hook, turn-end.mjs. */
-  function fakeEngine(t) {
-    const folder = tempFolder(t, "fake engine ");
-    const fake = join(folder, "claude.exe");
-    writeFileSync(fake, readFileSync(join(process.env.SystemRoot, "System32", "cmd.exe")));
-    const transcript = join(folder, "transcript.jsonl");
-    writeFileSync(transcript, '{"type":"user"}\n');
-    writeFileSync(join(folder, "stop.json"), JSON.stringify({ hook_event_name: "Stop", transcript_path: transcript }));
-    return { folder, stop: join(folder, "stop.cmd"), env: { FAKE_CLAUDE: fake, FAKE_STOP_INPUT: join(folder, "stop.json") } };
-  }
 
   /** Fails unless the capture took out every file it wrote for its demo. */
   function assertCleanedUp({ settings }) {
@@ -522,39 +563,433 @@ writeFileSync(${JSON.stringify(seen)}, JSON.stringify(seen));
   });
 });
 
-describe("capture.ps1 in a temporary Terminal profile", { skip: SKIP, concurrency: true }, () => {
-  const SETTINGS = `{
-    // a comment Terminal keeps
-    "defaultProfile": "{61c54bbd-c2c6-5271-96e7-009a87ff44bf}",
-    "profiles": {
-        "defaults": { "font": { "face": "JetBrainsMono Nerd Font" } },
-        "list": [
-            { "guid": "{61c54bbd-c2c6-5271-96e7-009a87ff44bf}", "name": "Windows PowerShell", },
-            /* the check's own */
-            { "guid": "{0d5ae3b4-4f0c-4b6e-9a51-3c8f2b7e1a90}", "name": "LiveCheck Plain", "font": { "face": "Consolas" } },
-        ],
-    },
-    "schemes": [
-        // a scheme of the user's own
-        { "name": "Mine", "background": "#101010", },
-    ],
-}`;
+describe("the user's generated themes, which a demo writes over", { skip: SKIP, concurrency: true }, () => {
+  const LIGHT = '\uFEFF{"name": "better-tui light"}\r\n';
+  const AS_BEFORE = { "better-tui-light.json": LIGHT, "other.json": "{}" };
+  const NO_SIGN = /No sign came that the demo's start was over/g;
+  const pause = (ms) => new Promise((go) => setTimeout(go, ms));
 
-  /** A stand-in Terminal: an unpackaged build (wt.exe beside WindowsTerminal.exe) first on PATH, every folder holding
-   * this PC's own wt.exe left out, and its settings file under a stand-in LOCALAPPDATA. */
-  function terminal(t, text = SETTINGS) {
-    const local = tempFolder(t, "capture local ");
-    const bin = join(local, "bin");
-    mkdirSync(bin);
-    writeFileSync(join(bin, "wt.exe"), "");
-    writeFileSync(join(bin, "WindowsTerminal.exe"), "");
-    const file = join(local, "Microsoft", "Windows Terminal", "settings.json");
-    mkdirSync(join(file, ".."), { recursive: true });
-    writeFileSync(file, text);
-    const path = process.env.PATH.split(delimiter).filter((p) => p && !existsSync(join(p, "wt.exe")));
-    return { file, env: { LOCALAPPDATA: local, PATH: fakeClaudePath(t, [bin, ...path].join(delimiter)) } };
+  /** A user's config folder whose themes hold a generated light theme, and no dark one, which a demo then writes too. */
+  function user(t) {
+    const config = tempFolder(t, "capture themes ");
+    const themes = join(config, "themes");
+    writeAll(themes, AS_BEFORE);
+    const mark = join(config, "mark");
+    /** Whether the mark is there and `holds`. Read only to know when to go on, never as a result. */
+    const marked = (holds) => {
+      try {
+        return holds(JSON.parse(readFileSync(join(mark, "mark.json"), "utf8")));
+      } catch {
+        return false; // no mark yet, or one being written
+      }
+    };
+    return {
+      env: { CLAUDE_CONFIG_DIR: config, FAKE_THEME_DIR: themes, LIVECHECK_MARK: mark },
+      mark,
+      write: (name, text) => writeFileSync(join(themes, name), text),
+      files: () => Object.fromEntries(readdirSync(themes).sort().map((name) => [name, readFileSync(join(themes, name), "utf8")])),
+      /** Whether `count` contents of each theme file are noted as a demo's. */
+      noted: (count = 1) => marked(({ Files }) => Files.length === 2 && Files.every((f) => f.Wrote.length === count)),
+      /** Whether each capture has seen its demo's start to its end. */
+      over: () => marked(({ Captures }) => Captures.every((c) => !c.Looking)),
+    };
   }
 
+  /** Start a capture, its waits real (FAKE_SLEEP_MS), and return while it runs: its process, and its end. Outside
+   * runShell's places, as a test that held one while it waits for another could wait for ever. */
+  function start(t, args, { env, ...opts }) {
+    const at = setUp(t, args, { ...opts, env: { FAKE_SLEEP_MS: "100", ...env } });
+    const child = spawn("powershell.exe", at.shellArgs, { env: at.env, windowsHide: true, stdio: ["ignore", "pipe", "pipe"] });
+    const p = { stdout: "", stderr: "" };
+    for (const name of ["stdout", "stderr"]) child[name].setEncoding("utf8").on("data", (text) => (p[name] += text));
+    // Its exit, and a moment for the last of its output, not the end of that: a demo it left holds its output open.
+    const end = new Promise((go) => child.on("exit", (status) => setTimeout(go, 300, status))).then((status) => {
+      for (const name of ["stdout", "stderr"]) child[name].destroy();
+      return ended(at, { ...p, status });
+    });
+    t.after(() => child.exitCode === null && child.kill());
+    return { child, end, said: () => p.stdout };
+  }
+
+  /** Start a capture and kill it, and no process under it, once `when` holds of what it printed; what it came to. Its
+   * demo's settings file says it was launched a minute ago, past every wait for a demo just launched, or with `justNow`
+   * when it was. */
+  async function killed(t, args, { justNow, ...opts }, when) {
+    const { child, end, said } = start(t, args, opts);
+    await until(() => child.exitCode !== null || when(said()), 60000);
+    const [came, ran] = [when(said()), child.exitCode === null];
+    child.kill();
+    const run = await end;
+    assert.ok(came && ran, run.out);
+    if (!justNow) launchedLongAgo(run);
+    return run;
+  }
+
+  /** Have the settings file of the capture `run` say its demo was launched a minute ago. */
+  function launchedLongAgo(run) {
+    const ago = new Date(Date.now() - 60000);
+    utimesSync(run.settings, ago, ago);
+  }
+
+  /** Run put-back.ps1 on the PC of `at`, whose killed capture left no demo; its exit code and output. In pwsh, as the
+   * skill says, where the captures here run in Windows PowerShell: each reads the mark the other wrote. */
+  async function putBack(t, at) {
+    const temp = tempFolder(t, "put back ");
+    const env = { ...process.env, ...at.env, TEMP: temp, TMP: temp };
+    assertOwnMark(env.LIVECHECK_MARK);
+    const p = await runShell("pwsh", ["-NoProfile", "-NonInteractive", "-File", join(LIVE_CHECK, "put-back.ps1")], { env, timeout: 60000 });
+    return { code: p.status, out: p.stdout + p.stderr };
+  }
+
+  /** Fails unless nothing is saved for a later put-back any more: no mark, no copy. */
+  const assertNothingSaved = (at, out) => assert.deepEqual(readdirSync(at.mark), ["lock"], out);
+
+  test("they are put back as they were once the demo is stopped, and a demo that writes none says nothing", async (t) => {
+    await each([["powershell.exe", true], ["powershell.exe", false], ["pwsh", false]], async ([shell, window]) => {
+      const at = user(t);
+      const { out } = await capture(t, ["-Theme", "custom:better-tui-light"], { shell, window, env: at.env });
+      assert.deepEqual(at.files(), AS_BEFORE, out);
+      assert.match(out, /put back better-tui-light\.json/);
+      assert.match(out, /took out better-tui-dark\.json/);
+    });
+    const { out } = await capture(t, []);
+    assert.doesNotMatch(out, /put back|took out/);
+  });
+
+  test("a killed capture's are put back by the next start, one refused for its options too", async (t) => {
+    const at = user(t);
+    await killed(t, ["-Wait", "60"], { env: at.env }, () => at.noted());
+    assert.equal(at.files()["better-tui-light.json"], "demo", "the killed capture left the demo's");
+    const { out } = await assertRefused(t, ["-Theme", "my theme"], "-Theme takes", { env: at.env });
+    assert.deepEqual(at.files(), AS_BEFORE, out);
+    assert.match(out, /put back better-tui-light\.json/);
+    assert.match(out, /took out better-tui-dark\.json/);
+    assert.doesNotMatch(out, NO_SIGN);
+    assertNothingSaved(at, out);
+  });
+
+  test("put-back.ps1 puts a killed capture's back with no capture after it, and says when there is nothing", async (t) => {
+    const at = user(t);
+    await killed(t, ["-Wait", "60"], { env: at.env }, () => at.noted());
+    let { code, out } = await putBack(t, at);
+    assert.equal(code, 0, out);
+    assert.deepEqual(at.files(), AS_BEFORE, out);
+    assertNothingSaved(at, out);
+    ({ code, out } = await putBack(t, at));
+    assert.equal(code, 0, out);
+    assert.match(out, /^nothing to put back\r?\n$/);
+  });
+
+  test("a capture killed before it noted what its demo wrote, with no sign of the demo, has the saved ones put back, and says so", async (t) => {
+    const at = user(t);
+    // Its first wait after the demo's start, before its first look, never ends.
+    await killed(t, [], { env: { ...at.env, FAKE_NO_SIGN: "1", FAKE_SLEEP_MS: "60000" } }, () => at.files()["better-tui-light.json"] === "demo");
+    at.write("better-tui-light.json", "the user's");
+    const { code, out } = await putBack(t, at);
+    assert.equal(code, 0, out);
+    assert.deepEqual(at.files(), AS_BEFORE, out);
+    assert.equal([...out.matchAll(NO_SIGN)].length, 2, out);
+  });
+
+  test("the saved themes come back into a folder that is gone", async (t) => {
+    const at = user(t);
+    await killed(t, [], { env: { ...at.env, FAKE_NO_SIGN: "1", FAKE_SLEEP_MS: "60000" } }, () => at.files()["better-tui-light.json"] === "demo");
+    rmSync(at.env.FAKE_THEME_DIR, { recursive: true });
+    const { code, out } = await putBack(t, at);
+    assert.equal(code, 0, out);
+    assert.deepEqual(at.files(), { "better-tui-light.json": LIGHT }, out);
+  });
+
+  const demoOf = (run) => /^started: .*(livecheck-[0-9a-f]{32})\.json/m.exec(run.out)[1];
+
+  /** Kill a capture with a fake demo running, and run `script` of the skill, with the arguments `args` gives for the
+   * demo's token, where no process may be stopped; then stop the demo by the command it printed, from another temp
+   * folder. The token, and what the script came to. */
+  async function stuck(t, at, script, args = () => "") {
+    const { env } = fakeEngine(t);
+    const run = await killed(t, ["-Prompt", "hello there", "-Then", "rem no hook runs", "-Wait", "60"], { env: { ...at.env, ...env } }, () => at.noted());
+    const token = demoOf(run);
+    const temp = { env: { ...process.env, ...at.env, TEMP: run.temp, TMP: run.temp }, timeout: 60000 };
+    const denied = `. '${STAND_IN}'; function Stop-Process { throw 'Access is denied' }; & '${join(LIVE_CHECK, script)}' ${args(token)}; exit $LASTEXITCODE`;
+    const p = await runShell("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", denied], temp);
+    writeFileSync(run.settings, "{}"); // as the denied stop took it away, and the one below should find it
+    const said = p.stdout + (existsSync(join(at.mark, "unseen.txt")) ? readFileSync(join(at.mark, "unseen.txt"), "utf8") : "");
+    const printed = /Its stop is (pwsh .*?)\r?$/m.exec(said)?.[1] ?? "exit 1";
+    const other = tempFolder(t, "another temp ");
+    let stop = await runShell("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", printed], { env: { ...process.env, TEMP: other, TMP: other }, timeout: 60000 });
+    const left = existsSync(run.settings);
+    // Should the printed command be wrong, the demo still goes with the test.
+    if (!/stopped claude\.exe/.test(stop.stdout)) stop = await runShell("powershell.exe", ["-NoProfile", "-NonInteractive", "-File", join(LIVE_CHECK, "stop-demo.ps1"), "-Token", token], temp);
+    assert.match(stop.stdout, /stopped claude\.exe/);
+    assert.ok(!left, `${printed}\n${stop.stdout}${stop.stderr}`);
+    return { token, code: p.status, out: p.stdout + p.stderr };
+  }
+
+  test("a killed capture's demo that cannot be closed is said with its token, and the themes are put back", async (t) => {
+    const at = user(t);
+    const { token, code, out } = await stuck(t, at, "put-back.ps1");
+    assert.equal(code, 1, out);
+    assert.ok(out.includes(`the demo ${token} could not be closed`), out);
+    assert.deepEqual(at.files(), AS_BEFORE, out);
+  });
+
+  test("a demo that hidden-clean.ps1 could not close, unseen, fails the next put-back.ps1, once", async (t) => {
+    const at = user(t);
+    const gone = (token) => `-CapturePid 99999999 -CaptureStart 1 -Name ${token} -WtFile none`;
+    const { token, code, out } = await stuck(t, at, "hidden-clean.ps1", gone);
+    assert.equal(code, 0, out);
+    assert.deepEqual(at.files(), AS_BEFORE, out);
+    let back = await putBack(t, at);
+    assert.equal(back.code, 1, back.out);
+    assert.ok(back.out.includes(`the demo ${token} could not be closed`), back.out);
+    back = await putBack(t, at);
+    assert.equal(back.code, 0, back.out);
+    assert.match(back.out, /^nothing to put back\r?\n$/);
+  });
+
+  test("a killed capture that left no trace of its demo is said", async (t) => {
+    const at = user(t);
+    const run = await killed(t, ["-Wait", "60"], { env: at.env }, () => at.noted());
+    rmSync(run.settings);
+    const { code, out } = await putBack(t, at);
+    assert.equal(code, 0, out);
+    assert.ok(out.includes(`the killed capture ${demoOf(run)} left nothing of a demo in ${run.temp}`), out);
+    assert.deepEqual(at.files(), AS_BEFORE, out);
+  });
+
+  test("a killed -Keep capture's demo that is still starting writes its themes before they are put back", async (t) => {
+    const at = user(t);
+    const env = { ...at.env, FAKE_THEME_DIR: "", FAKE_SLEEP_MS: "60000" };
+    await killed(t, ["-Keep"], { justNow: true, env }, (said) => said.includes("the demo's engine started"));
+    const back = putBack(t, at);
+    await Promise.race([back, pause(4000)]);
+    at.write("better-tui-light.json", "demo");
+    at.write("better-tui-dark.json", "demo");
+    const { code, out } = await back;
+    assert.equal(code, 0, out);
+    assert.deepEqual(at.files(), AS_BEFORE, out);
+  });
+
+  test("a -Keep demo that gives no sign of its start is said to maybe write the themes yet, at its capture's end and after a kill", async (t) => {
+    const at = user(t);
+    const env = { ...at.env, FAKE_NO_SIGN: "1" };
+    const own = await capture(t, ["-Keep"], { env });
+    await killed(t, ["-Keep", "-Wait", "60"], { env }, () => at.noted());
+    const { out } = await putBack(t, at);
+    for (const said of [own.out, out]) assert.match(said, /^no sign that the start of the demo livecheck-[0-9a-f]{32} is over came within 60 s of its launch, so it may still write/m);
+    assert.deepEqual(at.files(), AS_BEFORE, out);
+  });
+
+  test("a change of the user's stays, at a capture's own end and after a kill, in one line", async (t) => {
+    await each([false, true], async (kill) => {
+      const at = user(t);
+      at.env.FAKE_STARTED_AGO = "60";
+      const change = () => at.write("better-tui-light.json", "the user's");
+      let out;
+      if (kill) {
+        // Killed before its first look: that the demo's start was over by then, its sign says.
+        await killed(t, [], { env: { ...at.env, FAKE_SLEEP_MS: "60000" } }, () => at.files()["better-tui-light.json"] === "demo");
+        change();
+        ({ out } = await putBack(t, at));
+      } else {
+        const run = start(t, ["-Wait", "60"], { env: at.env });
+        assert.ok(await until(() => at.over(), 60000));
+        change();
+        const { code, out: said } = await run.end;
+        assert.equal(code, 0, said);
+        out = said;
+      }
+      assert.deepEqual(at.files(), { ...AS_BEFORE, "better-tui-light.json": "the user's" }, out);
+      assert.equal([...out.matchAll(/^left better-tui-light\.json in .* as it is: /gm)].length, 1, out);
+      assertNothingSaved(at, out);
+    });
+  });
+
+  test("a change of the user's after a kill stays, though the demo and its sign were cleared away by another first", async (t) => {
+    const at = user(t);
+    const env = { ...at.env, FAKE_STARTED_AGO: "10" }; // so its start is over 5 s from now
+    const run = await killed(t, ["-Wait", "60"], { env }, () => at.noted());
+    for (const name of readdirSync(run.temp)) if (name.startsWith("livecheck-")) rmSync(join(run.temp, name));
+    await pause(6000);
+    at.write("better-tui-light.json", "the user's");
+    const { code, out } = await putBack(t, at);
+    assert.equal(code, 0, out);
+    assert.deepEqual(at.files(), { ...AS_BEFORE, "better-tui-light.json": "the user's" }, out);
+    assert.doesNotMatch(out, NO_SIGN);
+  });
+
+  test("a theme file whose writing was cut off is put back", async (t) => {
+    const at = user(t);
+    await killed(t, ["-Wait", "60"], { env: at.env }, () => at.noted());
+    at.write("better-tui-light.json", "");
+    const { out } = await putBack(t, at);
+    assert.deepEqual(at.files(), AS_BEFORE, out);
+  });
+
+  test("of captures under way together, the last to end puts the files back as they were before the first", async (t) => {
+    await each([true, false], async (firstEndsFirst) => {
+      const at = user(t);
+      const hold = (name) => join(at.mark, "..", `hold ${name}`);
+      const capturing = (name) => start(t, ["-Wait", "60"], { env: { ...at.env, FAKE_THEME_TEXT: `demo ${name}`, FAKE_HOLD: hold(name) } });
+      const first = capturing("one");
+      assert.ok(await until(() => at.noted(1), 60000));
+      writeFileSync(hold("one"), "");
+      const second = capturing("two");
+      assert.ok(await until(() => at.noted(2), 60000));
+      writeFileSync(hold("two"), "");
+      const order = firstEndsFirst ? [["one", first], ["two", second]] : [["two", second], ["one", first]];
+      rmSync(hold(order[0][0]));
+      let { code, out } = await order[0][1].end;
+      assert.equal(code, 0, out);
+      assert.match(out, /^1 more capture\(s\) under way: the last to end puts the generated themes back\r?$/m);
+      assert.doesNotMatch(out, /put back better|took out/);
+      const { code: still, out: said } = await putBack(t, at);
+      assert.equal(still, 0, said);
+      assert.match(said, /^1 capture\(s\) under way/);
+      assert.equal(at.files()["better-tui-dark.json"], "demo two");
+      rmSync(hold(order[1][0]));
+      ({ code, out } = await order[1][1].end);
+      assert.equal(code, 0, out);
+      assert.deepEqual(at.files(), AS_BEFORE, out);
+      assertNothingSaved(at, out);
+    });
+  });
+
+  test("a capture killed beside a running one leaves its demo's to the running one's end", async (t) => {
+    const at = user(t);
+    const hold = join(at.mark, "..", "hold");
+    const first = start(t, ["-Wait", "60"], { env: { ...at.env, FAKE_HOLD: hold } });
+    assert.ok(await until(() => at.noted(), 60000));
+    writeFileSync(hold, "");
+    await killed(t, [], { env: { ...at.env, FAKE_THEME_TEXT: "demo two", FAKE_SLEEP_MS: "60000" } }, () => at.files()["better-tui-light.json"] === "demo two");
+    rmSync(hold);
+    const { code, out } = await first.end;
+    assert.equal(code, 0, out);
+    assert.deepEqual(at.files(), AS_BEFORE, out);
+    assertNothingSaved(at, out);
+  });
+
+  test("a change made after the demo's start is the user's, where the demo wrote nothing", async (t) => {
+    const at = user(t);
+    const run = start(t, ["-Wait", "60"], { env: { ...at.env, FAKE_THEME_DIR: "", FAKE_STARTED_AGO: "60" } });
+    assert.ok(await until(() => at.over(), 60000));
+    at.write("better-tui-light.json", "the user's");
+    const { out } = await run.end;
+    assert.deepEqual(at.files(), { ...AS_BEFORE, "better-tui-light.json": "the user's" }, out);
+  });
+
+  test("a second demo, opened as the first's tab missed its profile, has what it wrote put back too", async (t) => {
+    const at = user(t);
+    const { env } = terminal(t);
+    const args = ["-Profile", "LiveCheck Plain"];
+    const { code, out } = await capture(t, args, { env: { ...env, ...at.env, FAKE_WT_TAB: "{00000000-0000-0000-0000-000000000000}" } });
+    assert.equal(code, 1, out);
+    assert.match(out, /capture failed: the demo tab reported Terminal profile .*, twice\./);
+    assert.deepEqual(at.files(), AS_BEFORE, out);
+    assertNothingSaved(at, out);
+  });
+
+  test("what a demo writes long after its window came is still the demo's, as it is that slow to start", async (t) => {
+    const at = user(t);
+    const { code, out } = await capture(t, [], { env: { ...at.env, FAKE_STARTED_AGO: "-60", FAKE_START_WAITS: "3" } });
+    assert.equal(code, 0, out);
+    assert.deepEqual(at.files(), AS_BEFORE, out);
+    assert.doesNotMatch(out, /No sign/);
+  });
+
+  test("a change of the user's just before the demo writes leaves the demo's write no less the demo's", async (t) => {
+    const at = user(t);
+    const run = start(t, ["-Wait", "60"], { env: { ...at.env, FAKE_THEME_DIR: "" } });
+    assert.ok(await until(() => existsSync(join(at.mark, "mark.json")), 60000));
+    for (const [count, text] of [[1, "the user's"], [2, "demo"]]) {
+      for (const kind of ["dark", "light"]) at.write(`better-tui-${kind}.json`, text);
+      assert.ok(await until(() => at.noted(count), 5000), `${text} is seen`);
+    }
+    const { out } = await run.end;
+    assert.deepEqual(at.files(), AS_BEFORE, out);
+  });
+
+  test("a capture killed before its demo's write is seen has the saved ones put back, though it had seen another demo's", async (t) => {
+    const at = user(t);
+    const hold = join(at.mark, "..", "hold");
+    const both = (text) => ["dark", "light"].forEach((kind) => at.write(`better-tui-${kind}.json`, text));
+    const marked = () => existsSync(join(at.mark, "mark.json"));
+    const { child, end } = start(t, ["-Wait", "60"], { env: { ...at.env, FAKE_THEME_DIR: "", FAKE_NO_SIGN: "1", FAKE_HOLD: hold } });
+    assert.ok(await until(marked, 60000));
+    both("another demo");
+    assert.ok(await until(() => at.noted(), 5000));
+    writeFileSync(hold, "");
+    await pause(500); // for the look under way to end
+    both("demo");
+    child.kill();
+    const run = await end;
+    launchedLongAgo(run);
+    const back = await putBack(t, at);
+    assert.deepEqual(at.files(), AS_BEFORE, run.out + back.out);
+    assert.equal([...back.out.matchAll(NO_SIGN)].length, 2, back.out);
+  });
+
+  test("with no sign that the demo's start is over, the saved ones win at the capture's own end too, and it says so", async (t) => {
+    const at = user(t);
+    const { code, out } = await capture(t, [], { env: { ...at.env, FAKE_NO_SIGN: "1" } });
+    assert.equal(code, 0, out);
+    assert.deepEqual(at.files(), AS_BEFORE, out);
+    assert.equal([...out.matchAll(NO_SIGN)].length, 2, out);
+  });
+
+  test("a change of the user's between two captures' starts is what the second saves", async (t) => {
+    const at = user(t);
+    const hold = join(at.mark, "..", "hold");
+    const first = start(t, ["-Wait", "60"], { env: { ...at.env, FAKE_HOLD: hold, FAKE_STARTED_AGO: "60" } });
+    assert.ok(await until(() => at.over(), 60000));
+    at.write("better-tui-light.json", "the user's");
+    writeFileSync(hold, "");
+    const { out } = await capture(t, [], { env: { ...at.env, FAKE_THEME_TEXT: "demo two" } });
+    assert.match(out, /1 more capture/);
+    rmSync(hold);
+    const run = await first.end;
+    assert.deepEqual(at.files(), { ...AS_BEFORE, "better-tui-light.json": "the user's" }, run.out);
+  });
+
+  test("a start that cannot put back what is left is refused, and the next that can puts it back", async (t) => {
+    const at = user(t);
+    await killed(t, ["-Wait", "60"], { env: at.env }, () => at.noted());
+    const light = join(at.env.FAKE_THEME_DIR, "better-tui-light.json");
+    chmodSync(light, 0o444);
+    let { code, out } = await putBack(t, at);
+    assert.equal(code, 1, out);
+    ({ out } = await assertRefused(t, [], "could not put back better-tui-light.json", { env: at.env }));
+    assert.match(out, /refused: a capture starts only once what an ended one left is put back/);
+    chmodSync(light, 0o666);
+    ({ code, out } = await capture(t, [], { env: at.env }));
+    assert.equal(code, 0, out);
+    assert.deepEqual(at.files(), AS_BEFORE, out);
+  });
+
+  test("the demo a killed capture left is closed by the next start, and one opened with -Keep never", async (t) => {
+    await each([false, true], async (keep) => {
+      const at = user(t);
+      const { env } = fakeEngine(t);
+      const run = await killed(t, ["-Prompt", "hello there", "-Then", "rem no hook runs", "-Wait", "60", ...(keep ? ["-Keep"] : [])], { env: { ...at.env, ...env } }, () => at.noted());
+      const token = demoOf(run);
+      // From a temp folder of its own, as a session's shell may have another than the killed capture's.
+      const { code, out } = await capture(t, ["-Theme", "my theme"], { env: at.env });
+      // Before any check of this start, as a demo that was not closed would outlive the test.
+      const stop = await runShell("powershell.exe", ["-NoProfile", "-NonInteractive", "-File", join(LIVE_CHECK, "stop-demo.ps1"), "-Token", token], {
+        env: { ...process.env, TEMP: run.temp, TMP: run.temp }, timeout: 60000,
+      });
+      assert.equal(code, 1, out);
+      assert.match(out, /refused: -Theme takes/);
+      assert.deepEqual(at.files(), AS_BEFORE, out);
+      const stopped = /stopped claude\.exe \d+, the demo with /;
+      assert.match(keep ? stop.stdout : out, stopped, "the demo's own stop");
+      assert.doesNotMatch(keep ? out : stop.stdout, stopped, "no other");
+      if (!keep) assert.ok(!existsSync(join(run.temp, `${token}.json`)), out);
+    });
+  });
+});
+
+describe("capture.ps1 in a temporary Terminal profile", { skip: SKIP, concurrency: true }, () => {
   /** Terminal's settings text as objects: without its comments and trailing commas. */
   const jsonc = (text) =>
     JSON.parse(text.replace(/^\uFEFF/, "").replace(/\/\/[^\n]*|\/\*[\s\S]*?\*\//g, "").replace(/,(\s*[}\]])/g, "$1"));
