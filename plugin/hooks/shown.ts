@@ -74,6 +74,9 @@ export function shownPieces<P extends { readonly text: string }>(pieces: readonl
 /** `text` as a row of one line draws it (`shownPieces`), a line break in it as its picture too. */
 export const shownLine = (text: string): string => shownPieces([{ text }])[0]?.text ?? ''
 
+/** `text` with none of those characters, as where a terminal draws nothing for them: to count its cells by, not to draw. */
+export const withoutUnseen = (text: string): string => text.replace(EACH_UNSEEN, '')
+
 /** Whether every character of `text` is drawn as itself, the ends of its lines aside. */
 export const isShownAsIs = (text: string): boolean => text.split('\n').every(line => shownLine(line) === line)
 

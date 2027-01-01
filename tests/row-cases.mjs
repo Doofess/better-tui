@@ -24,15 +24,15 @@ const plans = (name, five, seven) => {
   };
 };
 const branch = (name, text) => ({ name, data: text === undefined ? {} : { branch: text }, says: text });
-/** What the number of a pull request or a merge request stands behind, and what it goes after in its link, by the repo's host. */
-const NUMBERS = { github: ["#", (path) => `https://github.com/${path}/pull/`], gitlab: ["!", (path) => `https://gitlab.com/${path}/-/merge_requests/`] };
+/** The mark before a PR badge's number, and what the number goes after in its link, by the repo's host. */
+const BADGES = { github: ["#", (path) => `https://github.com/${path}/pull/`], gitlab: ["!", (path) => `https://gitlab.com/${path}/-/merge_requests/`] };
 /**
- * A repo by its host, and the names it is drawn by before its last form, the longest first. On GitHub and GitLab the number with
+ * A repo by its host, and the names it is drawn by before its last form, the longest first. On GitHub and GitLab a PR badge with
  * the host's own `mark` is a link (Doofess/better-tui#143); any other, and one with no repo, is none.
  */
 const repo = (name, kind, path, ...says) => {
   if (kind === undefined) return { name, data: {}, says: undefined };
-  const [mark, before] = NUMBERS[kind] ?? [];
+  const [mark, before] = BADGES[kind] ?? [];
   return { name, data: { repo: { kind, path }, ...(mark === undefined ? {} : { badgeLinks: { [mark]: before(path) } }) }, says: { kind, mark, names: [path, ...says] } };
 };
 const cost = (dollars) => ({ name: dollars.toFixed(2), data: { cost: dollars }, says: dollars.toFixed(2) });
@@ -114,14 +114,14 @@ export const BEHIND = {
 };
 
 /**
- * A text of the hint line with the number in it as the link it is in a `repo` (Doofess/better-tui#143): behind the `web` icon,
+ * A text of the hint line with the PR badge in it as the link it is in a `repo` (Doofess/better-tui#143): behind the `web` icon,
  * with a `blank` at each end or none. One that is no link there stays as Claude Code has it.
  */
 const withLink = (text, repo, web, blank = "") => text.replace(/[PM]R ([#!])(\d+)/, (words, mark, number) => (repo?.mark === mark ? `${blank}${web}${mark}${number}${blank}` : words));
 
 /**
  * Every hint line, in each mode and with each thing it may hold, for a set's `shield` (its icon and the cells after it) and a
- * repo. The number stands in Claude Code's words, whose cells the pieces are laid out after where it is a link too.
+ * repo. A PR badge stands in Claude Code's words, whose cells the pieces are laid out after where it is a link too.
  */
 export const hintLines = (shield, repo) =>
   Object.entries(LABELS).flatMap(([mode, label]) =>
@@ -205,9 +205,9 @@ const modesOf = (hint) => Object.keys(LABELS).filter((mode) => (hint.startsWith(
 
 /**
  * The hint lines for the case at `index` of a sweep, each hint with the `mode` it stands in, its `label` cells and what the row
- * opens with before its count (`front`, a number in Claude Code's words), for a set's `shield` and `web` icon and a repo: some of
+ * opens with before its count (`front`, a PR badge in Claude Code's words), for a set's `shield` and `web` icon and a repo: some of
  * the hints, others for the next case and in another mode, so that a sweep meets each at every width; with no `index` every
- * hint in every mode. `linkIn` is a text of it with the number as the link it is there (`withLink`).
+ * hint in every mode. `linkIn` is a text of it with the PR badge as the link it is there (`withLink`).
  */
 export const hintForms = ({ shield, web }, repo, index) =>
   HINTS.flatMap(({ hint, keeps, count }, at) => {

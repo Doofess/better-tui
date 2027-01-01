@@ -306,8 +306,11 @@ command's card has had (`inItsRows` in `plugin/hooks/names.ts`; Doofess/better-t
 agent or a background command, whose time (`· 29s`) counts as the words it stands behind, and the answers to Claude's
 questions. So in a nearly full row, and on a name that is on two, the four cells a link costs (the update on the prompt card)
 are not spent. A line with a tab, or with a character no one sees, may be pasted into a prompt, and how many cells that takes is
-not known, but at most 8 for a tab: such a line has the look where it is one row all the same, in a command's card too, which
-had none there. Replies are not part of it: a name in one can still add a row.
+not known: a tab leads to the next multiple of 8, as Claude Code draws it, or takes none, and the character is spelled out or
+takes none. In such a line, of one row or more, a name has as much of its look as leaves every word on its row whichever of
+these it is, in a command's card too, which had none there. To find that, the names of a line with no room for all are tried one
+by one, up to a limit that only thousands of them in such lines reach (`TRIED_MAX`): past it they go without. Replies are not
+part of it: a name in one can still add a row.
 
 Update (2027-01-01, the pull request's number): on the status bar too a link has the transcript's look (the owner;
 Doofess/better-tui#143). The number of a pull request or a merge request, a dim `PR`, a yellow mark and a white number until
