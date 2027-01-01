@@ -12,8 +12,8 @@ import { isDeepStrictEqual } from "node:util";
 import { hooksOf } from "./plugin-source.mjs";
 import { ICONS, repliesAt, worldOf } from "./replies.mjs";
 import { faultsOfBlocks, piecesIn, shownBy, tokensOf } from "./reply-blocks.mjs";
-import { drawAsked, drawnList, drawnQuote, drawnReply, drawnTable, randomFrom, textOf, WORLDS } from "./reply-cases.mjs";
-import { isUnsure } from "./reply-tables.mjs";
+import { drawAsked, drawnLikeTable, drawnList, drawnQuote, drawnReply, drawnTable, randomFrom, textOf, WORLDS } from "./reply-cases.mjs";
+import { isUnsure, splitRow } from "./reply-tables.mjs";
 
 const { seed, count } = drawAsked();
 
@@ -417,19 +417,59 @@ test("lines with more cells in a row than in the head are text for Claude Code, 
   assert.equal(await handed(blank("`src/a/b.ts`"), 29), blank(fileLink("src/a/b.ts", "")));
 
   const setup = "[x](setup.exe)";
-  const stillText = (...rows) => tableOf(...rows).replace("\n|---", "\n\\|---");
   for (const [reply, drawn] of [
     [past(setup), past(`${ICONS.file}\`x\``, fileLink("c.ts"))],
-    [tableOf(["a", "b"], ["[v1 \\| v2](setup.exe)", "c", "d"]), stillText(["a", "b"], [`${ICONS.file}v1 \\| v2`, "c", "d"])],
-    // With a `|` that goes with the link there would be as many cells as in the head: a `\` keeps the lines from being a table.
-    [tableOf(["a", "b"], ["[v1 | v2](setup.exe)", "c"]), stillText(["a", "b"], [`${ICONS.file}v1 \\| v2`, "c"])],
-    [tableOf(["a", "b"], ['[x](setup.exe "a|b")', "c"]), stillText(["a", "b"], [`${ICONS.file}\`x\``, "c"])],
-    ["|[`a|b` | c](setup.exe)|\n|---|---|---|\n|d|e|f|", `|${ICONS.file}a\\|b \\| c|\n\\|---|---|---|\n|d|e|f|`],
-    // So does one before each row that stands as if under a head, but for a row that may be.
-    ["|a|b|\n|---|\n|[x](<my|setup.exe>)|c|\n|---|---|", "|a|b|\n\\|---|\n|`x`|c|\n\\|---|---|"],
-    ["|a|b|\n|---|\n|c|d|\n|---|---|\n|[x](<my|setup.exe>)|", "|a|b|\n\\|---|\n|c|d|\n|---|---|\n|`x`|"],
+    [tableOf(["a", "b"], ["[v1 \\| v2](setup.exe)", "c", "d"]), tableOf(["a", "b"], [`${ICONS.file}v1 \\| v2`, "c", "d"])],
+    // With a `|` less there would be as many cells as in the head, and a table: each the link had stays, in the words Claude
+    // Code draws of it, its address and its title where it has one.
+    [tableOf(["a", "b"], ["[v1 | v2](setup.exe)", "c"]), tableOf(["a", "b"], [`${ICONS.file}v1 | v2`, "c"])],
+    [tableOf(["a", "b"], ['[x](setup.exe "a|b")', "c"]), tableOf(["a", "b"], [`${ICONS.file}x (setup.exe) ("a|b")`, "c"])],
+    [tableOf(["a", "b"], ["[v1 | v2](setup.exe 't')", "c"]), tableOf(["a", "b"], [`${ICONS.file}v1 | v2 (setup.exe) ("t")`, "c"])],
+    [tableOf(["a", "b"], ['[**x** `y|z`](file:///C:/d/setup.exe "a|_b_")', "c"]), tableOf(["a", "b"], [`${ICONS.file}**x** \`y|z\` (C:/d/setup.exe) ("a|\\_b\\_")`, "c"])],
+    [tableOf(["a", "b"], ['[](setup.exe "a|b")', "c"]), tableOf(["a", "b"], [`${ICONS.file}setup.exe ("a|b")`, "c"])],
+    ["|[`a|b` | c](setup.exe)|\n|---|---|---|\n|d|e|f|", `|${ICONS.file}\`a|b\` | c|\n|---|---|---|\n|d|e|f|`],
+    // One in an address that Claude Code does not draw is drawn with it, for want of another place.
+    ["|a|b|\n|---|\n|[x](<my|setup.exe>)|c|\n|---|---|", "|a|b|\n|---|\n|x (my|setup.exe)|c|\n|---|---|"],
+    [tableOf(["a", "b"], ["<file:///C:/d/my|setup.exe>", "c"]), tableOf(["a", "b"], ["C:/d/my|setup.exe", "c"])],
+    // What the label holds besides text has its `|` too, and is no link either.
+    [tableOf(["a", "b"], ['[see [y](//s/b.exe "a|b") [1]](//s/a.exe)', "c"]), tableOf(["a", "b"], ['see y (//s/b.exe) ("a|b") \\[1\\]', "c"])],
+    [tableOf(["a", "b"], ['[see [y](b.exe "a|b") or | so](setup.exe)', "c"]), tableOf(["a", "b"], [`${ICONS.file}\`see\` ${ICONS.file}y (b.exe) ("a|b") or | so`, "c"])],
+    // A link parted from one in its label would have the `|` of its title twice: it stays whole.
+    [tableOf(["a", "b"], ['[see [y](setup.exe) so](c.ts "a|b")', "c"]), tableOf(["a", "b"], [`[see ${ICONS.file}\`y\` so](c.ts "a|b")`, "c"])],
+    // Beside other code the label's own is text, or stands apart where a `|` in it ends no cell.
+    [tableOf(["a", "b"], ["`d`[`x` | y](setup.exe)", "c", "d"]), tableOf(["a", "b"], [`\`d\`${ICONS.file}\`x\` | y`, "c", "d"])],
+    [tableOf(["a", "b"], ["`d`[`x` | `y`](//s/a.exe)`e`", "c", "d"]), tableOf(["a", "b"], ["`d`x | y`e`", "c", "d"])],
+    [tableOf(["a", "b"], ["`d`[`x|y`](//server/a.exe)", "c", "d"]), tableOf(["a", "b"], ["`d` `x|y`", "c", "d"])],
+    // One that stays a link stays as written where its new label would be a line less, or have the `|` of its own behind a `\`.
+    [tableOf(["a", "b"], ["[x.com/a|b](https://x.com/a|b)", "c"]), tableOf(["a", "b"], ["[x.com/a|b](https://x.com/a|b)", "c"])],
+    [tableOf(["a", "b"], ["[plan.md | so](docs/plan.md)", "c"]), tableOf(["a", "b"], [`[${ICONS.file}plan.md | so](file:///C:/dev/app/docs/plan.md)`, "c"])],
+    [tableOf(["a", "b"], ["[docs/plan.md\n](docs/plan.md)", "c", "d"]), tableOf(["a", "b"], ["[docs/plan.md\n](docs/plan.md)", "c", "d"])],
+    // A line that ends in the link still ends there.
+    ["|a|b|\n|---|---|\n|[c|\n|d](setup.exe)|e|f|", `|a|b|\n|---|---|\n|${ICONS.file}c|\n|d|e|f|`],
     // Another number of columns under the head, as a `|` in its code is none.
     [`|\`a|b\`|${setup}|\n|---|---|---|\n|c|d|e|`, `|\`a|b\`|${ICONS.file}\`x\`|\n|---|---|---|\n|c|d|e|`],
+  ]) {
+    assert.deepEqual([reply, await handed(reply, 130)], [reply, drawn]);
+  }
+
+  // So does one to a document with a place in it, which no file that runs has the whole name of.
+  const place = tableOf(["a", "b"], ["[docs/plan.md\n](docs/plan.md#install.sh)", "c", "d"]);
+  assert.equal((await linkedReply(place, WORLDS.windows)).text, place);
+});
+
+test("lines that only look like a table, with a backtick, a tag or a comment open above, get no mark of the plugin's own, and keep each line and backtick", async () => {
+  // Each drawn by Claude Code 2.1.358 with the `\` the plugin once put before `|---|---|` (agent-wiki shared/notes/claude-code/
+  // 2027-01-01-pipes-in-a-reply-table-cells-2.1.358.md, "New faults").
+  const [rows, link, words] = ["|H1|H2|\n|---|---|\n", '[x](setup.exe "a|b")', `${ICONS.file}x (setup.exe) ("a|b")`];
+  for (const [reply, drawn] of [
+    [`some \`code words\n${rows}|more\` file:///C:/d/setup.exe|c|d|`, `some \`code words\n${rows}|more\` C:/d/setup.exe|c|d|`],
+    [`some \`code words\n${rows}|more\` ${link}|c|`, `some \`code words\n${rows}|more\` ${words}|c|`],
+    [`run \`a\n${rows}|b\` ${link}|c|`, `run \`a\n${rows}|b\` ${words}|c|`],
+    [`some \`\`code\n${rows}|more\`\` ${link}|c|`, `some \`\`code\n${rows}|more\`\` ${words}|c|`],
+    [`|H1 \`x|H2|\n|---|---|\n|y\` ${link}|c|`, `|H1 \`x|H2|\n|---|---|\n|y\` ${words}|c|`],
+    [`see <span t="\n${rows}|"> ${link}|c|`, `see <span t="\n${rows}|"> ${words}|c|`],
+    [`see <!-- \n${rows}| --> ${link}|c|`, `see <!-- \n${rows}| --> ${words}|c|`],
+    [`some \`code words\n${rows}|more\` [x](setup.exe)|c|d|`, `some \`code words\n${rows}|more\` ${ICONS.file}x|c|d|`],
   ]) {
     assert.deepEqual([reply, await handed(reply, 130)], [reply, drawn]);
   }
@@ -1124,12 +1164,13 @@ const wordsAlone = (text) => less(text.replace(/\]\([^()]*\)/g, "")).replace(/[|
  * What is lost or moved of a `reply` of texts and tables: a text or a cell that Claude Code draws otherwise of the `markdown` it
  * is handed than of the reply itself, and a table of the plugin's `blocks` without one of the words that stand in the reply.
  * A link taken off a file that runs is its label alone: no more the address Claude Code writes beside one with a title, nor,
- * where a backtick has no end, the marks of what is a link for some and code for others.
+ * where a backtick has no end, the marks of what is a link for some and code for others. An address with a `|` is the other way
+ * round: in lines that look like a table the plugin writes it out, as nothing else would keep that (`faultsOfMarks` holds it to).
  */
 function faultsOfWords(reply, markdown, blocks) {
   const labelled = (text) => {
     if (typeof text !== "string") return text;
-    const titled = text.replace(/ \(setup\.exe\) \("[^"]*"\)/g, "");
+    const titled = text.replace(/ \(setup\.exe\) \("[^"]*"\)| \(my\|setup\.exe\)/g, "");
     return isUnsure(reply) ? titled.replace(/\[([^[\]]*)\]\([^()]*\)/g, "$1") : titled;
   };
   const [was, is] = [reply, markdown].map((text) => textsDrawn(text).map(labelled));
@@ -1143,6 +1184,69 @@ function faultsOfWords(reply, markdown, blocks) {
   });
   return [...moved, ...lost];
 }
+
+/**
+ * The lines of a Markdown less what the plugin's links and icons are written with, and less blanks: each link of its own, by its
+ * icon or by the file's whole address, which the draw gives none, as its label.
+ */
+const lessMarks = (markdown) =>
+  markdown
+    .replace(/\[((?:\\.|[^\]\\])*)\]\((?:(?<=\[[➚▤]\u00A0(?:\\.|[^\]\\])*\]\()|file:[^()]*\/a\.ts)[^()]*\)/g, (_, label) => label.replace(/\\(.)/g, "$1"))
+    .split("\n")
+    .map((line) => line.replace(/[➚▤\s`"'()[\]<>]/g, ""));
+
+/** Whether each character of `part` stands in `whole`, in its turn. */
+function isHeldIn(part, whole) {
+  let at = -1;
+  return [...part].every((char) => (at = whole.indexOf(char, at + 1)) >= 0);
+}
+
+/**
+ * What the plugin has done to the lines of a `reply` that look like a table in the `markdown` Claude Code is handed, past its
+ * links and icons: a line more or less, one with a character that did not stand there (a `\` above all, which `less` leaves
+ * out), one split into other cells, and the row under a head changed at all.
+ */
+function faultsOfMarks(reply, markdown) {
+  const [was, is] = [reply, markdown].map((text) => text.split("\n"));
+  const [held, own] = [reply, markdown].map(lessMarks);
+  if (was.length !== is.length) return [`${is.length} lines, not ${was.length}: ${JSON.stringify(markdown)}`];
+  return was.flatMap((line, i) => {
+    const said = JSON.stringify(is[i]);
+    const [before, after] = [line, is[i]].map(splitRow);
+    if (/^[|-]+$/.test(line) && line !== is[i]) return [`the row under the head is ${said}`];
+    if (!isHeldIn(own[i], held[i])) return [`a character of the plugin's own in ${said}`];
+    return before.cells.length === after.cells.length && before.closed === after.closed ? [] : [`other cells in ${said}`];
+  });
+}
+
+/** Whether the lines of a reply are a table anywhere, in which a `\` before a `|` is not drawn. */
+const holdsTable = (reply) => tokensOf(reply).some(({ type }) => type === "table");
+
+test(`of ${count} texts drawn from seed ${seed} that look like a table, none has a mark of the plugin's own, or a line that is split or ends elsewhere`, async () => {
+  const faults = [];
+  let texts = 0;
+  for (let index = 0; index < count; index++) {
+    const reply = drawnLikeTable(seed, index);
+    if (holdsTable(reply)) continue;
+    texts++;
+    for (const world of Object.values(WORLDS)) {
+      const { text } = await linkedReply(reply, world, 130);
+      faults.push(...faultsOfMarks(reply, text).map((what) => ({ what, reply, index, on: world.name })));
+    }
+  }
+  faults.sort((a, b) => a.reply.length - b.reply.length);
+  const shown = faults.slice(0, 10).map(({ what, reply, index, on }) => `${what}\n  ${index} of seed ${seed} (${on}): ${JSON.stringify(reply)}`);
+  assert.ok(faults.length === 0, `faults: ${faults.length}, the shortest reply first\n\n${shown.join("\n\n")}\n`);
+  if (count >= 1000) assert.ok(texts / count > 0.5, `${texts} of ${count} are text`);
+});
+
+test("the judge finds a mark before the row under a head, one before a `|`, a `|` gone, a backtick left open and two lines in one", () => {
+  const reply = 'some `code\n|a|b|\n|---|---|\n|c` [x](setup.exe "a|b")|d|';
+  assert.deepEqual(faultsOfMarks(reply, `some \`code\n|a|b|\n|---|---|\n|c\` ${ICONS.file}x (setup.exe) ("a|b")|d|`), []);
+  for (const [from, to] of [["\n|---", "\n\\|---"], ["a|b\")", "a\\|b\")"], ['[x](setup.exe "a|b")', "x"], ["[x]", "`x"], ["\n|c", " |c"], ["|d|", "|d||"]]) {
+    assert.notDeepEqual(faultsOfMarks(reply, reply.replace(from, to)), [], to);
+  }
+});
 
 for (const [what, drawn, kinds, share] of [
   // Of replies as they come nearly all is drawn; less than half of this draw would be a layout that gives up.

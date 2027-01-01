@@ -261,3 +261,43 @@ export function drawnTable(seed, index) {
 
   return `${isOnce(3) ? `${one(SAID)}${isOdd && isOnce(4) ? "\n" : "\n\n"}` : ""}${table}${isOnce(3) ? `\n\n${one(SAID)}` : ""}`;
 }
+
+/** Links and names with a `|` of their own, and some with none, as a row of lines that only look like a table holds them. */
+const IN_ROWS = [
+  "[x](setup.exe)", "`setup.exe`", "[x](setup.exe \"a|b\")", "[x](setup.exe 'a | b')", "[x](setup.exe \"a \\| b\")", "[w](<my|setup.exe>)", "[w](my|setup.exe \"c|d\")", "[v | w](setup.exe)", "[v \\| w](setup.exe \"t\")", "[v | w](setup.exe \"t\")",
+  "[`c | d` e](setup.exe)", "[``c`|d`` | e](setup.exe \"f|g\")", "[x_y *k* | z](setup.exe)", "_[x](setup.exe \"a|b\")_", "`u`[`v|w`](setup.exe)`z`", "[](setup.exe \"a|b\")", "[v |\nw](setup.exe)", "[x](setup.exe\n\"a|b\")",
+  "file:///C:/dev/app/setup.exe|q", "see (file:///C:/dev/app/setup.exe)", "<file:///C:/dev/app/my|setup.exe>", "`run file:///C:/dev/app/setup.exe | wc`", "[file:///C:/dev/app/setup.exe | q](setup.exe)",
+  "[m [n](setup.exe) o](a.ts \"p|q\")", "[m | [n](setup.exe \"p|q\") o](run.py)", "[m ![n](a.ts) | o](setup.exe \"p|q\")", "[m [n](a.ts) | o](setup.exe)",
+  "`src/a.ts`", "src/a.ts", "[the file](src/a.ts \"a|b\")", "[src/a.ts | b](src/a.ts)", "[`m | n`](src/a.ts)", "[p | q](https://x.com/a)", "https://x.com/a|b", "[x.com/a|b](https://x.com/a|b)", "[two\nlines](src/a.ts)", "[src/a.ts\n](src/a.ts \"a|b\")",
+];
+/** What opens code, a tag or a comment, and what closes it. */
+const OPENERS = [["`", "`"], ["``", "``"], ["<span t=\"", "\">"], ["<!-- ", " -->"]];
+
+/**
+ * Reply `index` of `seed` that looks like a table and is most often text: rows with a cell more than the head, as often by a
+ * `|` of a link or a name alone, with code, a tag or a comment now and then open from above or from the head on, closed in a
+ * row, or never.
+ */
+export function drawnLikeTable(seed, index) {
+  const below = randomFrom(Math.imul(seed, 0x2545f491) ^ Math.imul(index + 1, 0x9e3779b1));
+  const one = (list) => list[below(list.length)];
+  const isOnce = (n) => below(n) === 0;
+  const many = (least, most, make) => Array.from({ length: least + below(most - least + 1) }, make);
+
+  const count = 1 + below(3);
+  const cell = () => one([() => one(["a", "b c", "1", ""]), () => one(IN_ROWS), () => one(IN_ROWS), () => `${one(IN_ROWS)} ${one(["d", ...IN_ROWS])}`])();
+  const row = (length) => many(length, length, cell);
+  const [open, close] = one(OPENERS);
+  const where = one(["none", "above", "above", "head", "head"]);
+  const head = many(count, count, (_, i) => (i === 0 && where === "head" ? `H ${open}x` : isOnce(8) ? cell() : `H${i}`));
+  const body = many(1, 3, () => row(Math.max(1, count + one([-1, 0, 0, 0, 1]))));
+  if (where !== "none" && !isOnce(4)) {
+    const closed = one(body);
+    const at = below(closed.length);
+    closed[at] = isOnce(4) ? `${closed[at]}${close}` : `y${close} ${closed[at]}`;
+  }
+  const under = Array(Math.max(1, count + (isOnce(8) ? one([-1, 1]) : 0))).fill("---");
+  const lines = [head, under, ...body, ...(isOnce(8) ? [under, row(count)] : [])].map((cells) => `|${cells.join("|")}|`).join("\n");
+
+  return `${where === "above" ? `some ${open}words\n` : isOnce(6) ? "some words\n" : ""}${lines}`;
+}
