@@ -1383,11 +1383,12 @@ test("the names in the head of a command's card take the cells their own row has
     [28, 'README.md', FILE('README.md')],
     [24, 'setup.exe', 'setup.exe'],
     [26, 'setup.exe', RUNS('setup.exe')],
-    // Two rows, broken after `README.md, `, whose last blank takes a cell too, or after it is full.
+    // Two rows, broken after `README.md, `: in 27 columns the first has 2 cells free and in 29 4, as its last blank takes one of
+    // the next row once it is full.
     [26, 'README.md, docs/a.md', `README.md, ${FILE('docs/a.md')}`],
-    [27, 'README.md, docs/a.md', `README.md, ${FILE('docs/a.md')}`],
+    [27, 'README.md, docs/a.md', `${ICON_ONLY('README.md')}, ${FILE('docs/a.md')}`],
     [28, 'README.md, docs/a.md', `${ICON_ONLY('README.md')}, ${FILE('docs/a.md')}`],
-    [30, 'README.md, docs/a.md', `${FILE('README.md')}, ${FILE('docs/a.md')}`],
+    [29, 'README.md, docs/a.md', `${FILE('README.md')}, ${FILE('docs/a.md')}`],
     // The first row is full, and the blank after it takes a cell of the second, which has one left.
     [24, 'README.md the_docs docs/a.md', 'README.md the_docs docs/a.md'],
     // Each line of the arguments has rows of its own.
