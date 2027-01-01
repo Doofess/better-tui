@@ -11,7 +11,7 @@ const read = (path) => ({ hook_event_name: "PreToolUse", tool_name: "Read", tool
 const shell = (command, tool = "Bash") => ({ tool_name: tool, tool_input: { command } });
 const fetch = (url) => ({ tool_name: "WebFetch", tool_input: { url, prompt: "the title" } });
 
-describe("turn-end.mjs, a -Then or -Keys demo's Stop and SessionStart hook", { skip: SKIP }, () => {
+describe("turn-end.mjs, a demo's SessionStart hook, and a -Then or -Keys one's Stop hook", { skip: SKIP }, () => {
   const stop = JSON.stringify({ hook_event_name: "Stop", transcript_path: "C:/t/x.jsonl" });
 
   test("it appends the transcript path, one line a turn", (t) => {

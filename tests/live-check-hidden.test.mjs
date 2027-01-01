@@ -67,10 +67,12 @@ describe("capture.ps1 on a hidden desktop", { skip: SKIP, concurrency: true }, (
       PATH: installed + delimiter + process.env.PATH, FAKE_OUT: out, FAKE_SLEEP_MS: "300", QUIET_WINDOW: "1",
     };
     delete env.LEAD_MACHINE_LOCK_HELD; // as in live-check-capture.test.mjs: this suite's own lock is not the capture's
+    delete env.LIVECHECK_MARK; // the saved themes lie in this PC's own LOCALAPPDATA
     const png = join(root, "pictures", "a.png");
     const line = `& '${join(skill, "capture.ps1")}' -Out '${png}' -Checkout '${ROOT}' `;
     const session = (commands) => ["-NoProfile", "-NonInteractive", "-Command", `. '${join(FIXTURES, "stand-in.ps1")}'; ${commands}; exit $LASTEXITCODE`];
-    return { root, temp, out, settings, png, env, cache, line, session, args: (options) => session(line + options) };
+    // Why the shortest wait: each of its seconds takes FAKE_SLEEP_MS here.
+    return { root, temp, out, settings, png, env, cache, line, session, args: (options) => session(line + (/-Wait /.test(options) ? "" : "-Wait 5 ") + options) };
   }
 
   /** Run a capture there; its exit code and output. */
@@ -101,16 +103,24 @@ describe("capture.ps1 on a hidden desktop", { skip: SKIP, concurrency: true }, (
       const at = hiddenPc(t);
       const claude = join(at.root, "claude.exe");
       copyFileSync(join(SYSTEM32, "cmd.exe"), claude);
+      const theme = join(at.env.CLAUDE_CONFIG_DIR, "themes", "better-tui-dark.json");
+      writeAll(join(theme, ".."), { "better-tui-dark.json": "the user's" });
       const child = spawn("powershell.exe", at.args("-Window hidden -Background d0d0d0 -Wait 60"), {
         env: { ...at.env, FAKE_CLAUDE: claude, FAKE_SLEEP_MS: "2000" }, stdio: "ignore", windowsHide: true,
       });
       assert.ok(await until(() => existsSync(join(at.out, "desktop.txt")), 60000), "the demo started");
+      writeFileSync(theme, "the demo's"); // as its better-tui does at its start
       assert.match(readFileSync(at.settings, "utf8"), /"name":"livecheck-/);
       assert.ok((await running(at)).length >= 1);
       assert.equal(child.exitCode, null, "the capture still ran when it was killed");
       spawnSync("taskkill.exe", ["/PID", String(child.pid), ...tree, "/F"], { windowsHide: true });
-      await until(() => nothingLeft(at), 60000);
+      const back = () => readFileSync(theme, "utf8") === "the user's";
+      await until(async () => back() && (await nothingLeft(at)), 60000);
       await assertNothingLeft(at, tree);
+      assert.ok(back(), "the user's theme is put back with no capture after it");
+      const putBack = () => runShell("pwsh", ["-NoProfile", "-NonInteractive", "-File", join(LIVE_CHECK, "put-back.ps1")], { env: at.env, timeout: 60000 });
+      assert.match((await putBack()).stdout, /^put back better-tui-dark\.json/m, "what was done unseen is said once");
+      assert.match((await putBack()).stdout, /^nothing to put back/);
     });
   });
 
