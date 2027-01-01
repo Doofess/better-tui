@@ -687,5 +687,86 @@
     [["  second line after a soft break.", ""]],
     [],
     [["  const a = 1", ""]]
+  ]},
+  {"columns": 130, "reply": "Lead paragraph names package.json here.\n\n- item package.json\n  - nested b\n  - nested c\n\n  A paragraph in the item after the nested list, long enough that it has to wrap at the narrow widths, with docs/manual.md in it.\n- d", "rows": [
+    [["● Lead paragraph names package.json here.", ""]],
+    [],
+    [["  - item package.json", ""]],
+    [["    - nested b", ""]],
+    [["    - nested c", ""]],
+    [],
+    [["    A paragraph in the item after the nested list, long enough that it has to wrap at the narrow widths, with docs/manual.md in", ""]],
+    [["    it.", ""]],
+    [["  - d", ""]]
+  ]},
+  {"columns": 80, "reply": "Lead paragraph names package.json here.\n\n- item package.json\n  - nested b\n  - nested c\n\n  A paragraph in the item after the nested list, long enough that it has to wrap at the narrow widths, with docs/manual.md in it.\n- d", "rows": [
+    [["● Lead paragraph names package.json here.", ""]],
+    [],
+    [["  - item package.json", ""]],
+    [["    - nested b", ""]],
+    [["    - nested c", ""]],
+    [],
+    [["    A paragraph in the item after the nested list, long enough that it has to", ""]],
+    [["    wrap at the narrow widths, with docs/manual.md in it.", ""]],
+    [["  - d", ""]]
+  ]},
+  {"columns": 45, "reply": "Lead paragraph names package.json here.\n\n- item package.json\n  - nested b\n  - nested c\n\n  A paragraph in the item after the nested list, long enough that it has to wrap at the narrow widths, with docs/manual.md in it.\n- d", "rows": [
+    [["● Lead paragraph names package.json here.", ""]],
+    [],
+    [["  - item package.json", ""]],
+    [["    - nested b", ""]],
+    [["    - nested c", ""]],
+    [],
+    [["    A paragraph in the item after the nested", ""]],
+    [["    list, long enough that it has to wrap at", ""]],
+    [["    the narrow widths, with docs/manual.md in", ""]],
+    [["    it.", ""]],
+    [["  - d", ""]]
+  ]},
+  {"columns": 130, "reply": "aa 1. bb 2) cc 12. dd 2026. ee 3), ff 4): gg (story 5), hh 1.5 ii - jj * kk + ll # mm > nn = oo | pp 7 qq a. rr i. ss a) tt 8.x uu -x vv *x* ww ## xx -- yy *** zz", "rows": [
+    [["● aa 1. bb 2) cc 12. dd 2026. ee 3), ff 4): gg (story 5), hh 1.5 ii - jj * kk + ll # mm > nn = oo | pp 7 qq a. rr i. ss a) tt 8.x", ""]],
+    [["  uu -x vv ", ""], ["x ", "I"], ["ww ## xx -- yy *** zz", ""]]
+  ]},
+  {"columns": 130, "reply": "- aa 1. bb 2) cc 12. dd 2026. ee 3), ff 4): gg (story 5), hh 1.5 ii - jj * kk + ll # mm > nn = oo | pp 7 qq a. rr i. ss a) tt 8.x uu -x vv *x* ww ## xx -- yy *** zz", "rows": [
+    [["● - aa\u00a01. bb\u00a02) cc\u00a012. dd\u00a02026. ee\u00a03), ff\u00a04): gg (story\u00a05), hh 1.5 ii - jj * kk + ll # mm > nn = oo | pp 7 qq a. rr i. ss a) tt", ""]],
+    [["    8.x uu -x vv ", ""], ["x ", "I"], ["ww ## xx -- yy *** zz", ""]]
+  ]},
+  {"columns": 130, "reply": "# aa 1. bb 2) cc 12. dd 2026. ee 3), ff 4): gg (story 5), hh 1.5 ii - jj * kk + ll # mm > nn = oo | pp 7 qq a. rr i. ss a) tt 8.x uu -x vv *x* ww ## xx -- yy *** zz", "rows": [
+    [["● ", ""], ["aa 1. bb 2) cc 12. dd 2026. ee 3), ff 4): gg (story 5), hh 1.5 ii - jj * kk + ll # mm > nn = oo | pp 7 qq a. rr i. ss a) tt 8.x", "BIU"]],
+    [["  ", ""], ["uu -x vv x ww ## xx -- yy *** zz", "BIU"]]
+  ]},
+  {"columns": 130, "reply": "- Names package.json first, aa 1. bb 2) cc 12. dd 2026. ee 3), ff 4): (story 5), hh 1.5 ii a. jj 7 kk 100000000. ll 9!", "rows": [
+    [["● - Names package.json first, aa\u00a01. bb\u00a02) cc\u00a012. dd\u00a02026. ee\u00a03), ff\u00a04): (story\u00a05), hh 1.5 ii a. jj 7 kk\u00a0100000000. ll 9!", ""]]
+  ]},
+  {"columns": 80, "reply": "- Names package.json first, aa 1. bb 2) cc 12. dd 2026. ee 3), ff 4): (story 5), hh 1.5 ii a. jj 7 kk 100000000. ll 9!", "rows": [
+    [["● - Names package.json first, aa\u00a01. bb\u00a02) cc\u00a012. dd\u00a02026. ee\u00a03), ff\u00a04):", ""]],
+    [["    (story\u00a05), hh 1.5 ii a. jj 7 kk\u00a0100000000. ll 9!", ""]]
+  ]},
+  {"columns": 130, "reply": "1. one package.json\n\n   second para of the item, aa 1. bb 2) cc 12. dd 2026. ee 3), ff 4): (story 5), hh 1.5 ii a. jj 7 kk 100000000. ll 9!", "rows": [
+    [["● 1. one package.json", ""]],
+    [],
+    [["     second para of the item, aa\u00a01. bb\u00a02) cc\u00a012. dd\u00a02026. ee\u00a03), ff\u00a04): (story\u00a05), hh 1.5 ii a. jj 7 kk\u00a0100000000. ll 9!", ""]]
+  ]},
+  {"columns": 80, "reply": "1. one package.json\n\n   second para of the item, aa 1. bb 2) cc 12. dd 2026. ee 3), ff 4): (story 5), hh 1.5 ii a. jj 7 kk 100000000. ll 9!", "rows": [
+    [["● 1. one package.json", ""]],
+    [],
+    [["     second para of the item, aa\u00a01. bb\u00a02) cc\u00a012. dd\u00a02026. ee\u00a03), ff\u00a04):", ""]],
+    [["     (story\u00a05), hh 1.5 ii a. jj 7 kk\u00a0100000000. ll 9!", ""]]
+  ]},
+  {"columns": 80, "reply": "- package.json: the whole text here is long enough to fill the row so Blocked by: 1, 2, 3. and then goes on", "rows": [
+    [["● - package.json: the whole text here is long enough to fill the row so Blocked", ""]],
+    [["    by: 1, 2,\u00a03. and then goes on", ""]]
+  ]},
+  {"columns": 130, "reply": "An artifact link in a paragraph: https://claude.ai/artifact/AbCdEfGhJkLmNpQrStUvWx and words after it.", "rows": [
+    [["● An artifact link in a paragraph: ⧉ ", ""], ["https://claude.ai/artifact/AbCdEfGhJkLmNpQrStUvWx", "", "https://claude.ai/artifact/AbCdEfGhJkLmNpQrStUvWx"], [" and words after it.", ""]]
+  ]},
+  {"columns": 130, "reply": "- an item with https://claude.ai/artifact/AbCdEfGhJkLmNpQrStUvWx in it\n- and [a label](https://claude.ai/artifact/AbCdEfGhJkLmNpQrStUvWx) too", "rows": [
+    [["● - an item with ⧉ ", ""], ["https://claude.ai/artifact/AbCdEfGhJkLmNpQrStUvWx", "", "https://claude.ai/artifact/AbCdEfGhJkLmNpQrStUvWx"], [" in it", ""]],
+    [["  - and ", ""], ["⧉ a label", "", "https://claude.ai/artifact/AbCdEfGhJkLmNpQrStUvWx"], [" too", ""]]
+  ]},
+  {"columns": 130, "reply": "No other name here.\n\nSecond block with https://claude.ai/artifact/AbCdEfGhJkLmNpQrStUvWx only.", "rows": [
+    [["● No other name here.", ""]],
+    [],
+    [["  Second block with ⧉ ", ""], ["https://claude.ai/artifact/AbCdEfGhJkLmNpQrStUvWx", "", "https://claude.ai/artifact/AbCdEfGhJkLmNpQrStUvWx"], [" only.", ""]]
   ]}
 ]

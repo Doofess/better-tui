@@ -188,8 +188,9 @@ Update (2027-01-01, later that day): lists too (Doofess/better-tui#133). Each bl
 (`plugin/hooks/lines.ts`), a list's each behind the indent and the mark of its item; code in an item is a `Markdown` element at
 the reply's own edge, where Claude Code has it. A list is drawn whole or not at all, and every cell of one was seen, or is of
 a kind that was: where one was not, the list stays Claude Code's. Of the 9,570 lists in the owner's replies that may hold a
-name the mod draws 96 of 100 in a window of 130 columns; an item that goes on with a text below a list in it and a blank line
-is the most of the rest (1.5 of 100), then a text whose pieces cannot be told. Also left:
+name the mod drew 96 of 100 in a window of 130 columns when this was built, and since then also those with an item that goes
+on with a text below a list in it and a blank line (1.5 of 100). What is left is mostly a text whose pieces cannot be told,
+and:
 
 - a quote, a table, HTML or a rule in an item, a heading below other blocks of one or too long for a row, and a list that
   starts an item;
@@ -199,7 +200,15 @@ is the most of the rest (1.5 of 100), then a text whose pieces cannot be told. A
 - a list with a paragraph right below it, and one that ends in a heading and has any block below it.
 
 Of those, a list with a quote in an item has no pieces at all: some readers give what stands below such a quote to the item,
-and some to the quote.
+and some to the quote. What cannot be told goes to a row of Claude Code's own where its text may hold code or a table, as a
+`Markdown` element would wrap a line of code that Claude Code cuts.
+
+Two things Claude Code adds to a text, the mod adds too, as seen in its cells and its binary (2.1.358; agent-wiki
+`shared/notes/claude-code/2026-12-31-a-name-that-wraps-and-a-live-reply-drawn-by-the-plugin-2.1.358.md`): in an item the blank
+before a word that reads as an item's number, as `3.`, is U+00A0, so that no row starts with it; and before a link to an artifact on
+claude.ai stands `⧉`. The mod draws that mark before the link's fill, joined to it, where Claude Code has a blank a row may
+end at. Which of the address patterns in the binary the mark goes by is not known, so a block with an address that only some
+of them take, as one on another claude.ai host, stays Claude Code's.
 
 The reason (the owner, 2026-12-19): better-tui is built to be fit for Anthropic's official plugin directory. It never
 changes a setting silently and may only encourage a change, and it must look right out of the box with nothing

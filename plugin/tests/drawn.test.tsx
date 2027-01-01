@@ -191,6 +191,29 @@ test('the marks of a text and a heading are what Claude Code gives them, in a na
   }
 })
 
+test('before a link to an artifact stands the mark Claude Code draws there, outside the link and joined to it', async ($, on) => {
+  engine(on, { files: FILES })
+  await start($)
+  await laidOut($, 1)
+  const artifact = 'https://claude.ai/artifact/AbCdEfGhJkLmNpQrStUvWx'
+  const bare = `<\u00A0${WEB}claude.ai/\u2026/AbCdEfGhJkLmNpQrStUvWx\u00A0 -> ${artifact}>`
+  const label = (marks = '') => `<${marks}\u00A0${WEB}a label\u00A0 -> ${artifact}>`
+
+  for (const [wrote, parts] of [
+    [`See ${artifact} and [a label](${artifact}).`, `own 1● See ⧉\u00A0${bare} and ⧉\u00A0${label()}.`],
+    [`- ${artifact}\n- and [a label](${artifact})`, `own 1● \n- ⧉\u00A0${bare}\n- and ⧉\u00A0${label()}`],
+    [`## See [a label](${artifact})`, `own 1● {B See }{B ⧉\u00A0}${label('BU ')}`],
+    // Claude's other pages have none.
+    ['[a label](https://claude.ai/code/artifacts)', `own 1● <\u00A0${WEB}a label\u00A0 -> https://claude.ai/code/artifacts>`],
+  ] as const) {
+    expect(await drawn($, wrote)).toEqual([parts])
+  }
+
+  // It takes 2 of the line's 118 cells, so a name of 113 has no room for its fill's ends beside its icon, as it has without it.
+  const long = 'd'.repeat(113)
+  expect(await drawn($, `[${long}](${artifact}) [${long}](${PAGE})`)).toEqual([`own 1● ⧉\u00A0<${WEB}${long} -> ${artifact}> <\u00A0${WEB}${long}\u00A0 -> ${PAGE}>`])
+})
+
 /** Where Claude Code draws the whole reply, as it did before the mod drew any of it. */
 const WHOLE = [`See ${A_WHOLE} and ${PAGE_WHOLE}.`]
 const WROTE = `See src/a.ts and [a page](${PAGE}).`
@@ -264,6 +287,10 @@ test('a long table and a line of code that is cut are a row of Claude Code\u2019
     `own 1 ${A_LINK}`,
     `later next ${code}`,
   ])
+
+  // So is a list with such a line, one that is Claude Code's for the quote in it too.
+  const list = `- a\n  \`\`\`\n  ${'x'.repeat(130)}\n  \`\`\`\n- b\n  > c`
+  expect(await drawn($, `src/a.ts\n\n${list}\n\nsrc/a.ts`)).toEqual([`own 1● ${A_LINK}`, `later next ${list}`, `own 1 ${A_LINK}`])
 })
 
 test('such a row is asked for with all that the reply was asked for with, but its text and that it opens the reply', async ($, on) => {

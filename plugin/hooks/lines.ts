@@ -6,7 +6,7 @@
  * that was not seen has none, and is Claude Code's to draw.
  */
 import { cellsOf } from './bar'
-import { fitsLink, type Marks } from './links'
+import { ARTIFACT_MARK, artifactMark, fitsLink, type Marks } from './links'
 import type { Item, Outline } from './markdown'
 import type { Piece } from './pieces'
 import { shownLine } from './shown'
@@ -30,17 +30,21 @@ const ICON_MAX = 3
 
 const textOf = (piece: Piece): string => (piece.is === 'link' ? piece.label.map(({ text }) => text).join('') : piece.text)
 
-/** A text of the size Claude Code draws `pieces` in, each name after the widest icon. */
-export const drawnText = (pieces: readonly Piece[]): string => pieces.map(piece => `${piece.is !== 'text' && piece.icon !== undefined ? '_'.repeat(ICON_MAX) : ''}${textOf(piece)}`).join('')
+/** The most cells that may stand before a piece's own text: a name's icon, and before a link to what may be an artifact its mark. */
+const cellsBefore = (piece: Piece): number =>
+  (piece.is !== 'text' && piece.icon !== undefined ? ICON_MAX : 0) + (piece.is === 'link' ? (artifactMark(piece.href) ?? ARTIFACT_MARK).length : 0)
+
+/** A text of the size Claude Code draws `pieces` in, with the most that may stand before each name. */
+export const drawnText = (pieces: readonly Piece[]): string => pieces.map(piece => `${'_'.repeat(cellsBefore(piece))}${textOf(piece)}`).join('')
 
 /** Whether each line of a code's `source` is whole in `room` cells. */
 export const isWhole = (source: string, room: number): boolean => source.split(/\r\n|\r|\n/).every(line => cellsOf(line.replaceAll('\t', ' '.repeat(8))) <= room - CODE_SPARE)
 
-/** Whether a Text draws `piece` as Claude Code draws the reply: no letter from the right, none that no one sees, a link a `Link` takes. */
+/** Whether a Text draws `piece` as Claude Code draws the reply: no letter from the right, none that no one sees, a link a `Link` takes, with what stands before it known. */
 function isKnown(piece: Piece): boolean {
   const text = textOf(piece)
 
-  return (piece.is !== 'link' || fitsLink(piece.href)) && !FROM_RIGHT.test(text) && text.split('\n').every(line => shownLine(line) === line)
+  return (piece.is !== 'link' || (fitsLink(piece.href) && artifactMark(piece.href) !== undefined)) && !FROM_RIGHT.test(text) && text.split('\n').every(line => shownLine(line) === line)
 }
 
 /** Whether `line` is drawn as Claude Code draws it in `room` cells. */
@@ -57,11 +61,21 @@ function isDrawable(line: OwnLine, room: number): boolean {
   return own >= ROOM_MIN && isOneRow && text.every(isKnown)
 }
 
-/** A paragraph or a heading behind `lead`, a heading with the marks Claude Code gives its level. */
+/**
+ * A number that reads as an item's mark, and the blank before it: in an item Claude Code makes that U+00A0, so that no row
+ * starts with such a number (2.1.358, read: the binary's offset 117544544, and what takes its place beside `list_item` at
+ * 109576002; observed: the note of 2026-12-31-a-name-that-wraps-and-a-live-reply-drawn-by-the-plugin-2.1.358.md).
+ */
+const MARK_LIKE = / (\d{1,9}[.)])(?!\w)/g
+
+/** An item's text as Claude Code draws it. Code is as it was written (observed), and a link's label is a name's. */
+const inItem = (pieces: readonly Piece[]): Piece[] => pieces.map(piece => (piece.is === 'text' && !piece.code ? { ...piece, text: piece.text.replace(MARK_LIKE, '\u00A0$1') } : piece))
+
+/** A paragraph or a heading behind `lead`, which only one in an item has, a heading with the marks Claude Code gives its level. */
 const textLine = (lead: string, block: Extract<Told, { kind: 'paragraph' | 'heading' }>): OwnLine => ({
   gap: 0,
   lead,
-  text: block.text,
+  text: lead === '' ? block.text : inItem(block.text),
   marks: block.kind === 'paragraph' ? {} : block.level === 1 ? { bold: true, italic: true, underline: true } : { bold: true },
 })
 
@@ -115,12 +129,24 @@ const IN_ITEM: ReadonlySet<string> = new Set([
   'paragraph _ paragraph',
   'paragraph _ list',
   'paragraph _ code',
+  'list _ paragraph',
   'code . paragraph',
   'heading . paragraph',
 ] satisfies `${Told['kind']} ${'.' | '_'} ${Told['kind']}`[])
 
-/** The blank rows between two blocks of an item, undefined where they were not seen: one below a heading, else one where a blank line stands. */
-const gapInItem = (above: Told, block: Told): number | undefined => (!IN_ITEM.has(`${above.kind} ${block.isApart ? '_' : '.'} ${block.kind}`) ? undefined : above.kind === 'heading' || block.isApart ? 1 : 0)
+/** What a block ends in: a list in what its last item does, which may be nothing. */
+export function endsIn(block: Told): Told['kind'] | 'nothing' {
+  if (block.kind !== 'list') {
+    return block.kind
+  }
+
+  const last = block.items.at(-1)?.blocks.at(-1)
+  return last === undefined ? 'nothing' : endsIn(last)
+}
+
+/** The blank rows between two blocks of an item, undefined where they were not seen, as below an empty item: one below a heading, else one where a blank line stands. */
+const gapInItem = (above: Told, block: Told): number | undefined =>
+  !IN_ITEM.has(`${above.kind} ${block.isApart ? '_' : '.'} ${block.kind}`) || endsIn(above) === 'nothing' ? undefined : above.kind === 'heading' || block.isApart ? 1 : 0
 
 /** The blank rows below an item, `blanks` blank lines before the next, undefined where they were not seen: one below a heading, none below a blank line, one below more. */
 function gapBelow({ blocks }: Item<Piece[]>, blanks: number): number | undefined {
@@ -135,13 +161,6 @@ function gapBelow({ blocks }: Item<Piece[]>, blanks: number): number | undefined
   }
 
   return blanks === 1 ? 0 : last === 'paragraph' ? 1 : undefined
-}
-
-/** Whether a block ends in a heading: the blank rows below it are then not those below any other, and below a list were not seen. */
-export function endsInHeading(block: Told): boolean {
-  const last = block.kind === 'list' ? block.items.at(-1)?.blocks.at(-1) : undefined
-
-  return block.kind === 'heading' || (last !== undefined && endsInHeading(last))
 }
 
 /** The lines of an item that starts with `lead`, in a list `depth` deep in others. */
@@ -179,7 +198,8 @@ function linesIn(block: Told, lead: string, depth: number): OwnLine[] | undefine
     case 'paragraph':
       return [textLine(lead, block)]
     case 'list':
-      return endsInHeading(block) ? undefined : listLines(block, lead, depth + 1)
+      // The blank rows below a heading are not those below any other block, and below a list that ends in one were not seen.
+      return endsIn(block) === 'heading' ? undefined : listLines(block, lead, depth + 1)
     // In a list in another neither was seen.
     case 'heading':
       return depth === 0 ? [textLine(lead, block)] : undefined

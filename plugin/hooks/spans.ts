@@ -4,7 +4,7 @@
  */
 import type { Size } from './limits'
 import type { TextLine } from './lines'
-import { type Marks, nameIn } from './links'
+import { artifactMark, type Marks, nameIn } from './links'
 import type { Icon, Piece } from './pieces'
 
 /**
@@ -63,9 +63,14 @@ function spansOfPiece(piece: Piece | NameAlone, { room, icons }: Line, around: M
       .map((own): Span => ({ ...(own === '\n' ? { is: 'text' } : { is: 'link', href }), text: own, marks: { ...around, ...marks } })),
   )
   const links = spans.filter(({ is }) => is === 'link')
-  const [before, after] = endsOf(label.map(({ text }) => text).join('').replaceAll('\n', ' '), icon, room)
+  // Before the name and no part of it: the name has the look it has everywhere.
+  const mark = artifactMark(href) ?? ''
+  const [before, after] = endsOf(label.map(({ text }) => text).join('').replaceAll('\n', ' '), icon, room - mark.length)
 
-  return spans.map(span => ({ ...span, text: `${span === links[0] ? before : ''}${span.text}${span === links.at(-1) ? after : ''}` }))
+  return spans.flatMap((span): Span[] => [
+    ...(mark !== '' && span === links[0] ? [{ is: 'text' as const, text: mark, marks: span.marks }] : []),
+    { ...span, text: `${span === links[0] ? before : ''}${span.text}${span === links.at(-1) ? after : ''}` },
+  ])
 }
 
 /** The spans that draw `pieces` in the lines of a Text. */

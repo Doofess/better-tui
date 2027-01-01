@@ -114,6 +114,10 @@ test("a list's lines start with their item's mark or stand under its text, and a
     [`- ${A}\n\n  b\n- [X] c\n-\n- d`, ["- src/a.ts", "_  b", "- [x] c", "- ", "- d"]],
     [`- ${A}\n  \`\`\`ts\n    b\n  \`\`\`\n  c\n\n  ~~~\n  d\n  ~~~\n\n- \`\`\`\n  e\n  \`\`\``, ["- src/a.ts", "|```ts\n  b\n```", "  c", "_|~~~\nd\n~~~", "- ", "|```\ne\n```"]],
     [`- ## ${A}\n- # b\n  c`, ["- src/a.ts", "_- b", "_  c"]],
+    [`- ${A}\n  - b\n    - c\n\n    d\n\n  e\n- f`, ["- src/a.ts", "  - b", "    - c", "_    d", "_  e", "- f"]],
+    // No row starts with what reads as an item's number, but for one of more digits than such a number has. Code is as it was
+    // written, and so is a name.
+    [`- a 3. b 4), (c 5)\n  - 1.5 6.x 7 8! 1234567890. **d 9)** \`e 1. f\` [g 2. h](src/a.ts)`, ["- a\u00A03. b\u00A04), (c\u00A05)", "  - 1.5 6.x 7 8! 1234567890. d\u00A09) e 1. f g 2. h"]],
     // Not seen, so the list is Claude Code's: a count from nothing, past z, or so deep.
     [`0. ${A}`, undefined],
     [`- ${A}\n\n  27. b`, undefined],
@@ -126,7 +130,8 @@ test("a list's lines start with their item's mark or stand under its text, and a
     [`- ${A}\n  | a |\n  |---|\n  | b |`, undefined],
     [`- ${A}\n  ***`, undefined],
     [`- ${A}\n  # b`, undefined],
-    [`- ${A}\n  - b\n\n  c`, undefined],
+    [`- ${A}\n  - b\n  -\n\n  c`, undefined],
+    [`- ${A}\n  - b\n    -\n\n  c`, undefined],
     [`- ${A}\n  - b\n  * c`, undefined],
     [`- ${A}\n  - b\n    \`\`\`\n    c\n    \`\`\``, undefined],
     [`- ${A}\n  - # b\n- c`, undefined],
@@ -148,6 +153,9 @@ test("a list is drawn in a window with room for it: a wide character's in its de
     ["10. [x](src/a.ts)", 2 + 4 + 2],
     [`- [x](src/a.ts)\n  \`\`\`\n  ${"x".repeat(40)}\n  \`\`\``, 2 + 40 + 4],
     [`- [x](src/a.ts)\n- # ${"x".repeat(40)}`, 2 + 2 + 40],
+    // A link with the widest icon, and before one to an artifact Claude Code's mark.
+    [`- # [${"x".repeat(40)}](src/a.ts)`, 2 + 2 + 3 + 40],
+    [`- # [${"x".repeat(40)}](https://claude.ai/artifact/AbCdEfGhJkLmNpQrStUvWx)`, 2 + 2 + 2 + 3 + 40],
   ]) {
     const isOwn = async (columns) => (await laid(reply, { columns })).parts !== undefined;
     assert.deepEqual([reply, await isOwn(least - 1), await isOwn(least)], [reply, false, true]);
@@ -162,6 +170,14 @@ test("what a Text is not known to draw as Claude Code draws it is Claude Code's,
     [`[x](https://x.com/${"a".repeat(2040)})`, undefined],
     [`[x](https://x.com/${"a".repeat(2000)})`, "1 P"],
     [`see https://x.com/a_(b)_c|d\n\n${LINK}`, "1 next, 1 P"],
+    // No blank line above a quote, one whose end no one can tell too; above such a list the text is the plugin's.
+    [`${LINK}\n> b\n    c`, undefined],
+    [`${LINK}\n- c\n  > d`, "1 P, 0 md"],
+    // A page that may be an artifact, before a link to which Claude Code draws a mark, or may be none; and one that is, and none.
+    ["- [x](https://claude.ai/code/artifact/01234567-89ab-cdef-0123-456789abcdef)", "1 L"],
+    ["[x](https://claude.ai/code/artifacts) https://claude.ai/chat/1", "1 P"],
+    ...["artifact/my-page", "artifact/my-page-AbCdEfGhJkLmNpQrStUvWx", "artifact/AbCdEfGhJkLmNpQrStUvWx?a=b", "code/frame/AbCdEfGhJkLmNpQrStUvWx"].map((page) => [`[x](https://claude.ai/${page})`, undefined]),
+    ["[x](https://preview.claude.ai/artifact/AbCdEfGhJkLmNpQrStUvWx)", undefined],
     // The first block where Claude Code's bullet is not known.
     [`${LINK}\n\n${LINK}`, "1 next, 1 P", { hasBullet: false }],
     [LINK, undefined, { hasBullet: false }],
@@ -189,6 +205,14 @@ test("what a Markdown element draws otherwise than Claude Code's own row is such
     [`\`\`\`\n${wide}\n\`\`\``, "1 P, 1 next, 1 P"],
     [`- a\n  \`\`\`\n  ${wide}\n  \`\`\``, "1 P, 1 next, 1 P"],
     [`One.\n\n\`\`\`\n${wide}\n\`\`\`\n\nTwo.`, "1 P, 1 next, 1 P"],
+    // What may hold either, where no one can tell what it holds: a list and a quote that hold a quote, which may end in two
+    // places, code by its indent alone among them, and a text below which some read a fence, and some its own words to the end.
+    [`- a\n  \`\`\`\n  ${wide}\n  \`\`\`\n- b\n  > c`, "1 P, 1 next, 1 P"],
+    [`1. a\n\n   | a | b |\n   |---|---|\n   | c | d |\n2. b\n   > c`, "1 P, 1 next, 1 P"],
+    [`a\n2. ~~~\n   ${wide}\n   ~~~`, "1 P, 1 next"],
+    [`> a\n>\n>     ${wide}\n> - b\n>   > c`, "1 P, 1 next, 1 P"],
+    [`- a\n\n      ${wide}\n- b\n  > c`, "1 P, 1 next, 1 P"],
+    ["- a\n- b\n  > c", "1 P, 1 md, 1 P"],
   ]) {
     const reply = `${LINK}\n\n${block}\n\n${LINK}`;
     assert.deepEqual([block, inShort((await laid(reply, { columns: 45 })).parts)], [block, parts]);
@@ -211,11 +235,20 @@ function laidAsWritten(reply, columns) {
 
 const letters = ({ is, marks }) => `${marks.bold ? "B" : ""}${marks.italic ? "I" : ""}${marks.underline ? "U" : ""}${marks.strikethrough ? "S" : ""}${is === "code" ? "C" : ""}`;
 
-/** Each character of a line as the plugin draws it, with its marks and where it leads, `[character, marks, address]`, but the blanks at the ends of a link's fill. */
+/** What stands before a link to an artifact: on the plugin's row no blank of it parts it from the name, as one does on Claude Code's. */
+const MARK = "⧉\u00A0";
+
+/**
+ * Each character of a line as the plugin draws it, with its marks and where it leads, `[character, marks, address]`, but the
+ * blanks at the ends of a link's fill. Claude Code has the mark before an artifact in the link where that has a label.
+ */
 const charsOf = (line, room) =>
-  spansIn(line, { room, icons: { web: "", file: "" } }).flatMap((span) =>
-    [...(span.is === "link" ? span.text.replace(/^\u00A0|\u00A0$/g, "") : span.text)].map((char) => [char, letters(span), span.href ?? ""]),
-  );
+  spansIn(line, { room, icons: { web: "", file: "" } }).flatMap((span, i, spans) => {
+    const drawn = (text, href = "") => [...text].map((char) => [char, letters(span), href]);
+    if (span.is === "link") return drawn(span.text.replace(/^\u00A0|\u00A0$/g, ""), span.href);
+    const { text, href } = spans[i + 1] ?? {};
+    return span.text === MARK ? drawn("⧉ ", text.includes(href) ? "" : href) : drawn(span.text);
+  });
 
 /** A row without the blanks at its end. */
 const withoutEnd = (row) => row.slice(0, row.findLastIndex(([char]) => char !== " ") + 1);
@@ -366,6 +399,10 @@ function judgedLines({ ordered, start, items }, depth = 0, edge = "") {
   return lines;
 }
 
+/** A piece of an item's text, the blank before each word that reads as an item's number one no row ends at. */
+const inItem = (piece) =>
+  piece.is !== "text" || piece.code ? piece : { ...piece, text: piece.text.split(" ").reduce((said, word) => `${said}${/^\d{1,9}[.)](?!\w)/.test(word) ? "\u00A0" : " "}${word}`) };
+
 /**
  * What is wrong with the `parts` of a reply in a window of `columns`: a block in none, in two or out of turn, one Claude Code
  * would read otherwise by itself, other blank rows than it draws, a name cut, or what a `Link` or a Text refuses.
@@ -378,7 +415,8 @@ function faultsOfParts({ markdown, blocks, parts }, columns) {
     if (first === undefined) return [...faults, "a part past the last block"];
     if (by === "plugin") {
       const texts = part.lines.filter(({ text }) => text !== undefined);
-      if (!isDeepStrictEqual(texts.flatMap(({ text }) => text), piecesIn(first.drawn()))) faults.push(`${JSON.stringify(first.markdown)} is not the part's block`);
+      const pieces = piecesIn(first.drawn());
+      if (!isDeepStrictEqual(texts.flatMap(({ text }) => text), first.kind === "list" ? pieces.map(inItem) : pieces)) faults.push(`${JSON.stringify(first.markdown)} is not the part's block`);
       const judged = blockAt(markdown.replace(/\r\n?/g, "\n"), markdown.slice(0, first.at + first.markdown.search(/\S/)).replace(/\r\n?/g, "\n").length);
       if (gap !== judged.gap) faults.push(`${gap} blank rows above ${JSON.stringify(first.markdown)}, not ${judged.gap}`);
       const lines = part.lines.map(({ gap, lead, code }) => (code === undefined ? { gap, lead } : { gap, code }));

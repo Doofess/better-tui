@@ -213,6 +213,23 @@ export type Marks = { bold?: true; italic?: true; underline?: true; strikethroug
 export const fitsLink = (address: string): boolean => address.replace(/[^!-~]/g, '%EF%BF%BD').length <= HREF_MAX
 
 /**
+ * The address of an artifact, a page Claude published on claude.ai: one that each of the patterns in Claude Code's binary
+ * takes that may be that of `artifactMark` (2.1.358, offsets 107739984, 108395404 and 117082143), and one that only some do.
+ */
+const ARTIFACT = /^https:\/\/claude\.ai\/(?:code\/)?artifact\/(?:[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}|[1-9A-HJ-NP-Za-km-z]{22})\/?$/
+const MAY_BE_ARTIFACT = /claude\.ai\/(?:code\/)?(?:artifact|frame)\//i
+
+/**
+ * What Claude Code draws before a link to an artifact in a reply (2.1.358, observed: agent-wiki shared/notes/claude-code/
+ * 2026-12-31-a-name-that-wraps-and-a-live-reply-drawn-by-the-plugin-2.1.358.md, its last section). Its blank is U+00A0 here,
+ * so that it goes to the next line with the link.
+ */
+export const ARTIFACT_MARK = '⧉\u00A0'
+
+/** What Claude Code draws before a link to `address` in a reply, undefined where that is not known. */
+export const artifactMark = (address: string): string | undefined => (ARTIFACT.test(address) ? ARTIFACT_MARK : MAY_BE_ARTIFACT.test(address) ? undefined : '')
+
+/**
  * A web address as a link under its short address (`shortAddress`, which `ownGitlab` is for). Undefined for any other
  * text, for one with a control character in it, as for a file's path (`placeAt`), and for one longer than a link takes
  * (`fitsLink`): its short address would hide it.

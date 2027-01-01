@@ -161,7 +161,7 @@ export function drawnReply(seed, index) {
 }
 
 /** What an item of a drawn list says, names far the likeliest: how a text is read is `drawnReply`'s to try. */
-const SAID = ["word", "`src/a.ts`", "[the file](src/a.ts:12)", "src/a.ts", "`setup.exe`", "[x](setup.exe)", "https://x.com/a", "**bold**", "`code`", "long enough to wrap over more than one row"];
+const SAID = ["word", "`src/a.ts`", "[the file](src/a.ts:12)", "src/a.ts", "`setup.exe`", "[x](setup.exe)", "https://x.com/a", "**bold**", "`code`", "see 3. and 4), `5. x`", "long enough to wrap over more than one row"];
 
 /**
  * Reply `index` of `seed` that is a list, now and then with text around it: nested up to four deep, of any mark and number,

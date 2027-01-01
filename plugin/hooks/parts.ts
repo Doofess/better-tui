@@ -5,7 +5,7 @@
  * notes/claude-code/2026-12-31-replies-drawn-by-the-plugin-to-the-cell-2.1.358.md, its construction B').
  */
 import { cellsOf } from './bar'
-import { CODE_SPARE, drawnText, endsInHeading, isWhole, linesOf, type OwnLine, type Told } from './lines'
+import { CODE_SPARE, drawnText, endsIn, isWhole, linesOf, type OwnLine, type Told } from './lines'
 import type { ReplyBlock } from './pieces'
 
 /**
@@ -56,7 +56,7 @@ function gapBetween(above: ReplyBlock, below: ReplyBlock, between: string): numb
   const before = shapeOf(above)
 
   // Below a list that ends in a heading or a blank some draw a row more.
-  if (between.trim() !== '' || (told?.kind === 'list' && (endsInHeading(told) || /[ \t]$/.test(above.markdown)))) {
+  if (between.trim() !== '' || (told?.kind === 'list' && (endsIn(told) === 'heading' || /[ \t]$/.test(above.markdown)))) {
     return undefined
   }
 
@@ -142,15 +142,17 @@ function isAlike(block: Told, room: number, isIn: boolean): boolean {
   }
 }
 
-/** Whether Claude Code is to draw `block` as a row of its own: a long table, a line of code that is cut, or what may hold one. */
-function needsRow(block: ReplyBlock, columns: number): boolean {
-  if (block.kind === 'paragraph' || block.kind === 'heading' || block.kind === 'other') {
-    return false
-  }
+/** What a text with code or a table in it holds: a fence, a cell's `|`, or the indent of code with none. */
+const MAY_HOLD_ROWS = /`{3}|~{3}|\||\t| {4}/
 
+/**
+ * Whether Claude Code is to draw `block` as a row of its own: a long table, a line of code that is cut, or what may hold one.
+ * A block that cannot be told may hold one whatever its kind, which is then no more than what it starts as.
+ */
+function needsRow(block: ReplyBlock, columns: number): boolean {
   const told = block.drawn()
 
-  return told === undefined ? block.kind === 'table' || block.kind === 'code' || /`{3}|~{3}|\||^(?: {4}|\t)/m.test(block.markdown) : !isAlike(told, columns - INDENT, false)
+  return told === undefined ? MAY_HOLD_ROWS.test(block.markdown) : !isAlike(told, columns - INDENT, false)
 }
 
 /** A line that ends in blanks, or holds them alone: in a list some draw a blank row for them, and what Claude Code does was not seen. */
