@@ -22,9 +22,13 @@ import { envBackground, fragmentFolders, isSettingsText, readBackground, resolve
 import { nerdFont, terminalFont, vscodeFont, vscodeSettings } from './font'
 import { type IconSet, iconAt, iconText, labelIcon, type SymbolSet, type ToolSite } from './icons'
 import { type AgentColour, chipFill, chipOf, type CodeInk, codeInk, conversions, correct, type DiffInk, diffInk, type Kind, kindOf, type NameInk, nameInk, PILL_COLOUR, palette, REFERENCE, REFERENCE_COLOURS, tracks, type Palette, type Role } from './colour'
+import { changedRows, changedTree, type Name } from './changed'
+import { changedFiles } from './changes'
 import { addPlugin, colourOf, type Definitions, definitions, keptColour, lookedUpBefore } from './definitions'
 import { diffTree } from './diff'
-import { callRow, fetchTree, field, fileOfRow, fileRow, groupTree, isPlan, madeFile, madeTree, noticeTree, previewTree, readTree, SHELL_TOOLS, searchTree, shellTree, wroteHeading, wroteTree } from './results'
+import { movesTree } from './gitstep'
+import { field } from './records'
+import { callRow, fetchTree, fileOfRow, fileRow, groupTree, isPlan, madeFile, madeTree, noticeTree, previewTree, readTree, SHELL_TOOLS, searchTree, shellTree, wroteHeading, wroteTree } from './results'
 import { CYCLE_HINT, DEFAULT_HINT, hintLine, type HintPiece } from './hint'
 import { folders, noColourIn } from './home'
 import { cutName, cutTo, type FileAt, fileAt, type Files, isNetwork, type Linked, linkTree, nameIn, outdate, pathShown, placeAt, relative, webLink, whatIsAt } from './links'
@@ -1306,6 +1310,57 @@ async function filesAmong($: EngineInterface, files: Files, paths: readonly stri
   return there
 }
 
+/** The one result of a session, by its call, with Claude Code's note on the files a command changed. */
+type Noted = { session?: string; id?: string }
+
+/**
+ * Whether each Bash call's command has a git step that can move the working tree (`movesTree`), by the call's id: undefined
+ * where that is not known, or no command was found for the id. `reading` is a read of the transcript under way.
+ */
+type GitSteps = { known: Map<string, boolean | undefined>; reading?: Promise<void> }
+
+/**
+ * The most calls kept: more than the transcript's rows that one read gives (4096, d.ts 2.1.358, 3862), or the oldest would
+ * have it read at each draw.
+ */
+const STEPS_KEPT = 10_000
+
+/** Keeps what the `input` of the Bash call `id` says of its git steps. */
+function keepSteps({ known }: GitSteps, id: string, input: unknown): void {
+  const command = field(input, 'command')
+  known.set(id, typeof command === 'string' ? movesTree(command) : undefined)
+  capMap(known, STEPS_KEPT)
+}
+
+/**
+ * What is known of the git steps of the Bash call `id`, whose result has no command (d.ts 2.1.358 ToolResult, 15468). The
+ * call's row has told it (`keepSteps`), but for a result drawn before its row, as a resumed session's may be, or after a hot
+ * reload: then the transcript is read, once for all the results drawn meanwhile. Rejects where it cannot be.
+ */
+async function stepsOf($: EngineInterface, steps: GitSteps, id: string): Promise<boolean | undefined> {
+  if (!steps.known.has(id)) {
+    const readAll = async () => {
+      for (const { tool_use_id, tool, input } of (await $.session.messages()).flatMap(({ toolUses }) => toolUses)) {
+        if (tool === 'Bash' && !steps.known.has(tool_use_id)) {
+          keepSteps(steps, tool_use_id, input)
+        }
+      }
+    }
+
+    steps.reading ??= readAll().finally(() => {
+      steps.reading = undefined
+    })
+    await steps.reading
+
+    // One the transcript does not hold is not looked for again at each draw.
+    if (!steps.known.has(id)) {
+      steps.known.set(id, undefined)
+    }
+  }
+
+  return steps.known.get(id)
+}
+
 /** What the mod holds for a text with files' names in it: how files open, what was looked up, the colours and the icons. */
 type Naming = { sources: Sources; files: Files; colouring: Colouring; glyphs: Glyphs; pending: Set<string> }
 
@@ -1334,6 +1389,56 @@ async function withNames($: EngineInterface, { sources, files, colouring, glyphs
     // A guard: a hook that fails shows the user an error line, and costs the whole card.
     return [text]
   }
+}
+
+/**
+ * The rows of the files a shell command changed (`changedRows`, Doofess/better-tui#127), each name written and looked up as
+ * an Edit's row has it, by what the hooks module holds. Not under NO_COLOR, as the fills are a diff's reading. The note
+ * under them stands where `noted` says, which the first result of a session that is drawn, the call `id`'s, sets. Undefined
+ * for a result that is Claude Code's to draw: too long a one, and one whose git steps (`steps`) it may tell of or not.
+ */
+async function changedIn(
+  $: EngineInterface,
+  { changes, printed }: NonNullable<ReturnType<typeof changedFiles>>,
+  { id, columns }: { id: string; columns: number },
+  { sources, files, glyphs, pending }: Naming,
+  { noted, steps }: { noted: Noted; steps: GitSteps },
+  el: Parameters<typeof changedRows>[0],
+) {
+  const isGits = await stepsOf($, steps, id)
+
+  if (isGits === undefined) {
+    return undefined
+  }
+
+  const root = await $.session.root()
+  const named = new Map<string, Name>()
+
+  for (const { filePath, what } of [...changes.files, ...changes.others.named]) {
+    const row = describeTool('Edit', { file_path: filePath }, root)
+    // One the command removed is told of as gone, whatever came to its place since.
+    const found = what === 'deleted' ? undefined : await linkOf($, files, row, root, path => openingOf($, sources, pending, isScript(path)))
+    named.set(filePath, { text: row.detail, found })
+  }
+
+  const { ink, diff, code, names } = inkFor(await read($, backgroundAtom))
+  const icon = iconText(await drawnIcons($, glyphs, pending), 'file')
+  const inks = { ...diff, ...names, code, gutter: ink.dim, connector: ink.dim, success: ink.success, error: ink.error }
+
+  const characters = printed === undefined ? 0 : printed.stdout.length + printed.stderr.length
+  const session = await $.session.id()
+
+  // Nothing is waited for from here on, so of results drawn at the same time one alone takes the note, and one that is
+  // Claude Code's to draw after all takes none.
+  const hasNote = noted.session !== session || noted.id === id
+  const rows = changedRows(el, changes, path => named.get(path) as Name, { icon, printed: characters, columns, isGits, hasNote }, inks)
+
+  if (hasNote && rows !== undefined) {
+    noted.session = session
+    noted.id = id
+  }
+
+  return rows
 }
 
 /**
@@ -1402,7 +1507,7 @@ async function drawnReply(
 }
 
 /**
- * Looks `path` up once the draw that asks for it is over,with every other asked for by then (`files.wanted`), side by
+ * Looks `path` up once the draw that asks for it is over, with every other asked for by then (`files.wanted`), side by
  * side, and draws the rows again once where any answer is not what its row was drawn by (`isFile`): a long
  * conversation's rows redraw once, not once a file, and none where nothing changed. By what the row was drawn by, as a
  * reply may have asked since. A clock that refuses the wait leaves the rows as drawn.
@@ -2124,6 +2229,8 @@ export const register: Register = on => {
   const files: Files = { known: new Map(), round: 0, asked: new Map(), wanted: new Map() }
   /** What a text with files' names in it is drawn by (`withNames`). */
   const naming: Naming = { sources, files, colouring, glyphs, pending: waiting }
+  const noted: Noted = {}
+  const steps: GitSteps = { known: new Map() }
   const readOnce = replyReader()
 
   // Any tool call may have written, renamed or deleted a file, so once it finishes each is asked for again by the next
@@ -2553,6 +2660,12 @@ export const register: Register = on => {
 
   on('ui.render', { component: 'ToolUse' }, async ($, e, next) => {
     const { tool, input, isErrored, isInterrupted, isExpanded } = e.props
+
+    // For its result, which has no command (`stepsOf`): here, whoever draws the row.
+    if (tool === 'Bash') {
+      keepSteps(steps, e.props.tool_use_id, input)
+    }
+
     // A call with its output is finished (d.ts: undefined while it runs): any plugin's session.append hook leaves
     // `isRunning` true on a finished call (2.1.353, agent-wiki
     // shared/notes/claude-code/2026-12-20-q419-group-lines-verbose-webfetch-2.1.353.md, #443).
@@ -2725,9 +2838,10 @@ export const register: Register = on => {
   // theme: an Edit or Write diff (#416, `diffTree`), and (#419, hooks/results.tsx) a shell's, a whole file's read's and a
   // search's block in the full view and a fetch's line in the folded view. Of a file a Write made, the heading
   // (Doofess/better-tui#100 and #112, `wroteTree`), and on a light background the preview of its code under that
-  // (Doofess/better-tui#120, `previewTree`). Every other result, and one whose shape the mod does not know, stays
-  // the engine's, as do an error's text (the d.ts: an errored result "draws the error text and not `output`", a text no
-  // prop holds), the other surfaces and NO_COLOR, under which a diff's fills are its reading.
+  // (Doofess/better-tui#120, `previewTree`). Of a shell command's, the files it changed (hooks/changed.tsx). Every other
+  // result, and one whose shape the mod does not know, stays the engine's, as do an error's text (the d.ts: an errored
+  // result "draws the error text and not `output`", a text no prop holds), the other surfaces and NO_COLOR, under which a
+  // diff's fills are its reading.
   on('ui.render', { component: 'ToolResult' }, async ($, e, next) => {
     const { tool, output, isErrored, isExpanded } = e.props
     // The palette's dim grey, which NO_COLOR leaves undefined, as it does every colour.
@@ -2744,6 +2858,17 @@ export const register: Register = on => {
       const { diff, code } = inkFor(await read($, backgroundAtom))
 
       return diffTree($.ui.resolve(e), patch, { ...diff, code, gutter: dim, connector: dim }, columns) ?? next(e)
+    }
+
+    // The files a shell command changed, in the folded view (`changedRows`, Doofess/better-tui#127). A guard: whatever fails
+    // stands before `next` is handed the output alone, or the files would be gone from the screen.
+    const changed = isExpanded === true ? undefined : changedFiles(tool, output)
+
+    if (changed !== undefined) {
+      const { printed } = changed
+      const rows = await changedIn($, changed, { id: e.props.tool_use_id, columns }, naming, { noted, steps }, $.ui.resolve(e)).catch(() => undefined)
+
+      return rows === undefined ? next(e) : changedTree($.ui.resolve(e), printed && (await next({ ...e, props: { ...e.props, output: printed } })), rows)
     }
 
     // A new file (`wroteHeading`, Doofess/better-tui#100, #112): in every view, as each has one. On a light background its
