@@ -26,7 +26,7 @@ export type View = { columns: number | undefined; hasBullet: boolean }
 const KEPT_MAX = 1_000_000
 
 async function readFor(text: string, linking: Linking, { columns, hasBullet }: View): Promise<Reply> {
-  const { markdown, shown, blocks } = await shownReply(text, linking)
+  const { markdown, shown, blocks } = await shownReply(text, linking, columns)
 
   try {
     const icons = { web: linking.web, file: linking.file }

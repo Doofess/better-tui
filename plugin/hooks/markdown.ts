@@ -134,9 +134,10 @@ type Definition = Run & { name: string; address: string }
 /**
  * A reply's `runs`, its link `definitions`, the lines that are surely `code`: in a fence, indented, or in HTML, and what is
  * `guarded`: text that may end elsewhere for some, a quote in a list, as one run whose lines may be `runs` too. `tops` are
- * its blocks as they stand in one another.
+ * its blocks as they stand in one another, and `tables` the rows of each table in no quote, its head first, one in a block
+ * that is in doubt too, and one that may be an item's text.
  */
-export type Blocks = { runs: Run[]; definitions: Definition[]; code: Run[]; guarded: Run[]; tops: TopBlock[] }
+export type Blocks = { runs: Run[]; definitions: Definition[]; code: Run[]; guarded: Run[]; tops: TopBlock[]; tables: Run[][][] }
 
 /** A heading's text, its marks before and after it left out. */
 function headingRun(at: number, text: string): Run {
@@ -250,7 +251,8 @@ export function blocksOf(reply: string): Blocks {
   const guarded: Run[] = []
   const noted = new TopBlocks(reply)
   const lines = linesOf(reply)
-  const blocks = (): Blocks => ({ runs, definitions, code, guarded, tops: noted.read() })
+  const tables: Run[][][] = []
+  const blocks = (): Blocks => ({ runs, definitions, code, guarded, tops: noted.read(), tables })
   // The quotes a line stands in, and the column each list item around it starts its text at.
   let quotes = 0
   let items: number[] = []
@@ -627,6 +629,13 @@ export function blocksOf(reply: string): Blocks {
       runs.push(...cells)
       isTable = true
       rows = [cells]
+
+      // No table where a text goes on over it: that of a quote in a list, and one whose next line is as far in as code, which
+      // the outline has as a table all the same. Right below an item, left of its text, a table may be the item's text too: it
+      // is among these, as names with no icon are less to lose than the end of each row.
+      if (quotes === 0 && listed === undefined && column - (items.at(-1) ?? 0) < 4) {
+        tables.push(rows)
+      }
 
       // `- |` is an item for some.
       if (head.isOdd || BULLET.test(text.slice(at))) {
