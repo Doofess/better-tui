@@ -625,10 +625,10 @@ test('a prompt with control characters pasted into it is drawn with their pictur
 const bodyOf = async (ui: { findAll: (q: { type: 'Text' }) => Promise<{ text: string; props: Record<string, unknown> }[]> }) => (await ui.findAll({ type: 'Text' })).slice(1)
 /** A link in a card as it reads, all of it the link: no line ends at its icon or at the ends of its fill. */
 const FILE = (name: string) => `\u00A0\u{F15C}\u00A0${name}\u00A0`
-/** A link whose fill has given up its blanks. */
-const ICON_ONLY = (name: string) => `\u{F15C}\u00A0${name}`
-/** A file that runs. */
+/** A file that runs, which has no fill. */
 const RUNS = (name: string) => `\u{F15C}\u00A0${name}`
+/** A link whose fill has given up its blanks: it reads as a file that runs does. */
+const ICON_ONLY = RUNS
 
 /** The project's files as the cards' tests have them, the terminal showing links. */
 const project = async ($: Parameters<TestBody>[0], on: Parameters<TestBody>[1], names: readonly string[], options: Parameters<typeof world>[1] = {}) => {
@@ -763,10 +763,12 @@ test("the names in a prompt give up the blanks, then the icon, where their own r
     [17, 'run setup.exe', 'run setup.exe', 0],
     [19, 'run setup.exe', `run ${RUNS('setup.exe')}`, 0],
     [23, '  Look at README.md\n\n  and docs/a.md', `  Look at README.md\n\n  and ${FILE('docs/a.md')}`, 2],
-    // A tab is 8 cells at most, so this one has room from 25 cells on.
+    // The tab takes 8 cells or none: 21 with it.
     [25, '\tsee README.md\nREADME.md', `\tsee README.md\n${FILE('README.md')}`, 2],
     [27, '\tsee README.md\nREADME.md', `\tsee ${ICON_ONLY('README.md')}\n${FILE('README.md')}`, 2],
     [29, '\tsee README.md\nREADME.md', `\tsee ${FILE('README.md')}\n${FILE('README.md')}`, 2],
+    // Two rows, the name on the last.
+    [54, 'col\tvalue and a long text that goes on over the first row, then docs/a.md', `col\tvalue and a long text that goes on over the first row, then ${FILE('docs/a.md')}`, 1],
   ] as const) {
     const ui = await $.ui.mount({ ...MESSAGE('m1', text), viewport: { columns, rows: 30 } })
     await time.advance(1)
@@ -794,6 +796,8 @@ const LINES = 'Look at README.md first, then at gone.md, and what else is there\
 for (const [what, text, asked, links] of [
   ['of 2,000 lines', `${'Look at what is there, and at docs/plan.md\n'.repeat(2000)}README.md`, 2, 1],
   ['of 300 lines', LINES.repeat(300), 2, 300],
+  ['of 1,000 lines with tabs', '12:00:01\tread README.md\tand what else is there\n'.repeat(1000), 1, 1000],
+  ['of one line with a tab and 2,000 names', `${'README.md '.repeat(2000)}\tx`, 1, 2000],
   ['with 300 paths', Array.from({ length: 300 }, (_, i) => `src/file${i}.ts`).join(' '), 200, 0],
   ['with a word of 100,000 characters', `${'a'.repeat(100_000)} README.md`, 1, 0],
   ['that names one file 6,000 times', 'README.md '.repeat(6000), 1, 0],
@@ -814,7 +818,7 @@ for (const [what, text, asked, links] of [
     expect(performance.now() - again).toBeLessThan(1000)
 
     const [body] = await bodyOf(ui)
-    const shown = body?.text.replace(/\u00A0(?:\u{F15C}\u00A0)?/gu, '') ?? ''
+    const shown = body?.text.replace(/[\u00A0\u{F15C}]/gu, '') ?? ''
     // Claude Code cuts what is past 100,000 characters, the head's among them.
     expect(shown.slice(0, 99_900) === text.slice(0, 99_900)).toBe(true)
     expect((await ui.findAll({ type: 'Link' })).length).toBe(links)
@@ -1523,9 +1527,10 @@ test("the names in the head of a command's card take the cells their own row has
     // A name on two rows, one on a third, and a word wider than a row, which is cut anywhere.
     [24, '"my notes/plan.md" docs/a.md', `"my notes/plan.md" ${FILE('docs/a.md')}`],
     [24, `${'x'.repeat(30)} README.md\nREADME.md`, `${'x'.repeat(30)} README.md\n${FILE('README.md')}`],
-    // A tab takes 8 cells at most, so the head 29.
-    [34, 'README.md\tx', 'README.md\tx'],
-    [35, 'README.md\tx', `${ICON_ONLY('README.md')}\tx`],
+    // The tab leads to cell 24, which leaves the icon its 2; the 24 cells with the blanks to 32, and the head is 33.
+    [25, 'README.md\tx', 'README.md\tx'],
+    [29, 'README.md\tx', `${ICON_ONLY('README.md')}\tx`],
+    [36, 'README.md\tx', `${ICON_ONLY('README.md')}\tx`],
     [37, 'README.md\tx', `${FILE('README.md')}\tx`],
   ] as const) {
     const { row } = await drawnRow($, time, { ...COMMAND({ command: 'export', args }), viewport: { columns, rows: 30 } })
