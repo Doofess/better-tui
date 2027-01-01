@@ -15,9 +15,11 @@ function Start-Process { [CmdletBinding()] param([Parameter(Position=0)]$FilePat
   Write-Output "wt: $FilePath"
   Write-Output "demo NO_COLOR=[$env:NO_COLOR]"   # the environment wt hands the demo: capture.ps1's own
   Write-Output "demo FORCE_HYPERLINK=[$env:FORCE_HYPERLINK]"
-  # With FAKE_THEME_DIR, the demo's plugin writes its generated themes there, as the plugin does at session start.
+  # With FAKE_THEME_DIR, the demo's plugin writes its generated themes there, as the plugin does at session start, each
+  # holding FAKE_THEME_TEXT, else 'demo'.
   if ($env:FAKE_THEME_DIR) {
-    foreach ($kind in 'dark', 'light') { [IO.File]::WriteAllText("$env:FAKE_THEME_DIR\better-tui-$kind.json", 'demo') }
+    $text = if ($env:FAKE_THEME_TEXT) { $env:FAKE_THEME_TEXT } else { 'demo' }
+    foreach ($kind in 'dark', 'light') { [IO.File]::WriteAllText("$env:FAKE_THEME_DIR\better-tui-$kind.json", $text) }
   }
   # With FAKE_WT_SETTINGS, Terminal's settings file as the tab finds it is kept beside it (.seen).
   if ($env:FAKE_WT_SETTINGS) { Copy-Item -LiteralPath $env:FAKE_WT_SETTINGS -Destination "$env:FAKE_WT_SETTINGS.seen" }
@@ -79,8 +81,10 @@ function Start-Process { [CmdletBinding()] param([Parameter(Position=0)]$FilePat
   $f.Show()
 }
 # With REAL_MS_SLEEP, a wait in milliseconds is real (a burst's frames keep their spacing); every other returns at once.
-# With FAKE_SLEEP_MS, every wait takes that long, for a capture that waits for a real program's window.
+# With FAKE_SLEEP_MS, every wait takes that long, for a capture that waits for a real program's window. With FAKE_HOLD,
+# no wait ends while the file it names is there, so a test can keep a capture under way.
 function Start-Sleep { param($Seconds, $Milliseconds)
+  while ($env:FAKE_HOLD -and [IO.File]::Exists($env:FAKE_HOLD)) { [Threading.Thread]::Sleep(50) }
   if ($env:FAKE_SLEEP_MS) { Microsoft.PowerShell.Utility\Start-Sleep -Milliseconds ([int]$env:FAKE_SLEEP_MS); return }
   if ($env:REAL_MS_SLEEP -and $Milliseconds) { Microsoft.PowerShell.Utility\Start-Sleep -Milliseconds $Milliseconds } }
 # With FAKE_SCRATCH, the standing scratch folder's subfolders exist, so no test makes or reads the real one.

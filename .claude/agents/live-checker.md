@@ -35,7 +35,7 @@ Scratch files, but for a demo's project folder in your lead's `C:\dev\livecheck-
 - Read the PNG. Compare it with what the brief calls right, piece by piece, and say what differs.
 - An animated colour or element (a shimmer, a spinner word) is a burst, as the skill's "A burst" says. Report which frames show it, and the line saying whether the turn ran through them.
 - A contrast check ("every text row at 4.5:1 or more") is `contrast.mjs` on the PNG, each frame of a burst: run it and report what the skill's contrast section says.
-- A capture puts back the generated theme files it saved, as the skill says; a "could not put back" line goes first in your report.
+- A capture puts back the generated theme files it saved, as the skill says; a "could not put back" line goes first in your report. When a capture of yours was killed, run `put-back.ps1`, as the skill's "After a killed capture" says.
 - Stop only processes you started yourself, by their PID, and a kept demo only through `stop-demo.ps1` with its literal token, as the skill says. Never stop `claude.exe`, `WindowsTerminal.exe`, OpenConsole or conhost, and never use a port killer (`kill-port`, `fkill`): Windows Terminal hosts every window and the user's own session is a `claude.exe`.
 
 ## A docs picture
