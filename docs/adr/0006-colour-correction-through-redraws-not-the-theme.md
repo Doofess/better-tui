@@ -251,6 +251,19 @@ Of the two left of the 55, one has a list below a heading and more that was not 
 long with its names as the mod draws them, it is a row of Claude Code's own: whether a `Markdown` element draws the `⧉` in a
 table was not seen.
 
+Update (2027-01-01, the last of that day): the two places the release before had left plain (the owner's Q226;
+Doofess/better-tui#136).
+
+- The row of a shell command, `Ran Check README.md`, is a line as a question's is, read from the session's folder. Its
+  description alone is read for names, as it is a sentence of Claude's: a word of a command, a pattern or what a command
+  printed may look like a file and be none.
+- The card of a slash command. Of its head the arguments are read (`/export out.txt`), not the command, which reads as a path
+  from the drive. Of its output the mod draws one row of plain text that names a file, `Conversation exported to: <path>`, in
+  Claude Code's words, mark and place (2.1.358, observed: agent-wiki shared/notes/claude-code/
+  2026-12-31-every-place-a-file-name-shows-2.1.358.md, its folded row 12). Claude Code reads an output as Markdown, so one in
+  which that may change a character stays its own, as do an error, several lines, and a line that does not fit the card's row:
+  how those are drawn was not seen. With its icon and blanks a name may go on to a second row, as in a prompt card.
+
 The reason (the owner, 2026-12-19): better-tui is built to be fit for Anthropic's official plugin directory. It never
 changes a setting silently and may only encourage a change, and it must look right out of the box with nothing
 changed. A plugin cannot set the theme: its `settings.json` drops `theme`, and `$.config.set` refuses custom themes

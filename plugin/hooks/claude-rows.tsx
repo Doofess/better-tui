@@ -1,17 +1,22 @@
 /**
- * The rows Claude Code writes in its own words that may name a file: the notice of a background task, and the result of
- * Claude's questions. The mod draws one only to give the files the look of a tool row's (Doofess/better-tui#130), all else to
- * the cell as Claude Code does: its marks, its words and where they stand (2.1.358, observed: agent-wiki shared/notes/
- * claude-code/2027-01-01-how-claude-code-draws-question-answers-and-task-notices-2.1.358.md). So each has a reader, undefined
- * for a row of a shape not seen there, and a drawing, undefined where the row names no file: both are then Claude Code's.
+ * The rows Claude Code writes in its own words that may name a file: the notice of a background task, the result of Claude's
+ * questions, and what a slash command printed. The mod draws one only to give the files the look of a tool row's
+ * (Doofess/better-tui#130, #136), all else to the cell as Claude Code does: its marks, its words and where they stand
+ * (2.1.358, observed: agent-wiki shared/notes/claude-code/
+ * 2027-01-01-how-claude-code-draws-question-answers-and-task-notices-2.1.358.md, and for a command's output
+ * 2026-12-31-every-place-a-file-name-shows-2.1.358.md, its folded row 12). So each has a reader, undefined for a row of a
+ * shape not seen there, and a drawing, undefined where the row names no file: both are then Claude Code's.
  *
- * The dot has the theme's own colour, by its name there, and not the palette's: one conversation holds the same rows drawn by
+ * The dot of the first two has the theme's own colour, by its name there, and not the palette's: one conversation holds the same rows drawn by
  * Claude Code, and two greens in it look like two meanings. The words in grey have the palette's, as every other the mod draws.
  */
 import type { Elements, RenderElement, RenderPropsOf, ThemeKey } from 'claude-code'
 
+import { cellsOf } from './bar'
 import { CONNECTOR } from './diff'
+import { startsBlock } from './markdown'
 import { type PiecedText, withNames } from './named'
+import { LOOSE_UNDERSCORE } from './names'
 import { field, only } from './records'
 import { isShownAsIs } from './shown'
 
@@ -215,4 +220,29 @@ export function saidTree(el: El, heading: string, named: PiecedText, columns: nu
       </Box>
     )
   )
+}
+
+/**
+ * What may be drawn as other than itself where Claude Code reads a command's output as Markdown: the marks of code, emphasis,
+ * links, tags, entities and tables, an address, an issue's number, and a `\` before a mark. Not one before a full stop, which
+ * it was seen to keep (`~\.claude\CLAUDE.md`).
+ */
+const MARKS = /[`*[\]<|&@]|~.*~|:\/\/|www\.|#\d|\\[!-\-/:-@[-`{-~]/i
+
+/**
+ * What a slash command printed, where it is one line of plain text, no longer than a row of a card whose inside is `room`
+ * cells. Undefined for any other: what Claude Code draws as Markdown is its own, and how it draws an error, several lines and
+ * a line that goes on in the next row was not seen.
+ */
+export function printedOf({ text, isErrored }: RenderPropsOf['CommandOutput'], room: number): string | undefined {
+  const isPlain = !/^\s|\s$|\n/.test(text) && isShownAsIs(text) && !startsBlock(text) && !MARKS.test(text) && !LOOSE_UNDERSCORE.test(text)
+
+  return !isErrored && isPlain && cellsOf(text) <= room - CONNECTOR.length ? text : undefined
+}
+
+/** That output with its files' names, `named` being its text's, in a card's `room`: undefined where it names none. */
+export function printedTree(el: El, named: PiecedText, room: number, dim: string | undefined) {
+  const text = withNames(el, named, room - CONNECTOR.length)
+
+  return text && afterMark(el, CONNECTOR, dim, <el.Text>{text}</el.Text>, room)
 }

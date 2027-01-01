@@ -24,7 +24,7 @@ import { type IconSet, iconAt, iconText, labelIcon, type SymbolSet, type ToolSit
 import { type AgentColour, chipFill, chipOf, type CodeInk, codeInk, conversions, correct, type DiffInk, diffInk, type Kind, kindOf, type NameInk, nameInk, PILL_COLOUR, palette, REFERENCE, REFERENCE_COLOURS, tracks, type Palette, type Role } from './colour'
 import { changedRows, changedTree } from './changed'
 import { changedFiles } from './changes'
-import { answersOf, noticeOf, refusedOf, saidTree, taskNoticeTree } from './claude-rows'
+import { answersOf, noticeOf, printedOf, printedTree, refusedOf, saidTree, taskNoticeTree } from './claude-rows'
 import { addPlugin, colourOf, type Definitions, definitions, keptColour, lookedUpBefore } from './definitions'
 import { diffTree } from './diff'
 import { movesTree } from './gitstep'
@@ -1299,6 +1299,8 @@ const filesChanged = atom({ plugin: 'better-tui', key: 'filesChanged' } as const
 
 /** The tool rows whose detail is a file's path. */
 const FILE_SITES: ReadonlySet<ToolSite> = new Set<ToolSite>(['edit', 'write', 'read'])
+/** The tools whose detail, where it is a sentence of Claude's, is read for the files it names; a web search's is not. */
+const NAMING_SITES: ReadonlySet<ToolSite> = new Set<ToolSite>(['question', 'shell'])
 
 /** The file a tool row's detail names, whatever its name, as the tool gave the path whole; undefined for any other row. */
 async function fileNamed($: EngineInterface, d: Described, root: string): Promise<FileAt | undefined> {
@@ -2728,15 +2730,21 @@ export const register: Register = on => {
     const ink = await inkOf($, colouring)
     const { command, args, isErrored } = e.props
     const role: Role = isErrored ? 'error' : 'permission'
-    const colour = ink[role]
     const icons = await drawnIcons($, glyphs, waiting)
+    // Between the card's bars and the blank beside each.
+    const room = (e.viewport?.columns ?? 120) - 4
+    // The arguments alone are read for files' names (Doofess/better-tui#136): `/export` reads as a path from the drive.
+    const given = await findNames($, naming, shownText(args))
+    const head = { kind: 'text', text: shownText(`${iconText(icons, 'command')}/${command}${args === '' ? '' : ' '}`) } as const
+    const printed = printedOf(e.props, room)
+    const output = printed === undefined ? undefined : printedTree($.ui.resolve(e), await findNames($, naming, printed), room, ink.dim)
 
     return (
       <Box flexDirection="column" borderStyle="round" borderColor={ink[markOf(role)]} paddingX={1}>
-        <Text color={colour} bold>
-          {shownText(`${iconText(icons, 'command')}/${command}${args === '' ? '' : ` ${args}`}`)}
+        <Text color={ink[role]} bold>
+          {namedText($.ui.resolve(e), { ...given, pieces: [head, ...given.pieces] }, room)}
         </Text>
-        {inner}
+        {output ?? inner}
       </Box>
     )
   })
@@ -2900,8 +2908,9 @@ export const register: Register = on => {
     const cut = (text: string) => cutTo(text, room)
     const { text: said, href } = isFile || found !== undefined ? nameOnRow({ text: d.detail, found }, icon, room, isFile ? cutName : cut) : { text: cut(detail) }
     const names = await namesInk($, colouring)
-    // The files a question names are in its words (Doofess/better-tui#130), which are cut as any row's.
-    const question = d.site === 'question' && detail !== '' ? await findNames($, naming, detail) : undefined
+    // The files a question (Doofess/better-tui#130) or a shell command's description (Doofess/better-tui#136) names are in
+    // its words, which are cut as any row's. Any other detail, a command itself among them, is no text to find names in.
+    const sentence = d.isSentence && NAMING_SITES.has(d.site) && detail !== '' ? await findNames($, naming, detail) : undefined
 
     // The icon, the verb and a plain detail in the text colour: a verb in the lavender (`permission`) stood too near the
     // link's blue (Doofess/better-tui#108, the owner's Q202). A name, an address or a command is drawn from the left, as a
@@ -2916,8 +2925,8 @@ export const register: Register = on => {
         </Text>
         <Text color={ink.text}> </Text>
         {href !== undefined && linkTree($.ui.resolve(e), { text: said, href }, names)}
-        {question !== undefined && <Text color={ink.text}>{namedPieces($.ui.resolve(e), inOneLine(question.pieces, question.icon, room).pieces, names)}</Text>}
-        {question === undefined && href === undefined && said !== '' && (
+        {sentence !== undefined && <Text color={ink.text}>{namedPieces($.ui.resolve(e), inOneLine(sentence.pieces, sentence.icon, room).pieces, names)}</Text>}
+        {sentence === undefined && href === undefined && said !== '' && (
           <Text color={found === 'runs' ? names.runs : ink.text} dir={d.isSentence ? undefined : 'ltr'}>
             {said}
           </Text>
