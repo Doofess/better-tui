@@ -2639,12 +2639,14 @@ export const register: Register = on => {
   })
 
   // A slash command may change the commands with no turn to end (/plugin, /reload-plugins, /clear): every one raises
-  // command.run, the engine's own too (d.ts), so the names go stale once it has run.
+  // command.run, the engine's own too (d.ts), so the names go stale once it has run. So does what is known of the files, as
+  // after a tool call: `/export` writes one, and its card names it.
   on('command.run', async (_, e, next) => {
     try {
       return await next(e)
     } finally {
       commandsFresh = false
+      outdate(files)
     }
   })
 

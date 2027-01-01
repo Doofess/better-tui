@@ -1338,6 +1338,21 @@ test("a command's output that is not one row of plain text, and one that names n
   expect(await draw(exported, { columns: 60 })).toBe('engine')
 })
 
+test('a file a command made is a link in its card, though it was looked up before and not there', async ($, on) => {
+  const files: Record<string, string> = {}
+  // Every slash command raises command.run, the engine's own too ("Core is the engine's command", d.ts 2.1.346).
+  on('command.run', () => {
+    files[`${CWD}/out.txt`] = 'x'
+    return { text: '' } as never
+  })
+  const { time } = await project($, on, [], { files })
+  expect((await drawnRow($, time, MESSAGE('m1', 'I want it in out.txt'))).links).toEqual([])
+
+  await $.command.run({ command: 'export', args: 'out.txt' } as never)
+  const card = COMMAND({ command: 'export', args: 'out.txt', text: 'Conversation exported to: C:\\dev\\claude-setup\\out.txt' })
+  expect((await drawnRow($, time, card)).links).toEqual([`file:///${CWD}/out.txt`, `file:///${CWD}/out.txt`])
+})
+
 for (const [what, columns, env] of [
   ['where the terminal shows no links', 44, {}],
   ['under NO_COLOR', 1, { NO_COLOR: '1' }],

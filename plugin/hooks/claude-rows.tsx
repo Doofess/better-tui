@@ -7,8 +7,9 @@
  * 2026-12-31-every-place-a-file-name-shows-2.1.358.md, its folded row 12). So each has a reader, undefined for a row of a
  * shape not seen there, and a drawing, undefined where the row names no file: both are then Claude Code's.
  *
- * The dot of the first two has the theme's own colour, by its name there, and not the palette's: one conversation holds the same rows drawn by
- * Claude Code, and two greens in it look like two meanings. The words in grey have the palette's, as every other the mod draws.
+ * The dot of the first two has the theme's own colour, by its name there, and not the palette's: one conversation holds the
+ * same rows drawn by Claude Code, and two greens in it look like two meanings. The words in grey have the palette's, as every
+ * other the mod draws.
  */
 import type { Elements, RenderElement, RenderPropsOf, ThemeKey } from 'claude-code'
 
