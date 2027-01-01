@@ -4,10 +4,12 @@
  * the cell as Claude Code does: its marks, its words and where they stand (2.1.358, observed: agent-wiki shared/notes/
  * claude-code/2027-01-01-how-claude-code-draws-question-answers-and-task-notices-2.1.358.md). So each has a reader, undefined
  * for a row of a shape not seen there, and a drawing, undefined where the row names no file: both are then Claude Code's.
+ *
+ * The dot has the theme's own colour, by its name there, and not the palette's: one conversation holds the same rows drawn by
+ * Claude Code, and two greens in it look like two meanings. The words in grey have the palette's, as every other the mod draws.
  */
-import type { Elements, RenderElement, RenderPropsOf } from 'claude-code'
+import type { Elements, RenderElement, RenderPropsOf, ThemeKey } from 'claude-code'
 
-import type { Palette } from './colour'
 import { CONNECTOR } from './diff'
 import { type Named, withNames } from './named'
 import { field, only } from './records'
@@ -43,14 +45,17 @@ function afterMark({ Box, Text }: El, mark: string, colour: string | undefined, 
 }
 
 /** What a notice says: its dot's colour by how the task ended, whether the task is an agent, its words, and how long it ran where Claude Code says so. */
-export type Notice = { dot: keyof Palette; isAgent: boolean; text: string; time: string | undefined }
+export type Notice = { dot: ThemeKey; isAgent: boolean; text: string; time: string | undefined }
 
 /** The dot of each end (d.ts 2.1.358 UserMessageTask.status at 23705) but `stopped`, which no notice that names a file was seen with. */
-const DOTS: Readonly<Record<string, keyof Palette>> = { completed: 'successMark', failed: 'errorMark', killed: 'warningMark' }
+const DOTS: Readonly<Record<string, ThemeKey>> = { completed: 'success', failed: 'error', killed: 'warning' }
 
-/** `0s`, `1m 5s`, `1h 22m 57s`, `1d 1h 1m`: a duration as Claude Code's notice has it, its first unit and the two after it. */
+/**
+ * `0s`, `1m 5s`, `1h 22m 57s`, `1d 1h 1m`: a duration as Claude Code's notice has it, its first unit and the two after it, by
+ * whole seconds under a minute and by the nearest one from there on (the note above, section 2).
+ */
 function ranFor(ms: number): string {
-  const seconds = Math.max(0, Math.floor(ms / 1000))
+  const seconds = ms < 60_000 ? Math.max(0, Math.floor(ms / 1000)) : Math.round(ms / 1000)
   const units = [
     [Math.floor(seconds / 86_400), 'd'],
     [Math.floor(seconds / 3600) % 24, 'h'],
@@ -86,7 +91,7 @@ export function noticeOf({ text, origin, isExpanded, task }: RenderPropsOf['User
 }
 
 /** That notice with its files' names, `named` being its text's: undefined where it names none. */
-export function taskNoticeTree(el: El, { dot, time }: Notice, named: Named, columns: number, ink: Partial<Palette>) {
+export function taskNoticeTree(el: El, { dot, time }: Notice, named: Named, columns: number, dim: string | undefined) {
   const { Box, Text } = el
   const text = withNames(el, named, columns - DOT.length)
 
@@ -96,11 +101,11 @@ export function taskNoticeTree(el: El, { dot, time }: Notice, named: Named, colu
         {afterMark(
           el,
           DOT,
-          ink[dot],
+          dot,
           <Text>
             {text}
             {time !== undefined && ' '}
-            {time !== undefined && <Text color={ink.dim}>{`· ${time}`}</Text>}
+            {time !== undefined && <Text color={dim}>{`· ${time}`}</Text>}
           </Text>,
           columns,
         )}
@@ -206,7 +211,7 @@ export function saidTree(el: El, heading: string, named: Named, columns: number,
     text && (
       <Box flexDirection="column" marginTop={1}>
         <Box flexDirection="row">
-          <Text color={dim}>{DOT}</Text>
+          <Text color="inactive">{DOT}</Text>
           <Text>{heading}</Text>
         </Box>
         {afterMark(el, CONNECTOR, dim, <Text color={dim}>{text}</Text>, columns)}

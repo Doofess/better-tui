@@ -104,7 +104,9 @@ Update (2027-01-01): more rows share the two (Doofess/better-tui#130).
   is then taken from the session's folder, as a worktree holds the same names.
 - The row of a question Claude asked, `Asked you Keep README.md?`, a line of the same kind, from the session's folder.
 - The notice of an agent or a background command that finished, waits, failed or was stopped. An agent's, and that of a
-  command an agent ran, is read from the agent's own folder, as its row is.
+  command an agent ran, is read from the agent's own folder, as its row is. Whose command it was the mod hears as the notice
+  is stored, and never in a conversation that was resumed: there a relative name has its icon alone, no link, in the notices
+  of the session's own commands too.
 - The result of Claude's questions, answered or refused. A refused call's result holds no question, so the mod keeps those of
   the call as its row is drawn.
 
@@ -115,6 +117,10 @@ breaks it by words as its own. It draws them only where they name a file, and le
 several notices merged into one, a monitor's, a workflow's, and answers with notes, a time-out or another round. The list of
 agents started together (`5 background agents launched`) stays Claude Code's: it raises no event for the mod to answer
 (2.1.358, observed in a conversation that was resumed).
+
+The dot of those two is the one mark here not in the mod's palette. It has the theme's own colour (`success` and the like), as
+the same rows with no file in them stay Claude Code's, and one conversation showed two greens. So on a theme of the wrong kind
+it reads no better than theirs.
 
 Update (2027-01-01): the files a shell command changed, which Claude Code lists under the command's output, are drawn by the
 mod too, so that a file's name has one look (the same Q218, built in Doofess/better-tui#127): each name as on a tool row, over

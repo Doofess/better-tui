@@ -66,7 +66,7 @@ decided = "Doofess/claude-setup#409 (the owner's Q1–Q31 of 2026-12-18 and 2026
 name = "better-tui tool result and notice recolours"
 status = "shipped"
 area = "mod-dev"
-does = "Draws the tool results, notices and folded lines whose shape it knows in better-tui's own colours, keeping Claude Code's text and layout, but for a control character in a notice, drawn as its picture (`␛`), and for the look of a file that the notice of an agent or a background command, or the result of Claude's questions, answered or refused, names, and leaving every other one to Claude Code."
+does = "Draws the tool results, notices and folded lines whose shape it knows in better-tui's own colours, keeping Claude Code's text and layout, but for a control character in a notice, drawn as its picture (`␛`), and for the look of a file that the notice of an agent or a background command, or the result of Claude's questions, answered or refused, names, the dot of those two in the theme's own colour as on the rows beside them that Claude Code draws, and leaving every other one to Claude Code."
 decided = "Doofess/claude-setup#409 (the owner's Q1–Q31 of 2026-12-18 and 2026-12-19, wiki claude-setup/2026-12-18-better-tui-bundled-font.md), Doofess/better-tui#123 (control characters), Doofess/better-tui#130 (files' names in a notice and in the result of a question)"
 
 [feature.better-tui-reference-colours]

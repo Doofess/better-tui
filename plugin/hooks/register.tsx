@@ -1938,13 +1938,13 @@ export const register: Register = on => {
   // (2.1.346, observed: agent-wiki shared/notes/claude-code/2026-12-14-mod-effort-model-live-signals-2.1.346.md, A2).
   // Only the main conversation's own output row, a user row at the door `command` whose text is the output's
   // (observed there: no agentId, door `command`): a response, a tool result or a prompt that quotes one sets nothing.
-  // A notice an agent's own conversation keeps, that of a command it ran, is that agent's (`noticeAgents`).
+  // A notice is of the conversation that keeps it: an agent's, of a command that agent ran, or the session's (`noticeOwners`).
   on('session.append', async ($, e, next) => {
     const text = e.message.content.map(block => (block.type === 'text' ? block.text : '')).join('')
 
-    if (e.agentId !== undefined && text.includes('<task-notification>')) {
-      noticeAgents.set(e.uuid, e.agentId)
-      capMap(noticeAgents, ROW_RESULTS_KEPT)
+    if (text.includes('<task-notification>')) {
+      noticeOwners.set(e.uuid, e.agentId ?? null)
+      capMap(noticeOwners, ROW_RESULTS_KEPT)
     }
 
     if (e.agentId === undefined && (e.door === 'prompt' || e.door === 'delivery')) {
@@ -2266,9 +2266,10 @@ export const register: Register = on => {
   // no question (`refusedOf`), and is drawn after the row (2.1.358, observed). A hot reload empties it, and draws both again.
   const asked = new Map<string, unknown>()
 
-  // The agent whose conversation keeps a notice, by the row's id, as nothing the row is drawn from says it: a file the notice
-  // names is one of that agent's folder. No row says it in a conversation that was resumed.
-  const noticeAgents = new Map<string, string>()
+  // Whose conversation keeps a notice, by the row's id, as nothing the row is drawn from says it: an agent's, by its id, of
+  // whose folder a file the notice names then is, or the session's own (null). One that is not here may be either's: a
+  // conversation that was resumed keeps none of its rows anew, and a hot reload empties the map.
+  const noticeOwners = new Map<string, string | null>()
 
   // A call that went to the background (run_in_background, ctrl+b, a timeout) answers with the task's id.
   const backgrounded = (answer: { result?: unknown }) => {
@@ -2641,11 +2642,12 @@ export const register: Register = on => {
     const notice = e.surface === 'terminal' ? noticeOf(e.props) : undefined
 
     if (e.surface === 'terminal' && notice !== undefined) {
-      // What an agent did, or ran, is of its own folder (`AgentRecord.cwd`), not known for one the mod never saw at work.
-      const worker = notice.isAgent ? ended : noticeAgents.get(e.requestId)
-      const named = await namesIn($, naming, notice.text, notice.isAgent || worker !== undefined ? (known(worker)?.cwd ?? null) : undefined)
+      // What an agent did, or ran, is of its own folder (`AgentRecord.cwd`), not known for one the mod never saw at work, nor
+      // where no one says who ran a command.
+      const owner = notice.isAgent ? ended : noticeOwners.get(e.requestId)
+      const named = await namesIn($, naming, notice.text, owner === null ? undefined : (known(owner)?.cwd ?? null))
 
-      return taskNoticeTree($.ui.resolve(e), notice, named, e.viewport?.columns ?? 120, await inkOf($, colouring)) ?? next(e)
+      return taskNoticeTree($.ui.resolve(e), notice, named, e.viewport?.columns ?? 120, (await inkOf($, colouring)).dim) ?? next(e)
     }
 
     if (e.surface !== 'terminal' || e.props.origin.kind !== 'composer') {

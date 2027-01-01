@@ -3,7 +3,7 @@ import { expect, mock, test, type TestBody } from 'claude-code/testing'
 import type { PromptOrigin } from 'claude-code'
 
 import { clock, palette, promptText, REFERENCE } from '../hooks/register'
-import { CWD, engine as world, ICONS, IN_VSCODE, laidOut, LONG, runsOn, start } from './engine'
+import { CWD, engine as world, ICONS, IN_VSCODE, laidOut, LONG, noticeKept, runsOn, start } from './engine'
 
 /** The cards' colours: the palette on the dark reference background, which a session that finds no other draws on. */
 const INK = palette(REFERENCE)
@@ -1006,7 +1006,7 @@ test('with the Nerd Font, every card keeps its glyph', async ($, on) => {
 
 /**
  * A finished background task's row: its summary, and the task it names (d.ts 2.1.358 UserMessageTask at 23695), which for a
- * shell has no type and no duration.
+ * shell has no type and no duration. Whose command it was is known once its conversation has kept it (`noticeKept`).
  */
 const NOTICE = (text: string, { task = {}, props = {}, columns = 130 }: { task?: object; props?: object; columns?: number } = {}) => ({
   ...MESSAGE('n1', text, { kind: 'task-notification' }),
@@ -1032,15 +1032,15 @@ for (const [background, link, runs] of [
 ] as const) {
   test(`on ${background} the notice of a background command names its files as a tool row does, its dot by how it ended and its words Claude Code's`, async ($, on) => {
     const { time } = await project($, on, ['README.md', 'setup.exe'], { env: { TERMINAL_BACKGROUND: background } })
-    const { successMark, errorMark, warningMark } = palette(background)
+    await noticeKept($, 'n1')
 
-    // Read off 2.1.358's screen cell by cell (the note at `RESULT`, section 2): the words in no colour, broken by words from
-    // column 2 to the last.
+    // Read off 2.1.358's screen cell by cell (the note at `RESULT`, section 2): the dot in the theme's own colour, as on the
+    // notices beside it that Claude Code draws, the words in none, broken by words from column 2 to the last.
     for (const [status, dot, ends, columns] of [
-      ['completed', successMark, 'completed', 130],
-      ['completed', successMark, 'completed (exit code 1: No matches found)', 45],
-      ['failed', errorMark, 'failed with exit code 101', 130],
-      ['killed', warningMark, 'was stopped because the system is running low on memory', 45],
+      ['completed', 'success', 'completed', 130],
+      ['completed', 'success', 'completed (exit code 1: No matches found)', 45],
+      ['failed', 'error', 'failed with exit code 101', 130],
+      ['killed', 'warning', 'was stopped because the system is running low on memory', 45],
     ] as const) {
       const said = (name: string, program: string) => `Background command "Read ${name} and ${program}" ${ends}`
       const { row, margin, boxes, texts, links } = await drawnRow($, time, NOTICE(said('README.md', 'setup.exe'), { task: { status }, columns }))
@@ -1058,15 +1058,15 @@ for (const [background, link, runs] of [
 
 test('the notice of an agent says how long it ran, in the dim grey after its words, and each way it ended', async ($, on) => {
   const { time } = await project($, on, ['README.md'])
-  const { successMark, errorMark, warningMark, dim } = INK
+  const { dim } = INK
 
   for (const [status, dot, ends] of [
-    ['completed', successMark, 'finished'],
-    ['completed', successMark, 'is waiting on its own background work'],
-    ['completed', successMark, 'stopped at its 40-turn limit (partial result; SendMessage to task-id to continue)'],
-    ['failed', errorMark, 'failed: Agent terminated early due to an API error: API Error: Unable to connect to API'],
-    ['killed', warningMark, 'was stopped by Claude'],
-    ['killed', warningMark, 'was stopped by user'],
+    ['completed', 'success', 'finished'],
+    ['completed', 'success', 'is waiting on its own background work'],
+    ['completed', 'success', 'stopped at its 40-turn limit (partial result; SendMessage to task-id to continue)'],
+    ['failed', 'error', 'failed: Agent terminated early due to an API error: API Error: Unable to connect to API'],
+    ['killed', 'warning', 'was stopped by Claude'],
+    ['killed', 'warning', 'was stopped by user'],
   ] as const) {
     const { row, texts } = await drawnRow($, time, NOTICE(`Agent "Fix README.md links" ${ends}`, { task: { status, durationMs: 29_360 } }))
     // No one says where this agent worked: the name with its icon alone (agents.test.tsx has one whose folder is known).
@@ -1074,9 +1074,10 @@ test('the notice of an agent says how long it ran, in the dim grey after its wor
     expect(texts.map(each => [each.text, each.props.color]).filter((_, i) => i !== 1)).toEqual([['● ', dot], ['\u{F15C}\u00A0README.md', undefined], ['· 29s', dim]])
   }
 
-  // As the same note has them, and by the same rule what lies between.
+  // As Claude Code says them (the same note, section 2): whole seconds under a minute, the nearest one from there on.
   for (const [durationMs, said] of [
-    [400, '0s'], [999, '0s'], [59_600, '59s'], [60_000, '1m 0s'], [65_000, '1m 5s'], [3_600_000, '1h 0m 0s'], [4_977_278, '1h 22m 57s'], [90_061_000, '1d 1h 1m'],
+    [999, '0s'], [59_600, '59s'], [59_999, '59s'], [60_000, '1m 0s'], [60_499, '1m 0s'], [60_500, '1m 1s'], [119_500, '2m 0s'], [3_362_763, '56m 3s'],
+    [3_599_500, '1h 0m 0s'], [4_977_278, '1h 22m 57s'], [86_399_500, '1d 0h 0m'], [90_059_600, '1d 1h 1m'],
   ] as const) {
     expect((await drawnRow($, time, NOTICE('Agent "Fix README.md" finished', { task: { durationMs } }))).row).toEndWith(`finished · ${said}`)
   }
@@ -1085,6 +1086,7 @@ test('the notice of an agent says how long it ran, in the dim grey after its wor
 test("any other notice, and one that names no file, is Claude Code's own", async ($, on) => {
   const { time } = await project($, on, ['README.md'])
   const named = 'Background command "Read README.md" completed'
+  await noticeKept($, 'n1')
 
   for (const target of [
     NOTICE('Background command "Run the tests" completed'),
@@ -1139,13 +1141,13 @@ for (const [background, link, runs] of [
     const { time } = await project($, on, ['README.md', 'setup.exe'], { env: { TERMINAL_BACKGROUND: background } })
     const { dim } = palette(background)
 
-    // Read off 2.1.358's screen cell by cell (that note, section 1): the dot and the lines dim, the heading in no colour, and
-    // the lines broken by words from column 5 to the last.
+    // Read off 2.1.358's screen cell by cell (that note, section 1): the dot and the lines dim, the dot in the theme's own
+    // grey, the heading in no colour, and the lines broken by words from column 5 to the last.
     for (const columns of [130, 45]) {
       const { row, margin, boxes, texts, links } = await drawnRow($, time, RESULT(ANSWERS({ 'Keep README.md?': 'Yes', 'What then?': 'Only setup.exe' }), { columns }))
       expect(row).toBe(SAID("Answered Claude's questions:", `· Keep ${FILE('README.md')}? → Yes`, `· What then? → Only ${RUNS('setup.exe')}`))
       expect([margin, links]).toEqual([1, [`file:///${CWD}/README.md`]])
-      expect(texts.map(each => each.props.color)).toEqual([dim, undefined, dim, dim, link, runs])
+      expect(texts.map(each => each.props.color)).toEqual(['inactive', undefined, dim, dim, link, runs])
       const [mark, body] = boxes.slice(-2)
       expect([mark?.text, mark?.props.flexShrink, body?.props.width]).toEqual(['  \u23BF  ', 0, columns - 5])
     }
@@ -1222,7 +1224,7 @@ test('questions the person did not answer name their files, and those of their o
   for (const output of [REFUSED, REFUSED_SAYING]) {
     const { row, texts } = await draw(output, [QUESTION('Keep README.md?', 'Yes', 'No, docs/manual.md too'), QUESTION('Two files:\nwhich?')])
     expect(row).toBe(SAID("Declined to answer Claude's questions:", `· Keep ${FILE('README.md')}? (Yes / No, ${FILE('docs/manual.md')} too)`, '· Two files: which? (Yes / No)'))
-    expect(texts[0]?.props.color).toBe(INK.dim)
+    expect(texts[0]?.props.color).toBe('inactive')
   }
 
   // A result of other words, as an error's, is drawn as those; a call of another shape, and the full view.
