@@ -1225,14 +1225,30 @@ const TEST_LINK = 'links'
  */
 const editorsAtom = atom({ plugin: 'better-tui', key: 'editors' } as const, null as string[] | null)
 
+/** The system this runs on, as Claude Code names it; undefined where it does not say. */
+async function platformOf($: EngineInterface, sources: Sources): Promise<string | undefined> {
+  sources.platform ??= (await $.session.info().catch(() => undefined))?.platform
+
+  return sources.platform
+}
+
+/**
+ * Whether Claude Code draws the `●` here that the mod puts before a reply, a notice and the result of a question: it was seen
+ * on Windows, and a Mac's is likely another, so there each that starts with one is Claude Code's to draw.
+ */
+async function hasBullet($: EngineInterface, sources: Sources): Promise<boolean> {
+  const platform = await platformOf($, sources)
+
+  return platform === 'windows' || platform === 'linux' || platform === 'wsl'
+}
+
 /**
  * How files open here (`clickRuns`), for a draw that names a script (`hasScript`) or none. As a draw starts no process, the
  * first that names one on Windows has it asked once the draw is over, and until then no script opens in an editor; the
  * answer, none among them, stands for as long as the module does, so one process is started, not one a conversation.
  */
 async function openingOf($: EngineInterface, sources: Sources, pending: Set<string>, hasScript: boolean): Promise<Opening> {
-  sources.platform ??= (await $.session.info().catch(() => undefined))?.platform
-  const { platform } = sources
+  const platform = await platformOf($, sources)
 
   if (platform !== 'windows' || !hasScript) {
     return { isMac: platform === 'macos', editors: null }
@@ -1481,7 +1497,6 @@ async function replyFor($: EngineInterface, { sources, files, glyphs, pending }:
     if (await read($, linksAtom)) {
       const icons = await drawnIcons($, glyphs, pending)
       const opening = await openingOf($, sources, pending, namesScript(text))
-      const { platform } = sources
       const said = {
         isMac: opening.isMac,
         web: labelIcon(icons, 'web'),
@@ -1493,7 +1508,7 @@ async function replyFor($: EngineInterface, { sources, files, glyphs, pending }:
       }
       const linking = { ...said, runs: (path: string) => clickRuns(path, opening), whatIsAt: (path: string) => whatIsAt($, files, path) }
 
-      return await readOnce(text, linking, { columns, hasBullet: platform === 'windows' || platform === 'linux' || platform === 'wsl' }, [said, opening.editors, files.round])
+      return await readOnce(text, linking, { columns, hasBullet: await hasBullet($, sources) }, [said, opening.editors, files.round])
     }
   } catch {
     // As written.
@@ -2641,7 +2656,7 @@ export const register: Register = on => {
 
     const notice = e.surface === 'terminal' ? noticeOf(e.props) : undefined
 
-    if (e.surface === 'terminal' && notice !== undefined) {
+    if (e.surface === 'terminal' && notice !== undefined && (await hasBullet($, sources))) {
       // What an agent did, or ran, is of its own folder (`AgentRecord.cwd`), not known for one the mod never saw at work, nor
       // where no one says who ran a command.
       const owner = notice.isAgent ? ended : noticeOwners.get(e.requestId)
@@ -2928,7 +2943,7 @@ export const register: Register = on => {
     const columns = e.viewport?.columns ?? 120
 
     if (e.surface === 'terminal' && tool === 'AskUserQuestion') {
-      const said = isExpanded === true ? undefined : isErrored ? refusedOf(asked.get(e.props.tool_use_id), output) : answersOf(output)
+      const said = isExpanded === true || !(await hasBullet($, sources)) ? undefined : isErrored ? refusedOf(asked.get(e.props.tool_use_id), output) : answersOf(output)
 
       return (said && saidTree($.ui.resolve(e), said.heading, await namesIn($, naming, said.text), columns, (await inkOf($, colouring)).dim)) ?? next(e)
     }

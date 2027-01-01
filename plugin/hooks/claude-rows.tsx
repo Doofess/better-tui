@@ -17,7 +17,7 @@ import { shownLine } from './shown'
 
 type El = Pick<Elements['terminal'], 'Box' | 'Text' | 'Link'>
 
-/** The dot before such a row. */
+/** The dot before such a row, where it was seen: on a Mac the mod draws neither (register.tsx, `hasBullet`). */
 const DOT = '● '
 
 /** Whether Claude Code and the mod draw every character of `text` alike, the ends of its lines aside. */

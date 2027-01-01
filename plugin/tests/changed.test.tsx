@@ -311,12 +311,13 @@ test('of results drawn at the same time one alone has the note', async ($, on) =
 
 const GIT = '  ⎿  (a git step in this command can move the working tree, so these may be its changes, not edits)'
 
-// Each as it was seen to draw the sentence (section 7 of the note), which reads the command alone.
+// Each as it was seen to draw the sentence (sections 7 and 9 of the note), which reads the command alone.
 for (const command of [
   'git checkout main -- a.txt',
   'git checkout other',
   'git switch other',
   'git reset --hard HEAD~1',
+  'git reset --hard',
   'git pull',
   'git merge other',
   'git rebase main',
@@ -332,6 +333,11 @@ for (const command of [
   'git switch -c other',
   'git merge --no-ff -m "x" other',
   'git -C ../other pull',
+  'git -C x checkout a',
+  'git -C x merge b',
+  'git -C x reset --hard',
+  'git -C x stash',
+  'git -C x switch main',
   'git reset',
   'git reset a.txt',
   'git stash list',
@@ -355,7 +361,17 @@ for (const [command, isSaid] of [
   ['git commit -q -m "after a git pull" && git push # then git pull there', false],
   ["node x.mjs && git add -A && git commit -q -m 'pull it; merge it' && git push", false],
   ["git commit -F - <<'EOF'\nIt's a merge\n\nand a pull\nEOF\ngit log -1", false],
-  // Seen (section 7 of the note).
+  // A heredoc's word in each way it is written, its lines no step and what stands after its end one.
+  ["cat > a.md <<\\EOF\nit's a line\nEOF\ngit log -1", false],
+  ["cat > a.md <<'END.MD' && git checkout -q main\nit's a line\nEND.MD", true],
+  ['cat > a.md <<"END OF"\nit\'s a line\nEND\nEND OF\ngit pull', true],
+  ["cat > a.md <<END.MD; git log -1\nit's a line\nEND.MD", false],
+  ["cat > a.md <<-EOF\n\tit's a line\n\tEOF\ngit log -1", false],
+  ["cat > a.md <<'EOF'\r\nit's a line\r\nEOF\r\ngit checkout -q main\r\n", true],
+  // No heredoc: a line of its own, and two marks in quotes.
+  ['cat <<< "a" && git pull', true],
+  ['node -e "a << b" && git log -1', false],
+  // Seen (sections 7 and 9 of the note).
   ['echo "git pull"', false],
   ["echo 'git pull'", false],
   ['echo x # git pull', false],
@@ -374,6 +390,35 @@ for (const [command, isSaid] of [
   ['git worktree add ../w', false],
   ['git bisect start', false],
   ['git submodule update', false],
+  ['git archive HEAD', false],
+  ['git blame a', false],
+  ['git branch x', false],
+  ['git branch -D x', false],
+  ['git cat-file -p HEAD', false],
+  ['git check-ignore a', false],
+  ['git config a b', false],
+  ['git grep x', false],
+  ['git ls-files', false],
+  ['git ls-remote', false],
+  ['git ls-tree HEAD', false],
+  ['git merge-base a b', false],
+  ['git remote add o u', false],
+  ['git remote update', false],
+  ['git rev-list HEAD', false],
+  ['git rev-parse HEAD', false],
+  ['git show HEAD:a', false],
+  ['git show HEAD:a > b', false],
+  ['git tag v1', false],
+  ['git tag -d v1', false],
+  ['git worktree list', false],
+  ['git -C x commit -m y', false],
+  ['git -C x status', false],
+  ['git -C x log', false],
+  ['git -C x branch x', false],
+  // The word of a step that has the sentence, as the name or the pattern of one that has none.
+  ['git branch pull', false],
+  ['git log merge', false],
+  ['git grep checkout', false],
   // No step of git's.
   ['rm -rf .git/x .gitignore && node git-files.mjs', false],
 ] as const) {
@@ -422,6 +467,16 @@ for (const command of [
   'python - <<EOF # x\ngit pull\nEOF',
   'git commit -m "$(cat <<\'EOF\'\nafter a git pull\nEOF\n)"',
   'python - <<EOF\nrun(["git", "pull"])\nEOF',
+  'cat > a.md <<\\EOF\nRun this:\ngit pull\nEOF',
+  "cat > a.md <<'END.MD'\nRun this:\ngit pull\nEND.MD",
+  "cat > a.md <<'END OF'\nRun this:\ngit pull\nEND OF",
+  'cat > a.md <<EOF\r\nRun this:\r\ngit pull\r\nEOF',
+  // A heredoc whose end is not found: one of two, one that never ends, and ends the shell does not take.
+  'cat <<A <<B\na\nA\ngit pull\nB',
+  'cat <<EOF\ngit pull',
+  'cat <<EOF\n\tEOF\ngit pull\nEOF',
+  'cat <<E"O"F\ngit pull\nEOF',
+  'git commit -m "$(cat <<\'EOF\'\nsay "a\ngit pull\nEOF)"',
 ]) {
   test(`the files of ${JSON.stringify(command)} are Claude Code's to draw, whole`, async ($, on) => {
     const handed = beneath(on, { command })
