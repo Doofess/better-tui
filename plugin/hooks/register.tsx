@@ -2829,8 +2829,8 @@ export const register: Register = on => {
     const head = { ...given, pieces: [before, ...given.pieces] }
     // Another plugin's own drawing of its command's output stays: Claude Code's is a node of its own (d.ts 2.1.358 at 15067,
     // "The component core draws itself").
-    const printed = inner.type === 'engine' ? printedOf(e.props, room) : undefined
-    const output = printed === undefined ? undefined : printedTree($.ui.resolve(e), await findNames($, naming, printed), room, ink.dim)
+    const printed = inner.type === 'engine' ? printedOf(e.props) : undefined
+    const output = printed === undefined ? undefined : printedTree($.ui.resolve(e), await findNames($, naming, printed), room, ink.dim, isErrored)
 
     return (
       <Box flexDirection="column" borderStyle="round" borderColor={ink[markOf(role)]} paddingX={1}>

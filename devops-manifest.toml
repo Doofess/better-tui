@@ -346,7 +346,7 @@ decided = "Doofess/claude-setup#317, Doofess/claude-setup#322, Doofess/claude-se
 name = "Session cards command output card"
 status = "shipped"
 area = "mod-dev"
-does = "Puts a slash command's output in a card headed with the command, violet, or red when it failed, each file its arguments name, and each one an output of one row of plain text names, in the look of a tool row's as far as the card keeps its rows, any other output as Claude Code draws it, a control character in the command as its picture (`␛`)."
+does = "Puts a slash command's output in a card headed with the command, violet, or red when it failed, each file its arguments name, and each one an output of plain text names, in the look of a tool row's as far as the card keeps its rows, any other output as Claude Code draws it, a control character in the command as its picture (`␛`)."
 decided = "Doofess/claude-setup#17, Doofess/claude-setup#317, Doofess/claude-setup#321, Doofess/better-tui#123 (control characters), Doofess/better-tui#136 (files' names, the owner's Q226, 2027-01-01)"
 
 [feature.session-cards-computed-colours]

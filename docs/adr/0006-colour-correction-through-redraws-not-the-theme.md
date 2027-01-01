@@ -259,17 +259,18 @@ Doofess/better-tui#136).
   agent's folder is not known a relative name has its icon alone. Its description alone is read for names, as it is a
   sentence of Claude's: a word of a command, a pattern or what a command printed may look like a file and be none.
 - The card of a slash command. Of its head the arguments are read (`/export out.txt`), not the command, which reads as a path
-  from the drive. Of its output the mod draws one row of plain text that names a file, `Conversation exported to: <path>`, in
-  Claude Code's words, mark and place (2.1.358, observed: agent-wiki shared/notes/claude-code/
-  2026-12-31-every-place-a-file-name-shows-2.1.358.md, its folded row 12). Claude Code reads an output as Markdown, so one in
-  which that may change a character stays its own. So do an error, several lines, and a line that does not fit the card's row:
-  their cells were seen since (agent-wiki shared/notes/claude-code/
-  2027-01-01-names-in-shell-descriptions-and-command-cards-2.1.358.md, "Claude Code's own cells in the card"), and the mod
-  does not draw them. The card has the rows it would have with its words alone, at every width: a name's icon and blanks take
-  only the cells its own row has to spare, every name's blanks go before any icon, and one with room for neither is its word,
-  still the link, or in the colour of a file that runs. So the mod works out where Claude Code breaks the head, by the rule
-  seen for the heading of a new file, and adds nothing in a row where that is not known (a tab) or in a word cut in two
-  (measured: the same note, "Fault: a card gains a row").
+  from the drive. Of its output the mod draws plain text that names a file, `Conversation exported to: <path>`, in one row or
+  in several, in Claude Code's words, mark and places, and an error in the theme's own red (2.1.358, observed: agent-wiki
+  shared/notes/claude-code/2026-12-31-every-place-a-file-name-shows-2.1.358.md, its folded row 12, and
+  2027-01-01-names-in-shell-descriptions-and-command-cards-2.1.358.md, "Claude Code's own cells in the card"). Claude Code
+  reads an output as Markdown, so one in which that may change a character stays its own. So does one whose cells were not
+  seen: one with a blank line or a line that starts or ends in a blank, and an error of several lines. So does what another
+  plugin draws for its own command. The card has the rows it would have with its words alone, at every width: a name's icon
+  and blanks take only the cells its own row has to spare, every name's blanks go before any icon, and one with room for
+  neither is its word, still the link, or in the colour of a file that runs. So the mod works out where Claude Code breaks the
+  head and the output, by the rule seen for the heading of a new file, and adds nothing in a row where that is not known (a
+  tab) or that ends in a word cut in two (measured: the second note, "Fault: a card gains a row"). The blank a row breaks at
+  goes to the next row once this one is full, so its cell is a name's too where the next row has one for it.
 
 Update (2027-01-01, last): a new file's name stands once (Doofess/better-tui#135; the owner, on a picture of 1.2.16: a second
 row with the same name is a waste). Its result says `Wrote 8 lines`, no more, where the tool row above it shows the name whole,

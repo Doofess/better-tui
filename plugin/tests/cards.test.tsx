@@ -1264,6 +1264,35 @@ for (const [background, link, runs] of [
     }
   })
 
+  test(`on ${background} an output of several lines, one too wide for its row and an error's name their files as a tool row does, in the cells Claude Code draws them in`, async ($, on) => {
+    const { time } = await project($, on, ['README.md', 'docs/a.md', 'setup.exe', `docs/${'y'.repeat(60)}.md`], { env: { TERMINAL_BACKGROUND: background } })
+    const { dim } = palette(background)
+    const root = 'C:\\dev\\claude-setup\\'
+    const long = `${root}docs\\${'y'.repeat(60)}.md`
+
+    // Claude Code's own cells of each (agent-wiki shared/notes/claude-code/
+    // 2027-01-01-names-in-shell-descriptions-and-command-cards-2.1.358.md, "Claude Code's own cells in the card"): every row
+    // from the same column, an error in the theme's own red and any other in no colour of its own.
+    for (const [text, columns, isErrored, drawn, hrefs] of [
+      ['Kept:\nREADME.md\ngone.md', 130, false, `Kept:\n${FILE('README.md')}\ngone.md`, ['README.md']],
+      // 52 cells where a row has 51: the path is on the second, which has room for its icon and blanks.
+      [`Conversation exported to: ${root}docs\\a.md`, 60, false, `Conversation exported to: ${FILE(`${root}docs\\a.md`)}`, ['docs/a.md']],
+      // Longer than a row, and so on two: still the link, with no cell for more.
+      [`Conversation exported to: ${long}`, 60, false, `Conversation exported to: ${long}`, [`docs/${'y'.repeat(60)}.md`]],
+      ['Error: could not write README.md', 130, true, `Error: could not write ${FILE('README.md')}`, ['README.md']],
+      [`Failed to export conversation: EPERM: operation not permitted, open ${root}README.md`, 60, true, `Failed to export conversation: EPERM: operation not permitted, open ${FILE(`${root}README.md`)}`, ['README.md']],
+      ['Error: setup.exe is running', 130, true, `Error: ${RUNS('setup.exe')} is running`, []],
+    ] as const) {
+      const { row, boxes, texts, links } = await drawnRow($, time, { ...COMMAND({ args: '', text, isErrored }), viewport: { columns, rows: 30 } })
+      expect([row, links]).toEqual([`\u{F120}  /review  \u23BF  ${drawn}`, hrefs.map(path => `file:///${CWD}/${path}`)])
+      const [, mark, body, name] = texts
+      expect([mark?.text, mark?.props.color]).toEqual(['  \u23BF  ', dim])
+      expect([body?.props.color, body?.props.bold, body?.props.backgroundColor]).toEqual([isErrored ? 'error' : undefined, undefined, undefined])
+      expect(name?.props.color).toBe(hrefs.length === 0 ? runs : link[0])
+      expect(boxes.at(-1)?.props.width).toBe(columns - 9)
+    }
+  })
+
   test(`on ${background} the row of a shell command names the files of its description as a tool row does, in one line`, async ($, on) => {
     const { time } = await project($, on, ['README.md', 'setup.exe'], { env: { TERMINAL_BACKGROUND: background } })
     const description = 'Check README.md, not setup.exe'
@@ -1297,8 +1326,8 @@ for (const [background, link, runs] of [
   })
 }
 
-test("a command's output that is not one row of plain text, and one that names no file, is Claude Code's own", async ($, on) => {
-  const { time } = await project($, on, ['README.md', '_a_.md', 'a_b.md'])
+test("a command's output that Claude Code may read as Markdown, one of a shape not seen, and one that names no file, is its own", async ($, on) => {
+  const { time } = await project($, on, ['README.md', '_a_.md'])
   const draw = async (text: string, { columns = 130, ...props }: { columns?: number; isErrored?: boolean } = {}) =>
     (await drawnRow($, time, { ...COMMAND({ args: '', text, ...props }), viewport: { columns, rows: 30 } })).row?.replace('\u{F120}  /review', '')
 
@@ -1321,8 +1350,17 @@ test("a command's output that is not one row of plain text, and one that names n
     'README.md for me@a.bc',
     'README.md and _a_.md',
     'README.md in C:\\dev\\_x',
-    // Several lines, a blank at an end, a tab and a colour.
-    'Kept:\nREADME.md',
+    // So in a later line, or over two: a list, a heading by the line under it, a table of one column, a line's forced end.
+    'Kept:\n- README.md',
+    'README.md\n===',
+    'README.md\n--',
+    'README.md\n:-:',
+    'README.md in C:\\dev\\\nor there',
+    '~gone\nREADME.md~',
+    // A blank line, an indented one, a blank at an end, a tab and a colour.
+    'Kept:\n\nREADME.md',
+    'Kept:\n  README.md',
+    'Kept: \nREADME.md',
     'Kept README.md\n',
     ' README.md',
     'Kept\tREADME.md',
@@ -1331,12 +1369,8 @@ test("a command's output that is not one row of plain text, and one that names n
     expect([text, await draw(text)]).toEqual([text, 'engine'])
   }
 
-  expect(await draw('Kept README.md', { isErrored: true })).toBe('engine')
-
-  // 52 cells in a card that holds them after the mark, and in one a column narrower, which does not.
-  const exported = 'Conversation exported to: C:\\dev\\claude-setup\\a_b.md'
-  expect(await draw(exported, { columns: 61 })).toBe(`  \u23BF  ${exported}`)
-  expect(await draw(exported, { columns: 60 })).toBe('engine')
+  // An error of several lines was not seen.
+  expect(await draw('Error:\nREADME.md is locked', { isErrored: true })).toBe('engine')
 })
 
 test("what another plugin draws for a command's output stays in the card, whatever the output says", async ($, on) => {
