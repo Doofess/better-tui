@@ -80,11 +80,11 @@ function lineOf(node: RenderNode): string {
 }
 
 /**
- * A drawn reply, a line for each part: `next` a row of Claude Code's own and what it was handed, `md` its Markdown element,
+ * A reply drawn in a window of `columns`, a line for each part: `next` a row of Claude Code's own and what it was handed, `md` its Markdown element,
  * and `own` a block of the mod's with its bullet, the last two after their blank rows. What Claude Code was handed as a
  * whole is its text alone.
  */
-function partsOf(tree: RenderNode | undefined): string[] {
+function partsOf(tree: RenderNode | undefined, columns = 120): string[] {
   const isRow = (node: RenderNode | undefined) => (node as { type?: string } | undefined)?.type === 'Text'
 
   if (isRow(tree)) {
@@ -115,18 +115,18 @@ function partsOf(tree: RenderNode | undefined): string[] {
     expect(props).toEqual({ flexDirection: 'row' })
     expect(propsOf(first)).toEqual({ width: 2, flexShrink: 0 })
     expect(propsOf(childrenOf(first)[0])).toEqual({ color: 'text' })
-    expect(propsOf(second)).toEqual({ width: 118, flexDirection: 'column' })
+    expect(propsOf(second)).toEqual({ width: columns - 2, flexDirection: 'column' })
     return `own ${marginTop}${textOf(first) === ' ' ? '' : textOf(first)} ${childrenOf(second).map(lineOf).join('')}`
   })
 }
 
 /** A reply as it is drawn. */
-async function drawn($: Raise, text: string, props: object = {}, extra: object = {}): Promise<string[]> {
+async function drawn($: Raise, text: string, props: object = {}, extra: { viewport?: { columns: number; rows: number } | undefined; surface?: string } = {}): Promise<string[]> {
   const ui = await $.ui.mount(REPLY(text, props, extra))
   const tree = await ui.drawn()
   await ui.unmount()
 
-  return partsOf(tree)
+  return partsOf(tree, extra.viewport?.columns)
 }
 
 const A_LINK = `<\u00A0${FILE}src/a.ts\u00A0 -> ${A}>`
@@ -348,6 +348,33 @@ test('a long table and a line of code that is cut are a row of Claude Code\u2019
   expect(await drawn($, `src/a.ts\n\n${list}\n\nsrc/a.ts`)).toEqual([`own 1● ${A_LINK}`, `later next ${list}`, `own 1 ${A_LINK}`])
 })
 
+test('a table that its icons would have Claude Code cut has none, by the window each draw is for, whoever draws the rest of the reply', async ($, on) => {
+  engine(on, { files: FILES })
+  await start($)
+  await laidOut($, 1)
+  // 28 cells wide with the icon and 26 without it. Claude Code cuts one wider than the window less two columns (2.1.358,
+  // observed: agent-wiki shared/notes/claude-code/2027-01-01-when-a-reply-table-is-cut-2.1.358.md, section 1).
+  const table = (name: string) => `| a | b |\n|---|---|\n| ${name} | 12345678901 |`
+  const reply = `src/a.ts\n\n${table('src/a.ts')}`
+  const at = (columns: number) => ({ viewport: { columns, rows: 30 } })
+  const bare = table(`[src/a.ts](${A})`)
+
+  // As a resize asks for the same reply again, to and fro.
+  for (const [columns, shown] of [
+    [29, `later next ${bare}`],
+    [30, `later next ${table(A_WHOLE)}`],
+    [32, `md 1 ${table(A_WHOLE)}`],
+    [29, `later next ${bare}`],
+  ] as const) {
+    expect(await drawn($, reply, {}, at(columns))).toEqual([`own 1● ${A_LINK}`, shown])
+  }
+
+  expect((await drawn($, reply, {}, at(120)))[1]).toMatch(/^own 1 \n┌/)
+  // A summary is Claude Code's whole.
+  expect(await drawn($, reply, { isSummary: true }, at(29))).toEqual([`${A_WHOLE}\n\n${bare}`])
+  expect(await drawn($, reply, { isSummary: true }, at(30))).toEqual([`${A_WHOLE}\n\n${table(A_WHOLE)}`])
+})
+
 test('such a row is asked for with all that the reply was asked for with, but its text and that it opens the reply', async ($, on) => {
   const seen: object[] = []
   // Between the plugin and the engine.
@@ -509,4 +536,9 @@ test('a reply of 200 lines with 40 links is drawn fast, and again at once', LONG
     expect(partsOf(own.tree).map(part => part.startsWith('own'))).toEqual([true])
     expect(own.took).toBeLessThan(700)
   }
+
+  // And as a table that Claude Code would cut, which is measured and handed to it without an icon.
+  const cut = await timed(['| a | b |', '|---|---|', ...said.map(line => `| ${line} | ${'x'.repeat(120)} |`)])
+  expect(partsOf(cut.tree).map(part => [part.includes(`[link 0](${PAGE}/0)`), part.includes(WEB)])).toEqual([[true, false]])
+  expect(cut.took).toBeLessThan(700)
 })

@@ -7,8 +7,10 @@
 import { type FileAt, fileAt, looksLikePath, placeAt, relative, webLink, type What } from './links'
 import { blocksOf, definitionName, definitionsIn, matchAt, type Part, partsOf, type Run, targetAt, unescaped } from './markdown'
 import { BEFORE, FILES_ASKED, lineOf, LOOSE_UNDERSCORE, type Named, namesIn, pathsOfWord, type Stretch, WORD_MAX } from './names'
-import { blocksWith, type Icon, type ReplyBlock, type Written } from './pieces'
+import { INDENT } from './parts'
+import { blocksWith, type Icon, iconTables, type ReplyBlock, withSwaps, type Written } from './pieces'
 import { shownMarkdown } from './shown'
+import { cutIcons } from './tables'
 
 /**
  * What a reply is linked with: each icon with the blanks after it, the host of the session's own GitLab, null for none
@@ -29,9 +31,9 @@ export type Linking = {
 /**
  * What stands from `start` to `end` becomes `text`, or `besideCode` where what is drawn before it ends in a backtick, which
  * would join its own. `icon` is the one the text holds, and `runs` the name of a file that runs, which is all that stands
- * after the first `lead` characters.
+ * after the first `lead` characters. `bare` is what it becomes with no icon, where that is other than the text less its icon.
  */
-type Change = { start: number; end: number; text: string; besideCode?: string; icon?: Icon; runs?: { name: string; lead: number } }
+type Change = { start: number; end: number; text: string; besideCode?: string; icon?: Icon; runs?: { name: string; lead: number }; bare?: Pick<Change, 'text' | 'besideCode'> }
 
 /**
  * The changes that make one link, or none, where each of `files` is there as a file, each of `folders` as a folder, each
@@ -396,7 +398,7 @@ function placesIn({ at, text }: Run, kind: Kind, linking: Linking, definitions: 
   const change = (start: number, end: number, to: string, icon?: Icon): Change => ({ start: at + start, end: at + end, text: to, ...(icon === undefined ? {} : { icon }) })
   /** Whether a \ that is no text itself stands right before `start`. */
   const isEscapedAt = (start: number): boolean => (/\\*$/.exec(text.slice(Math.max(0, start - WORD_MAX), start))?.[0].length ?? 0) % 2 === 1
-  const fileLink = (shown: string, { href }: FileAt, title = '', marks = '') => `[${linking.file}${marks}${asText(shown)}${marks}](${href}${title})`
+  const fileLink = (shown: string, { href }: FileAt, title = '', marks = '', icon = linking.file) => `[${icon}${marks}${asText(shown)}${marks}](${href}${title})`
 
   /**
    * What stands from `start` to `end` as `shown` alone, after the file icon where the file is there: inline code, which
@@ -415,6 +417,7 @@ function placesIn({ at, text }: Run, kind: Kind, linking: Linking, definitions: 
       ...change(start, end, `${before}${isCode ? asCode(shown) : asLabelText(shown)}`, isThere ? 'file' : undefined),
       besideCode: `${before}${isCode && isThere ? asCode(shown) : asLabelText(shown)}`,
       runs: { name: shown, lead: before.length - icon.length },
+      ...(isThere ? { bare: highlight(start, end, shown) } : {}),
     }
   }
 
@@ -607,7 +610,8 @@ function placesIn({ at, text }: Run, kind: Kind, linking: Linking, definitions: 
       const name = same ?? names.find(name => isItsEnd(name.path))
 
       if (name !== undefined) {
-        return [{ files: [file.path], changes: [change(label.start, end, fileLink(`${same?.path ?? path}${name.line || target.line}`, file, title, name.marks), 'file')] }]
+        const drawn = change(label.start, end, fileLink(`${same?.path ?? path}${name.line || target.line}`, file, title, name.marks), 'file')
+        return [{ files: [file.path], changes: [{ ...drawn, bare: { text: fileLink(`${name.path}${name.line}`, file, title, name.marks, '') } }] }]
       }
 
       if (hasAddress) {
@@ -1150,8 +1154,12 @@ function inTurn(places: Change[][]): Change[] {
  * byte for byte, where it holds no such place. And the same `reply` as `blocks`, for the plugin to draw itself, read as they
  * are asked for from that Markdown and the places it was changed at, so that the two never tell a link differently. They are
  * of the very text given here (`shownReply` reads a reply as it is shown).
+ *
+ * In a window of `columns` a table that Claude Code would cut with its names' icons has none, and a label in it that names its
+ * file stays as short as Claude wrote it (Doofess/better-tui#140); the blocks' pieces have both all the same (`withSwaps`).
+ * With no such width known every name keeps its icon.
  */
-export async function readReply(reply: string, linking: Linking): Promise<{ markdown: string; blocks: () => ReplyBlock[] }> {
+export async function readReply(reply: string, linking: Linking, columns?: number): Promise<{ markdown: string; blocks: () => ReplyBlock[] }> {
   const blocks = blocksOf(reply)
   const definitions = definitionsIn(reply, blocks)
   const placesOf = (runs: Run[], kind: Kind) => runs.flatMap(run => placesIn(run, kind, linking, definitions))
@@ -1184,12 +1192,16 @@ export async function readReply(reply: string, linking: Linking): Promise<{ mark
   let drawn = ''
   let at = 0
 
-  for (const { start, end, besideCode, icon, runs, ...change } of inTurn(places.map(place => place.find(holds)?.changes ?? []))) {
+  for (const { start, end, icon, runs, ...change } of inTurn(places.map(place => place.find(holds)?.changes ?? []))) {
     drawn += reply.slice(at, start)
-    const text = drawn.endsWith('`') ? (besideCode ?? change.text) : change.text
+    const isBeside = drawn.endsWith('`')
+    const textOf = ({ text, besideCode }: Pick<Change, 'text' | 'besideCode'>) => (isBeside ? (besideCode ?? text) : text)
+    const text = textOf(change)
     const from = icon === undefined ? 0 : text.indexOf(linking[icon])
-    const put = runs !== undefined ? { at: runs.lead, end: text.length, icon, runs: runs.name } : icon !== undefined ? { at: from, end: from + linking[icon].length, icon } : undefined
-    written.push({ start, end, text, put })
+    const past = icon === undefined ? 0 : from + linking[icon].length
+    const put = runs !== undefined ? { at: runs.lead, end: text.length, icon, runs: runs.name } : icon !== undefined ? { at: from, end: past, icon } : undefined
+    const bare = icon === undefined ? undefined : change.bare === undefined ? `${text.slice(0, from)}${text.slice(past)}` : textOf(change.bare)
+    written.push({ start, end, text, put, bare })
     drawn += text
     at = end
   }
@@ -1202,7 +1214,20 @@ export async function readReply(reply: string, linking: Linking): Promise<{ mark
     return bar !== undefined && !bar.asWritten.some(isAsItSays)
   }
 
-  return { markdown, blocks: () => blocksWith(blocks.tops, written, markdown, isBarred) }
+  const read = { markdown, blocks: () => blocksWith(blocks.tops, written, markdown, isBarred) }
+
+  if (columns === undefined) {
+    return read
+  }
+
+  try {
+    const swaps = cutIcons(iconTables(blocks.tables, written, isBarred), { room: columns - INDENT, icons: linking })
+    return swaps.length === 0 ? read : withSwaps(markdown, read.blocks, swaps)
+  } catch {
+    // A guard: a reading that fails has the reply drawn as written, with its links to files that run, and a table that is cut
+    // is less to lose.
+    return read
+  }
 }
 
 /**
@@ -1213,10 +1238,10 @@ export async function readReply(reply: string, linking: Linking): Promise<{ mark
  * after: a form feed ends an address and its picture does not, so `[x](my\fsetup.exe)`, no link as written, is one to a file
  * that runs once drawn.
  */
-export async function shownReply(reply: string, linking: Linking): Promise<{ markdown: string; shown: string; blocks: () => ReplyBlock[] }> {
-  const asWritten = await readReply(reply, linking)
+export async function shownReply(reply: string, linking: Linking, columns?: number): Promise<{ markdown: string; shown: string; blocks: () => ReplyBlock[] }> {
+  const asWritten = await readReply(reply, linking, columns)
   const pictured = shownMarkdown(reply)
-  const { markdown: shown, blocks } = pictured === reply ? asWritten : await readReply(pictured, linking)
+  const { markdown: shown, blocks } = pictured === reply ? asWritten : await readReply(pictured, linking, columns)
 
   return { markdown: asWritten.markdown === reply ? reply : shown, shown, blocks }
 }

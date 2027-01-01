@@ -301,6 +301,26 @@ With it, a path outside the project reads the same on every row, the result's am
 whichever slashes Claude gave it, else as given. Claude Code writes the `~` in its own heading only for a path with Windows' own
 slashes. A path in the project keeps the forward slashes it has on a tool row, and Windows' own in the result.
 
+Update (2027-01-01, for 1.2.19): a long table is not cut because its names have icons (Doofess/better-tui#140). Claude Code's
+own row keeps each column as wide as its longest word, and as its text where that is under 50 cells; where the columns do not
+fit so, it draws the table wider than the window and ends each line with a `…` (2.1.358, observed: agent-wiki
+`shared/notes/claude-code/2027-01-01-when-a-reply-table-is-cut-2.1.358.md`). An icon and its blank are two cells of a word, which
+can take a table over that edge. So where a table with its icons would be cut (`isCut` in `plugin/hooks/tables.ts`, held to the
+captured tables of `tests/reply-cells.json`), Claude Code is handed its names without them, each link still one, and under no
+longer a label than Claude wrote where that names the file. It is then whole if the icons alone cut it, and loses no more than
+it did if it is cut anyway. That is told of each table by itself, in a list too, at every draw, by the window of that draw, as
+a resize has the same reply drawn again. By that rule, of the 1,170 tables in the owner's transcripts that can be told, with a
+file taken to be at every path, 14 that are whole as Claude wrote them were cut with their names linked in a window of 80
+columns, and 4 in one of 130; now none is.
+
+- Where the text of a cell cannot be told, its Markdown counts for it, a link there as its label alone. Where a link may be to
+  an artifact or not, before which Claude Code would draw a mark, the icons go: that is less to lose than the end of every row.
+- A run of Chinese or Japanese, or of emoji, counts as one word, though Claude Code can break it: such a table may lose its
+  icons for nothing (7 of the 1,253 tables of the note).
+- A label that reads as another file's keeps the path beside it, `old.ts (src/bar.ts)`, in a table that is cut too: the link
+  is to hide nothing, and that may still take such a table over the edge.
+- In a quote Claude Code draws no table, and the names keep their icons.
+
 The reason (the owner, 2026-12-19): better-tui is built to be fit for Anthropic's official plugin directory. It never
 changes a setting silently and may only encourage a change, and it must look right out of the box with nothing
 changed. A plugin cannot set the theme: its `settings.json` drops `theme`, and `$.config.set` refuses custom themes

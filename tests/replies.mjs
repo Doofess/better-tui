@@ -68,10 +68,11 @@ export function worldOf(name, system) {
 }
 
 /**
- * `linkedReply` by a version's own code (`readReply`, before Doofess/better-tui#129 its `linkedReply`), given a reply and a
- * world (`worldOf`): the reply as Claude Code is to draw it, what was answered of each path `asked` for, the paths whose files
- * `run`, and what gives its `blocks`, undefined for a version before that. An answer the plugin does not know is refused, as it
- * would pass for a file that is not there, or for one that is.
+ * `linkedReply` by a version's own code (`readReply`, before Doofess/better-tui#129 its `linkedReply`), given a reply, a world
+ * (`worldOf`) and the columns of the window, undefined for none known, which a version before Doofess/better-tui#140 does not
+ * go by: the reply as Claude Code is to draw it, what was answered of each path `asked` for, the paths whose files `run`, and
+ * what gives its `blocks`, undefined for a version before #129. An answer the plugin does not know is refused, as it would pass
+ * for a file that is not there, or for one that is.
  */
 export async function repliesAt(at) {
   const hooks = hooksOf(at);
@@ -81,7 +82,7 @@ export async function repliesAt(at) {
   if (replies.readReply === undefined && replies.linkedReply === undefined) throw new Error(`no plugin/hooks/replies.ts in "${at}"`);
 
   return {
-    async linkedReply(reply, { whatIsAt, runs, isMac, editors = [], root, home }) {
+    async linkedReply(reply, { whatIsAt, runs, isMac, editors = [], root, home }, columns) {
       const [asked, run] = [new Map(), new Set()];
       const clickRuns = runs ?? ((path) => running.clickRuns(path, { isMac, editors: isMac ? null : editors }));
       const answer = async (path) => {
@@ -105,7 +106,7 @@ export async function repliesAt(at) {
         whatIsAt: answer,
         // What a version before Doofess/better-tui#86 asks.
         isFile: async (path) => (await answer(path)) === "file",
-      });
+      }, columns);
       return { text, asked, run, blocks };
     },
   };

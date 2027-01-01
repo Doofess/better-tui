@@ -10,7 +10,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { isDeepStrictEqual } from "node:util";
 import { hooksOf } from "./plugin-source.mjs";
-import { ICONS, repliesAt } from "./replies.mjs";
+import { ICONS, repliesAt, worldOf } from "./replies.mjs";
 import { faultsOfBlocks, piecesIn, tokensOf } from "./reply-blocks.mjs";
 import { drawAsked, drawnList, drawnQuote, drawnReply, drawnTable, randomFrom, textOf, WORLDS } from "./reply-cases.mjs";
 
@@ -31,7 +31,7 @@ const CELLS = JSON.parse(readFileSync(join(import.meta.dirname, "reply-cells.jso
 
 /** A reply's parts at a width, and what they are of. */
 async function laid(reply, { columns = 130, hasBullet = true, world = WORLDS.windows } = {}) {
-  const { text: markdown, blocks: read } = await linkedReply(reply, world);
+  const { text: markdown, blocks: read } = await linkedReply(reply, world, columns);
   const blocks = read();
   return { markdown, blocks, parts: layoutOf({ markdown, blocks }, { columns, hasBullet, icons: ICONS }) };
 }
@@ -334,6 +334,102 @@ test("a table that is long with its names as the plugin draws them is Claude Cod
   }
 });
 
+/** A table of rows of cells, the first its head. */
+const tableOf = (...rows) => [rows[0], rows[0].map(() => "---"), ...rows.slice(1)].map((row) => `|${row.join("|")}|`).join("\n");
+/** What Claude Code is handed in place of a reply in a window of so many columns, a file wherever a name has an ending. */
+const handed = async (reply, columns) => (await linkedReply(reply, worldOf("opens"), columns)).text;
+/** A link to a file of the session's folder as Claude Code is handed it, after its icon or after none. */
+const fileLink = (path, icon = ICONS.file) => `[${icon}${path}](file:///C:/dev/app/${path})`;
+
+/**
+ * Tables that Claude Code 2.1.358 was seen to draw whole in a window of so many columns, and cut at its right edge with an
+ * icon before each name (agent-wiki shared/notes/claude-code/2027-01-01-when-a-reply-table-is-cut-2.1.358.md, section 4).
+ */
+const CUT_BY_ICONS = [
+  [45, (name) => tableOf(["File", "What it does"], [name("plugin/hooks/register.tsx"), "adds each hook and draws the rows"], [name("plugin/hooks/tables.ts"), "lays a short table out"])],
+  [80, (name) => tableOf(["File", "Test", "Lines", "Owner", "State", "Note"], [name("src/state/session.ts"), name("session.test.ts"), "120", "app", "done", "reads the log"], [name("src/router.ts"), name("router.test.ts"), "88", "app", "open", "adds a route"])],
+  [
+    130,
+    (name) =>
+      tableOf(
+        ["File", "Test", "Docs", "Lines", "Owner", "State", "Since", "Note"],
+        [name("src/state/session.ts"), name("tests/state/session.test.ts"), name("docs/session.md"), "120", "platform", "finished", "2026-11-02", "reads the log once"],
+        [name("src/router.ts"), name("tests/router.test.ts"), name("docs/router.md"), "88", "platform", "reviewing", "2026-12-14", "adds a route"],
+      ),
+  ],
+];
+
+test("a table that its names' icons would have Claude Code cut is handed over without them, each name still its link, and one that fits keeps them", async () => {
+  for (const [columns, table] of CUT_BY_ICONS) {
+    const wrote = table((path) => `\`${path}\``);
+    assert.equal(await handed(wrote, columns), table((path) => fileLink(path, "")), `at ${columns}`);
+    // By the window it is drawn in, and with none known as it was.
+    for (const other of [columns + 20, undefined]) assert.equal(await handed(wrote, other), table((path) => fileLink(path)), `at ${other}`);
+  }
+});
+
+/** A table with a name in it of 28 cells, and 26 without its icon: in a window of 29 columns a reply has room for 27. */
+const TIGHT_TABLE = (name) => tableOf(["a", "b"], [name, "123456789"]);
+const [TIGHT, TIGHT_BARE] = [TIGHT_TABLE("`src/a/b.ts`"), TIGHT_TABLE(fileLink("src/a/b.ts", ""))];
+
+test("whether a table keeps its icons is its own: in a list too, each of two by itself, and one in a quote, which Claude Code draws no table of, always does", async () => {
+  const indented = (text) => text.replace(/^/gm, "  ").trimStart();
+  const quoted = (text) => text.replace(/^/gm, "> ");
+  const small = tableOf(["a"], ["`a.ts`"]);
+  const smallHanded = tableOf(["a"], [fileLink("a.ts")]);
+  const named = TIGHT_TABLE(fileLink("src/a/b.ts"));
+  for (const [reply, drawn] of [
+    [`see a.ts\n\n${TIGHT}\n\nand \`b.ts\``, `see ${fileLink("a.ts")}\n\n${TIGHT_BARE}\n\nand ${fileLink("b.ts")}`],
+    [`${small}\n\n${TIGHT}\n\n${small}`, `${smallHanded}\n\n${TIGHT_BARE}\n\n${smallHanded}`],
+    // Two in one item, a third in another list, and below one a quote, after which no one can tell what the item holds.
+    [`- a.ts\n\n  ${indented(TIGHT)}\n\n  ${indented(small)}\n- b`, `- ${fileLink("a.ts")}\n\n  ${indented(TIGHT_BARE)}\n\n  ${indented(smallHanded)}\n- b`],
+    [`- a\n\n  ${indented(TIGHT)}\n- b\n  > c`, `- a\n\n  ${indented(TIGHT_BARE)}\n- b\n  > c`],
+    [quoted(TIGHT), quoted(named)],
+    [`> - a\n>\n${quoted(`  ${indented(TIGHT)}`)}`, `> - a\n>\n${quoted(`  ${indented(named)}`)}`],
+  ]) {
+    assert.deepEqual([reply, await handed(reply, 29)], [reply, drawn]);
+  }
+  assert.equal(await handed(TIGHT, 30), named);
+});
+
+test("without its icon a file that runs is the code it was, or text beside other code, and a web link and a label in bold are what they were", async () => {
+  for (const [wrote, drawn] of [
+    ["`setup.exe`", "`setup.exe`"],
+    ["[the setup](setup.exe)", "`the setup`"],
+    ["`x`[a setup](setup.exe)", "`x`a setup"],
+    // A backslash that writes no mark would write the one of the code right after it.
+    ["\\file:///C:/dev/app/setup.exe", "\\\\`C:/dev/app/setup.exe`"],
+    ["[**bold** it](https://x.com/a)", "[**bold** it](https://x.com/a)"],
+    ["https://x.com/a", "[x.com/a](https://x.com/a)"],
+    // A label that names its file stands for the whole path behind an icon alone: here it is no longer than Claude wrote it.
+    ["[a.ts](src/a.ts#L3)", "[a.ts](file:///C:/dev/app/src/a.ts)"],
+    ['[**`src/a.ts:7`**](src/a.ts "t")', '[**src/a.ts:7**](file:///C:/dev/app/src/a.ts "t")'],
+    // One that reads as another file's keeps the path beside it, so that the link hides nothing.
+    ["[old.ts](src/a.ts)", `old.ts (${fileLink("src/a.ts", "")})`],
+  ]) {
+    assert.deepEqual([wrote, await handed(tableOf(["a"], [`${wrote} ${"x".repeat(40)}`]), 30)], [wrote, tableOf(["a"], [`${drawn} ${"x".repeat(40)}`])]);
+  }
+});
+
+test("before a link to an artifact Claude Code's mark counts, and one that may be to an artifact leaves no name its icon", async () => {
+  // A word of 10 cells behind an icon and the mark: 14, with its borders 18, and two columns before the reply.
+  const page = tableOf(["a"], [`[${"x".repeat(10)}](${ARTIFACT})`]);
+  for (const [columns, icon] of [[20, ICONS.web], [19, ""]]) assert.equal(await handed(page, columns), tableOf(["a"], [`[${icon}${"x".repeat(10)}](${ARTIFACT})`]));
+  assert.equal(await handed(tableOf(["a", "b"], ["[x](https://claude.ai/artifact/my-page)", "`a.ts`"]), 130), tableOf(["a", "b"], ["[x](https://claude.ai/artifact/my-page)", fileLink("a.ts", "")]));
+});
+
+test("a cell that no one can tell the text of counts as no less than it may be: its Markdown, without where its links lead", async () => {
+  // Claude Code links an address in code too, and over how much of it is not known. Its longest word is then the address, of 15
+  // cells with its backtick, and the name has 14: with the borders and the cells a table leaves free, in a window of 23 columns.
+  const wrote = tableOf(["a"], ["`src/a/b/c.ts` `curl http://x.com/a`"]);
+  const drawn = (icon) => tableOf(["a"], [`${fileLink("src/a/b/c.ts", icon)} \`curl http://x.com/a\``]);
+  for (const [columns, icon] of [[130, ICONS.file], [23, ICONS.file], [22, ""]]) assert.equal(await handed(wrote, columns), drawn(icon), `at ${columns}`);
+  // An image and a link to no page and no file by its address have it written out, and so it counts.
+  for (const more of ["![x](https://x.com/a/b/c/d/e/f)", "[x](vscode://a/b/c/d/e/f/g/h)"]) {
+    assert.equal(await handed(tableOf(["a"], [`\`a.ts\` \`curl http://x.com\`${more}`]), 40), tableOf(["a"], [`${fileLink("a.ts", "")} \`curl http://x.com\`${more}`]), more);
+  }
+});
+
 test("what a Text is not known to draw as Claude Code draws it is Claude Code's, a name in it or not", async () => {
   for (const [reply, parts, more] of [
     // Letters from the right, a character no one sees, an address no `Link` takes, one that cannot be told.
@@ -580,6 +676,29 @@ test("a block of the plugin's stands in the very cells Claude Code draws it in, 
   // it, which has another row above it below an empty item, and every quote but the one right below a list.
   const quoteBelowList = CELLS.find(({ reply }) => reply.startsWith("- item one\n- item two\n> ")).reply;
   assert.deepEqual([...left], [CELLS.find(({ reply }) => reply.includes("> quote in item")).reply, "- ```\n  a\n  ```\nx", quoteBelowList]);
+});
+
+test("a table has its icons wherever Claude Code was seen to draw one of its size whole, and none where it was seen to cut it", async () => {
+  const held = { whole: 0, cut: 0 };
+  for (const { columns, reply, rows } of CELLS) {
+    const texts = rows.map((runs) => runs.map(([text]) => text).join(""));
+    if (!texts.some((text) => text.includes("┌"))) continue;
+    // A name of as many cells as the word it stands for, its icon among them, and a bare address as a word of its length, as the
+    // plugin has a shorter one for it. Before one of an artifact stands a mark.
+    const sized = reply
+      .replace(/(?<!\()https?:[^\s|]+/g, (address) => "x".repeat(address.length + (address.includes("/artifact/") ? 2 : 0)))
+      .replace(/^\| ([a-z]{4,})(?= )/gim, (_, word) => `| [${word}](https://x.com/a)`);
+    const wrote = narrowed(sized);
+    const isCut = texts.some((text) => text.endsWith("…"));
+    // With no file there, as a name in code would be wider than the code that was seen.
+    const iconsAt = async (width) => [...(await linkedReply(wrote, worldOf("none"), width)).text.matchAll(/➚/g)].length;
+    const icons = await iconsAt(undefined);
+    // One small table has no such word.
+    if (icons === 0) continue;
+    assert.deepEqual([wrote, columns, await iconsAt(columns)], [wrote, columns, isCut ? 0 : icons]);
+    held[isCut ? "cut" : "whole"]++;
+  }
+  assert.ok(held.whole >= 46 && held.cut >= 10, JSON.stringify(held));
 });
 
 const isBlock = ({ type }) => type !== "space";
@@ -832,6 +951,36 @@ function faultsOfParts({ markdown, blocks, parts }, columns) {
   return faults;
 }
 
+const ICON = /[➚▤]\u00A0/g;
+/** The tables of a Markdown that Claude Code draws as tables, in none of its quotes, and the links anywhere in some tokens. */
+const tablesIn = (tokens = []) => tokens.flatMap((token) => (token.type === "table" ? [token] : token.type === "list" ? token.items.flatMap((item) => tablesIn(item.tokens)) : []));
+const linksIn = (tokens = []) => tokens.flatMap((token) => [...(token.type === "link" ? [`${nameOf(bared(token.text))} ${token.href}`] : []), ...[token, ...(token.items ?? []), ...(token.type === "table" ? [token.header, ...token.rows].flat() : [])].flatMap(({ tokens }) => linksIn(tokens))]);
+/** A Markdown without its icons, and without what code alone is marked with, which a name that runs has after its icon and may have or not without. */
+const bared = (markdown) => markdown.replace(ICON, "").replace(/[`\\]/g, "");
+/** A label less the folders and the line a name has behind its icon alone, where Claude wrote neither. */
+const nameOf = (label) => label.replace(/[*_]/g, "").replace(/^.*\/|:\d+(?:-\d+)?$/g, "");
+const textAlone = (markdown) => bared(markdown).replace(/\[([^[\]]*)\]\(/g, (_, label) => `[${nameOf(label)}](`);
+
+/**
+ * What is wrong with the `markdown` Claude Code is handed in a window, by the one it is handed in none, where every name has its
+ * icon: a table with some of its icons, another line than a table's row changed, another text, and a link gone, new or leading
+ * elsewhere.
+ */
+function faultsOfIcons(whole, markdown) {
+  const faults = [];
+  const [before, after] = [whole, markdown].map(tokensOf);
+  const counts = [before, after].map((tokens) => tablesIn(tokens).map(({ raw }) => raw.match(ICON)?.length ?? 0));
+  const lines = markdown.split("\n");
+  // A table goes on up to a blank line, its rows with a `|` or none, below the line under its head.
+  const isRow = (i) => lines.slice(0, i + 2).some((line, n) => /^[\s>|:-]*-[\s|:-]*$/.test(line) && lines.slice(n, i).every((own) => own.trim() !== ""));
+  const changed = whole.split("\n").filter((line, i) => line !== lines[i] && !isRow(i));
+  if (counts[0].length !== counts[1].length || counts[1].some((count, i) => count !== 0 && count !== counts[0][i])) faults.push(`tables of ${counts[1]} icons, not ${counts[0]} or none`);
+  if (changed.length > 0) faults.push(`lines changed that are no table's: ${JSON.stringify(changed)}`);
+  if (textAlone(whole) !== textAlone(markdown)) faults.push(`another text: ${JSON.stringify(markdown)}`);
+  if (!isDeepStrictEqual(linksIn(before), linksIn(after))) faults.push(`other links: ${JSON.stringify(linksIn(after))}, not ${JSON.stringify(linksIn(before))}`);
+  return faults;
+}
+
 for (const [what, drawn, kinds, share] of [
   // Of replies as they come nearly all is drawn; less than half of this draw would be a layout that gives up.
   ["replies", (index) => textOf(drawnReply(seed, index)), { paragraph: "P", heading: "H" }, 0.5],
@@ -854,8 +1003,11 @@ for (const [what, drawn, kinds, share] of [
         const columns = 4 + below(160);
         const { parts, ...read } = await laid(reply, { columns, hasBullet: !world.isMac, world });
         if (parts !== undefined) faults.push(...faultsOfParts({ ...read, parts }, columns).map((what) => ({ what, reply, index, on: `${world.name}, ${columns} columns` })));
-        // What a quote or a table holds is read as `marked` does, as these draw more of them than reply-pieces.test.mjs.
-        if (what === "quotes" || what === "tables") faults.push(...faultsOfBlocks(reply, read.markdown, read.blocks).map(({ what }) => ({ what, reply, index, on: world.name })));
+        const inNone = await linkedReply(reply, world);
+        faults.push(...faultsOfIcons(inNone.text, read.markdown).map((what) => ({ what, reply, index, on: `${world.name}, ${columns} columns` })));
+        // What a quote or a table holds is read as `marked` does, as these draw more of them than reply-pieces.test.mjs. In no
+        // window: a table that is cut in this one is handed over without the icons its pieces have.
+        if (what === "quotes" || what === "tables") faults.push(...faultsOfBlocks(reply, inNone.text, inNone.blocks()).map(({ what }) => ({ what, reply, index, on: world.name })));
         named += read.blocks.filter((block) => block.holdsName && block.kind in kinds && block.drawn() !== undefined).length;
         own += (parts ?? []).filter((part) => part.by === "plugin" && Object.values(kinds).includes(kindOf(part))).length;
       }
@@ -895,6 +1047,16 @@ test("the judge finds a block left out, doubled or out of turn, other blank rows
   const [before, row, after] = folder.parts;
   assert.deepEqual(faultsOfParts(folder, 130), []);
   assert.deepEqual(faultsOfParts({ ...folder, parts: [before, { ...row, isRow: false }, after] }, 130), ['a Markdown element draws "[x](docs/)" as text']);
+});
+
+test("the judge finds an icon gone where no table is cut, one of several in a table, and a name or a link that changed with it", async () => {
+  const reply = `see a.ts\n\n${tableOf(["a", "b"], ["`src/a.ts`", "[x](b.ts)"])}`;
+  const [whole, markdown] = [await handed(reply, undefined), await handed(reply, 15)];
+  assert.notEqual(whole, markdown);
+  assert.deepEqual(faultsOfIcons(whole, markdown), []);
+  for (const broken of [markdown.replace(ICON, ""), whole.replace("|[▤\u00A0", "|["), markdown.replace("[x]", "[y]"), markdown.replace("app/b.ts", "app/c.ts"), markdown.replace(/\[x\]\([^)]*\)/, "x")]) {
+    assert.notDeepEqual(faultsOfIcons(whole, broken), [], broken);
+  }
 });
 
 test("the judge finds a row of a quote or a table broken, filled or drawn otherwise", async () => {
