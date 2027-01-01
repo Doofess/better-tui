@@ -33,7 +33,7 @@ import { callRow, fetchTree, fileOfRow, fileRow, groupTree, isPlan, madeFile, ma
 import { CYCLE_HINT, DEFAULT_HINT, hintLine, type HintPiece } from './hint'
 import { folders, noColourIn } from './home'
 import { cutName, cutTo, type FileAt, fileAt, type Files, isNetwork, type Linked, linkTree, nameOnRow, outdate, pathShown, placeAt, relative, type RowName, webLink, whatIsAt } from './links'
-import { namedPieces, namedText, type PiecedText, plainText } from './named'
+import { namedPieces, namedText, type PiecedText, plainText, withNamesInRows, wordsOf } from './named'
 import { fileGiven, fileNamesIn, inOneLine, piecesOf, piecesOfFile, type TextPiece } from './names'
 import { badgeLinks, gitlabHost, remoteRepo } from './remotes'
 import { patchOf } from './patch'
@@ -2753,14 +2753,15 @@ export const register: Register = on => {
     const room = (e.viewport?.columns ?? 120) - 4
     // The arguments alone are read for files' names (Doofess/better-tui#136): `/export` reads as a path from the drive.
     const given = await findNames($, naming, shownText(args))
-    const head = { kind: 'text', text: shownText(`${iconText(icons, 'command')}/${command}${args === '' ? '' : ' '}`) } as const
+    const before = { kind: 'text', text: shownText(`${iconText(icons, 'command')}/${command}${args === '' ? '' : ' '}`) } as const
+    const head = { ...given, pieces: [before, ...given.pieces] }
     const printed = printedOf(e.props, room)
     const output = printed === undefined ? undefined : printedTree($.ui.resolve(e), await findNames($, naming, printed), room, ink.dim)
 
     return (
       <Box flexDirection="column" borderStyle="round" borderColor={ink[markOf(role)]} paddingX={1}>
         <Text color={ink[role]} bold>
-          {namedText($.ui.resolve(e), { ...given, pieces: [head, ...given.pieces] }, room)}
+          {withNamesInRows($.ui.resolve(e), head, room) ?? wordsOf(head)}
         </Text>
         {output ?? inner}
       </Box>

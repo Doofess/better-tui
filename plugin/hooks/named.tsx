@@ -8,7 +8,7 @@ import type { Elements } from 'claude-code'
 import type { NameInk } from './colour'
 import { fits } from './limits'
 import { linkTree } from './links'
-import type { TextPiece } from './names'
+import { inItsRows, type TextPiece } from './names'
 import type { Piece } from './pieces'
 import { shownLine } from './shown'
 import { type NameAlone, sizeOf, type Span, spansOf } from './spans'
@@ -75,13 +75,14 @@ function asPiece(piece: TextPiece): Piece | NameAlone {
   }
 }
 
-/** The children of a Text that draw the pieces of a row of one line, each name's text as it is to stand (`inOneLine`). */
-export const namedPieces = (el: El, pieces: readonly TextPiece[], ink: Partial<NameInk>) =>
-  spanTrees(
-    el,
-    pieces.map((piece): Span => (piece.kind === 'link' ? { is: 'link', href: piece.href, text: piece.text, marks: {} } : { is: piece.kind, text: piece.text, marks: {} })),
-    ink,
-  )
+/** The children of a Text that draw pieces, each name's text as it is to stand (`inOneLine`, `inItsRows`). */
+export const namedPieces = (el: El, pieces: readonly TextPiece[], ink: Partial<NameInk>) => spanTrees(el, pieces.map(asItStands), ink)
+
+/** Such a piece as a span. */
+const asItStands = (piece: TextPiece): Span =>
+  piece.kind === 'link' ? { is: 'link', href: piece.href, text: piece.text, marks: {} } : { is: piece.kind, text: piece.text, marks: {} }
+
+const isNamed = (pieces: readonly TextPiece[]): boolean => pieces.some(({ kind }) => kind !== 'text')
 
 /**
  * The children of a Text that draw a text in lines of `room` cells, for Claude Code to break. Undefined where the text names
@@ -89,10 +90,22 @@ export const namedPieces = (el: El, pieces: readonly TextPiece[], ink: Partial<N
  */
 export function withNames(el: El, { pieces, icon, ink }: PiecedText, room: number) {
   const spans = spansOf(pieces.map(asPiece), { room, icons: { web: '', file: icon } })
-  const isNamed = pieces.some(({ kind }) => kind !== 'text')
 
-  return isNamed && fits(spans, sizeOf, AROUND) ? spanTrees(el, spans, ink) : undefined
+  return isNamed(pieces) && fits(spans, sizeOf, AROUND) ? spanTrees(el, spans, ink) : undefined
 }
 
-/** The same for a text that is the mod's own to draw, the words alone where `withNames` draws none. */
-export const namedText = (el: El, named: PiecedText, room: number) => withNames(el, named, room) ?? [named.pieces.map(({ text }) => text).join('')]
+/** The same for a text that takes no more rows than its words alone (`inItsRows`). */
+export function withNamesInRows(el: El, { pieces, icon, ink }: PiecedText, room: number) {
+  if (!isNamed(pieces)) {
+    return undefined
+  }
+
+  const spans = inItsRows(pieces, icon, room).map(asItStands)
+  return fits(spans, sizeOf, AROUND) ? spanTrees(el, spans, ink) : undefined
+}
+
+/** The children of a Text that draw the words alone of a text. */
+export const wordsOf = ({ pieces }: PiecedText) => [pieces.map(({ text }) => text).join('')]
+
+/** What `withNames` draws for a text that is the mod's own to draw, the words alone where it draws none. */
+export const namedText = (el: El, named: PiecedText, room: number) => withNames(el, named, room) ?? wordsOf(named)

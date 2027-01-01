@@ -16,7 +16,7 @@ import type { Elements, RenderElement, RenderPropsOf, ThemeKey } from 'claude-co
 import { cellsOf } from './bar'
 import { CONNECTOR } from './diff'
 import { startsBlock } from './markdown'
-import { type PiecedText, withNames } from './named'
+import { type PiecedText, withNames, withNamesInRows } from './named'
 import { LOOSE_UNDERSCORE } from './names'
 import { field, only } from './records'
 import { isShownAsIs } from './shown'
@@ -241,9 +241,9 @@ export function printedOf({ text, isErrored }: RenderPropsOf['CommandOutput'], r
   return !isErrored && isPlain && cellsOf(text) <= room - CONNECTOR.length ? text : undefined
 }
 
-/** That output with its files' names, `named` being its text's, in a card's `room`: undefined where it names none. */
+/** That output with its files' names, `named` being its text's, in the one row it has in a card's `room`: undefined where it names none. */
 export function printedTree(el: El, named: PiecedText, room: number, dim: string | undefined) {
-  const text = withNames(el, named, room - CONNECTOR.length)
+  const text = withNamesInRows(el, named, room - CONNECTOR.length)
 
   return text && afterMark(el, CONNECTOR, dim, <el.Text>{text}</el.Text>, room)
 }

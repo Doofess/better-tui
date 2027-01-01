@@ -1334,8 +1334,78 @@ test("a command's output that is not one row of plain text, and one that names n
 
   // 52 cells in a card that holds them after the mark, and in one a column narrower, which does not.
   const exported = 'Conversation exported to: C:\\dev\\claude-setup\\a_b.md'
-  expect(await draw(exported, { columns: 61 })).toBe(`  \u23BF  Conversation exported to: ${FILE('C:\\dev\\claude-setup\\a_b.md')}`)
+  expect(await draw(exported, { columns: 61 })).toBe(`  \u23BF  ${exported}`)
   expect(await draw(exported, { columns: 60 })).toBe('engine')
+})
+
+/** A file's name whose fill has given up its blanks. */
+const ICON_ONLY = (name: string) => `\u{F15C}\u00A0${name}`
+
+test("the names in a command's output give up the blanks, then the icon, where its row has no room for them, and never the link", async ($, on) => {
+  const { time } = await project($, on, ['README.md', 'docs/a.md', 'setup.exe'])
+  const [path, name] = ['C:\\dev\\claude-setup\\README.md', 'README.md']
+
+  // The columns less those of the card's sides and the mark, 9, are the output's (2.1.358, observed: agent-wiki shared/notes/
+  // claude-code/2027-01-01-names-in-shell-descriptions-and-command-cards-2.1.358.md, "Claude Code's own cells in the card").
+  for (const [text, drawings, links] of [
+    // 55 cells, the icon 2 more, the blanks 2.
+    [`Conversation exported to: ${path}`, { 64: path, 65: path, 66: ICON_ONLY(path), 67: ICON_ONLY(path), 68: FILE(path) }, 1],
+    // 34 cells: every name's blanks go before any icon, and what stands last gives up first.
+    [
+      `Kept ${name} docs/a.md setup.exe`,
+      {
+        43: `${name} docs/a.md setup.exe`,
+        45: `${ICON_ONLY(name)} docs/a.md setup.exe`,
+        47: `${ICON_ONLY(name)} ${ICON_ONLY('docs/a.md')} setup.exe`,
+        49: `${ICON_ONLY(name)} ${ICON_ONLY('docs/a.md')} ${RUNS('setup.exe')}`,
+        51: `${FILE(name)} ${ICON_ONLY('docs/a.md')} ${RUNS('setup.exe')}`,
+        53: `${FILE(name)} ${FILE('docs/a.md')} ${RUNS('setup.exe')}`,
+      },
+      2,
+    ],
+  ] as const) {
+    for (const [columns, names] of Object.entries(drawings)) {
+      const drawn = await drawnRow($, time, { ...COMMAND({ args: '', text }), viewport: { columns: Number(columns), rows: 30 } })
+      expect([columns, drawn.row, drawn.links.length]).toEqual([columns, `\u{F120}  /review  \u23BF  ${text.slice(0, text.indexOf(text.includes(path) ? path : name))}${names}`, links])
+    }
+  }
+})
+
+test("the names in the head of a command's card take the cells their own row has to spare, and its rows stay as they are with none", async ($, on) => {
+  const { time } = await project($, on, ['README.md', 'docs/a.md', 'setup.exe', 'my notes/plan.md'])
+
+  // The card's sides take 4 columns, and the head's `\uF120  /export ` 11 cells.
+  for (const [columns, args, drawn] of [
+    [24, 'README.md', 'README.md'],
+    [25, 'README.md', 'README.md'],
+    [26, 'README.md', ICON_ONLY('README.md')],
+    [27, 'README.md', ICON_ONLY('README.md')],
+    [28, 'README.md', FILE('README.md')],
+    [24, 'setup.exe', 'setup.exe'],
+    [26, 'setup.exe', RUNS('setup.exe')],
+    // Two rows, broken after `README.md, `, whose last blank takes a cell too, or after it is full.
+    [26, 'README.md, docs/a.md', `README.md, ${FILE('docs/a.md')}`],
+    [27, 'README.md, docs/a.md', `README.md, ${FILE('docs/a.md')}`],
+    [28, 'README.md, docs/a.md', `${ICON_ONLY('README.md')}, ${FILE('docs/a.md')}`],
+    [30, 'README.md, docs/a.md', `${FILE('README.md')}, ${FILE('docs/a.md')}`],
+    // The first row is full, and the blank after it takes a cell of the second, which has one left.
+    [24, 'README.md the_docs docs/a.md', 'README.md the_docs docs/a.md'],
+    // Each line of the arguments has rows of its own.
+    [24, 'README.md\ndocs/a.md', `README.md\n${FILE('docs/a.md')}`],
+    // A name on two rows, one on a third, and a word wider than a row, which is cut anywhere.
+    [24, '"my notes/plan.md" docs/a.md', `"my notes/plan.md" ${FILE('docs/a.md')}`],
+    [24, `${'x'.repeat(30)} README.md\nREADME.md`, `${'x'.repeat(30)} README.md\n${FILE('README.md')}`],
+    // How many cells a tab takes is not known.
+    [60, 'README.md\tx', 'README.md\tx'],
+  ] as const) {
+    const { row } = await drawnRow($, time, { ...COMMAND({ command: 'export', args }), viewport: { columns, rows: 30 } })
+    expect([columns, args, row]).toEqual([columns, args, `\u{F120}  /export ${drawn}engine`])
+  }
+
+  // Whole or broken, a name is the link it was.
+  const narrow = await drawnRow($, time, { ...COMMAND({ command: 'export', args: '"my notes/plan.md" docs/a.md setup.exe' }), viewport: { columns: 24, rows: 30 } })
+  expect(narrow.links).toEqual([`file:///${CWD}/my%20notes/plan.md`, `file:///${CWD}/docs/a.md`])
+  expect(narrow.texts.find(({ text }) => text.endsWith('setup.exe') && !text.includes('/'))?.props.color).toBe('#ffb000')
 })
 
 test('a file a command made is a link in its card, though it was looked up before and not there', async ($, on) => {
