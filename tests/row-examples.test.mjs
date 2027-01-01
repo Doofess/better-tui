@@ -184,9 +184,8 @@ for (const [name, columns, mode, hint, bar, row] of [
   });
 }
 
-// The number of a pull request or a merge request, where it is a link (Doofess/better-tui#143): the web icon and the number,
-// with a blank at each end of the fill where two cells stay blank after it, and never without its icon (the owner,
-// 2027-01-01). Each with the icon set, the width, the mode, the hint, the mark of the repo's links and the row.
+// A linked PR badge, of a pull request or a merge request (Doofess/better-tui#143): the web icon and the number, with a blank
+// at each end of the fill where two cells stay blank after it, and never without its icon (the owner, 2027-01-01). Each with the icon set, the width, the mode, the hint, the mark of the repo's links and the row.
 const WEB = { nerd: "\u{F08E}\u00A0", symbols: "➚\u00A0", linux: "➚\u00A0\u00A0" };
 const AT_98 = "↻ Cache █████   100% → 59m ▦ 7D █████ → 2d6h      $ 0.42";
 for (const [name, set, columns, mode, hint, mark, data, row] of [
@@ -200,15 +199,16 @@ for (const [name, set, columns, mode, hint, mark, data, row] of [
   ["gives the blanks up a column narrower", "nerd", 48, "dontAsk", "MR !1", "!", FRESH, `${WEB.nerd}!1   \u{F06A9} Opus 5.6 │ $ 0.05`],
   ["takes as many cells as today's with the wider icons", "linux", 67, "default", "MR !1", "!", {}, `${WEB.linux}!1 ◷  5H 62% 7D █████ → 2d6h      $  0.42`],
 ]) {
-  test(`with the ${set} icons at ${columns} columns in ${mode} mode a linked number ${name}`, () => {
+  test(`with the ${set} icons at ${columns} columns in ${mode} mode a PR badge ${name}`, () => {
     const { overflow } = barOf({ ...EARLY, ...data, badgeLinks: { [mark]: "https://example.com/" } }, { set }, columns);
     assert.equal(lineOf(overflow, { label: LABELS[mode], hint, set }, columns).row, row);
   });
 }
 
-// The icon and the number take a cell less than `PR #55`. Laid out for that cell, this row had `◷ 5H 4% │ 7D █████ → 6d`: the
-// 5-hour meter without its blocks and its time (the first sweep of Doofess/better-tui#143). So no piece stands elsewhere for it.
-test("a linked number leaves the 5-hour meter the blocks and the time it has behind Claude Code's words", () => {
+// A linked PR badge without its blanks takes a cell less than `PR #55`. Laid out for that cell, this row had
+// `◷ 5H 4% │ 7D █████ → 6d`: the 5-hour meter without its blocks and its time (the first sweep of Doofess/better-tui#143). So no
+// piece stands elsewhere for it.
+test("a linked PR badge leaves the 5-hour meter the blocks and the time it has behind Claude Code's words", () => {
   const values = { model: "Fable", effort: "none", cache: "100-of-5m", cost: "123.45", session: "2h5m", context: "125k/267k" };
   const { overflow } = barOf(caseOf(values).data, DRAWN.symbols, 77);
   const rowFor = (badgeLinks) => lineOf({ ...overflow, badgeLinks }, { label: LABELS.dontAsk, hint: "(shift+tab to cycle) · PR #55", set: "symbols" }, 77).row;

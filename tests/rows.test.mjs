@@ -68,13 +68,13 @@ test("rows.mjs compare lists a hint line that differs by what its hint says", (t
   assert.doesNotMatch(out, /^The (?:top row|second row|grey tail)/m);
 });
 
-// Doofess/better-tui#143: every row that differs then is under a heading that names the number.
-test("rows.mjs compare lists a number that has become a link as that, and no hint gone for it", (t) => {
+// Doofess/better-tui#143: every row that differs then is under a heading that names the PR badge.
+test("rows.mjs compare lists a PR badge that has become a link as that, and no hint gone for it", (t) => {
   const words = changed(t, "hint.ts", "links?.[piece.mark] : undefined", "undefined : undefined");
   const { status, out, err } = rows("compare", words, join(ROOT, "plugin"), "--icons", "symbols", "--columns", "100-110", "--repo", "GitLab");
   assert.deepEqual([status, err], [1, ""]);
-  assert.match(out, /^The hint line, its hint with a pull request's number: the number a link; the same pieces\n\d+ at 1\d\d/m);
-  assert.deepEqual(out.match(/^The .*/gm).filter((kind) => !/^The hint line, its hint with .*a pull request's number: the number a link; (?:the count kept; )?the same pieces$/.test(kind)), []);
+  assert.match(out, /^The hint line, its hint with a PR badge: the PR badge a link; the same pieces\n\d+ at 1\d\d/m);
+  assert.deepEqual(out.match(/^The .*/gm).filter((kind) => !/^The hint line, its hint with .*a PR badge: the PR badge a link; (?:the count kept; )?the same pieces$/.test(kind)), []);
 });
 
 test("rows.mjs compare lists no row for the same sources, and the rows of a changed one by kind and width", (t) => {
