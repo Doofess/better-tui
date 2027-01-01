@@ -1,7 +1,7 @@
 import { expect, test } from 'claude-code/testing'
 import { hintPieces } from '../hooks/hint'
 import type { IconSet } from '../hooks/icons'
-import { type BarData, barInk, layout, PILL_COLOUR, palette, REFERENCE, tracks } from '../hooks/register'
+import { type BarData, barInk, layout, nameInk, PILL_COLOUR, palette, REFERENCE, tracks } from '../hooks/register'
 import { fitPieces, placeRow } from '../hooks/row'
 import { breakdown, conversations, copy, CWD, engine, HINT_ROW, IN_VSCODE, LONG, measure, NOW, type On, opened, promptCache, type Raise, resized, STATUS, start, USER_SETTINGS, usage } from './engine'
 
@@ -390,28 +390,28 @@ test("at 60 columns beside a merge request's number the 7-day meter stands witho
 
   const { bar, row } = await stacked($, time, 60, `${BYPASS} · MR !1`)
   expect(bar).toBe('\u{F296} │ \u{E0A0} mr-test │ \u{F06A9} Opus 5.6 │ \u{F1C0} █████ → 34k/367k   \u{F0150} 0m')
-  // The number is a link, whose text here has its address before it.
-  expect(row.replace(/https:\S+(?=!1)/, '')).toBe(`${SHIELD} MR !1   7D █████ → 3d3h       $ 0.05`)
+  expect(row).toBe(`${SHIELD}  \u{F08E}\u00A0!1   7D █████ → 3d3h       $ 0.05`)
 })
 
 // The same repo with both plan windows, narrower and narrower: the shorter forms of each meter, which leave the cache meter no
-// room with its name.
+// room with its name. The merge request's number gives up the two blanks of its link at 77 columns, where one cell would be left
+// after them, and never its icon (Doofess/better-tui#143).
 for (const [columns, row] of [
   // Both stand whole, the 7-day one under the blocks, a blank cell after the 5-hour one: no icon goes for a separator (the
   // review of pull request 78).
-  [77, '⛊ MR !1  ◷ 5H 23% → 2h10m ▦ 7D █████ → 3d3h      $ 0.05'],
+  [77, '⛊ ➚\u00A0!1   ◷ 5H 23% → 2h10m ▦ 7D █████ → 3d3h      $ 0.05'],
   // The ten cells before the 5-hour one are too few for `↻ Cache 99%` (Doofess/better-tui#93).
-  [76, '⛊ MR !1          ◷ 5H █████ → 2h10m  ▦ 7D 35% │ $ 0.05'],
+  [76, '⛊  ➚\u00A0!1          ◷ 5H █████ → 2h10m  ▦ 7D 35% │ $ 0.05'],
   // The 5-hour one gives up its time too, where the 7-day one has no place beside it otherwise.
-  [73, '⛊ MR !1    ◷ 5H 23%         ▦ 7D 35% → 3d3h  $ 0.05'],
-  [67, '⛊ MR !1   ◷ 5H 23%         ▦ 7D 35%    $ 0.05'],
+  [73, '⛊  ➚\u00A0!1    ◷ 5H 23%         ▦ 7D 35% → 3d3h  $ 0.05'],
+  [67, '⛊  ➚\u00A0!1   ◷ 5H 23%         ▦ 7D 35%    $ 0.05'],
 ] as const) {
   test(`at ${columns} columns with both plan windows both stand, in a shorter form where they need it, and the cache meter in none`, async ($, on) => {
     const figures = { ...usage({ startedAt: NOW - 20_000, context: { tokens: 34_000, window: 1_000_000, percent: 3.4 }, rateLimits: [limitAt('five_hour', 23, 130), limitAt('seven_day', 35, 75 * 60)], cost: { usd: 0.05 } }), promptCache: promptCache(59.5 * 60_000) }
     const time = owners(on, { usage: () => figures, breakdown: () => breakdown(400_000, 367_000), mode: () => 'dontAsk', vcs: () => copy('https://gitlab.com/Doofess/better-tui.git', 'mr-test') })
     await opened($, time, 'Opus 5.6 with high effort')
 
-    expect((await stacked($, time, columns, `${BYPASS} · MR !1`)).row.replace(/https:\S+(?=!1)/, '')).toBe(row)
+    expect((await stacked($, time, columns, `${BYPASS} · MR !1`)).row).toBe(row)
   })
 }
 
@@ -754,7 +754,7 @@ test('the effort gives way to a moved meter that lines up', async ($, on) => {
 // any hint, 22 cells after the bypass label.
 for (const hint of [`${BYPASS} · PR #55`, `${BYPASS} · PR #55 · ← for agents`]) {
   test(`beside a piece of the bar the hint ${hint} keeps the PR badge, and beside a $ 0.00 alone it is whole`, async ($, on) => {
-    // On GitLab, as a Link's text carries its address.
+    // On GitLab, where `PR #55` is no link, so it stays in Claude Code's words.
     const time = owners(on, { vcs: () => copy('https://gitlab.com/Doofess/better-tui.git', 'main') })
     await opened($, time, 'Opus 5.6 with high effort')
 
@@ -1106,7 +1106,7 @@ test('beside a pill and a badge a $ 0.00 alone leaves the hint too', async ($, o
   await time.advance(100)
 
   const asked = HINT_ROW('1 shell · PR #12 · ↓ to manage', 200)
-  expect(await rowText($, asked)).toMatch(/^1 shell · PR \S*#12 · ↓ to manage {2,}\$ 0\.00$/) // a Link's text carries its address
+  expect(await rowText($, asked)).toMatch(/^1 shell · {2}➚\u00A0#12 {2}· ↓ to manage {2,}\$ 0\.00$/)
   const ui = await $.ui.mount(asked)
   expect((await ui.findAll({ type: 'Button' })).map(button => button.text)).toEqual(['1 shell'])
   expect((await ui.findAll({ type: 'Link' })).map(link => link.props.href)).toEqual(['https://github.com/Doofess/better-tui/pull/12'])
@@ -1476,28 +1476,50 @@ for (const [name, env, background] of [
   })
 }
 
-test('the PR badge: its mark in the warning colour, its number in text and underlined, a link to the PR in a GitHub repo', async ($, on) => {
-  let remote = 'https://github.com/Doofess/claude-setup.git'
-  engine(on, { vcs: () => copy(remote) })
+// Doofess/better-tui#143 (the owner, 2027-01-01: "Can the PR link in the status bar have the same visual design as a PR link in
+// the session transcript?", and "A link icon should be there too"): the web icon and the number, all of it the link, in the
+// link's blue on its fill over the line, or over the line alone under NO_COLOR. Beside the pill too, a button while idle.
+const [ON_GITHUB, ON_GITLAB] = ['https://github.com/Doofess/claude-setup.git', 'https://gitlab.com/grp/proj.git']
+for (const [name, env, icon, look] of [
+  ['the Nerd Font icons on dark', {}, '\u{F08E}\u00A0', nameInk(REFERENCE)],
+  ['the Symbol icons on light', { BETTER_TUI_NERD_FONT: '0', TERMINAL_BACKGROUND: '#F6F5F3' }, '➚\u00A0', nameInk('#f6f5f3')],
+  ['the Symbol icons under NO_COLOR', { BETTER_TUI_NERD_FONT: '0', NO_COLOR: '1' }, '➚\u00A0', undefined],
+] as const) {
+  for (const [remote, words, number, href] of [
+    [ON_GITHUB, 'PR #66', '#66', 'https://github.com/Doofess/claude-setup/pull/66'],
+    [ON_GITLAB, 'MR !66', '!66', 'https://gitlab.com/grp/proj/-/merge_requests/66'],
+  ] as const) {
+    test(`with ${name} ${words} is drawn as a web link of the transcript`, async ($, on) => {
+      engine(on, { env, vcs: () => copy(remote) })
+      await start($)
+
+      for (const hint of [`${HINT} · ${words}`, `${words} · 1 shell · ↓ to manage`]) {
+        const ui = await $.ui.mount(HINT_ROW(hint, 200))
+        // The innermost, as idle each part before a pill stands in a Text of its own.
+        const link = (await ui.findAll({ type: 'Text' })).findLast(({ text }) => text === ` ${icon}${number} `)
+        expect([hint, link?.props.color, link?.props.backgroundColor, link?.props.underline, link?.props.dir]).toEqual([hint, look?.link, look?.fill, true, 'ltr'])
+        expect((await ui.findAll({ type: 'Link' })).map(({ props }) => [props.href, props.label])).toEqual([[href, ` ${icon}${number} `]])
+        // The icon stands in the word's place.
+        expect(await ui.find({ type: 'Text', text: /^[PM]R / })).toBeUndefined()
+        await ui.unmount()
+      }
+    })
+  }
+}
+
+test('a number that is no link stays dim words, a mark in the warning colour and the number in text, with no line and no fill', async ($, on) => {
+  engine(on, { vcs: () => copy(ON_GITLAB) })
   await start($)
 
-  const ui = await $.ui.mount(HINT_ROW(`${HINT} · PR #66`, 124))
-  expect((await ui.find({ type: 'Text', text: /^PR $/ }))?.props.color).toBe(INK.dim)
-  expect((await ui.find({ type: 'Text', text: /^#$/ }))?.props.color).toBe(INK.warningMark)
-  const number = await ui.find({ type: 'Text', text: /^66$/ })
-  expect(number?.props.color).toBe(INK.text)
-  expect(number?.props.underline).toBe(true)
-  expect((await ui.find({ type: 'Link' }))?.props.href).toBe('https://github.com/Doofess/claude-setup/pull/66')
-  await ui.unmount()
-
-  // Beside the pill, idle, too; a repo that is not on GitHub, no link. Its shorter name leaves the bar whole at 124.
-  remote = 'https://gitlab.com/grp/proj.git'
-  await measure($)
-  const pill = await $.ui.mount(HINT_ROW('PR #66 · 1 shell', 110))
-  expect((await pill.find({ type: 'Text', text: /^#$/ }))?.props.color).toBe(INK.warningMark)
-  expect((await pill.find({ type: 'Text', text: /^1 shell$/ }))?.props.color).toBe(INK.pill)
-  expect(await pill.find({ type: 'Link' })).toBeUndefined()
-  await pill.unmount()
+  for (const hint of [`${HINT} · PR #66`, 'PR #66 · 1 shell']) {
+    const ui = await $.ui.mount(HINT_ROW(hint, 110))
+    for (const [text, colour] of [['PR ', INK.dim], ['#', INK.warningMark], ['66', INK.text]] as const) {
+      const { props } = (await ui.findAll({ type: 'Text' })).find(each => each.text === text) ?? {}
+      expect([hint, text, props?.color, props?.underline === true, props?.backgroundColor]).toEqual([hint, text, colour, false, undefined])
+    }
+    expect(await ui.find({ type: 'Link' })).toBeUndefined()
+    await ui.unmount()
+  }
 })
 
 // The review of Doofess/better-tui#72: the row is the plugin's at every width, so the badge's click is the plugin's to
@@ -1539,8 +1561,7 @@ for (const [name, remote, badge, config, href] of [
     const ui = await $.ui.mount(HINT_ROW(badge, 200))
     expect((await ui.find({ type: 'Link' }))?.props.href).toBe(href)
     // One with no link does not look like one, and the row is the plugin's all the same, the cost at its end.
-    expect((await ui.find({ type: 'Text', text: /^12$/ }))?.props.underline === true).toBe(href !== undefined)
-    expect(await line(ui as never)).toMatch(/^[PM]R .*12 {2,}\$ 0\.00$/)
+    expect(await line(ui as never)).toMatch(href === undefined ? /^[PM]R [#!]12 {2,}\$ 0\.00$/ : /^ ➚\u00A0[#!]12 {3,}\$ 0\.00$/)
     await ui.unmount()
   })
 }
@@ -1600,19 +1621,18 @@ test('the PR badge comes from Claude Code\'s own hint, so a branch with an open 
   await start($)
 
   // At 80 the 7-day meter fits between it and the cost, right under the 5-hour one, with no hint beside it
-  // (Doofess/better-tui#67); the badge's number is its link (a Link's text carries its href).
+  // (Doofess/better-tui#67); the badge's number is its link.
   for (const columns of [80, 124]) {
     const ui = await $.ui.mount(HINT_ROW(`${BYPASS} · PR #328`, columns))
     expect([columns, (await ui.find({ type: 'Link' }))?.props.href]).toEqual([columns, 'https://github.com/Doofess/claude-setup/pull/328'])
-    expect([columns, (await ui.find({ type: 'Text', text: /^328$/ }))?.props.underline]).toEqual([columns, true])
+    expect([columns, (await ui.find({ type: 'Text', text: /^ ?\u{F08E}\u00A0#328 ?$/u }))?.props.underline]).toEqual([columns, true])
     await ui.unmount()
   }
   const row = await drawnLine($, HINT_ROW(`${BYPASS} · PR #328`, 80))
-  expect(row).toStartWith(`${SHIELD} PR `)
-  expect(row).toMatch(/#328 {2,}\u{F073} 7D █{5} → 3d4h {2,}\$ 1\.23$/u)
+  expect(row).toMatch(/^\u{F0BC5} {1,2}\u{F08E}\u00A0#328 {2,}\u{F073} 7D █{5} → 3d4h {2,}\$ 1\.23$/u)
 
   // No PR on the branch, no badge: the mod adds none of its own.
-  expect(await drawnLine($, HINT_ROW(BYPASS, 80))).not.toContain('PR #')
+  expect(await drawnLine($, HINT_ROW(BYPASS, 80))).not.toMatch(/#|\u{F08E}/u)
 })
 
 // The hint line with a background shell, idle: live on 2.1.310 its hint read `1 shell`, `PR #66 · 1 shell` with a PR.

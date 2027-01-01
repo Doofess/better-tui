@@ -411,8 +411,8 @@ replaced_by = "feature:better-tui-symbol-icons"
 name = "Session cards PR badge"
 status = "shipped"
 area = "mod-dev"
-does = "Keeps Claude Code's pull request badge in colour on a hint line the mod draws, with its number linked to the pull request on GitHub (`github` in the host's name) or the merge request on GitLab, in a fork's checkout on the repo `gh` keeps in the git config, and draws it plain, with no link or underline, where that repo is not known."
-decided = "Doofess/claude-setup#55, Doofess/claude-setup#231, Doofess/claude-setup#317, Doofess/claude-setup#321, Doofess/claude-setup#322, Doofess/better-tui#67 (the review of Doofess/better-tui#69, 2026-12-27), Doofess/better-tui#73 (always the plugin's row, and its link on GitLab, on any GitHub host and in a fork, the review of Doofess/better-tui#72, 2026-12-28)"
+does = "Draws Claude Code's pull request badge on a hint line the mod draws as a web link of the transcript, the web icon and `#12`, or `!12` on GitLab, on a soft fill over a solid line, which leads to the pull request on GitHub (`github` in the host's name) or the merge request on GitLab, in a fork's checkout on the repo `gh` keeps in the git config; it costs no piece of the status bar its place, as the blanks at its ends go in a tight row, and never its icon; where that repo is not known it stays `PR #12`, its mark in yellow, with no link or underline."
+decided = "Doofess/claude-setup#55, Doofess/claude-setup#231, Doofess/claude-setup#317, Doofess/claude-setup#321, Doofess/claude-setup#322, Doofess/better-tui#67 (the review of Doofess/better-tui#69, 2026-12-27), Doofess/better-tui#73 (always the plugin's row, and its link on GitLab, on any GitHub host and in a fork, the review of Doofess/better-tui#72, 2026-12-28), Doofess/better-tui#143 (the look of a link in the transcript, its icon too, the owner, 2027-01-01)"
 
 [feature.session-cards-prompt-card]
 name = "Session cards prompt card"

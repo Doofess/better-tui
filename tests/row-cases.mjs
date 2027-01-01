@@ -24,8 +24,17 @@ const plans = (name, five, seven) => {
   };
 };
 const branch = (name, text) => ({ name, data: text === undefined ? {} : { branch: text }, says: text });
-/** A repo by its host, and the names it is drawn by before its last form, the longest first. */
-const repo = (name, kind, path, ...says) => ({ name, data: kind === undefined ? {} : { repo: { kind, path } }, says: kind === undefined ? undefined : { kind, names: [path, ...says] } });
+/** What the number of a pull request or a merge request stands behind, and what it goes after in its link, by the repo's host. */
+const NUMBERS = { github: ["#", (path) => `https://github.com/${path}/pull/`], gitlab: ["!", (path) => `https://gitlab.com/${path}/-/merge_requests/`] };
+/**
+ * A repo by its host, and the names it is drawn by before its last form, the longest first. On GitHub and GitLab the number with
+ * the host's own `mark` is a link (Doofess/better-tui#143); any other, and one with no repo, is none.
+ */
+const repo = (name, kind, path, ...says) => {
+  if (kind === undefined) return { name, data: {}, says: undefined };
+  const [mark, before] = NUMBERS[kind] ?? [];
+  return { name, data: { repo: { kind, path }, ...(mark === undefined ? {} : { badgeLinks: { [mark]: before(path) } }) }, says: { kind, mark, names: [path, ...says] } };
+};
 const cost = (dollars) => ({ name: dollars.toFixed(2), data: { cost: dollars }, says: dollars.toFixed(2) });
 const session = (says, ms) => ({ name: says, data: { startedAt: NOW - ms }, says });
 const context = (tokens, limit, ...says) => ({ name: says.join("/"), data: { tokens, limit, window: limit + 33_000 }, says });
@@ -104,7 +113,16 @@ export const BEHIND = {
   both: (_, badge) => `${badge} · 1 shell`,
 };
 
-/** Every hint line, in each mode and with each thing it may hold, for a set's `shield` (its icon and the cells after it) and a repo. */
+/**
+ * A text of the hint line with the number in it as the link it is in a `repo` (Doofess/better-tui#143): behind the `web` icon,
+ * with a `blank` at each end or none. One that is no link there stays as Claude Code has it.
+ */
+const withLink = (text, repo, web, blank = "") => text.replace(/[PM]R ([#!])(\d+)/, (words, mark, number) => (repo?.mark === mark ? `${blank}${web}${mark}${number}${blank}` : words));
+
+/**
+ * Every hint line, in each mode and with each thing it may hold, for a set's `shield` (its icon and the cells after it) and a
+ * repo. The number stands in Claude Code's words, whose cells the pieces are laid out after where it is a link too.
+ */
 export const hintLines = (shield, repo) =>
   Object.entries(LABELS).flatMap(([mode, label]) =>
     Object.entries(BEHIND).map(([behind, front]) => ({ mode, behind, label, front: front(mode === "default" ? "" : shield, repo?.kind === "gitlab" ? "MR !1" : "PR #55") })),
@@ -117,8 +135,9 @@ const [ONE, TWO, MANY] = ["← 1 agent", "← 2 agents", "← 99+ agents"];
  * Claude Code's hints whole (Doofess/better-tui#92), as 2.1.358 hands them: each with what a row with a piece of the bar
  * `keeps` of it, and the waiting count in it (`count`). Observed (agent-wiki
  * shared/notes/claude-code/2026-12-29-hint-line-agent-count-2.1.358.md, "Strings", and 2026-12-27-hint-line-hint-strings-and-pills-2.1.358.md,
- * section 1), but for the last seven: `99+` is the docs', `1 done` that of the note's one finished session, the badge is as on
- * 2.1.310, and the part the plugin does not know is made up.
+ * section 1), but for those after `Not observed`: `99+` is the docs', `1 done` that of the note's one finished session, the badge
+ * is as on 2.1.310, GitLab's as shared/notes/claude-code/2026-12-28-gitlab-mr-badge-2.1.358.md has it, and the part the plugin
+ * does not know is made up.
  */
 export const HINTS = [
   [`${CYCLE} · ← for agents`, ""],
@@ -174,23 +193,29 @@ export const HINTS = [
   [`${CYCLE} · esc to interrupt · ◉ cloud · ${TWO}`, "◉ cloud", TWO],
   [`1 shell · ◉ cloud · ${ONE} · ↓ to manage`, "1 shell · ◉ cloud", ONE],
   ["← for agents · ◉ cloud", "◉ cloud"],
+  [`${CYCLE} · PR #55`, "PR #55"],
+  [`${CYCLE} · MR !1`, "MR !1"],
+  [`${CYCLE} · MR !1 · ${TWO}`, "MR !1", TWO],
+  [`MR !1 · 1 shell · ${ONE} · ↓ to manage`, "MR !1 · 1 shell", ONE],
+  ["PR #12345", "PR #12345"],
 ].map(([hint, keeps, count]) => ({ hint, keeps, count }));
 
 /** The modes a hint stands in: the cycle one in all but the default mode, one with a pill in every mode, and any other in the default one. */
-const modesOf = (hint) => Object.keys(LABELS).filter((mode) => (hint.startsWith(CYCLE) ? mode !== "default" : mode === "default" || /^(?:PR #\d+ · )?\d+ (?:shell|background)/.test(hint)));
+const modesOf = (hint) => Object.keys(LABELS).filter((mode) => (hint.startsWith(CYCLE) ? mode !== "default" : mode === "default" || /^(?:[PM]R [#!]\d+ · )?\d+ (?:shell|background)/.test(hint)));
 
 /**
  * The hint lines for the case at `index` of a sweep, each hint with the `mode` it stands in, its `label` cells and what the row
- * opens with before its count (`front`), for a set's `shield`: some of the hints, others for the next case and in another
- * mode, so that a sweep meets each at every width; with no `index` every hint in every mode.
+ * opens with before its count (`front`, a number in Claude Code's words), for a set's `shield` and `web` icon and a repo: some of
+ * the hints, others for the next case and in another mode, so that a sweep meets each at every width; with no `index` every
+ * hint in every mode. `linkIn` is a text of it with the number as the link it is there (`withLink`).
  */
-export const hintForms = (shield, index) =>
+export const hintForms = ({ shield, web }, repo, index) =>
   HINTS.flatMap(({ hint, keeps, count }, at) => {
     const modes = modesOf(hint);
     if (index !== undefined && at % EVERY !== index % EVERY) return [];
     return (index === undefined ? modes : [modes[Math.floor(index / EVERY) % modes.length]]).map((mode) => {
       const front = hint.startsWith(CYCLE) ? (keeps === "" ? shield.trimEnd() : `${shield}${keeps}`) : keeps;
-      return { hint, keeps, count, mode, label: LABELS[mode], front, shield: hint.startsWith(CYCLE) ? shield : "" };
+      return { hint, keeps, count, mode, label: LABELS[mode], front, linkIn: (text, blank) => withLink(text, repo, web, blank), shield: hint.startsWith(CYCLE) ? shield : "" };
     });
   });
 
