@@ -3,7 +3,7 @@ import { expect, mock, test, type TestBody } from 'claude-code/testing'
 import type { PromptOrigin } from 'claude-code'
 
 import { clock, palette, promptText, REFERENCE } from '../hooks/register'
-import { CWD, engine as world, HOME, ICONS, IN_VSCODE, laidOut, LONG, noticeKept, runsOn, start } from './engine'
+import { CWD, engine as world, HOME, ICONS, IN_VSCODE, laidOut, LONG, noticeKept, runsOn, start, textOf } from './engine'
 
 /** The cards' colours: the palette on the dark reference background, which a session that finds no other draws on. */
 const INK = palette(REFERENCE)
@@ -1021,9 +1021,10 @@ const drawnRow = async ($: Parameters<TestBody>[0], time: ReturnType<typeof worl
   const boxes = await ui.findAll({ type: 'Box' })
   const texts = await ui.findAll({ type: 'Text' })
   const links = (await ui.findAll({ type: 'Link' })).map(each => each.props.href)
+  const row = textOf(await ui.drawn())
   await ui.unmount()
 
-  return { row: boxes[0]?.text ?? texts[0]?.text, margin: boxes[0]?.props.marginTop, boxes, texts, links }
+  return { row, margin: boxes[0]?.props.marginTop, boxes, texts, links }
 }
 
 for (const [background, link, runs] of [
@@ -1336,6 +1337,22 @@ test("a command's output that is not one row of plain text, and one that names n
   const exported = 'Conversation exported to: C:\\dev\\claude-setup\\a_b.md'
   expect(await draw(exported, { columns: 61 })).toBe(`  \u23BF  ${exported}`)
   expect(await draw(exported, { columns: 60 })).toBe('engine')
+})
+
+test("what another plugin draws for a command's output stays in the card, whatever the output says", async ($, on) => {
+  let theirs = true
+  // A plugin beneath, as its own hook on its command answers (d.ts 2.1.358 CommandOutput at 15569: "a hook's own tree draws in
+  // the row's place").
+  on('ui.render', { component: 'CommandOutput' }, ($, e, next) => {
+    const { Box, Text } = $.ui.resolve(e)
+    return theirs ? <Box><Text color="success">Saved, see README.md</Text></Box> : next(e)
+  })
+  const { time } = await project($, on, ['README.md'])
+  const card = COMMAND({ args: '', text: 'Kept README.md' })
+
+  expect((await drawnRow($, time, card)).row).toBe('\u{F120}  /reviewSaved, see README.md')
+  theirs = false
+  expect((await drawnRow($, time, card)).row).toBe(`\u{F120}  /review  \u23BF  Kept ${FILE('README.md')}`)
 })
 
 /** A file's name whose fill has given up its blanks. */
