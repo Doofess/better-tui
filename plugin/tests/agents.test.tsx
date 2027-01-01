@@ -2291,6 +2291,32 @@ test("a name in what an agent is asked to do, or in what it runs, is drawn from 
   expect([read.does, read.links]).toEqual([`Reading ${LINKED('src/new.md')}`, [[LINKED('src/new.md'), `file:///${COPY}/src/new.md`]]])
 })
 
+test('no command, pattern or query of an agent is read for the names of files, be there one, and a description and a question are', async ($, on) => {
+  const { time, spawned, steps } = await atWork($, on, [`${CWD}/README.md`])
+  await spawned('x')
+
+  for (const [name, input, does, links] of [
+    ['Bash', { command: 'cat README.md' }, 'Running cat README.md', 0],
+    ['PowerShell', { command: 'gc README.md', description: '' }, 'Running gc README.md', 0],
+    ['Bash', { command: 'cat README.md', description: 'Read it' }, 'Running Read it', 0],
+    ['Bash', { command: 'x', description: 'Check README.md' }, `Running Check ${LINKED('README.md')}`, 1],
+    ['Grep', { pattern: 'README.md' }, 'Searching README.md', 0],
+    ['Glob', { pattern: 'docs/README.md' }, 'Searching docs/README.md', 0],
+    ['WebSearch', { query: 'README.md' }, 'Searching README.md', 0],
+    ['mcp__docs__read', { file: 'README.md' }, 'Calling docs read', 0],
+    ['Lint', { file: 'README.md' }, 'Using Lint README.md', 0],
+    ['Read', { file_path: `${CWD}/README.md` }, `Reading ${LINKED('README.md')}`, 1],
+    ['AskUserQuestion', { questions: [{ question: 'Keep README.md?', options: [] }] }, `Asking you Keep ${LINKED('README.md')}?`, 1],
+  ] as const) {
+    await steps(name, input)
+
+    for (const target of [ROW(TU), TASK('a1', { cwd: CWD })]) {
+      const drawn = await doing($, time, target)
+      expect([name, drawn.does, drawn.links.length]).toEqual([name, does, links])
+    }
+  }
+})
+
 test("a notice links a name of the folder its agent works in, or the one its command ran in, and none where no one says which that is", async ($, on) => {
   const { time, spawned, steps, worksIn } = await atWork($, on, [`${CWD}/README.md`, `${COPY}/README.md`])
   const whole = `${COPY}/README.md`

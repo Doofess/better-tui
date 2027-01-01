@@ -482,6 +482,8 @@ export type AgentRecord = {
   action?: string
   /** The file `action` ends with, for a tool that takes one. */
   file?: GivenFile
+  /** Whether `action` ends with words of Claude's that may name files (`isSaid`), and not with a command, say, or a pattern. */
+  isSaid?: boolean
   /**
    * The folder it works in, its own copy of the project's or the session's, as the session said at its last step; none
    * where that is not known.
@@ -518,6 +520,8 @@ export function agentRow(a: AgentRecord, now: number) {
     effort: a.effort,
     action: finished ? (a.action === 'remote' ? 'remote' : 'done') : shownLine(a.action ?? a.description),
     file: finished || a.action === undefined ? undefined : a.file,
+    // What the agent was asked to do is Claude's words too.
+    isSaid: a.action === undefined || a.isSaid === true,
     elapsed: fmtElapsed((a.finishedAt ?? now) - a.startedAt),
     tokens: fmtTokens(a.tokens),
   }
@@ -1312,6 +1316,8 @@ const filesChanged = atom({ plugin: 'better-tui', key: 'filesChanged' } as const
 const FILE_SITES: ReadonlySet<ToolSite> = new Set<ToolSite>(['edit', 'write', 'read'])
 /** The tools whose detail, where it is a sentence of Claude's, is read for the files it names; a web search's is not. */
 const NAMING_SITES: ReadonlySet<ToolSite> = new Set<ToolSite>(['question', 'shell'])
+/** Whether a call's detail is such a sentence, and no command, pattern or query: a word of those may look like a file and be none. */
+const isSaid = (d: Described): boolean => d.isSentence === true && NAMING_SITES.has(d.site)
 
 /** The file a tool row's detail names, whatever its name, as the tool gave the path whole; undefined for any other row. */
 async function fileNamed($: EngineInterface, d: Described, root: string): Promise<FileAt | undefined> {
@@ -1506,6 +1512,10 @@ async function findNames($: EngineInterface, { sources, files, colouring, glyphs
     return plainText(text)
   }
 }
+
+/** What an agent's row says it does (`agentRow`), with the files of its folder `from` where a tool was given one or Claude's words name them. */
+const activityOf = async ($: EngineInterface, naming: Naming, { action, file, isSaid }: ReturnType<typeof agentRow>, from: string | null): Promise<PiecedText> =>
+  file !== undefined || isSaid ? findNames($, naming, action, from, file) : plainText(action)
 
 /**
  * The rows of the files a shell command changed (`changedRows`, Doofess/better-tui#127), each name written and looked up as
@@ -2269,6 +2279,7 @@ export const register: Register = on => {
       const d = describeTool(last.name, last.input, record.cwd ?? (await $.session.cwd()), (await folders($)).home)
       record.action = `${d.verb[0]} ${d.detail}`
       record.file = FILE_SITES.has(d.site) && d.detail !== '' ? { path: givenPath(last.input), at: d.verb[0].length + 1 } : undefined
+      record.isSaid = isSaid(d)
     }
 
     // One bump when the step ends, and none when it changed nothing the row shows.
@@ -2964,7 +2975,7 @@ export const register: Register = on => {
       // The agent's name on a chip of the colour its definition sets (#331, #348), else in the text colour.
       // A background agent's row never stops running by interruption: its stop is the record's (#424).
       const mark = isInterrupted || record.stopped === true ? ' (stopped)' : isErrored ? ' ✗' : ''
-      const activity = await findNames($, naming, row.action, record.cwd ?? null, row.file)
+      const activity = await activityOf($, naming, row, record.cwd ?? null)
       // Laid out to the row's columns, so it stays one line (`fitAgentRow`: the engine wraps a row wider than its
       // columns, and puts nothing before a ToolUse tree, 2.1.353).
       const fit = await fitAgentRow({
@@ -3002,7 +3013,7 @@ export const register: Register = on => {
     // its words, which are cut as any row's. Any other detail, a command itself among them, is no text to find names in.
     const owner = shellOwners.get(e.props.tool_use_id)
     const from = owner === undefined ? undefined : (known(owner)?.cwd ?? null)
-    const sentence = d.isSentence && NAMING_SITES.has(d.site) && detail !== '' ? await findNames($, naming, detail, from) : undefined
+    const sentence = isSaid(d) && detail !== '' ? await findNames($, naming, detail, from) : undefined
 
     // The icon, the verb and a plain detail in the text colour: a verb in the lavender (`permission`) stood too near the
     // link's blue (Doofess/better-tui#108, the owner's Q202). A name, an address or a command is drawn from the left, as a
@@ -3271,7 +3282,7 @@ export const register: Register = on => {
     // A stopped agent reads `(stopped)` after its activity, as on its transcript row (#424): its record's stop, or the
     // task's own status, `killed` (d.ts 2.1.352, AgentInfo.taskStatus), for one the mod never saw or whose stop it missed.
     const mark = record?.stopped === true || props.taskStatus === KILLED ? ' (stopped)' : ''
-    const activity = await findNames($, naming, row.action, props.cwd, row.file)
+    const activity = await activityOf($, naming, row, props.cwd)
     // Laid out as the transcript's row (`fitAgentRow`), but that the gap before the time and tokens reaches the body's
     // right edge. A finished agent the mod never saw has no time to keep: its tokens alone, which then never drop.
     const fit = await fitAgentRow({
