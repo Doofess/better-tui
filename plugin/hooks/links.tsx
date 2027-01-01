@@ -8,6 +8,7 @@ import type { Elements, EngineInterface } from 'claude-code'
 import { cellsOf, cutEnd } from './bar'
 import type { NameInk } from './colour'
 import { isBundle, mayRun } from './runs'
+import { shownLine } from './shown'
 
 /** A mark at a word's ends that is its sentence's (a bracket, a quote, a full stop), so the word is no path as it stands. */
 const WRAPPED = /^[(["'`<{]|[)\].,;:'"`}>]$/
@@ -280,6 +281,20 @@ export const cutTo = (text: string, room: number): string => (room <= 0 ? '' : c
 export function cutName(name: string, icon: string, room: number): string {
   const cut = cutTo(name, room - cellsOf(icon))
   return cut === '' || cut === '…' ? cutTo(name, room) : `${icon}${cut}`
+}
+
+/** The name of a row's file or page, and what was found of it: the link it is, or that the file `runs` when clicked. */
+export type RowName = { text: string; found: Linked | 'runs' | undefined }
+
+/**
+ * A row's name as it stands in `room` cells: whole, a link with its address (`linkTree` draws it), or as `cut` has it, which
+ * is no link.
+ */
+export function nameOnRow({ text, found }: RowName, icon: string, room: number, cut = cutName): { text: string; href?: string } {
+  const link = found === 'runs' ? undefined : found
+  const whole = nameIn(shownLine(link?.text ?? text), icon, room, found === 'runs' ? 'runs' : link === undefined ? 'plain' : 'link')
+
+  return whole === undefined ? { text: cut(shownLine(text), icon, room) } : { text: whole, href: link?.href }
 }
 
 /** Forward slashes, relative to `cwd` when under it, else as given. */

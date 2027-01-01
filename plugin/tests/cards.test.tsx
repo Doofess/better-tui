@@ -1270,6 +1270,30 @@ test("answers of a shape not known, and those that name no file, are Claude Code
   expect((await drawnRow($, time, RESULT(ANSWERS(answers)))).row).toContain(FILE('README.md'))
 })
 
+// The rule a reply's first block has (drawn.test.tsx).
+for (const [platform, isOwn] of [
+  ['macos', false],
+  ['unknown', false],
+  ['linux', true],
+  ['wsl', true],
+] as const) {
+  test(`on ${platform} a notice and the result of a question are ${isOwn ? 'the mod\u2019s, as their dot is known' : 'Claude Code\u2019s own, as their dot there is not known, and no file is asked for'}`, async ($, on) => {
+    const { time, stats } = await project($, on, ['README.md'], { platform: () => platform })
+    const startOf = async (target: Parameters<typeof drawnRow>[2]) => (await drawnRow($, time, target)).row?.slice(0, 6)
+
+    expect([
+      await startOf(NOTICE('Agent "Read README.md" finished', { task: { durationMs: 1000 } })),
+      await startOf(NOTICE('Background command "Read README.md" completed')),
+      await startOf(RESULT(ANSWERS({ 'Keep README.md?': 'Yes' }))),
+    ]).toEqual(isOwn ? ['● Agen', '● Back', '● Answ'] : ['engine', 'engine', 'engine'])
+    expect(stats().length > 0).toBe(isOwn)
+
+    // The question's own row has an icon of the mod's in place of a dot, on any system.
+    expect((await drawnRow($, time, ASKED([QUESTION('Keep README.md?')], { isErrored: true, output: REFUSED }))).row).toContain(FILE('README.md'))
+    expect(await startOf(RESULT(REFUSED, { props: { isErrored: true } }))).toBe(isOwn ? '● Decl' : 'engine')
+  })
+}
+
 for (const [what, columns, env] of [
   ['where the terminal shows no links', 44, {}],
   ['under NO_COLOR', 1, { NO_COLOR: '1' }],

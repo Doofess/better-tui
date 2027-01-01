@@ -74,6 +74,9 @@ export function shownPieces<P extends { readonly text: string }>(pieces: readonl
 /** `text` as a row of one line draws it (`shownPieces`), a line break in it as its picture too. */
 export const shownLine = (text: string): string => shownPieces([{ text }])[0]?.text ?? ''
 
+/** Whether every character of `text` is drawn as itself, the ends of its lines aside. */
+export const isShownAsIs = (text: string): boolean => text.split('\n').every(line => shownLine(line) === line)
+
 /** The characters for one of which Claude Code refuses a text (`UNSEEN`): it draws a tab and the ends of a line. */
 const EACH_REFUSED = /[^\P{Cc}\t\n\r]|\u{10EEEE}/gu
 

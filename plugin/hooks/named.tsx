@@ -16,10 +16,10 @@ import { type NameAlone, sizeOf, type Span, spansOf } from './spans'
 type El = Pick<Elements['terminal'], 'Text' | 'Link'>
 
 /** A text in pieces, the icon a file's name in it has (`labelIcon`), and the colours of one. */
-export type Named = { pieces: readonly TextPiece[]; icon: string; ink: Partial<NameInk> }
+export type PiecedText = { pieces: readonly TextPiece[]; icon: string; ink: Partial<NameInk> }
 
 /** A text drawn with no name in it. */
-export const plainText = (text: string): Named => ({ pieces: [{ kind: 'text', text }], icon: '', ink: {} })
+export const plainText = (text: string): PiecedText => ({ pieces: [{ kind: 'text', text }], icon: '', ink: {} })
 
 /** What a caller puts around the text: its boxes, and a head of a few words. */
 const AROUND = { nodes: 20, characters: 100 }
@@ -87,7 +87,7 @@ export const namedPieces = (el: El, pieces: readonly TextPiece[], ink: Partial<N
  * The children of a Text that draw a text in lines of `room` cells, for Claude Code to break. Undefined where the text names
  * no file, and where its names would be more than Claude Code takes.
  */
-export function withNames(el: El, { pieces, icon, ink }: Named, room: number) {
+export function withNames(el: El, { pieces, icon, ink }: PiecedText, room: number) {
   const spans = spansOf(pieces.map(asPiece), { room, icons: { web: '', file: icon } })
   const isNamed = pieces.some(({ kind }) => kind !== 'text')
 
@@ -95,4 +95,4 @@ export function withNames(el: El, { pieces, icon, ink }: Named, room: number) {
 }
 
 /** The same for a text that is the mod's own to draw, the words alone where `withNames` draws none. */
-export const namedText = (el: El, named: Named, room: number) => withNames(el, named, room) ?? [named.pieces.map(({ text }) => text).join('')]
+export const namedText = (el: El, named: PiecedText, room: number) => withNames(el, named, room) ?? [named.pieces.map(({ text }) => text).join('')]
