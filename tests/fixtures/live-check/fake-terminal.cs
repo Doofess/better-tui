@@ -48,6 +48,9 @@ public class FakeTerminal : Form {
     // The demo tab's part: profile-id.mjs notes the profile it opened in, the one --profile named.
     Match marker = Regex.Match(File.ReadAllText(settings), "profile-id\\.mjs\\\\\" \\\\\"([^\"\\\\]+)");
     if (marker.Success) File.WriteAllText(marker.Groups[1].Value, how == "another profile" ? "{0}" : After(args, "--profile"));
+    // The demo's sign that it started: turn-end.mjs's marker, which its SessionStart hook writes.
+    Match sign = Regex.Match(File.ReadAllText(settings), "turn-end\\.mjs\\\\\" \\\\\"([^\"\\\\]+\\.start)");
+    if (sign.Success) File.WriteAllText(sign.Groups[1].Value, "");
     File.AppendAllText(Path.Combine(to, "starts.txt"), "started\n");
     if (!string.IsNullOrEmpty(claude)) {
       var start = new ProcessStartInfo(claude, "/d /k rem --settings " + Path.GetFileName(settings));
