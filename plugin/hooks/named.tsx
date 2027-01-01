@@ -42,6 +42,14 @@ export function spanTrees(el: El, spans: readonly Span[], ink: Partial<NameInk>)
             {text}
           </Text>
         )
+      case 'bar':
+        // Claude Code's is faint, which no mod can be: this is a grey of its own (2.1.358, observed; the owner's Q218 on
+        // Doofess/better-tui#124).
+        return (
+          <Text {...marks} dimColor>
+            {text}
+          </Text>
+        )
       case 'code':
         // The colour Claude Code gives inline code in a reply, by its name in the theme (2.1.358, observed).
         return (

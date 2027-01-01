@@ -160,8 +160,8 @@ export function drawnReply(seed, index) {
   return isOnce(12) ? { parts: [reply], write: ([text]) => text.replaceAll("\n", "\r\n") } : reply;
 }
 
-/** What an item of a drawn list says, names far the likeliest: how a text is read is `drawnReply`'s to try. */
-const SAID = ["word", "`src/a.ts`", "[the file](src/a.ts:12)", "src/a.ts", "`setup.exe`", "[x](setup.exe)", "https://x.com/a", "**bold**", "`code`", "see 3. and 4), `5. x`", "long enough to wrap over more than one row"];
+/** What an item of a drawn list, a quote or a table says, names far the likeliest: how a text is read is `drawnReply`'s to try. */
+const SAID = ["word", "`src/a.ts`", "[the file](src/a.ts:12)", "src/a.ts", "`setup.exe`", "[x](setup.exe)", "https://x.com/a", "[it](https://claude.ai/artifact/AbCdEfGhJkLmNpQrStUvWx)", "**bold**", "`code`", "see 3. and 4), `5. x`", "long enough to wrap over more than one row"];
 
 /**
  * Reply `index` of `seed` that is a list, now and then with text around it: nested up to four deep, of any mark and number,
@@ -192,4 +192,46 @@ export function drawnList(seed, index) {
   };
 
   return `${isOnce(3) ? `${text()}${one(["\n", "\n\n"])}` : ""}${list(3)}${isOnce(3) ? `${one(["\n\n", "\n\n\n"])}${one([text, heading])()}` : ""}`;
+}
+
+/** Reply `index` of `seed` that is a quote, now and then with text around it: of texts, lists and quotes, and now and then any other block. */
+export function drawnQuote(seed, index) {
+  const below = randomFrom(Math.imul(seed, 0x1b873593) ^ Math.imul(index + 1, 0xcc9e2d51));
+  const one = (list) => list[below(list.length)];
+  const isOnce = (n) => below(n) === 0;
+  const many = (least, most, make) => Array.from({ length: least + below(most - least + 1) }, make);
+
+  const line = () => many(1, 5, () => one(SAID)).join(isOnce(20) ? "  " : " ");
+  const text = () => many(1, 3, line).join(one(["\n", "\n", "  \n", "\\\n"]));
+  const items = (depth) => {
+    const mark = one(["-", "-", "*", "1.", "9)"]);
+    const item = (_, i) => `${/\d/.test(mark) ? `${Number.parseInt(mark) + i}${mark.at(-1)}` : mark} ${line()}${depth > 0 && isOnce(4) ? `\n${items(depth - 1).replace(/^/gm, "   ")}` : ""}`;
+    return many(1, 3, item).join(isOnce(8) ? "\n\n" : "\n");
+  };
+  const quoted = (said) => said.replace(/^(?=([^\n]?))/gm, (_, first) => (first === "" ? one([">", "> "]) : isOnce(30) ? ">" : "> "));
+  const odd = [() => `# ${line()}`, () => "```\na\n```", () => `| a |\n|---|\n| ${line()} |`, () => "---", () => ""];
+  const quote = (depth) => {
+    const more = () => `${one(["\n", "\n", "\n\n", "\n\n", "\n\n\n"])}${isOnce(10) ? one(odd)() : one([text, () => items(1), () => (depth > 0 ? quote(depth - 1) : text())])()}`;
+    return quoted(`${isOnce(8) ? items(1) : text()}${many(0, 2, more).join("")}`);
+  };
+
+  const beside = () => one([line, line, line, () => `# ${line()}`, () => `- ${line()}`, () => "```\na\n```", () => "---"])();
+  const gap = () => one(["\n", "\n\n"]);
+
+  return `${isOnce(3) ? `${beside()}${gap()}` : ""}${quote(1)}${isOnce(3) ? `${gap()}${beside()}` : ""}`;
+}
+
+/** Reply `index` of `seed` that is a table, now and then with text around it: of few columns or many, aligned anyhow, with wide characters, empty cells and long ones. */
+export function drawnTable(seed, index) {
+  const below = randomFrom(Math.imul(seed, 0x38b34ae5) ^ Math.imul(index + 1, 0xa1e38b93));
+  const one = (list) => list[below(list.length)];
+  const isOnce = (n) => below(n) === 0;
+  const many = (least, most, make) => Array.from({ length: least + below(most - least + 1) }, make);
+
+  const cell = () => (isOnce(8) ? "" : many(1, isOnce(4) ? 9 : 2, () => one([...SAID, "漢字テスト", "✅ yes", "1", "12.5 MB", "a\\|b", "`a  b`"])).join(" "));
+  const count = 1 + below(isOnce(5) ? 9 : 4);
+  const row = (make) => `| ${Array.from({ length: count }, make).join(" | ")} |`;
+  const table = [row(cell), row(() => one(["---", "---", ":--", ":-:", "--:"])), ...many(1, 4, () => row(cell))].join("\n");
+
+  return `${isOnce(3) ? `${one(SAID)}\n\n` : ""}${table}${isOnce(3) ? `\n\n${one(SAID)}` : ""}`;
 }

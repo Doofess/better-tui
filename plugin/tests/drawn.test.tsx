@@ -1,6 +1,5 @@
-// Claude's replies as the mod draws them (Doofess/better-tui#131, #133): a paragraph, a heading or a list that holds a link
-// or a file's name in the look of a tool row's, and every other block by Claude Code, or the whole reply as before. Which
-// blocks those are, over many replies and against the cells Claude Code draws, is tests/reply-parts.test.mjs's.
+// Claude's replies as the mod draws them (Doofess/better-tui#131, #132, #133): a block that holds a link or a file's name in
+// the look of a tool row's, and every other block by Claude Code, or the whole reply as before. Which blocks those are, over many replies and against the cells Claude Code draws, is tests/reply-parts.test.mjs's.
 import type { RenderNode } from 'claude-code'
 import { expect, test } from 'claude-code/testing'
 
@@ -39,16 +38,29 @@ function said(node: RenderNode): string {
   }
 
   expect([color === 'permission' ? undefined : color, backgroundColor, dir]).toEqual([undefined, undefined, undefined])
+
+  if (props.dimColor !== undefined) {
+    // A quote's bar.
+    expect([props.dimColor, text]).toEqual([true, '▎ '])
+    return marks === '' ? text : `{${marks} ${text}}`
+  }
+
   return `{${marks}${color === 'permission' ? 'C' : ''} ${text}}`
 }
 
 /**
  * A line of a block of the mod's in a window of 120 columns: a paragraph's text; one of a list on a line of its own, after
- * its blank rows as so many `_` and behind its lead; or code, as `|` and what Claude Code was handed of it.
+ * its blank rows as so many `_` and behind its lead; code, as `|` and what Claude Code was handed of it; or a row of a quote
+ * or a table, which no terminal breaks again.
  */
 function lineOf(node: RenderNode): string {
   const { marginTop, ...props } = propsOf(node)
   const [first, second] = childrenOf(node)
+
+  if (props.wrap !== undefined) {
+    expect([marginTop, props]).toEqual([undefined, { wrap: 'truncate-end' }])
+    return `\n${childrenOf(node).map(said).join('')}`
+  }
 
   if (marginTop === undefined) {
     expect(props).toEqual({})
@@ -132,9 +144,7 @@ test("a paragraph with a link or a file's name has a tool row's look, and what i
     [`See [a page](${PAGE}), \`setup.exe\` or [it](setup.exe).`, [`own 1● See ${PAGE_LINK}, !${FILE}setup.exe! or !${FILE}it!.`]],
     ['One.\n\nSee src/a.ts\n\nTwo.\n\n- three\n\n`src/a.ts`', ['next One.', `own 1 See ${A_LINK}`, 'md 1 Two.\n\n- three', `own 1 ${A_LINK}`]],
     ['src/a.ts\n- one', [`own 1● ${A_LINK}`, 'md 0 - one']],
-    // A name in a quote is Claude Code's to draw yet, with today's look, and so is a reply with none.
-    ['src/a.ts\n\n> src/a.ts', [`own 1● ${A_LINK}`, `md 1 > ${A_WHOLE}`]],
-    ['> src/a.ts', [`> ${A_WHOLE}`]],
+    // A reply with no name is Claude Code's to draw.
     ['One.', ['One.']],
     ['', ['']],
   ] as const) {
@@ -158,6 +168,49 @@ test("a list with a link or a file's name has a tool row's look, each text besid
   ] as const) {
     expect(await drawn($, wrote)).toEqual([...parts])
   }
+})
+
+test("a quote with a link or a file's name has a tool row's look behind its bars, in italics", async ($, on) => {
+  engine(on, { files: FILES })
+  await start($)
+  await laidOut($, 1)
+  const [A_ITALIC, PAGE_ITALIC] = [A_LINK, PAGE_LINK].map(link => link.replace('<', '<IU '))
+
+  for (const [wrote, parts] of [
+    ['> See src/a.ts, **b** and `c`.\n>\n> `setup.exe`', [`own 1● \n▎ {I See }${A_ITALIC}{I , }{BI b}{I  and }{IC c}{I .}\n▎ \n▎ !I ${FILE}setup.exe!`]],
+    [`One.\n\n> a\n> > [a page](${PAGE})\n\nTwo.`, ['next One.', `own 1 \n▎ {I a}\n▎ {I ▎ }${PAGE_ITALIC}`, 'md 1 Two.']],
+    ['> Do:\n> 1. src/a.ts\n> 2. b', [`own 1● \n▎ {I Do:}\n▎ {I 1. }${A_ITALIC}\n▎ {I 2. b}`]],
+    // A heading's marks beside the italics, and no blank line above the quote or below it.
+    ['One.\n> # See src/a.ts\n> a\n- b', ['next One.', `own 1 \n▎ {BIU See }${A_LINK.replace('<', '<BIU ')}\n▎ \n▎ {I a}`, 'md 1 - b']],
+    ['> ## `setup.exe`', [`own 1● \n▎ !BI ${FILE}setup.exe!`]],
+    // What is not known is the whole quote's: today's text, and so is a quote with no name.
+    ['> # src/a.ts\n> - b', [`> # ${A_WHOLE}\n> - b`]],
+    ['src/a.ts\n\n> said', [`own 1● ${A_LINK}`, 'md 1 > said']],
+  ] as const) {
+    expect(await drawn($, wrote)).toEqual([...parts])
+  }
+})
+
+test("a short table with a link or a file's name has a tool row's look, and one that is long with it is Claude Code's", async ($, on) => {
+  engine(on, { files: FILES })
+  await start($)
+  await laidOut($, 1)
+  const wrote = '| File | n |\n|---|--:|\n| src/a.ts | `5` |\n| `setup.exe` | **b** |'
+  const line = (left: string, between: string, right: string) => `\n${left}${'─'.repeat(14)}${between}${'─'.repeat(5)}${right}`
+  const rows = `${line('┌', '┬', '┐')}\n│     File     │  n  │${line('├', '┼', '┤')}\n│ ${A_LINK} │   {C 5} │${line('├', '┼', '┤')}\n│ !${FILE}setup.exe!  │   {B b} │${line('└', '┴', '┘')}`
+
+  expect(await drawn($, wrote)).toEqual([`own 1● ${rows}`])
+  expect(await drawn($, `One.\n\n${wrote}\n\nTwo.`)).toEqual(['next One.', `own 1 ${rows}`, 'md 1 Two.'])
+
+  // In a window of 120 columns a table is at most 116 wide and its one cell 112: with its fill's ends a name takes 2 of them
+  // more than in Claude Code's own drawing, which the table then is, as it was.
+  const table = (label: string) => `| a |\n|---|\n| [${label}](${PAGE}) |`
+  const after = async (cells: number) => (await drawn($, `src/a.ts\n\n${table('x'.repeat(cells))}`))[1]
+  const before = (cells: number) => table(`${WEB}${'x'.repeat(cells)}`)
+  expect(await after(108)).toMatch(/^own 1 \n┌/)
+  expect(await after(109)).toBe(`md 1 ${before(109)}`)
+  expect(await after(110)).toBe(`md 1 ${before(110)}`)
+  expect(await after(111)).toBe(`later next ${before(111)}`)
 })
 
 test('a name in a list has the room of its own line, so that one wider than that gives up its icon', async ($, on) => {
@@ -203,6 +256,8 @@ test('before a link to an artifact stands the mark Claude Code draws there, outs
     [`See ${artifact} and [a label](${artifact}).`, `own 1● See ⧉\u00A0${bare} and ⧉\u00A0${label()}.`],
     [`- ${artifact}\n- and [a label](${artifact})`, `own 1● \n- ⧉\u00A0${bare}\n- and ⧉\u00A0${label()}`],
     [`## See [a label](${artifact})`, `own 1● {B See }{B ⧉\u00A0}${label('BU ')}`],
+    [`> See [a label](${artifact})`, `own 1● \n▎ {I See ⧉\u00A0}${label('IU ')}`],
+    [`| a |\n|---|\n| [a label](${artifact}) |`, `own 1● \n┌${'─'.repeat(15)}┐\n│       a       │\n├${'─'.repeat(15)}┤\n│ ⧉\u00A0${label()} │\n└${'─'.repeat(15)}┘`],
     // Claude's other pages have none.
     ['[a label](https://claude.ai/code/artifacts)', `own 1● <\u00A0${WEB}a label\u00A0 -> https://claude.ai/code/artifacts>`],
   ] as const) {
@@ -345,6 +400,15 @@ test('a reply that is more than Claude Code takes is drawn by it whole, and one 
   expect(nodesOf(await list.drawn())).toBeLessThanOrEqual(20_000)
   await list.unmount()
   expect((await drawn($, items(1700)))[0]?.startsWith('own')).toBe(false)
+
+  // So is a table, whose every row has its borders' Texts.
+  const table = (n: number) => `| a | b | c |\n|---|---|---|${'\n| src/a.ts | *b* | `setup.exe` |'.repeat(n)}`
+  const grid = await $.ui.mount(REPLY(table(900)))
+  const ownGrid = await grid.drawn()
+  expect(partsOf(ownGrid)[0]?.split('\n').length).toBe(1 + 2 * 901 + 1)
+  expect(nodesOf(ownGrid)).toBeLessThanOrEqual(20_000)
+  await grid.unmount()
+  expect((await drawn($, table(3000)))[0]?.startsWith('own')).toBe(false)
   expect((await drawn($, `src/a.ts\n\n${'word '.repeat(20_500)}`)).length).toBe(1)
 })
 
@@ -392,15 +456,16 @@ test('a reply asked for while it is still being written is drawn whole at every 
   engine(on, { files: FILES })
   await start($)
   await laidOut($, 1)
-  const whole = `One.\n\n## See src/a.ts\n[a page](${PAGE}) and \`setup.exe\`\n\n| a | b |\n|---|---|\n| src/a.ts | \`x\` |\n\n**src/a.ts** end\n- one \`setup.exe\`\n\n  src/a.ts\n  - [a page](${PAGE})\n    \`c\`\n- two\n  \`\`\`ts\n  src/a.ts\n  \`\`\`\n\n9. src/a.ts\n10. \`x\`\n\n\`\`\`ts\nsrc/a.ts\n\`\`\`\n`
+  const whole = `One.\n\n## See src/a.ts\n[a page](${PAGE}) and \`setup.exe\`\n\n| a | b |\n|---|---|\n| src/a.ts | \`x\` |\n\n**src/a.ts** end\n- one \`setup.exe\`\n\n  src/a.ts\n  - [a page](${PAGE})\n    \`c\`\n- two\n  \`\`\`ts\n  src/a.ts\n  \`\`\`\n\n9. src/a.ts\n10. \`x\`\n\n> src/a.ts **b**\n> > \`setup.exe\`\n>\n> end\n\n\`\`\`ts\nsrc/a.ts\n\`\`\`\n`
   const reply = await $.ui.mount(REPLY(''))
 
-  // The words the screen shows, less the icons, the blanks at a fill's ends and Claude Code's marks: none lost, none twice.
-  const words = (text: string) => text.replace(/\[([^\]]*)\]\([^)\s]*\)/g, '$1').replace(/[\s\u00A0\p{Co}`*#|_-]+/gu, '')
+  // The words the screen shows, less the icons, the blanks at a fill's ends, Claude Code's marks and the bars and borders
+  // for them: none lost, none twice.
+  const words = (text: string) => text.replace(/\[([^\]]*)\]\([^)\s]*\)/g, '$1').replace(/[\s\u00A0\p{Co}\u2500-\u257F▎`*#|>_-]+/gu, '')
   for (let length = 0; length <= whole.length; length++) {
     const wrote = whole.slice(0, length)
     await reply.redraw(REPLY(wrote).props)
-    const shown = partsOf(await reply.drawn()).map(part => part.replace(/^(?:next|later next|md \d|own \d●?) /, '').replace(/<(?:[BIUS]+ )?([^<>]*?) -> [^<>]*>/g, '$1').replace(/!([^!]*)!/g, '$1').replace(/\{[BIUSC]+ ([^{}]*)\}/g, '$1'))
+    const shown = partsOf(await reply.drawn()).map(part => part.replace(/^(?:next|later next|md \d|own \d●?) /, '').replace(/<(?:[BIUS]+ )?([^<>]*?) -> [^<>]*>/g, '$1').replace(/!(?:[BIUS]+ )?([^!]*)!/g, '$1').replace(/\{[BIUSC]+ ([^{}]*)\}/g, '$1'))
     expect(words(shown.join(''))).toBe(words(wrote))
   }
 
@@ -436,4 +501,12 @@ test('a reply of 200 lines with 40 links is drawn fast, and again at once', LONG
   const list = await timed(items)
   expect(partsOf(list.tree).map(part => part.split('\n').length)).toEqual([161])
   expect(list.took).toBeLessThan(700)
+
+  // As one quote, and as a table, whose rows the mod breaks itself.
+  const said = lines.filter(line => line !== '')
+  for (const wrote of [said.map(line => `> ${line}`), ['| a | b |', '|---|---|', ...said.map(line => `| ${line} | ${line} |`)]]) {
+    const own = await timed(wrote)
+    expect(partsOf(own.tree).map(part => part.startsWith('own'))).toEqual([true])
+    expect(own.took).toBeLessThan(700)
+  }
 })

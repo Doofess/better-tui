@@ -221,8 +221,8 @@ const MAY_BE_ARTIFACT = /claude\.ai\/(?:code\/)?(?:artifact|frame)\//i
 
 /**
  * What Claude Code draws before a link to an artifact in a reply (2.1.358, observed: agent-wiki shared/notes/claude-code/
- * 2026-12-31-a-name-that-wraps-and-a-live-reply-drawn-by-the-plugin-2.1.358.md, its last section). Its blank is U+00A0 here,
- * so that it goes to the next line with the link.
+ * 2026-12-31-a-name-that-wraps-and-a-live-reply-drawn-by-the-plugin-2.1.358.md, "which addresses get `⧉`"). Its blank is U+00A0
+ * here, so that it goes to the next line with the link.
  */
 export const ARTIFACT_MARK = '⧉\u00A0'
 

@@ -143,6 +143,12 @@ function differName({ holdsName }, told) {
 }
 
 /**
+ * Where a token may end: before a quote's last lines that hold its marks alone, too. Those are in no block of the plugin's,
+ * which leaves such a quote to Claude Code (parts.ts), unless a fence or a quote in it is open there.
+ */
+const endsOf = ({ type, raw }) => [raw, ...(type === "blockquote" ? [raw.replace(/(?:\n[ \t>]*)+$/, "")] : [])].map((text) => text.trimEnd().length);
+
+/**
  * What is wrong with the `blocks` the plugin reads in a `reply` it hands Claude Code as `text`: text that stands in none of
  * them, and each one told that `marked` ends elsewhere or draws otherwise, with its Markdown.
  */
@@ -152,13 +158,14 @@ export function faultsOfBlocks(reply, text, blocks) {
   const tokens = new Map();
   let at = 0;
   for (const token of tokensOf(drawn)) {
-    if (isBlock(token)) tokens.set(at + token.raw.search(/\S/), { ...token, end: at + token.raw.trimEnd().length });
+    if (isBlock(token)) tokens.set(at + token.raw.search(/\S/), { ...token, ends: endsOf(token).map((end) => at + end) });
     at += token.raw.length;
   }
+  const isNone = (text, above) => (above?.kind === "quote" ? text.replace(/^(?:\r?\n[ \t>]*)+/, "") : text).trim() === "";
 
   let [past, from] = [0, 0];
-  for (const block of blocks) {
-    if (reply.slice(past, block.start).trim() !== "") faults.push({ what: `${JSON.stringify(reply.slice(past, block.start))} is in no block`, block });
+  for (const [i, block] of blocks.entries()) {
+    if (!isNone(reply.slice(past, block.start), blocks[i - 1])) faults.push({ what: `${JSON.stringify(reply.slice(past, block.start))} is in no block`, block });
     past = block.end;
     const markdown = own(block.markdown);
     const start = drawn.indexOf(markdown, from);
@@ -167,9 +174,9 @@ export function faultsOfBlocks(reply, text, blocks) {
     const told = block.drawn();
     if (told === undefined || start < 0) continue;
     const token = tokens.get(start + markdown.search(/\S/));
-    const what = token === undefined ? "no block starts there" : token.end !== from ? `it is ${JSON.stringify(token.raw)}` : (differ(told, token) ?? differName(block, told));
+    const what = token === undefined ? "no block starts there" : !token.ends.includes(from) ? `it is ${JSON.stringify(token.raw)}` : (differ(told, token) ?? differName(block, told));
     if (what !== undefined) faults.push({ what, block });
   }
-  if (reply.slice(past).trim() !== "") faults.push({ what: `${JSON.stringify(reply.slice(past))} is in no block`, block: blocks.at(-1) });
+  if (!isNone(reply.slice(past), blocks.at(-1))) faults.push({ what: `${JSON.stringify(reply.slice(past))} is in no block`, block: blocks.at(-1) });
   return faults;
 }
