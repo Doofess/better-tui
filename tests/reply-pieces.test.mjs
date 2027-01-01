@@ -36,12 +36,12 @@ const inLine = (pieces) =>
     })
     .join("");
 
-/** What is drawn of a block, `~` before one with no blank line before it. */
+/** What is drawn of a block, `~` before one with no blank line before it, and an item's blank lines before it as so many `_`. */
 const spelled = (block) => {
   const own = {
     paragraph: () => inLine(block.text),
     heading: () => `${"#".repeat(block.level)} ${inLine(block.text)}`,
-    list: () => ({ [`${block.first ?? ""}${block.mark}`]: block.items.map((item) => item.map(spelled)) }),
+    list: () => ({ [`${block.first ?? ""}${block.mark}`]: block.items.map(({ blanks, blocks }) => [...(blanks > 0 ? ["_".repeat(blanks)] : []), ...blocks.map(spelled)]) }),
     quote: () => ({ ">": block.blocks.map(spelled) }),
     table: () => ({ [block.aligned.map((align) => align ?? "-").join(" ")]: block.rows.map((row) => row.map(inLine)) }),
     code: () => ({ code: block.source }),
@@ -81,7 +81,8 @@ test("a block has its kind, what stands in it, and whether a blank line parts it
     ["## The `src/a.ts` one ##\nSee it.\n\nUnder\n===", [`~## The ${A} one`, "~See it.", "# Under"]],
     ["- one\n- `src/a.ts`\n  - in\n\n    more\n* other", [{ "-": [["~one"], [`~${A}`, { "-": [["~in", "more"]] }]] }, { "*": [["~other"]] }]],
     ["3. three\n\n4. four\n   ```sh\n   run\n     in\n   ```\n   > said `src/a.ts`", undefined],
-    ["3. three\n\n4. four\n   ```sh\n   run\n     in\n   ```", [{ "3.": [["~three"], ["~four", { code: "```sh\nrun\n  in\n```" }]] }]],
+    ["3. three\n\n4. four\n   ```sh\n   run\n     in\n   ```", [{ "3.": [["~three"], ["_", "~four", { code: "```sh\nrun\n  in\n```" }]] }]],
+    ["- one\n  - in\n\n\n- two\n-\n- four", [{ "-": [["~one", { "-": [["~in"]] }], ["__", "~two"], [], ["~four"]] }]],
     ["- [ ] a\n- [x] b\n- [X] c", [{ "-": [["~[ ] a"], ["~[x] b"], ["~[x] c"]] }]],
     ["> said\n> # `src/a.ts`\n> - in\n\nafter", [{ ">": ["~said", `~# ${A}`, { "-": [["~in"]] }] }, "after"]],
     ["| a | b | c |\n|:--|:-:|--:|\n| `src/a.ts` | x \\| y |\n| 1 | 2 | 3 | 4 |", [{ "left center right": [["a", "b", "c"], [A, "x | y", ""], ["1", "2", "3"]] }]],
@@ -113,7 +114,7 @@ const MISSED = `[docs]: ${APP}/setup.exe,[two\nlines](gone.exe)`;
 test("what cannot be told exactly is not, and its block says that it may hold a name", async () => {
   for (const reply of [
     // Where a block ends, or what stands in it.
-    "- a\n  > `src/a.ts`", "- a\n<b>[x](src/a.ts)</b> c", "- ```\n[x](src/a.ts)", "- [ ]  [x](src/a.ts)", "- [ ] # `src/a.ts`","> a\n    [x](src/a.ts)",
+    "- a\n  > `src/a.ts`", "- a\n<b>[x](src/a.ts)</b> c", "- ```\n[x](src/a.ts)", "- [ ]  [x](src/a.ts)", "- [ ] # `src/a.ts`","> a\n    [x](src/a.ts)", "-\n  `src/a.ts`", "a\n2. ```\n   b\n   ```\n\n[x](src/a.ts)",
     // What is drawn of a text: an address that may end elsewhere or stands in code, a link in a link, marks that cross.
     "see https://x.com/a_(b)_c|d", "`curl https://x.com/a b`", "[a [x](https://x.com/b) c](https://x.com/a)", "*a **[x](src/a.ts)* b**", "[x](src/a.ts) a\\\nb",
     "see <kbd>[x](setup.exe)</kbd>",

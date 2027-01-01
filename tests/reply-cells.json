@@ -292,6 +292,396 @@
     [["   spaces   three, a soft", ""]],
     [["  line break here and a ", ""], ["last", "", "https://example.com/e"], [" one", ""]]
   ]},
+  {"columns": 130, "reply": "- one [link](https://example.com/l)\n- two words here\n  - nested a [link](https://example.com/l)\n    - nested b\n      - nested c\n  - nested d\n- three", "rows": [
+    [["● - one ", ""], ["link", "", "https://example.com/l"]],
+    [["  - two words here", ""]],
+    [["    - nested a ", ""], ["link", "", "https://example.com/l"]],
+    [["      - nested b", ""]],
+    [["        - nested c", ""]],
+    [["    - nested d", ""]],
+    [["  - three", ""]]
+  ]},
+  {"columns": 130, "reply": "- loose one [link](https://example.com/l)\n\n- loose two\n\n- loose three", "rows": [
+    [["● - loose one ", ""], ["link", "", "https://example.com/l"]],
+    [["  - loose two", ""]],
+    [["  - loose three", ""]]
+  ]},
+  {"columns": 130, "reply": "8. item number 8\n9. item number 9\n10. item number 10 [link](https://example.com/l)\n11. item number 11\n12. item number 12", "rows": [
+    [["● 8. item number 8", ""]],
+    [["  9. item number 9", ""]],
+    [["  10. item number 10 ", ""], ["link", "", "https://example.com/l"]],
+    [["  11. item number 11", ""]],
+    [["  12. item number 12", ""]]
+  ]},
+  {"columns": 130, "reply": "1. first [link](https://example.com/l)\n   1. sub one\n   2. sub two\n      1. subsub\n2. second\n   - bullet in number [link](https://example.com/l)", "rows": [
+    [["● 1. first ", ""], ["link", "", "https://example.com/l"]],
+    [["     a. sub one", ""]],
+    [["     b. sub two", ""]],
+    [["        i. subsub", ""]],
+    [["  2. second", ""]],
+    [["     - bullet in number ", ""], ["link", "", "https://example.com/l"]]
+  ]},
+  {"columns": 130, "reply": "- item with a paragraph\n\n  A second paragraph in the item with a [link](https://example.com/l).\n\n- item with a fence\n\n  ```ts\n  let inside = 1\n  ```\n\n- last", "rows": [
+    [["● - item with a paragraph", ""]],
+    [],
+    [["    A second paragraph in the item with a ", ""], ["link", "", "https://example.com/l"], [".", ""]],
+    [["  - item with a fence", ""]],
+    [],
+    [["  let inside = 1", ""]],
+    [["  - last", ""]]
+  ]},
+  {"columns": 130, "reply": "- this item is long enough that it has to wrap at all three of the widths used here, with `inline code` and **bold words** and a [fairly long link label](https://example.com/w) near its end so that wrapping is seen clearly by the probe\n- short\n99. not\n", "rows": [
+    [["● - this item is long enough that it has to wrap at all three of the widths used here, with ", ""], ["inline code ", "C"], ["and ", ""], ["bold words ", "B"], ["and a", ""]],
+    [["    ", ""], ["fairly long link label", "", "https://example.com/w"], [" near its end so that wrapping is seen clearly by the probe", ""]],
+    [["  - short", ""]],
+    [["  99. not", ""]]
+  ]},
+  {"columns": 130, "reply": "100. hundred with words that wrap: aaaa bbbb cccc dddd eeee ffff gggg hhhh iiii jjjj kkkk llll mmmm nnnn oooo pppp qqqq rrrr ssss tttt [link](https://example.com/l) uuuu vvvv wwww xxxx yyyy zzzz aaaa bbbb cccc dddd\n101. next", "rows": [
+    [["● 100. hundred with words that wrap: aaaa bbbb cccc dddd eeee ffff gggg hhhh iiii jjjj kkkk llll mmmm nnnn oooo pppp qqqq rrrr", ""]],
+    [["       ssss tttt ", ""], ["link", "", "https://example.com/l"], [" uuuu vvvv wwww xxxx yyyy zzzz aaaa bbbb cccc dddd", ""]],
+    [["  101. next", ""]]
+  ]},
+  {"columns": 130, "reply": "Text above a list:\n- a [link](https://example.com/l)\n- b\nlazy continuation line\n\n\n* star one\n* star two [link](https://example.com/l)\n\n+ plus", "rows": [
+    [["● Text above a list:", ""]],
+    [["  - a ", ""], ["link", "", "https://example.com/l"]],
+    [["  - b", ""]],
+    [["    lazy continuation line", ""]],
+    [],
+    [["  - star one", ""]],
+    [["  - star two ", ""], ["link", "", "https://example.com/l"]],
+    [],
+    [["  - plus", ""]]
+  ]},
+  {"columns": 130, "reply": "10. ten [link](https://example.com/l)\n    - under ten\n        1. deep number\n            - deeper\n11. eleven", "rows": [
+    [["● 10. ten ", ""], ["link", "", "https://example.com/l"]],
+    [["      - under ten", ""]],
+    [["        i. deep number", ""]],
+    [["           - deeper", ""]],
+    [["  11. eleven", ""]]
+  ]},
+  {"columns": 130, "reply": "- bullet [link](https://example.com/l)\n  1. ordered under bullet\n  2. two\n     - then bullet\n       1. then number", "rows": [
+    [["● - bullet ", ""], ["link", "", "https://example.com/l"]],
+    [["    a. ordered under bullet", ""]],
+    [["    b. two", ""]],
+    [["       - then bullet", ""]],
+    [["         1. then number", ""]]
+  ]},
+  {"columns": 130, "reply": "- one [link](https://example.com/l)\n\n  para two of one\n\n- two\n\n\n- three\n\ntext after list", "rows": [
+    [["● - one ", ""], ["link", "", "https://example.com/l"]],
+    [],
+    [["    para two of one", ""]],
+    [["  - two", ""]],
+    [],
+    [["  - three", ""]],
+    [],
+    [["  text after list", ""]]
+  ]},
+  {"columns": 130, "reply": "Intro:\n\n- a [link](https://example.com/l)\n  > quote in item\n- b\n  ```\n  fence\n  ```\n  after fence\n\nend", "rows": [
+    [["● Intro:", ""]],
+    [],
+    [["  - a ", ""], ["link", "", "https://example.com/l"]],
+    [["  ▎ ", ""], ["quote in item", "I"]],
+    [["  ", "I"], ["- b", ""]],
+    [["  ", ""], ["fence", "C"]],
+    [["    ", "C"], ["after fence", ""]],
+    [],
+    [["  end", ""]]
+  ]},
+  {"columns": 130, "reply": "- [ ] task [link](https://example.com/l)\n- **bold** `code` [link](https://example.com/l) *it*\n-\n- ## heading in item\n- after", "rows": [
+    [["● - [ ] task ", ""], ["link", "", "https://example.com/l"]],
+    [["  - ", ""], ["bold ", "B"], ["code ", "C"], ["link", "", "https://example.com/l"], [" ", ""], ["it", "I"]],
+    [["  ", "I"], ["-", ""]],
+    [["  - ", ""], ["heading in item", "B"]],
+    [],
+    [["  ", "B"], ["- after", ""]]
+  ]},
+  {"columns": 80, "reply": "- one [link](https://example.com/l)\n- two words here\n  - nested a [link](https://example.com/l)\n    - nested b\n      - nested c\n  - nested d\n- three", "rows": [
+    [["● - one ", ""], ["link", "", "https://example.com/l"]],
+    [["  - two words here", ""]],
+    [["    - nested a ", ""], ["link", "", "https://example.com/l"]],
+    [["      - nested b", ""]],
+    [["        - nested c", ""]],
+    [["    - nested d", ""]],
+    [["  - three", ""]]
+  ]},
+  {"columns": 80, "reply": "- loose one [link](https://example.com/l)\n\n- loose two\n\n- loose three", "rows": [
+    [["● - loose one ", ""], ["link", "", "https://example.com/l"]],
+    [["  - loose two", ""]],
+    [["  - loose three", ""]]
+  ]},
+  {"columns": 80, "reply": "8. item number 8\n9. item number 9\n10. item number 10 [link](https://example.com/l)\n11. item number 11\n12. item number 12", "rows": [
+    [["● 8. item number 8", ""]],
+    [["  9. item number 9", ""]],
+    [["  10. item number 10 ", ""], ["link", "", "https://example.com/l"]],
+    [["  11. item number 11", ""]],
+    [["  12. item number 12", ""]]
+  ]},
+  {"columns": 80, "reply": "1. first [link](https://example.com/l)\n   1. sub one\n   2. sub two\n      1. subsub\n2. second\n   - bullet in number [link](https://example.com/l)", "rows": [
+    [["● 1. first ", ""], ["link", "", "https://example.com/l"]],
+    [["     a. sub one", ""]],
+    [["     b. sub two", ""]],
+    [["        i. subsub", ""]],
+    [["  2. second", ""]],
+    [["     - bullet in number ", ""], ["link", "", "https://example.com/l"]]
+  ]},
+  {"columns": 80, "reply": "- item with a paragraph\n\n  A second paragraph in the item with a [link](https://example.com/l).\n\n- item with a fence\n\n  ```ts\n  let inside = 1\n  ```\n\n- last", "rows": [
+    [["● - item with a paragraph", ""]],
+    [],
+    [["    A second paragraph in the item with a ", ""], ["link", "", "https://example.com/l"], [".", ""]],
+    [["  - item with a fence", ""]],
+    [],
+    [["  let inside = 1", ""]],
+    [["  - last", ""]]
+  ]},
+  {"columns": 80, "reply": "- this item is long enough that it has to wrap at all three of the widths used here, with `inline code` and **bold words** and a [fairly long link label](https://example.com/w) near its end so that wrapping is seen clearly by the probe\n- short\n99. not\n", "rows": [
+    [["● - this item is long enough that it has to wrap at all three of the widths used", ""]],
+    [["    here, with ", ""], ["inline code ", "C"], ["and ", ""], ["bold words ", "B"], ["and a ", ""], ["fairly long link label", "", "https://example.com/w"], [" near its", ""]],
+    [["    end so that wrapping is seen clearly by the probe", ""]],
+    [["  - short", ""]],
+    [["  99. not", ""]]
+  ]},
+  {"columns": 80, "reply": "100. hundred with words that wrap: aaaa bbbb cccc dddd eeee ffff gggg hhhh iiii jjjj kkkk llll mmmm nnnn oooo pppp qqqq rrrr ssss tttt [link](https://example.com/l) uuuu vvvv wwww xxxx yyyy zzzz aaaa bbbb cccc dddd\n101. next", "rows": [
+    [["● 100. hundred with words that wrap: aaaa bbbb cccc dddd eeee ffff gggg hhhh", ""]],
+    [["       iiii jjjj kkkk llll mmmm nnnn oooo pppp qqqq rrrr ssss tttt ", ""], ["link", "", "https://example.com/l"], [" uuuu", ""]],
+    [["       vvvv wwww xxxx yyyy zzzz aaaa bbbb cccc dddd", ""]],
+    [["  101. next", ""]]
+  ]},
+  {"columns": 80, "reply": "Text above a list:\n- a [link](https://example.com/l)\n- b\nlazy continuation line\n\n\n* star one\n* star two [link](https://example.com/l)\n\n+ plus", "rows": [
+    [["● Text above a list:", ""]],
+    [["  - a ", ""], ["link", "", "https://example.com/l"]],
+    [["  - b", ""]],
+    [["    lazy continuation line", ""]],
+    [],
+    [["  - star one", ""]],
+    [["  - star two ", ""], ["link", "", "https://example.com/l"]],
+    [],
+    [["  - plus", ""]]
+  ]},
+  {"columns": 80, "reply": "10. ten [link](https://example.com/l)\n    - under ten\n        1. deep number\n            - deeper\n11. eleven", "rows": [
+    [["● 10. ten ", ""], ["link", "", "https://example.com/l"]],
+    [["      - under ten", ""]],
+    [["        i. deep number", ""]],
+    [["           - deeper", ""]],
+    [["  11. eleven", ""]]
+  ]},
+  {"columns": 80, "reply": "- bullet [link](https://example.com/l)\n  1. ordered under bullet\n  2. two\n     - then bullet\n       1. then number", "rows": [
+    [["● - bullet ", ""], ["link", "", "https://example.com/l"]],
+    [["    a. ordered under bullet", ""]],
+    [["    b. two", ""]],
+    [["       - then bullet", ""]],
+    [["         1. then number", ""]]
+  ]},
+  {"columns": 80, "reply": "- one [link](https://example.com/l)\n\n  para two of one\n\n- two\n\n\n- three\n\ntext after list", "rows": [
+    [["● - one ", ""], ["link", "", "https://example.com/l"]],
+    [],
+    [["    para two of one", ""]],
+    [["  - two", ""]],
+    [],
+    [["  - three", ""]],
+    [],
+    [["  text after list", ""]]
+  ]},
+  {"columns": 80, "reply": "Intro:\n\n- a [link](https://example.com/l)\n  > quote in item\n- b\n  ```\n  fence\n  ```\n  after fence\n\nend", "rows": [
+    [["● Intro:", ""]],
+    [],
+    [["  - a ", ""], ["link", "", "https://example.com/l"]],
+    [["  ▎ ", ""], ["quote in item", "I"]],
+    [["  ", "I"], ["- b", ""]],
+    [["  ", ""], ["fence", "C"]],
+    [["    ", "C"], ["after fence", ""]],
+    [],
+    [["  end", ""]]
+  ]},
+  {"columns": 80, "reply": "- [ ] task [link](https://example.com/l)\n- **bold** `code` [link](https://example.com/l) *it*\n-\n- ## heading in item\n- after", "rows": [
+    [["● - [ ] task ", ""], ["link", "", "https://example.com/l"]],
+    [["  - ", ""], ["bold ", "B"], ["code ", "C"], ["link", "", "https://example.com/l"], [" ", ""], ["it", "I"]],
+    [["  ", "I"], ["-", ""]],
+    [["  - ", ""], ["heading in item", "B"]],
+    [],
+    [["  ", "B"], ["- after", ""]]
+  ]},
+  {"columns": 45, "reply": "- one [link](https://example.com/l)\n- two words here\n  - nested a [link](https://example.com/l)\n    - nested b\n      - nested c\n  - nested d\n- three", "rows": [
+    [["● - one ", ""], ["link", "", "https://example.com/l"]],
+    [["  - two words here", ""]],
+    [["    - nested a ", ""], ["link", "", "https://example.com/l"]],
+    [["      - nested b", ""]],
+    [["        - nested c", ""]],
+    [["    - nested d", ""]],
+    [["  - three", ""]]
+  ]},
+  {"columns": 45, "reply": "- loose one [link](https://example.com/l)\n\n- loose two\n\n- loose three", "rows": [
+    [["● - loose one ", ""], ["link", "", "https://example.com/l"]],
+    [["  - loose two", ""]],
+    [["  - loose three", ""]]
+  ]},
+  {"columns": 45, "reply": "8. item number 8\n9. item number 9\n10. item number 10 [link](https://example.com/l)\n11. item number 11\n12. item number 12", "rows": [
+    [["● 8. item number 8", ""]],
+    [["  9. item number 9", ""]],
+    [["  10. item number 10 ", ""], ["link", "", "https://example.com/l"]],
+    [["  11. item number 11", ""]],
+    [["  12. item number 12", ""]]
+  ]},
+  {"columns": 45, "reply": "1. first [link](https://example.com/l)\n   1. sub one\n   2. sub two\n      1. subsub\n2. second\n   - bullet in number [link](https://example.com/l)", "rows": [
+    [["● 1. first ", ""], ["link", "", "https://example.com/l"]],
+    [["     a. sub one", ""]],
+    [["     b. sub two", ""]],
+    [["        i. subsub", ""]],
+    [["  2. second", ""]],
+    [["     - bullet in number ", ""], ["link", "", "https://example.com/l"]]
+  ]},
+  {"columns": 45, "reply": "- item with a paragraph\n\n  A second paragraph in the item with a [link](https://example.com/l).\n\n- item with a fence\n\n  ```ts\n  let inside = 1\n  ```\n\n- last", "rows": [
+    [["● - item with a paragraph", ""]],
+    [],
+    [["    A second paragraph in the item with a", ""]],
+    [["    ", ""], ["link", "", "https://example.com/l"], [".", ""]],
+    [["  - item with a fence", ""]],
+    [],
+    [["  let inside = 1", ""]],
+    [["  - last", ""]]
+  ]},
+  {"columns": 45, "reply": "- this item is long enough that it has to wrap at all three of the widths used here, with `inline code` and **bold words** and a [fairly long link label](https://example.com/w) near its end so that wrapping is seen clearly by the probe\n- short\n99. not\n", "rows": [
+    [["● - this item is long enough that it has to", ""]],
+    [["    wrap at all three of the widths used", ""]],
+    [["    here, with ", ""], ["inline code ", "C"], ["and ", ""], ["bold words ", "B"], ["and", ""]],
+    [["    a ", ""], ["fairly long link label", "", "https://example.com/w"], [" near its end so", ""]],
+    [["    that wrapping is seen clearly by the", ""]],
+    [["    probe", ""]],
+    [["  - short", ""]],
+    [["  99. not", ""]]
+  ]},
+  {"columns": 45, "reply": "100. hundred with words that wrap: aaaa bbbb cccc dddd eeee ffff gggg hhhh iiii jjjj kkkk llll mmmm nnnn oooo pppp qqqq rrrr ssss tttt [link](https://example.com/l) uuuu vvvv wwww xxxx yyyy zzzz aaaa bbbb cccc dddd\n101. next", "rows": [
+    [["● 100. hundred with words that wrap: aaaa", ""]],
+    [["       bbbb cccc dddd eeee ffff gggg hhhh", ""]],
+    [["       iiii jjjj kkkk llll mmmm nnnn oooo", ""]],
+    [["       pppp qqqq rrrr ssss tttt ", ""], ["link", "", "https://example.com/l"], [" uuuu", ""]],
+    [["       vvvv wwww xxxx yyyy zzzz aaaa bbbb", ""]],
+    [["       cccc dddd", ""]],
+    [["  101. next", ""]]
+  ]},
+  {"columns": 45, "reply": "Text above a list:\n- a [link](https://example.com/l)\n- b\nlazy continuation line\n\n\n* star one\n* star two [link](https://example.com/l)\n\n+ plus", "rows": [
+    [["● Text above a list:", ""]],
+    [["  - a ", ""], ["link", "", "https://example.com/l"]],
+    [["  - b", ""]],
+    [["    lazy continuation line", ""]],
+    [],
+    [["  - star one", ""]],
+    [["  - star two ", ""], ["link", "", "https://example.com/l"]],
+    [],
+    [["  - plus", ""]]
+  ]},
+  {"columns": 45, "reply": "10. ten [link](https://example.com/l)\n    - under ten\n        1. deep number\n            - deeper\n11. eleven", "rows": [
+    [["● 10. ten ", ""], ["link", "", "https://example.com/l"]],
+    [["      - under ten", ""]],
+    [["        i. deep number", ""]],
+    [["           - deeper", ""]],
+    [["  11. eleven", ""]]
+  ]},
+  {"columns": 45, "reply": "- bullet [link](https://example.com/l)\n  1. ordered under bullet\n  2. two\n     - then bullet\n       1. then number", "rows": [
+    [["● - bullet ", ""], ["link", "", "https://example.com/l"]],
+    [["    a. ordered under bullet", ""]],
+    [["    b. two", ""]],
+    [["       - then bullet", ""]],
+    [["         1. then number", ""]]
+  ]},
+  {"columns": 45, "reply": "- one [link](https://example.com/l)\n\n  para two of one\n\n- two\n\n\n- three\n\ntext after list", "rows": [
+    [["● - one ", ""], ["link", "", "https://example.com/l"]],
+    [],
+    [["    para two of one", ""]],
+    [["  - two", ""]],
+    [],
+    [["  - three", ""]],
+    [],
+    [["  text after list", ""]]
+  ]},
+  {"columns": 45, "reply": "Intro:\n\n- a [link](https://example.com/l)\n  > quote in item\n- b\n  ```\n  fence\n  ```\n  after fence\n\nend", "rows": [
+    [["● Intro:", ""]],
+    [],
+    [["  - a ", ""], ["link", "", "https://example.com/l"]],
+    [["  ▎ ", ""], ["quote in item", "I"]],
+    [["  ", "I"], ["- b", ""]],
+    [["  ", ""], ["fence", "C"]],
+    [["    ", "C"], ["after fence", ""]],
+    [],
+    [["  end", ""]]
+  ]},
+  {"columns": 45, "reply": "- [ ] task [link](https://example.com/l)\n- **bold** `code` [link](https://example.com/l) *it*\n-\n- ## heading in item\n- after", "rows": [
+    [["● - [ ] task ", ""], ["link", "", "https://example.com/l"]],
+    [["  - ", ""], ["bold ", "B"], ["code ", "C"], ["link", "", "https://example.com/l"], [" ", ""], ["it", "I"]],
+    [["  ", "I"], ["-", ""]],
+    [["  - ", ""], ["heading in item", "B"]],
+    [],
+    [["  ", "B"], ["- after", ""]]
+  ]},
+  {"columns": 130, "reply": "- a\n- b\n\nafter", "rows": [
+    [["● - a", ""]],
+    [["  - b", ""]],
+    [],
+    [["  after", ""]]
+  ]},
+  {"columns": 130, "reply": "1. a\n2. b\n# h", "rows": [
+    [["● 1. a", ""]],
+    [["  2. b", ""]],
+    [["  ", ""], ["h", "BIU"]]
+  ]},
+  {"columns": 130, "reply": "- a\n\n\n  b", "rows": [
+    [["● - a", ""]],
+    [],
+    [["    b", ""]]
+  ]},
+  {"columns": 130, "reply": "- a\n```\ncode\n```", "rows": [
+    [["● - a", ""]],
+    [["  ", ""], ["code", "C"]]
+  ]},
+  {"columns": 130, "reply": "- a\n  - b\n\n    c", "rows": [
+    [["● - a", ""]],
+    [["    - b", ""]],
+    [],
+    [["      c", ""]]
+  ]},
+  {"columns": 130, "reply": "1) a\n2) b", "rows": [
+    [["● 1. a", ""]],
+    [["  2. b", ""]]
+  ]},
+  {"columns": 130, "reply": "- a\n***\n- b", "rows": [
+    [["● - a", ""]],
+    [["  ---", ""]],
+    [["  - b", ""]]
+  ]},
+  {"columns": 130, "reply": "- # h\n  t", "rows": [
+    [["● - ", ""], ["h", "BIU"]],
+    [],
+    [["    t", ""]]
+  ]},
+  {"columns": 130, "reply": "- a\n___\nx", "rows": [
+    [["● - a", ""]],
+    [["  ---", ""]],
+    [["  x", ""]]
+  ]},
+  {"columns": 130, "reply": "- [x] [l](a.ts)\n\n- [ ] b", "rows": [
+    [["● - [x] ", ""], ["l", "", "a.ts"]],
+    [["  - [ ] b", ""]]
+  ]},
+  {"columns": 130, "reply": "- [ ] a\n\n  b", "rows": [
+    [["● - [ ] a", ""]],
+    [],
+    [["    b", ""]]
+  ]},
+  {"columns": 130, "reply": "2. a\n\n   - b\n\n3. c", "rows": [
+    [["● 2. a", ""]],
+    [],
+    [["     - b", ""]],
+    [["  3. c", ""]]
+  ]},
+  {"columns": 130, "reply": "- ```\n  a\n  ```\nx", "rows": [
+    [["● -", ""]],
+    [["  ", ""], ["a", "C"]],
+    [["  ", "C"], ["x", ""]]
+  ]},
+  {"columns": 130, "reply": "- a\n  ```\n\n  b\n  ```", "rows": [
+    [["● - a", ""]],
+    [],
+    [["  ", ""], ["b", "C"]]
+  ]},
   {"columns": 60, "reply": "First line with a [link](https://example.com/s) here\nsecond line after a soft break.\n\n```ts\nconst a = 1\n```", "rows": [
     [["● First line with a ", ""], ["link", "", "https://example.com/s"], [" here", ""]],
     [["  second line after a soft break.", ""]],

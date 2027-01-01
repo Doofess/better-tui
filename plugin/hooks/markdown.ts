@@ -8,8 +8,8 @@
 /** A stretch of a reply that Markdown reads by itself: a paragraph, a heading, a table's cell. `at` is its place. */
 export type Run = { at: number; text: string }
 
-/** A line of a reply without its end, `eol`, at its place `at`, and whether a blank one stands before it, set as it is read. */
-type Line = { at: number; text: string; eol: string; isApart: boolean }
+/** A line of a reply without its end, `eol`, at its place `at`, and how many blank ones stand before it, set as it is read. */
+type Line = { at: number; text: string; eol: string; blanks: number }
 
 /** Where the cells of a table's column stand, as its delimiters say. */
 export type Align = 'left' | 'center' | 'right' | undefined
@@ -24,11 +24,14 @@ export type Align = 'left' | 'center' | 'right' | undefined
 export type Outline<Text = Run> = { isApart: boolean } & (
   | { kind: 'paragraph'; text: Text }
   | { kind: 'heading'; level: number; text: Text }
-  | { kind: 'list'; mark: string; first: number | undefined; items: Outline<Text>[][] }
+  | { kind: 'list'; mark: string; first: number | undefined; items: Item<Text>[] }
   | { kind: 'quote'; blocks: Outline<Text>[] }
   | { kind: 'table'; aligned: Align[]; rows: Text[][] }
   | { kind: 'code' | 'other'; source: string }
 )
+
+/** An item of a list: how many blank lines part it from the one before it, and its blocks, none in an empty one. */
+export type Item<Text = Run> = { blanks: number; blocks: Outline<Text>[] }
 
 /**
  * A block at the top level of a reply, from the `start` of its first line to the `end` of its last. Its `outline` is
@@ -41,11 +44,11 @@ function linesOf(reply: string): Line[] {
   let at = 0
 
   for (const end of reply.matchAll(/\r\n|\r|\n/g)) {
-    lines.push({ at, text: reply.slice(at, end.index), eol: end[0], isApart: false })
+    lines.push({ at, text: reply.slice(at, end.index), eol: end[0], blanks: 0 })
     at = end.index + end[0].length
   }
 
-  return [...lines, { at, text: reply.slice(at), eol: '', isApart: false }]
+  return [...lines, { at, text: reply.slice(at), eol: '', blanks: 0 }]
 }
 
 /** Past the blanks at `pos` of `text`, which is at column `column`: a tab reaches the next fourth column. */
@@ -193,7 +196,7 @@ class TopBlocks {
    * its own for all: at the left edge after a blank line, with nothing open before it (`isOpen`).
    */
   doubt(first: Line, last: Line, isOpen: boolean) {
-    const isOwn = !isOpen && first.isApart && /^\S/.test(first.text)
+    const isOwn = !isOpen && first.blanks > 0 && /^\S/.test(first.text)
     const end = last.at + last.text.length
     const doubt = { start: isOwn ? first.at : Math.min(first.at, this.tops.at(-1)?.start ?? first.at), end, next: end + last.eol.length }
 
@@ -320,7 +323,7 @@ export function blocksOf(reply: string): Blocks {
 
   /** Notes code or HTML that starts on `line`, its text from `pos` on, `nth` of the reply's lines. */
   const noteWritten = (kind: 'code' | 'other', line: Line, pos: number, nth: number) => {
-    const block = { kind, isApart: line.isApart, source: ownText(line, pos) }
+    const block = { kind, isApart: line.blanks > 0, source: ownText(line, pos) }
     noted.add(block, around(), line)
     written = { block, line: nth }
   }
@@ -343,7 +346,7 @@ export function blocksOf(reply: string): Blocks {
     }
 
     const text = { at: first.line.at + first.from, text: joined(paragraph) }
-    const { isApart } = first.line
+    const isApart = first.line.blanks > 0
     noted.add(level === 0 ? { kind: 'paragraph', isApart, text } : { kind: 'heading', isApart, level, text }, home, first.line, last.line)
 
     for (const { line } of paragraph.filter(({ isOdd }) => isOdd)) {
@@ -370,10 +373,10 @@ export function blocksOf(reply: string): Blocks {
     const kind = mark.slice(-1)
 
     if (list?.kind === 'list' && list.mark === kind) {
-      list.items.push(own)
+      list.items.push({ blanks: line.blanks, blocks: own })
       noted.reach(line)
     } else {
-      noted.add({ kind: 'list', isApart: line.isApart, mark: kind, first: mark.length > 1 ? Number.parseInt(mark, 10) : undefined, items: [own] }, siblings, line)
+      noted.add({ kind: 'list', isApart: line.blanks > 0, mark: kind, first: mark.length > 1 ? Number.parseInt(mark, 10) : undefined, items: [{ blanks: 0, blocks: own }] }, siblings, line)
     }
 
     inItems[items.length] = own
@@ -432,7 +435,7 @@ export function blocksOf(reply: string): Blocks {
     isTable = false
   }
 
-  let isGap = false
+  let blanks = 0
 
   for (const [nth, line] of lines.entries()) {
     const { text } = line
@@ -464,8 +467,8 @@ export function blocksOf(reply: string): Blocks {
 
     let { pos: at, column } = pastBlanks(text, pos, 0)
     const isBlank = at === text.length
-    line.isApart = isGap
-    isGap = isBlank
+    line.blanks = blanks
+    blanks = isBlank ? blanks + 1 : 0
 
     if (listedFence !== undefined) {
       doubt(line)
@@ -510,7 +513,7 @@ export function blocksOf(reply: string): Blocks {
 
       for (quotes = Math.min(quotes, depth); quotes < depth; quotes++) {
         const inQuote: Outline[] = []
-        noted.add({ kind: 'quote', isApart: line.isApart, blocks: inQuote }, around(), line)
+        noted.add({ kind: 'quote', isApart: line.blanks > 0, blocks: inQuote }, around(), line)
         inQuotes[quotes] = inQuote
       }
     }
@@ -598,6 +601,11 @@ export function blocksOf(reply: string): Blocks {
       continue
     }
 
+    // What an item holds from the line under its mark on: some draw it there, and not beside the mark.
+    if (isBare && depth === quotes && column >= (items.at(-1) ?? 0)) {
+      doubt(line)
+    }
+
     isBare = false
     const isFirst = isAfterBlank
     isAfterBlank = false
@@ -625,7 +633,7 @@ export function blocksOf(reply: string): Blocks {
         doubt(head.line, line)
       }
 
-      noted.add({ kind: 'table', isApart: head.line.isApart, aligned: alignedBy(text.slice(at)), rows }, home, head.line, line)
+      noted.add({ kind: 'table', isApart: head.line.blanks > 0, aligned: alignedBy(text.slice(at)), rows }, home, head.line, line)
       continue
     }
 
@@ -737,6 +745,11 @@ export function blocksOf(reply: string): Blocks {
       const opened = FENCE.exec(rest)
 
       if (opened !== null) {
+        // Beside an item's mark that is text for some, it opens none for them.
+        if (isDoubtful && isMarked) {
+          return unread(line)
+        }
+
         flush()
         noteWritten('code', line, isMarked ? at : pos, nth)
         fence = opened[1] ?? opened[2]
@@ -752,7 +765,7 @@ export function blocksOf(reply: string): Blocks {
       if (HEADING.test(rest)) {
         flush()
         runs.push({ at: line.at + at, text: rest })
-        noted.add({ kind: 'heading', isApart: line.isApart, level: /^#+/.exec(rest)?.[0].length ?? 1, text: headingRun(line.at + at, rest) }, around(), line)
+        noted.add({ kind: 'heading', isApart: line.blanks > 0, level: /^#+/.exec(rest)?.[0].length ?? 1, text: headingRun(line.at + at, rest) }, around(), line)
         break
       }
 
@@ -810,7 +823,7 @@ export function blocksOf(reply: string): Blocks {
 
         // Text for some, and that of the paragraph or the table right before it. And after a comment in an item some read
         // the next line as the item's, wherever it starts.
-        if (end === undefined ? !BLOCK_TAG.test(rest) && ((!isMarked && !line.isApart) || !LONE_TAG.test(rest)) : items.length > 0) {
+        if (end === undefined ? !BLOCK_TAG.test(rest) && ((!isMarked && line.blanks === 0) || !LONE_TAG.test(rest)) : items.length > 0) {
           doubt(line)
         }
 
