@@ -358,7 +358,9 @@ under the head, are no table but text, and the names in them are as in any text.
   the head past the columns, and a second row under a head within lines that are text.
 - No name may move a cell's end. In a row with such a backtick none that would bring or take a backtick behind it is linked, and
   none anywhere whose label would have one with no end. So such a name stays as Claude wrote it.
-- A link to a file that runs goes behind such a backtick too, but its label is then a text, without the colour of code.
+- A link to a file that runs goes behind such a backtick too, but its label is then a text, without the colour of code. Where
+  a `|` goes with one, as of `[x](setup.exe "a|b")`, lines that were text might be a table without it: a `\` before the first
+  `|` of the row under the head, which Claude Code does not draw, keeps them text.
 
 The reason (the owner, 2026-12-19): better-tui is built to be fit for Anthropic's official plugin directory. It never
 changes a setting silently and may only encourage a change, and it must look right out of the box with nothing

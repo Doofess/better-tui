@@ -5,7 +5,7 @@
  */
 
 import { type FileAt, fileAt, looksLikePath, placeAt, relative, webLink, type What } from './links'
-import { blocksOf, definitionName, definitionsIn, FENCE_START, hasEnds, isParted, matchAt, type Part, partsOf, type Run, targetAt, unescaped } from './markdown'
+import { blocksOf, definitionName, definitionsIn, FENCE_START, hasEnds, matchAt, type Part, partsOf, type Run, targetAt, unescaped } from './markdown'
 import { BEFORE, FILES_ASKED, lineOf, LOOSE_UNDERSCORE, type Named, namesIn, pathsOfWord, type Stretch, WORD_MAX } from './names'
 import { INDENT } from './parts'
 import { blocksWith, type Icon, iconTables, type ReplyBlock, withSwaps, type Written } from './pieces'
@@ -32,8 +32,18 @@ export type Linking = {
  * What stands from `start` to `end` becomes `text`, or `besideCode` where what is drawn before it ends in a backtick, which
  * would join its own. `icon` is the one the text holds, and `runs` the name of a file that runs, which is all that stands
  * after the first `lead` characters. `bare` is what it becomes with no icon, where that is other than the text less its icon.
+ * `unders` are places that get a `\` with it, as what it takes off might else make a table of text (`Run`).
  */
-type Change = { start: number; end: number; text: string; besideCode?: string; icon?: Icon; runs?: { name: string; lead: number }; bare?: Pick<Change, 'text' | 'besideCode'> }
+type Change = {
+  start: number
+  end: number
+  text: string
+  besideCode?: string
+  icon?: Icon
+  runs?: { name: string; lead: number }
+  bare?: Pick<Change, 'text' | 'besideCode'>
+  unders?: number[]
+}
 
 /**
  * The changes that make one link, or none, where each of `files` is there as a file, each of `folders` as a folder, each
@@ -396,13 +406,27 @@ function placesIn({ at, text, table }: Run, kind: Kind, linking: Linking, defini
 
   /** Whether backticks may come or go up to `end`, in pairs, with the row of a table there split as it was. */
   const mayTick = (end: number): boolean => table === undefined || at + end <= table.ticksTo
+  /** Whether the row of a table is split as it was with `to` in place of what stands from `start` to `end`, by the backticks of both. */
+  const keepsTicks = (start: number, end: number, to: string): boolean => (mayTick(end) ? hasEnds(to) : !`${text.slice(start, end)}${to}`.includes('`'))
+
   /**
-   * `shown` as a label's text (`asLabelText`) in place of what stands from `start` to `end`. In lines that look like a table and
-   * are text its `|` is bare where one there parts two cells: with fewer of them the lines might be a table.
+   * `shown` as a label's text (`asLabelText`) in place of what stands from `start` to `end`, and the `name` it then shows. In a
+   * table's cell one whose backticks would move its end, as a single one has none, is the `label` as Claude wrote it, where
+   * that holds no link and no other backtick stands beside it, and else has none.
    */
-  const labelText = (shown: string, start: number, end: number): string => {
+  const labelText = (shown: string, start: number, end: number, label: string): { written: string; name: string } => {
     const written = asLabelText(shown)
-    return table?.isText && isParted(text.slice(start, end)) ? written.replace(/\\\|/g, '|') : written
+
+    if (table === undefined || table.unders.length > 0 || keepsTicks(start, end, written)) {
+      return { written, name: shown }
+    }
+
+    if (text[start - 1] !== '`' && text[end] !== '`' && label !== '' && !/[[<]|:\/\/|www\./i.test(label)) {
+      return { written: label, name: shown }
+    }
+
+    const name = shown.replace(/`/g, '')
+    return { written: asLabelText(name), name }
   }
 
   const change = (start: number, end: number, to: string, icon?: Icon): Change => ({ start: at + start, end: at + end, text: to, ...(icon === undefined ? {} : { icon }) })
@@ -417,18 +441,19 @@ function placesIn({ at, text, table }: Run, kind: Kind, linking: Linking, defini
    * Beside a backtick, which would join its own, with a bar, which ends a table's cell, or in a table's row after a backtick
    * that has no end, and would have one then (`mayTick`), it is text. A \ before it that writes no mark, as before the `f` of
    * an address, would write the backtick, so it is written as the \ it shows; and a web address ends at a `<`, and else at a
-   * blank.
+   * blank. `label` is the one it has in a link, as written.
    */
-  const highlight = (start: number, end: number, shown: string, isThere = false): Change => {
+  const highlight = (start: number, end: number, shown: string, isThere = false, label = ''): Change => {
     const icon = isThere ? linking.file : ''
     const isCode = !shown.includes('|') && text[end] !== '`' && mayTick(end)
     const isAfterAddress = text[start] === '<' && /(?:https?:\/\/|www\.)[^\s<]*$/i.test(text.slice(Math.max(0, start - WORD_MAX), start))
     const before = icon === '' && isEscapedAt(start) ? '\\' : `${isAfterAddress ? ' ' : ''}${icon}`
+    const { written, name } = labelText(shown, start, end, label)
     return {
-      ...change(start, end, `${before}${isCode ? asCode(shown) : labelText(shown, start, end)}`, isThere ? 'file' : undefined),
-      besideCode: `${before}${isCode && isThere ? asCode(shown) : labelText(shown, start, end)}`,
-      runs: { name: shown, lead: before.length - icon.length },
-      ...(isThere ? { bare: highlight(start, end, shown) } : {}),
+      ...change(start, end, `${before}${isCode ? asCode(shown) : written}`, isThere ? 'file' : undefined),
+      besideCode: `${before}${isCode && isThere ? asCode(shown) : written}`,
+      runs: { name: isCode ? shown : name, lead: before.length - icon.length },
+      ...(isThere ? { bare: highlight(start, end, shown, false, label) } : {}),
     }
   }
 
@@ -453,10 +478,10 @@ function placesIn({ at, text, table }: Run, kind: Kind, linking: Linking, defini
     const shown = named === undefined ? said : `${named.path}${named.line}`
 
     return [
-      ...bar.running.map(path => ({ files: [path], changes: [highlight(start, end, shown, true)] })),
+      ...bar.running.map(path => ({ files: [path], changes: [highlight(start, end, shown, true, label)] })),
       ...(bar.isDocument ? asDocument.map(reading => ({ ...reading, without: bar.running })) : []),
       ...bar.asWritten,
-      { files: [], changes: [highlight(start, end, shown)] },
+      { files: [], changes: [highlight(start, end, shown, false, label)] },
     ]
   }
 
@@ -1018,13 +1043,15 @@ function placesIn({ at, text, table }: Run, kind: Kind, linking: Linking, defini
     past = end
   }
 
-  /**
-   * Whether the row of a table in which `change` is made is split as it was: each backtick it writes has its end in it, and
-   * where the row's do not pair as its code's (`mayTick`) it neither writes nor takes off any.
-   */
-  const keepsCells = ({ start, end, text: to, besideCode = '', bare }: Change): boolean => {
-    const written = [to, besideCode, bare?.text ?? '', bare?.besideCode ?? '']
-    return mayTick(end - at) ? written.every(hasEnds) : ![text.slice(start - at, end - at), ...written].some(own => own.includes('`'))
+  /** Whether the row of a table in which a change is made is split as it was, by its backticks (`keepsTicks`). */
+  const keepsCells = ({ start, end, text: to, besideCode = '', bare }: Change): boolean =>
+    [to, besideCode, bare?.text ?? '', bare?.besideCode ?? ''].every(written => keepsTicks(start - at, end - at, written))
+
+  /** A `place` of `unlinked` in lines that look like a table and are text: a `|` or a backtick that goes with it makes no table of them. */
+  const asStillText = (place: Place): Place => {
+    const unders = table?.unders ?? []
+    const isFelt = (change: Change) => text.slice(change.start - at, change.end - at).includes('|') || !keepsCells(change)
+    return unders.length === 0 || !changesOf(place).some(isFelt) ? place : place.map(reading => ({ ...reading, changes: reading.changes.map(change => (isFelt(change) ? { ...change, unders } : change)) }))
   }
 
   /**
@@ -1034,7 +1061,7 @@ function placesIn({ at, text, table }: Run, kind: Kind, linking: Linking, defini
   const withUnlinked = (): Place[] => {
     const isFree = (place: Place) => !changesOf(place).some(({ start, end }) => unlinked.some(link => start < at + link.end && end > at + link.start))
     const isKept = (place: Place) => table === undefined || changesOf(place).every(keepsCells)
-    return [...unlinked.map(({ place }) => place), ...places.filter(place => isFree(place) && isKept(place))]
+    return [...unlinked.map(({ place }) => asStillText(place)), ...places.filter(place => isFree(place) && isKept(place))]
   }
 
   if (kind !== 'text') {
@@ -1168,7 +1195,11 @@ function inTurn(places: Change[][]): Change[] {
     last = dropped.has(change.rank) ? last : change
   }
 
-  return changes.filter(({ rank }) => !dropped.has(rank))
+  const kept = changes.filter(({ rank }) => !dropped.has(rank))
+  // Each once, and none within a link that goes on over the line.
+  const unders = [...new Set(kept.flatMap(({ unders = [] }) => unders))].filter(place => !kept.some(({ start, end }) => start < place && place < end))
+
+  return unders.length === 0 ? kept : [...kept, ...unders.map(place => ({ start: place, end: place, text: '\\' }))].sort((a, b) => a.start - b.start)
 }
 
 /**
@@ -1216,7 +1247,9 @@ export async function readReply(reply: string, linking: Linking, columns?: numbe
   let drawn = ''
   let at = 0
 
-  for (const { start, end, icon, runs, ...change } of inTurn(places.map(place => place.find(holds)?.changes ?? []))) {
+  const turn = inTurn(places.map(place => place.find(holds)?.changes ?? []))
+
+  for (const { start, end, icon, runs, ...change } of turn) {
     drawn += reply.slice(at, start)
     const isBeside = drawn.endsWith('`')
     const textOf = ({ text, besideCode }: Pick<Change, 'text' | 'besideCode'>) => (isBeside ? (besideCode ?? text) : text)
@@ -1245,7 +1278,10 @@ export async function readReply(reply: string, linking: Linking, columns?: numbe
   }
 
   try {
-    const swaps = cutIcons(iconTables(blocks.tables, written, isBarred), { room: columns - INDENT, icons: linking })
+    // What may be a table is surely none with the `\` put in it.
+    const unders = new Set(turn.flatMap(({ unders = [] }) => unders))
+    const tables = blocks.tables.filter(rows => !rows.flat()[0]?.table?.unders.some(place => unders.has(place)))
+    const swaps = cutIcons(iconTables(tables, written, isBarred),{ room: columns - INDENT, icons: linking })
     return swaps.length === 0 ? read : withSwaps(markdown, read.blocks, swaps)
   } catch {
     // A guard: a reading that fails has the reply drawn as written, with its links to files that run, and a table that is cut

@@ -417,11 +417,17 @@ test("lines with more cells in a row than in the head are text for Claude Code, 
   assert.equal(await handed(blank("`src/a/b.ts`"), 29), blank(fileLink("src/a/b.ts", "")));
 
   const setup = "[x](setup.exe)";
+  const stillText = (...rows) => tableOf(...rows).replace("\n|---", "\n\\|---");
   for (const [reply, drawn] of [
     [past(setup), past(`${ICONS.file}\`x\``, fileLink("c.ts"))],
-    // A link over two cells of what is no table, whose `|` stays bare: with two cells in each row it would be one.
-    [tableOf(["a", "b"], ["[v1 | v2](setup.exe)", "c"]), tableOf(["a", "b"], [`${ICONS.file}v1 | v2`, "c"])],
-    [tableOf(["a", "b"], ["[v1 \\| v2](setup.exe)", "c", "d"]), tableOf(["a", "b"], [`${ICONS.file}v1 \\| v2`, "c", "d"])],
+    [tableOf(["a", "b"], ["[v1 \\| v2](setup.exe)", "c", "d"]), stillText(["a", "b"], [`${ICONS.file}v1 \\| v2`, "c", "d"])],
+    // With a `|` that goes with the link there would be as many cells as in the head: a `\` keeps the lines from being a table.
+    [tableOf(["a", "b"], ["[v1 | v2](setup.exe)", "c"]), stillText(["a", "b"], [`${ICONS.file}v1 \\| v2`, "c"])],
+    [tableOf(["a", "b"], ['[x](setup.exe "a|b")', "c"]), stillText(["a", "b"], [`${ICONS.file}\`x\``, "c"])],
+    ["|[`a|b` | c](setup.exe)|\n|---|---|---|\n|d|e|f|", `|${ICONS.file}a\\|b \\| c|\n\\|---|---|---|\n|d|e|f|`],
+    // So does one before each row that stands as if under a head, but for a row that may be.
+    ["|a|b|\n|---|\n|[x](<my|setup.exe>)|c|\n|---|---|", "|a|b|\n\\|---|\n|`x`|c|\n\\|---|---|"],
+    ["|a|b|\n|---|\n|c|d|\n|---|---|\n|[x](<my|setup.exe>)|", "|a|b|\n\\|---|\n|c|d|\n|---|---|\n|`x`|"],
     // Another number of columns under the head, as a `|` in its code is none.
     [`|\`a|b\`|${setup}|\n|---|---|---|\n|c|d|e|`, `|\`a|b\`|${ICONS.file}\`x\`|\n|---|---|---|\n|c|d|e|`],
   ]) {
@@ -449,6 +455,10 @@ test("where a backtick of a row has no end no other comes or goes behind it, as 
   // A label with a backtick in its code stays as written, as a text of it would be one with no end, and take in the next `|`.
   const odd = tableOf(["a", "b"], ["[``c`d`` e](https://x.com/a)", "`f|g`"]);
   assert.equal(await handed(odd, 130), odd);
+  // That of what runs keeps its backticks as Claude wrote them, or none where another stands beside it.
+  for (const [label, drawn] of [["[``c`|d``](setup.exe)", `${ICONS.file}\`\`c\`|d\`\``], ["[``c`|d``](setup.exe)`e`", `${ICONS.file}c\\|d\`e\``]]) {
+    assert.equal(await handed(tableOf(["a", "b"], [label, "`f|g`"]), 130), tableOf(["a", "b"], [drawn, "`f|g`"]));
+  }
 
   for (const unsure of [
     (name) => `${TIGHT_TABLE(name)}\n|b|\`c|`,
@@ -1113,10 +1123,15 @@ const wordsAlone = (text) => less(text.replace(/\]\([^()]*\)/g, "")).replace(/[|
 /**
  * What is lost or moved of a `reply` of texts and tables: a text or a cell that Claude Code draws otherwise of the `markdown` it
  * is handed than of the reply itself, and a table of the plugin's `blocks` without one of the words that stand in the reply.
- * Where a backtick has no end, what is a link for some is code for others: one taken off a file that runs is its label alone.
+ * A link taken off a file that runs is its label alone: no more the address Claude Code writes beside one with a title, nor,
+ * where a backtick has no end, the marks of what is a link for some and code for others.
  */
 function faultsOfWords(reply, markdown, blocks) {
-  const labelled = (text) => (isUnsure(reply) && typeof text === "string" ? text.replace(/\[([^[\]]*)\]\([^()]*\)/g, "$1") : text);
+  const labelled = (text) => {
+    if (typeof text !== "string") return text;
+    const titled = text.replace(/ \(setup\.exe\) \("[^"]*"\)/g, "");
+    return isUnsure(reply) ? titled.replace(/\[([^[\]]*)\]\([^()]*\)/g, "$1") : titled;
+  };
   const [was, is] = [reply, markdown].map((text) => textsDrawn(text).map(labelled));
   const at = was.findIndex((text, i) => text !== is[i]);
   const moved = isDeepStrictEqual(was, is) ? [] : [`${JSON.stringify(was[at] ?? "nothing")} is drawn as ${JSON.stringify(is[at])}, in ${JSON.stringify(markdown)}`];

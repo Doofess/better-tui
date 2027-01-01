@@ -234,9 +234,9 @@ export function drawnQuote(seed, index) {
 }
 
 /** What a cell holds with a `|` that does not end it: in code, whatever its backticks, or after a `\`. */
-const WITH_A_BAR = ["`a || b`", "`ls | wc`", "``c | `d``", "```e | f```", "`g \\| h`", "`i \\\\| j`", "a\\|b", "\\`k | l\\`", "[`m | n`](src/a.ts)", "[`o | p` q](https://x.com/a)", "[r \\| s](setup.exe)"];
+const WITH_A_BAR = ["`a || b`", "`ls | wc`", "``c | `d``", "```e | f```", "`g \\| h`", "`i \\\\| j`", "a\\|b", "\\`k | l\\`", "[`m | n`](src/a.ts)", "[`o | p` q](https://x.com/a)", "[r \\| s](setup.exe)", "[`t`](setup.exe)`u|v`", "`u|v`[t\\|u](setup.exe)"];
 /** What ends a cell in its middle, or takes the next one's `|` into it, as a backtick that has no end in its own. */
-const ACROSS = ["exit 1 || true", "ls | wc", "[v1 | v2](https://x.com/a)", "[w1 | w2](setup.exe)", "*x | y*", "z\\\\| z", "a ` b", "c `` d", "\\` e", "`f ` g ` h"];
+const ACROSS = ["exit 1 || true", "ls | wc", "[v1 | v2](https://x.com/a)", "[w1 | w2](setup.exe)", "[w3](setup.exe \"a|b\")", "[w4](<my|setup.exe>)", "[w5 | x \\| y](setup.exe)", "[`w6|x` | y](setup.exe)", "*x | y*", "z\\\\| z", "a ` b", "c `` d", "\\` e", "`f ` g ` h"];
 
 /**
  * Reply `index` of `seed` that is a table, or looks like one, now and then with text around it: of few columns or many, aligned

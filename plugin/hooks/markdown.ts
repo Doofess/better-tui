@@ -7,10 +7,11 @@
 
 /**
  * A stretch of a reply that Markdown reads by itself: a paragraph, a heading, a table's cell. `at` is its place. In lines that
- * look like a table, `table` says whether they are text (`isText`) and up to which place the row's backticks pair as those of
- * its code do (`ticksTo`): one that comes or goes past it may split the row otherwise.
+ * look like a table, `table` says up to which place the row's backticks pair as those of its code do (`ticksTo`), as one that
+ * comes or goes past it may split the row otherwise, and where the lines are text the first `|` of each that stands as if under
+ * a head (`unders`), none for a table: a `\` before it has them stay text, whatever becomes of the other lines.
  */
-export type Run = { at: number; text: string; table?: { isText: boolean; ticksTo: number } }
+export type Run = { at: number; text: string; table?: { ticksTo: number; unders: number[] } }
 
 /** A line of a reply without its end, `eol`, at its place `at`, and how many blank ones stand before it, set as it is read. */
 type Line = { at: number; text: string; eol: string; blanks: number }
@@ -139,6 +140,9 @@ const DEFINITIONS =/^[ \t>]*(?:(?:[*+-]|\d{1,9}[.)])[ \t]+)*\[(?:\\.|[^[\]\\])+\
  */
 type Row = { cells: Run[]; ticksTo: number; isUnsure: boolean }
 
+/** One below a table's head, its `text` and where that starts. */
+type RowBelow = Row & { at: number; text: string }
+
 /**
  * The row `text` of a table as Claude Code splits it (2.1.358, observed: agent-wiki shared/notes/claude-code/
  * 2027-01-01-pipes-in-a-reply-table-cells-2.1.358.md): a `|` ends a cell, but not `\|`, nor one between two runs of as many
@@ -193,7 +197,7 @@ function rowOf(at: number, text: string): Row {
   spans.push({ from, to: text.length })
 
   const cells = spans
-    .map(({ from, to }): Run => ({ at: at + from, text: text.slice(from, to), table: { isText: false, ticksTo } }))
+    .map(({ from, to }): Run => ({ at: at + from, text: text.slice(from, to), table: { ticksTo, unders: [] } }))
     // What stands before a row's first `|` and after its last is no cell.
     .filter((cell, i) => (i > 0 && i < spans.length - 1) || !BLANK_LINE.test(cell.text))
 
@@ -203,14 +207,14 @@ function rowOf(at: number, text: string): Row {
 /** Whether the backticks of `text` pair in it, as its code's do. */
 export const hasEnds = (text: string): boolean => rowOf(0, text).ticksTo === Number.POSITIVE_INFINITY
 
-/** Whether a `|` in `text`, a stretch in the middle of a table's row, parts two cells. */
-export const isParted = (text: string): boolean => rowOf(0, `x${text}x`).cells.length > 1
+/** How many columns a row needs: as many as its cells, blank ones at its end aside. */
+const columnsOf = ({ cells }: Row): number => cells.findLastIndex(({ text }) => !BLANK_LINE.test(text)) + 1
 
 /**
  * The cells of a row under a head of `count`, blank ones past these left out. Undefined where one past them is not blank: for
  * Claude Code the whole is no table then (observed, as above).
  */
-const cellsUnder = (count: number, { cells }: Row): Run[] | undefined => (cells.slice(count).every(({ text }) => BLANK_LINE.test(text)) ? cells.slice(0, count) : undefined)
+const cellsUnder = (count: number, row: Row): Run[] | undefined => (columnsOf(row) <= count ? row.cells.slice(0, count) : undefined)
 
 /** A link's definition: its place and its own text, its name (`definitionName`) and where it leads. */
 type Definition = Run & { name: string; address: string }
@@ -352,7 +356,7 @@ export function blocksOf(reply: string): Blocks {
   let paragraph: { line: Line; from: number; isOdd: boolean }[] = []
   let isTable = false
   // The cells in the paragraph read whose lines look like a table's and are none, and the line the last such end before.
-  let likeTable: Run[] | undefined
+  let likeTable: { cells: Run[]; unders: number[] } | undefined
   let likeTableTo = 0
   // The paragraph of a quote in a list, or of an item after one, while its lines go on, and the columns such items start at.
   let listed: Run | undefined
@@ -449,8 +453,8 @@ export function blocksOf(reply: string): Blocks {
    */
   const endLikeTable = (text?: string) => {
     if (likeTable !== undefined && (text === undefined || FENCE_START.test(text) || partsOf(text) === undefined)) {
-      for (const cell of likeTable) {
-        guarded.push({ ...cell, table: { isText: true, ticksTo: 0 } })
+      for (const cell of likeTable.cells) {
+        guarded.push({ ...cell, table: { ticksTo: 0, unders: likeTable.unders } })
       }
     }
 
@@ -531,8 +535,8 @@ export function blocksOf(reply: string): Blocks {
       }
 
       if (text !== '') {
-        const ticksTo = likeTable?.reduce((least, { table }) => Math.min(least, table?.ticksTo ?? least), Number.POSITIVE_INFINITY)
-        runs.push(ticksTo === undefined ? { at, text } : { at, text, table: { isText: true, ticksTo } })
+        const ticksTo = likeTable?.cells.reduce((least, { table }) => Math.min(least, table?.ticksTo ?? least), Number.POSITIVE_INFINITY)
+        runs.push(ticksTo === undefined ? { at, text } : { at, text, table: { ticksTo, unders: likeTable?.unders ?? [] } })
       }
 
       endLikeTable(text)
@@ -543,8 +547,8 @@ export function blocksOf(reply: string): Blocks {
   }
 
   /** The rows below line `nth`, the one under a table's head, and the line they end before: as `isTable` has them below. */
-  const rowsBelow = (nth: number): { rows: (Row & { text: string })[]; end: number } => {
-    const below: (Row & { text: string })[] = []
+  const rowsBelow = (nth: number): { rows: RowBelow[]; end: number } => {
+    const below: RowBelow[] = []
     let end = nth + 1
 
     for (let line = lines[end]; line !== undefined; line = lines[end]) {
@@ -556,7 +560,7 @@ export function blocksOf(reply: string): Blocks {
         break
       }
 
-      below.push({ ...rowOf(line.at + from, text), text })
+      below.push({ ...rowOf(line.at + from, text), at: line.at + from, text })
       end++
     }
 
@@ -566,13 +570,14 @@ export function blocksOf(reply: string): Blocks {
   /**
    * The rows by which lines that look like a table and are none for Claude Code may be one after all, its `head` and those
    * `below` under a row of `count` cells: where it is not sure how one is split, or where a row of them may be another's head.
-   * What a row has past the head's cells is one with its last. Undefined where they are surely none.
+   * What a row has past the head's cells is one with its last. Undefined where they are surely none, as all of them are with a
+   * `\` at `under`, the first `|` under the head.
    */
-  const mayBeRows = (head: Row, count: number, below: (Row & { text: string })[]): Run[][] | undefined => {
+  const mayBeRows = (head: Row, count: number, below: RowBelow[], under: number): Run[][] | undefined => {
     const isHeadUnsure = head.cells.length > count && cellsUnder(count, head) !== undefined
 
     if (isHeadUnsure || [head, ...below].some(({ isUnsure }) => isUnsure)) {
-      return [head, ...below].map(row => inColumns(row, count))
+      return [head, ...below].map(row => inColumns(row, count).map(cell => ({ ...cell, table: { ticksTo: row.ticksTo, unders: [under] } })))
     }
 
     /** How many cells the row above one of `below` has: of the first that is the one under the head. */
@@ -580,6 +585,25 @@ export function blocksOf(reply: string): Blocks {
     const inner = below.findIndex(({ text }, i) => text.includes('|') && DELIMITERS.test(text) && alignedBy(text).length === above(i))
 
     return inner < 0 ? undefined : below.slice(Math.max(0, inner - 1)).map(row => inColumns(row, above(inner)))
+  }
+
+  /** The first `|` of each row `below` one of `count` cells that stands as if under a head, and with that one and the rows under it is surely no table. */
+  const undersOf = (count: number, below: RowBelow[]): number[] => {
+    const unders: number[] = []
+    // How many columns the rows under it need.
+    let most = 0
+
+    for (const [i, row] of [...below.entries()].reverse()) {
+      const columns = row.text.includes('|') && DELIMITERS.test(row.text) ? alignedBy(row.text).length : undefined
+
+      if (columns !== undefined && (most > columns || (below[i - 1]?.cells.length ?? count) !== columns)) {
+        unders.push(row.at + row.text.indexOf('|'))
+      }
+
+      most = Math.max(most, columnsOf(row))
+    }
+
+    return unders
   }
 
   /** The cells of a row, what it has past `count` of them one with the last. */
@@ -787,15 +811,20 @@ export function blocksOf(reply: string): Blocks {
       }
 
       // With another number of cells under the head, or more in any row, all of it is text, which goes on below.
-      const rowsOfText = mayBeCut ? mayBeRows(own, aligned.length, below) : undefined
-      likeTable ??= []
+      const under = line.at + text.indexOf('|', at)
+      const rowsOfText = mayBeCut ? mayBeRows(own, aligned.length, below, under) : undefined
+      likeTable ??= { cells: [], unders: [] }
       // The last row of other such lines may be the head of these.
-      const past = likeTable.at(-1)?.at ?? -1
+      const past = likeTable.cells.at(-1)?.at ?? -1
 
       for (const cell of [own, ...below].flatMap(({ cells }) => cells)) {
         if (cell.at > past) {
-          likeTable.push(cell)
+          likeTable.cells.push(cell)
         }
+      }
+
+      for (const place of [under, ...undersOf(aligned.length, below)]) {
+        likeTable.unders.push(place)
       }
 
       likeTableTo = end
@@ -1009,8 +1038,15 @@ export function blocksOf(reply: string): Blocks {
       }
 
       if (isTable) {
-        // Any past the head's are blank (`rowsBelow`).
-        const cells = rowOf(line.at + at, rest).cells.slice(0, rows[0]?.length)
+        const row = rowOf(line.at + at, rest)
+        const fitting = cellsUnder(rows[0]?.length ?? 0, row)
+
+        // A guard: one with more was looked for before the table was taken for one (`rowsBelow`), and none is left out here.
+        if (fitting === undefined) {
+          doubt(line)
+        }
+
+        const cells = fitting ?? row.cells
         runs.push(...cells)
         rows.push(cells)
         noted.reach(line)
