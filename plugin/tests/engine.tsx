@@ -297,6 +297,11 @@ export const engine = (
       return <Text>{(e.props as { text: string }).text}</Text>
     }
 
+    if (e.component === 'CommandOutput') {
+      // Claude Code's own drawing, as `next` answers it (`isEngines`).
+      return { type: 'engine', ref: 0 } as const
+    }
+
     return <Text>engine</Text>
   })
 
@@ -568,8 +573,15 @@ export const noticeKept = ($: Raise, uuid: string, agentId?: string) => {
 export const childrenOf = (node: RenderNode | undefined): RenderNode[] => (typeof node === 'object' && 'children' in node ? ((node.children ?? []) as RenderNode[]) : [])
 export const propsOf = (node: RenderNode | undefined) => (node as { props?: Record<string, unknown> } | undefined)?.props ?? {}
 
-/** The text a node draws, a link's its label. */
-export const textOf = (node: RenderNode | undefined): string => (typeof node === 'string' ? node : `${propsOf(node).label ?? ''}${childrenOf(node).map(textOf).join('')}`)
+/**
+ * Whether a node is Claude Code's own drawing of what it asked for: "{ type: "engine", ref } is core's own drawing" (d.ts 2.1.358
+ * at 7108; observed for a reply: agent-wiki shared/notes/claude-code/2026-12-26-mod-detects-hyperlink-support-2.1.358.md).
+ */
+const isEngines = (node: RenderNode | undefined): boolean => typeof node === 'object' && node.type === 'engine'
+
+/** The text a node draws, a link's its label, and `engine` for a drawing of Claude Code's own. */
+export const textOf = (node: RenderNode | undefined): string =>
+  typeof node === 'string' ? node : isEngines(node) ? 'engine' : `${propsOf(node).label ?? ''}${childrenOf(node).map(textOf).join('')}`
 
 /** The nodes of a tree as Claude Code counts them: each element and each string (2.1.358, observed: a mounted tree of 20,000 is drawn, one of 20,001 refused). */
 export const nodesOf = (node: RenderNode): number => 1 + childrenOf(node).reduce((sum, child) => sum + nodesOf(child), 0)

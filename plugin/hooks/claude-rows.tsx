@@ -4,16 +4,16 @@
  * (Doofess/better-tui#130, #136), all else to the cell as Claude Code does: its marks, its words and where they stand
  * (2.1.358, observed: agent-wiki shared/notes/claude-code/
  * 2027-01-01-how-claude-code-draws-question-answers-and-task-notices-2.1.358.md, and for a command's output
- * 2026-12-31-every-place-a-file-name-shows-2.1.358.md, its folded row 12). So each has a reader, undefined for a row of a
- * shape not seen there, and a drawing, undefined where the row names no file: both are then Claude Code's.
+ * 2026-12-31-every-place-a-file-name-shows-2.1.358.md, its folded row 12, and the note `printedOf` names). So each has a
+ * reader, undefined for a row of a shape not seen there, and a drawing, undefined where the row names no file: both are then
+ * Claude Code's.
  *
- * The dot of the first two has the theme's own colour, by its name there, and not the palette's: one conversation holds the
- * same rows drawn by Claude Code, and two greens in it look like two meanings. The words in grey have the palette's, as every
- * other the mod draws.
+ * The dot of the first two and a command's error have the theme's own colour, by its name there, and not the palette's: one
+ * conversation holds the same rows drawn by Claude Code, and two greens in it look like two meanings. The words in grey have
+ * the palette's, as every other the mod draws.
  */
 import type { Elements, RenderElement, RenderPropsOf, ThemeKey } from 'claude-code'
 
-import { cellsOf } from './bar'
 import { CONNECTOR } from './diff'
 import { startsBlock } from './markdown'
 import { type PiecedText, withNames, withNamesInRows } from './named'
@@ -225,26 +225,33 @@ export function saidTree(el: El, heading: string, named: PiecedText, columns: nu
 
 /**
  * What may be drawn as other than itself where Claude Code reads a command's output as Markdown: the marks of code, emphasis,
- * links, tags, entities and tables, an address, an issue's number, and a `\` before a mark. Not one before a full stop, which
- * it was seen to keep (`~\.claude\CLAUDE.md`).
+ * links, tags, entities and tables, an address, an issue's number, and a `\` before a mark or a line's end. Not one before a
+ * full stop, which it was seen to keep (`~\.claude\CLAUDE.md`). Two marks of a pair may stand on two lines.
  */
-const MARKS = /[`*[\]<|&@]|~.*~|:\/\/|www\.|#\d|\\[!-\-/:-@[-`{-~]/i
+const MARKS = /[`*[\]<|&@]|~.*~|:\/\/|www\.|#\d|\\[\n!-\-/:-@[-`{-~]/is
+/** A line that makes the one above it a heading, or the head of a table of one column. */
+const UNDER = /^(?:=+|:?-+:?)$/
 
 /**
- * What a slash command printed, where it is one line of plain text, no longer than a row of a card whose inside is `room`
- * cells. Undefined for any other, which stays Claude Code's own: what it draws as Markdown, and an error, several lines and a
- * line that goes on in the next row, whose cells were seen (2.1.358, observed: agent-wiki shared/notes/claude-code/
- * 2027-01-01-names-in-shell-descriptions-and-command-cards-2.1.358.md) and which the mod does not draw.
+ * What a slash command printed, where it is plain text, in any number of rows. Undefined for any other, which stays Claude
+ * Code's own: one in which its reading as Markdown may change a character, and one of a shape whose cells were not seen, with
+ * a blank line, with a line that starts or ends in a blank, or an error of several lines (2.1.358, observed: agent-wiki
+ * shared/notes/claude-code/2027-01-01-names-in-shell-descriptions-and-command-cards-2.1.358.md, "Claude Code's own cells in
+ * the card").
  */
-export function printedOf({ text, isErrored }: RenderPropsOf['CommandOutput'], room: number): string | undefined {
-  const isPlain = !/^\s|\s$|\n/.test(text) && isShownAsIs(text) && !startsBlock(text) && !MARKS.test(text) && !LOOSE_UNDERSCORE.test(text)
+export function printedOf({ text, isErrored }: RenderPropsOf['CommandOutput']): string | undefined {
+  const lines = text.split('\n')
+  const isPlain = lines.every(line => /^\S(?:.*\S)?$/.test(line) && !startsBlock(line) && !UNDER.test(line)) && isShownAsIs(text) && !MARKS.test(text) && !LOOSE_UNDERSCORE.test(text)
 
-  return !isErrored && isPlain && cellsOf(text) <= room - CONNECTOR.length ? text : undefined
+  return isPlain && !(isErrored && lines.length > 1) ? text : undefined
 }
 
-/** That output with its files' names, `named` being its text's, in the one row it has in a card's `room`: undefined where it names none. */
-export function printedTree(el: El, named: PiecedText, room: number, dim: string | undefined) {
+/**
+ * That output with its files' names, `named` being its text's, in the rows it has in a card's `room`, an error in the theme's
+ * own red, as Claude Code's is: undefined where it names none.
+ */
+export function printedTree(el: El, named: PiecedText, room: number, dim: string | undefined, isErrored: boolean) {
   const text = withNamesInRows(el, named, room - CONNECTOR.length)
 
-  return text && afterMark(el, CONNECTOR, dim, <el.Text>{text}</el.Text>, room)
+  return text && afterMark(el, CONNECTOR, dim, <el.Text color={isErrored ? 'error' : undefined}>{text}</el.Text>, room)
 }

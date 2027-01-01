@@ -166,7 +166,7 @@ test('the heading over it is the one over a preview of Claude Code, its link too
   }
 })
 
-test("under a row that names the file the heading is how many lines it has, and the preview is the same, the plugin's and Claude Code's", async ($, on) => {
+test("under a row that names the file the heading is how many lines it has, and the preview is the same, the mod's and Claude Code's", async ($, on) => {
   const time = engine(on, { files: { [PATH]: 'x', [`${CWD}/src/b.ts`]: 'x' }, env: { TERMINAL_BACKGROUND: LIGHT } })
   await start($)
   await laidOut($, 1)

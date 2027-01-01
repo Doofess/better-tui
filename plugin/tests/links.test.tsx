@@ -1426,7 +1426,7 @@ test('a result keeps the name where the row above it is no link and runs nothing
   }
 
   expect(await said(path)).toBe('⎿ Wrote 2 lines')
-  // The full view's row is Claude Code's own.
+  // The full view keeps it under every row, Claude Code's own here.
   expect(await said(path, { row: { isExpanded: true }, result: { isExpanded: true } })).toBe(`⎿ Wrote 2 lines to \u{F15C} ${path}`)
   // A path from the folder a shell had moved to is no file where the row looks for it.
   expect(await said('sub/notes.txt')).toBe('⎿ Wrote 2 lines to \u{F15C} notes.txt')
@@ -1446,6 +1446,7 @@ for (const [path, name] of [
   [`${CWD}/install.bat`, 'install.bat'],
   [`${CWD}/a-name-of-a-file-that-is-rather-long-for-its-row.test.tsx`, 'a-name-of-a-file-that-is-rather-long-for-its-row.test.tsx'],
   [`${CWD}/a-name-with-no-ending-that-is-rather-long`, 'a-name-with-no-ending-that-is-rather-long'],
+  [`${CWD}/generate-dockerfile-from-template.ts`, 'generate-dockerfile-from-template.ts'],
   [`${CWD}/CMakeLists.txt`, 'CMakeLists.txt'],
 ] as const) {
   test(`at each width the result under the row of ${name} names it where the row does not, and covers Claude Code's heading`, LONG, async ($, on) => {
@@ -1470,15 +1471,51 @@ for (const [path, name] of [
         bare.push(columns)
         expect(rows.length).toBe(1)
       } else if (isWhole) {
-        expect([columns, columns < 32 || /^CMake|-long$/.test(name)]).toEqual([columns, true])
+        expect([columns, columns < 32 || name === 'CMakeLists.txt']).toEqual([columns, true])
       }
 
-      // The ending Claude Code colours the preview by is always there, and a name that may count whole is whole.
-      expect(beneath[0]?.endsWith(name.includes('CMake') ? ' CMakeLists.txt' : /\.\w+$/.exec(name)?.[0] ?? name)).toBe(true)
+      // The ending Claude Code colours the preview by is always there, and a name that may count whole is whole. For one with
+      // no ending that is too long to count, a word with none may stand.
+      const by = name === 'CMakeLists.txt' ? ` ${name}` : /\.\w+$/.exec(name)?.[0]
+      const standIns = by !== undefined ? [by] : isBare ? [name, ' _'] : [name]
+      expect([columns, beneath[0], standIns.some(each => beneath[0]?.endsWith(each))]).toEqual([columns, beneath[0], true])
     }
 
     expect(bare.length).toBeGreaterThan(0)
     expect(bare).toEqual(bare.map((_, i) => (bare[0] as number) + i))
+  })
+}
+
+// What Claude Code is handed for a name whole in its row, at a width where its own heading for that name takes two rows: a part
+// of the name that fits one, and the result is bare, or the name where less of it may cost the preview its colours.
+for (const [name, columns, standIn, platform] of [
+  ['v1.2-with-all-that-changed-since-the-last', 60, '_'],
+  ['generate-dockerfile-from-template.ts', 60, '_.ts'],
+  ['the-makefile-of-the-whole-project.test.tsx', 60, '_.test.tsx'],
+  ['the-image-of-the-build-server.Dockerfile', 60, '_.Dockerfile'],
+  ['the-rules-of-the-whole-project.Makefile', 60, '_.Makefile'],
+  ['Dockerfile.of-the-build-server-at-home', 60, 'Dockerfile.of-the-build-server-at-home'],
+  ['Dockerfile.dev', 34, 'Dockerfile.dev'],
+  ['GNUmakefile', 34, 'GNUmakefile'],
+  // On a Mac, where a name with no ending may be a program's.
+  ['run-the-database-migration-once-more', 60, '_', 'macos'],
+  // No one has seen whether Claude Code colours by these.
+  ['Jenkinsfile', 34, 'Jenkinsfile'],
+  ['a-name-with-no-ending-of-33-cells', 50, 'a-name-with-no-ending-of-33-cells'],
+] as const) {
+  test(`under a row that shows ${name} whole Claude Code is handed ${standIn}`, async ($, on) => {
+    const path = `${CWD}/${name}`
+    wroteBeneath(on)
+    engine(on, { files: { [path]: 'x' }, env: { TERMINAL_BACKGROUND: '#0c0c0c' }, ...(platform === undefined ? {} : { platform: () => platform, vcs: () => null }) })
+    runsTools(on)
+    await start($)
+    await laidOut($, 1)
+    await made($, path)
+    const row = await $.ui.mount(ABOVE(path, columns))
+    expect(await namesIt(row, name)).toBe(true)
+    await row.unmount()
+    const { rows, beneath } = await wrote($, WROTE(path, TWO, columns))
+    expect([beneath[0], rows.join('').includes(' to')]).toEqual([`Claude Code wrote ${standIn}`, standIn === name])
   })
 }
 

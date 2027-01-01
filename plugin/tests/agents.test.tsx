@@ -2291,6 +2291,32 @@ test("a name in what an agent is asked to do, or in what it runs, is drawn from 
   expect([read.does, read.links]).toEqual([`Reading ${LINKED('src/new.md')}`, [[LINKED('src/new.md'), `file:///${COPY}/src/new.md`]]])
 })
 
+test('no command, pattern or query of an agent is read for the names of files, be there one, and a description and a question are', async ($, on) => {
+  const { time, spawned, steps } = await atWork($, on, [`${CWD}/README.md`])
+  await spawned('x')
+
+  for (const [name, input, does, links] of [
+    ['Bash', { command: 'cat README.md' }, 'Running cat README.md', 0],
+    ['PowerShell', { command: 'gc README.md', description: '' }, 'Running gc README.md', 0],
+    ['Bash', { command: 'cat README.md', description: 'Read it' }, 'Running Read it', 0],
+    ['Bash', { command: 'x', description: 'Check README.md' }, `Running Check ${LINKED('README.md')}`, 1],
+    ['Grep', { pattern: 'README.md' }, 'Searching README.md', 0],
+    ['Glob', { pattern: 'docs/README.md' }, 'Searching docs/README.md', 0],
+    ['WebSearch', { query: 'README.md' }, 'Searching README.md', 0],
+    ['mcp__docs__read', { file: 'README.md' }, 'Calling docs read', 0],
+    ['Lint', { file: 'README.md' }, 'Using Lint README.md', 0],
+    ['Read', { file_path: `${CWD}/README.md` }, `Reading ${LINKED('README.md')}`, 1],
+    ['AskUserQuestion', { questions: [{ question: 'Keep README.md?', options: [] }] }, `Asking you Keep ${LINKED('README.md')}?`, 1],
+  ] as const) {
+    await steps(name, input)
+
+    for (const target of [ROW(TU), TASK('a1', { cwd: CWD })]) {
+      const drawn = await doing($, time, target)
+      expect([name, drawn.does, drawn.links.length]).toEqual([name, does, links])
+    }
+  }
+})
+
 test("a notice links a name of the folder its agent works in, or the one its command ran in, and none where no one says which that is", async ($, on) => {
   const { time, spawned, steps, worksIn } = await atWork($, on, [`${CWD}/README.md`, `${COPY}/README.md`])
   const whole = `${COPY}/README.md`
@@ -2329,7 +2355,29 @@ test("a notice links a name of the folder its agent works in, or the one its com
   }
 })
 
-test("in an agent's own conversation a shell command's row links a file of that agent's folder, and in the session's one of the session's", async ($, on) => {
+/**
+ * What the transcript of the main conversation holds, each of `ran` a command of a shell by its call's id, a tool by its name or
+ * words of the person's (d.ts 2.1.358: `$.session.messages()` at 3891, a SessionMessage at 17798, its `toolUses` a
+ * ToolUseSummary each at 21850). Each read of it is kept in the answer.
+ */
+const transcript = (on: On, ran: () => readonly { id?: string; command?: string; tool?: string; text?: string }[]) => {
+  const reads: unknown[] = []
+  on('session.messages', (_, e) => {
+    reads.push(e)
+    const value = ran().map(({ id, command, tool = 'Bash', text = '' }) =>
+      id === undefined ? { role: 'user', text, toolUses: [] } : { role: 'assistant', text, toolUses: [{ tool_use_id: id, tool, input: { command, description: 'Check README.md' } }] },
+    )
+    return { value } as never
+  })
+
+  return reads
+}
+
+/** The row of the finished shell call `id`, whose description names a file. */
+const RAN = (id: string, props: object = {}) => ROW(id, { tool: 'Bash', input: { command: 'x', description: 'Check README.md' }, isRunning: false, ...props })
+
+test("in an agent's own conversation a shell command's row links a file of that agent's folder, in the session's one of the session's, and where no one says whose it is none", async ($, on) => {
+  const reads = transcript(on, () => [{ id: 's3', command: 'x' }, { id: 's5', command: 'x', tool: 'PowerShell' }])
   const { time, spawned, steps, worksIn } = await atWork($, on, [`${CWD}/README.md`, `${COPY}/README.md`])
   worksIn(COPY)
   await spawned('x')
@@ -2353,12 +2401,93 @@ test("in an agent's own conversation a shell command's row links a file of that 
     // An agent whose folder no one knows.
     ['s2', NAMED('README.md')],
     ['s3', LINKED('README.md'), `file:///${CWD}/README.md`],
-    // One of a conversation that was resumed, which keeps no row anew.
-    ['s4', LINKED('README.md'), `file:///${CWD}/README.md`],
+    // In a conversation that was resumed, and after a hot reload, no row is kept anew: the transcript holds the session's own
+    // calls, so one it does not hold may be any agent's.
+    ['s5', LINKED('README.md'), `file:///${CWD}/README.md`],
+    ['s4', NAMED('README.md')],
+    ['s4', NAMED('README.md')],
   ] as const) {
-    const drawn = await doing($, time, ROW(id, { tool: 'Bash', input, isRunning: false }))
+    const drawn = await doing($, time, RAN(id))
     expect([id, drawn.row, drawn.links.map(([, href]) => href)]).toEqual([id, `\u{F120} Ran Check ${name}`, [...links]])
   }
+
+  // Once for the two it holds, and once for the one it does not.
+  expect(reads.length).toBe(2)
+})
+
+test('a shell command names the files of the folder it ran in, wherever the shell stands before its row is drawn', async ($, on) => {
+  let cwd = CWD
+  // A shell `cd` moves `$.session.cwd()` and not `$.session.root()` (d.ts 2.1.358 at 3892 to 3906).
+  on('*', (_, e, next) => (next.is('session.cwd', e) ? ({ value: cwd } as never) : next(e as never)))
+  let whileRunning = async () => {}
+  on('tool.call', { tool: 'Bash' }, async () => {
+    await whileRunning()
+    cwd = CWD
+    return { ref: 'r', text: '', result: { stdout: '', stderr: '', interrupted: false } } as never
+  })
+  const { time } = await atWork($, on, [`${CWD}/README.md`, `${CWD}/plugin/README.md`])
+
+  // Drawn before the call starts: no one says yet where it will run.
+  const early = await $.ui.mount(RAN('b1', { isRunning: true }))
+  await time.advance(1)
+  expect((await early.find({ type: 'Box' }))?.text).toContain(`Check ${NAMED('README.md')}`)
+
+  // The same row, drawn again while the command runs, which then moves the shell.
+  const running: unknown[] = []
+  whileRunning = async () => {
+    await time.advance(1)
+    running.push(...(await early.findAll({ type: 'Link' })).map(each => each.props.href))
+  }
+  cwd = `${CWD}/plugin`
+  await $.tool.call({ tool: 'Bash', tool_use_id: 'b1', command: 'cd ..', description: 'Check README.md' } as never)
+  expect([cwd, running]).toEqual([CWD, [`file:///${CWD}/plugin/README.md`]])
+  await early.unmount()
+  expect((await doing($, time, RAN('b1'))).links.map(([, href]) => href)).toEqual([`file:///${CWD}/plugin/README.md`])
+})
+
+test("of a resumed conversation's shell commands those before the shell may have moved are the session's folder's, and any after is of no folder known", async ($, on) => {
+  let ran: Parameters<typeof transcript>[1] = () => []
+  transcript(on, () => ran())
+  const { time } = await atWork($, on, [`${CWD}/README.md`])
+  let calls = 0
+
+  for (const [before, isLinked] of [
+    [{ command: 'npm test -- cd.txt; git --cd x' }, true],
+    [{ command: 'cd plugin && npm test' }, false],
+    [{ command: 'ls\n(cd "my notes"; ls)' }, false],
+    [{ command: 'Set-Location plugin', tool: 'PowerShell' }, false],
+    [{ command: 'pushd docs' }, false],
+    // Back where the session started, as Claude often begins a command.
+    [{ command: 'cd plugin; cd "C:/dev/claude-setup" && ls' }, false],
+    [{ command: 'cd "C:/dev/claude-setup" && ls' }, true],
+    [{ command: 'cd /c/dev/claude-setup/; ls' }, true],
+    [{ command: "Set-Location 'C:\\dev\\Claude-Setup'", tool: 'PowerShell' }, true],
+    [{ command: 'cd "C:/dev/claude-setup/plugin" && ls' }, false],
+    [{ command: 'cd C:\\dev\\claude-setup && ls' }, false],
+    // The person's own command, and a move of the whole session to another copy of the project.
+    [{ text: '<bash-input>cd plugin</bash-input>' }, false],
+    [{ text: 'then cd plugin' }, true],
+    [{ tool: 'EnterWorktree' }, false],
+  ] as const) {
+    const id = `r${++calls}`
+    ran = () => [{ id: 'first', command: 'ls' }, { ...before, ...('text' in before ? {} : { id: `${id}-before` }) }, { id, command: 'ls' }]
+    const drawn = await doing($, time, RAN(id))
+    expect([before, drawn.links.length]).toEqual([before, isLinked ? 1 : 0])
+    expect(drawn.row).toContain('README.md')
+  }
+
+  // Once back in the session's folder the next are known again.
+  ran = () => [{ id: 'a1', command: 'cd plugin' }, { id: 'a2', command: 'cd "C:/dev/claude-setup" && ls' }, { id: 'a3', command: 'ls' }]
+  expect([(await doing($, time, RAN('a2'))).links.length, (await doing($, time, RAN('a3'))).links.length]).toEqual([0, 1])
+  // So is one of before the shell moved, and none where the oldest of the 4096 rows a read gives may not be the first.
+  ran = () => [{ id: 'c1', command: 'ls' }, { id: 'c2', command: 'cd plugin' }]
+  expect((await doing($, time, RAN('c1'))).links.length).toBe(1)
+  ran = () => [...Array.from({ length: 4095 }, () => ({ text: 'x' })), { id: 'd1', command: 'ls' }]
+  expect((await doing($, time, RAN('d1'))).links.length).toBe(0)
+  ran = () => {
+    throw new Error('no transcript')
+  }
+  expect((await doing($, time, RAN('e1'))).links.length).toBe(0)
 })
 
 test("where an agent's folder is not known a relative name has its icon alone and no link, and a whole path its link", async ($, on) => {
