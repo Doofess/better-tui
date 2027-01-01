@@ -4,7 +4,7 @@ import { expect, test } from 'claude-code/testing'
 
 import { cellsOf } from '../hooks/bar'
 import { clickRuns, editorsIn, fileAt, looksLikePath, nameInk, palette, REFERENCE, shortAddress } from '../hooks/register'
-import { BAND, CWD, conversations, copy, engine, IN_VSCODE, LONG, laidOut, type On, type Raise, start, themeSetting, WHOLE_REPLY } from './engine'
+import { BAND, CWD, conversations, copy, engine, HOME, IN_VSCODE, LONG, laidOut, type On, type Raise, start, themeSetting, WHOLE_REPLY } from './engine'
 
 /** A finished call's row as the engine asks for it (d.ts 2.1.353 ToolUse at 15400). */
 const ROW = (tool: string, input: object, props: object = {}, columns = 120) =>
@@ -231,6 +231,31 @@ test('the finished row of a call that names a file links it by its path alone, w
   }
 })
 
+test('a file in the home folder stands after a ~ in its row, running or done, and its link leads to it all the same', async ($, on) => {
+  engine(on, { files: { [`${HOME}/my notes/a.txt`]: 'x', [`${HOME}/other.txt`]: 'x', [`${HOME}/setup.exe`]: 'x' } })
+  runsTools(on)
+  await start($)
+  await laidOut($, 1)
+
+  for (const [tool, field, words] of FILE_TOOLS) {
+    // Claude writes a path with either slash.
+    for (const path of [`${HOME}/my notes/a.txt`, `${HOME}/my notes/a.txt`.replaceAll('/', '\\')]) {
+      const input = { [field]: path }
+      expect((await drawn($, ROW(tool, input, { isRunning: true }))).row).toMatch(/^\S \w+ing \u{F15C} ~\\my notes\\a\.txt$/u)
+      await $.tool.call({ tool, tool_use_id: 't1', ...input } as never)
+      expect(await drawn($, ROW(tool, input))).toEqual({ row: `${words} ${FILE('~\\my notes\\a.txt')}`, link: FILE('~\\my notes\\a.txt'), href: 'file:///C:/Users/me/my%20notes/a.txt' })
+    }
+  }
+
+  // A drive in another case is looked up as the row reads it, so that its first drawing has the link.
+  const other = { file_path: 'c:\\Users\\me\\other.txt' }
+  await $.tool.call({ tool: 'Write', tool_use_id: 't1', ...other } as never)
+  expect((await drawn($, ROW('Write', other))).link).toBe(FILE('~\\other.txt'))
+
+  await $.tool.call({ tool: 'Write', tool_use_id: 't1', file_path: `${HOME}/setup.exe` } as never)
+  expect(await drawn($, ROW('Write', { file_path: `${HOME}/setup.exe` }))).toEqual({ row: '\u{F15C} Wrote \u{F15C} ~\\setup.exe' })
+})
+
 test("a file's row keeps its path and its link, from the folder the session started in, when a shell moves to another", async ($, on) => {
   let cwd = CWD
   // A shell `cd` moves `$.session.cwd()` and not `$.session.root()` (d.ts 2.1.358 at 3892 to 3906).
@@ -285,7 +310,7 @@ test("a resumed conversation's rows are drawn plain,their files looked up once a
   expect(await texts()).toEqual(plain.map((text, i) => (i < 4 ? text?.replace(/\u{F15C} .*?(?= ✗|$)/u, ' $& ') : text)))
   expect(plain[1]).toBe('\u{F0F6} Read \u{F15C} docs/b.md ✗')
   expect((await texts())[1]).toBe(`\u{F0F6} Read ${FILE('docs/b.md')} ✗`)
-  expect([4, 5, 7].map(i => plain[i])).toEqual(['\u{F0F6} Read \u{F15C} gone.ts ✗', '\u{F0F6} Read \u{F15C} docs/api', '\u{F0F6} Read \u{F15C} //server/share/a.ts'])
+  expect([4, 5, 7].map(i => plain[i])).toEqual(['\u{F0F6} Read \u{F15C} gone.ts ✗', '\u{F0F6} Read \u{F15C} docs/api', '\u{F0F6} Read \u{F15C} \\\\server\\share\\a.ts'])
   // The cut one too, as a wider window shows it whole.
   expect(calls.sort()).toEqual(['LICENSE', 'a.ts', `${'d'.repeat(120)}.ts`, 'docs/api', 'docs/b.md', 'gone.ts', 'my notes/c.md'].map(path => `fs.stat ${CWD}/${path}`))
   await time.advance(1)
@@ -1155,7 +1180,7 @@ for (const [columns, path, content, rows] of [
   })
 }
 
-test("the heading has Claude Code's count, and the path as it shows it: from the project's folder, from the home folder as Windows writes it, else as given", async ($, on) => {
+test("the heading has Claude Code's count, and the path from the project's folder as it shows it, from the home folder as a tool row has it, else as given", async ($, on) => {
   wroteBeneath(on)
   engine(on)
   await start($)
@@ -1163,7 +1188,7 @@ test("the heading has Claude Code's count, and the path as it shows it: from the
   const words = async (path: string, content: string) => (await wrote($, WROTE(path, content))).rows.map(row => row.trimEnd())
 
   // Each path's form and each count observed on 2.1.358, there with this repository's folder and home folder (the note
-  // above, "Things the builder must keep", and this ticket's own runs).
+  // above, "Things the builder must keep", and this ticket's own runs), but the last: Claude Code has that one as given.
   for (const [path, shown] of [
     ['C:\\dev\\claude-setup\\plugin\\hooks\\x.bat', 'plugin\\hooks\\x.bat'],
     ['C:/dev/claude-setup/plugin/x.bat', 'plugin\\x.bat'],
@@ -1171,7 +1196,7 @@ test("the heading has Claude Code's count, and the path as it shows it: from the
     ['C:\\dev\\claude-setup-other\\a.bat', 'C:\\dev\\claude-setup-other\\a.bat'],
     ['C:/dev/a.bat', 'C:/dev/a.bat'],
     ['C:\\Users\\me\\x.bat', '~\\x.bat'],
-    ['C:/Users/me/x.bat', 'C:/Users/me/x.bat'],
+    ['C:/Users/me/x.bat', '~\\x.bat'],
   ] as const) {
     expect(await words(path, TWO)).toEqual([`  ⎿  Wrote 2 lines to \u{F15C} ${shown}`])
   }
@@ -1305,6 +1330,155 @@ for (const name of [
     }
 
     expect(taller).toEqual([])
+  })
+}
+
+/** The row of the `Write` whose result `WROTE` is, above it. */
+const ABOVE = (path: string, columns = 130, props: object = {}) => ({ ...ROW('Write', { file_path: path, content: TWO }, { tool_use_id: 'w1', ...props }, columns), requestId: 'w0' })
+
+/** A file Claude made in this session, each of its folders' slashes as given: the call run to its end. */
+const made = ($: Raise, path: string) => $.tool.call({ tool: 'Write', tool_use_id: 'w1', file_path: path } as never)
+
+/** The row of a Write as a person reads it: whether it names the file whole, as a link or in a running file's colour. */
+const namesIt = async (row: Pick<Awaited<ReturnType<Raise['ui']['mount']>>, 'findAll'>, name: string) => {
+  const texts = await row.findAll({ type: 'Text' })
+  return texts.some(({ text, props }) => text.trim().replace('\u{F15C} ', '') === name && (props.underline === true || props.color === nameInk('#0c0c0c').runs))
+}
+
+for (const [path, shown, standIn] of [
+  [`${CWD}/docs/notes.txt`, 'docs/notes.txt', 'notes.txt'],
+  ['C:\\Users\\me\\AppData\\Local\\Temp\\notes.txt', '~\\AppData\\Local\\Temp\\notes.txt', 'notes.txt'],
+  [`${CWD}/install.bat`, 'install.bat', '_.bat'],
+] as const) {
+  test(`the result of a new file says how many lines were written and no name where the row above it shows ${shown} whole`, async ($, on) => {
+    wroteBeneath(on)
+    engine(on, { files: { [path.replaceAll('\\', '/')]: 'x' }, env: { TERMINAL_BACKGROUND: '#0c0c0c' } })
+    runsTools(on)
+    await start($)
+    await laidOut($, 1)
+    await made($, path)
+
+    for (const columns of [130, 60]) {
+      const row = await $.ui.mount(ABOVE(path, columns))
+      expect([columns, await namesIt(row, shown)]).toEqual([columns, true])
+      // Claude Code's own heading beneath, of one row, is covered by this one.
+      expect(await wrote($, WROTE(path, FORTY, columns))).toEqual({
+        rows: across(columns, ['  ⎿  Wrote 40 lines']),
+        beneath: [`Claude Code wrote ${standIn}`, `preview: ${FORTY}`],
+        pulled: -1,
+        href: undefined,
+      })
+      await row.unmount()
+    }
+  })
+}
+
+/** What the heading of a mounted result says, its rows together. */
+const saidIn = async (ui: Parameters<typeof wroteIn>[0]) => (await wroteIn(ui)).rows.join('').replace(/\s+/g, ' ').trim()
+
+test('a result names its file until the row above it is known to, whichever of the two is drawn first', async ($, on) => {
+  const path = `${CWD}/notes.txt`
+  wroteBeneath(on)
+  const time = engine(on, { files: { [path]: 'x' } })
+  runsTools(on)
+  await start($)
+  await laidOut($, 1)
+  const NAMED = '⎿ Wrote 2 lines to \u{F15C} notes.txt'
+
+  // As in a conversation that was resumed: nothing was looked up yet, and the row is plain.
+  const row = await $.ui.mount(ABOVE(path))
+  const result = await $.ui.mount(WROTE(path, TWO))
+  expect(await saidIn(result)).toBe(NAMED)
+  await time.advance(1)
+  expect([(await row.findAll({ type: 'Link' })).length, await saidIn(result)]).toEqual([1, '⎿ Wrote 2 lines'])
+  await row.unmount()
+  await result.unmount()
+
+  // The result of another call, before its row and after: the file is known already, so no lookup draws the result again.
+  const id = { tool_use_id: 'w2' }
+  const early = await $.ui.mount({ ...WROTE(path, TWO, 130, { props: id }), requestId: 'w2' })
+  await time.advance(1)
+  expect(await saidIn(early)).toBe(NAMED)
+  const late = await $.ui.mount({ ...ABOVE(path, 130, id), requestId: 'w3' })
+  await time.advance(1)
+  expect(await saidIn(early)).toBe('⎿ Wrote 2 lines')
+  await late.unmount()
+  await early.unmount()
+})
+
+test('a result keeps the name where the row above it is no link and runs nothing: gone, elsewhere than the file, or in the full view', async ($, on) => {
+  const path = `${CWD}/notes.txt`
+  const files: Record<string, string> = { [path]: 'x' }
+  wroteBeneath(on)
+  const time = engine(on, { files })
+  runsTools(on)
+  await start($)
+  await laidOut($, 1)
+  await made($, path)
+  const said = async (given: string, { row = {}, result = {} }: { row?: object; result?: object } = {}) => {
+    const above = await $.ui.mount(ABOVE(given, 130, row))
+    const ui = await $.ui.mount(WROTE(path, TWO, 130, { props: result }))
+    await time.advance(1)
+    const words = await saidIn(ui)
+    await above.unmount()
+    await ui.unmount()
+    return words
+  }
+
+  expect(await said(path)).toBe('⎿ Wrote 2 lines')
+  // The full view's row is Claude Code's own.
+  expect(await said(path, { row: { isExpanded: true }, result: { isExpanded: true } })).toBe(`⎿ Wrote 2 lines to \u{F15C} ${path}`)
+  // A path from the folder a shell had moved to is no file where the row looks for it.
+  expect(await said('sub/notes.txt')).toBe('⎿ Wrote 2 lines to \u{F15C} notes.txt')
+  // And where there is one, the row names another file than was written.
+  files[`${CWD}/sub/notes.txt`] = 'x'
+  await shellRan($)
+  expect(await said('sub/notes.txt')).toBe('⎿ Wrote 2 lines to \u{F15C} notes.txt')
+  delete files[path]
+  await shellRan($)
+  expect(await said(path)).toBe('⎿ Wrote 2 lines to \u{F15C} notes.txt')
+})
+
+// Widths at which each name is whole in its row and the heading beneath would take more rows than the words alone, among them.
+for (const [path, name] of [
+  [`${CWD}/a.ts`, 'a.ts'],
+  ['C:\\Users\\me\\AppData\\Local\\Temp\\notes.txt', '~\\AppData\\Local\\Temp\\notes.txt'],
+  [`${CWD}/install.bat`, 'install.bat'],
+  [`${CWD}/a-name-of-a-file-that-is-rather-long-for-its-row.test.tsx`, 'a-name-of-a-file-that-is-rather-long-for-its-row.test.tsx'],
+  [`${CWD}/a-name-with-no-ending-that-is-rather-long`, 'a-name-with-no-ending-that-is-rather-long'],
+  [`${CWD}/CMakeLists.txt`, 'CMakeLists.txt'],
+] as const) {
+  test(`at each width the result under the row of ${name} names it where the row does not, and covers Claude Code's heading`, LONG, async ($, on) => {
+    wroteBeneath(on)
+    engine(on, { files: { [path.replaceAll('\\', '/')]: 'x' }, env: { TERMINAL_BACKGROUND: '#0c0c0c' } })
+    runsTools(on)
+    await start($)
+    await laidOut($, 1)
+    await made($, path)
+    const bare: number[] = []
+
+    for (let columns = 20; columns <= 80; columns++) {
+      const row = await $.ui.mount(ABOVE(path, columns))
+      const isWhole = await namesIt(row, name)
+      await row.unmount()
+      const { rows, pulled, beneath } = await wrote($, WROTE(path, TWO, columns))
+      const isBare = !rows.join('').includes(' to')
+      // Never twice where the words alone can stand over Claude Code's heading, which takes 32 columns with `_.tsx` in it.
+      expect([columns, isBare && !isWhole, rows.length >= -(pulled as number), rows.filter(each => cellsOf(each) !== columns)]).toEqual([columns, false, true, []])
+
+      if (isBare) {
+        bare.push(columns)
+        expect(rows.length).toBe(1)
+      } else if (isWhole) {
+        expect([columns, columns < 32 || /^CMake|-long$/.test(name)]).toEqual([columns, true])
+      }
+
+      // The ending Claude Code colours the preview by is always there, and a name that may count whole is whole.
+      expect(beneath[0]?.endsWith(name.includes('CMake') ? ' CMakeLists.txt' : /\.\w+$/.exec(name)?.[0] ?? name)).toBe(true)
+    }
+
+    expect(bare.length).toBeGreaterThan(0)
+    expect(bare).toEqual(bare.map((_, i) => (bare[0] as number) + i))
   })
 }
 
@@ -1520,8 +1694,8 @@ test("Claude Code's own heading beneath a link has the file's whole name, as it 
   await start($)
   await laidOut($, 1)
 
-  // The names its highlighter knows are globs in the 2.1.358 binary, `CMakeLists.txt` at 71338993, `*Dockerfile*` at
-  // 71340529.
+  // Which names its highlighter knows was not seen: the globs in the 2.1.358 binary, `CMakeLists.txt` at 71338993 and
+  // `*Dockerfile*` at 71340529, stand among a file search's.
   for (const [path, name] of [['C:/dev/x/CMakeLists.txt', 'CMakeLists.txt'], ['C:/dev/Dockerfile.dev', 'Dockerfile.dev'], ['C:/dev/Makefile', 'Makefile'], ['C:/dev/a b.md', 'a_b.md']] as const) {
     expect((await wrote($, WROTE(path, TWO))).beneath[0]).toBe(`Claude Code wrote ${name}`)
   }

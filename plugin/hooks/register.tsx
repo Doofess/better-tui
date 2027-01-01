@@ -32,9 +32,9 @@ import { field } from './records'
 import { callRow, fetchTree, fileOfRow, fileRow, groupTree, isPlan, madeFile, madeTree, noticeTree, previewTree, readTree, SHELL_TOOLS, searchTree, shellTree, wroteHeading, wroteTree } from './results'
 import { CYCLE_HINT, DEFAULT_HINT, hintLine, type HintPiece } from './hint'
 import { folders, noColourIn } from './home'
-import { cutName, cutTo, type FileAt, fileAt, type Files, isNetwork, type Linked, linkTree, nameOnRow, outdate, pathShown, placeAt, relative, type RowName, webLink, whatIsAt } from './links'
+import { cutName, cutTo, type FileAt, fileAt, type Files, isNetwork, type Linked, linkTree, nameOnRow, outdate, pathOutside, pathShown, placeAt, relative, type RowName, webLink, whatIsAt } from './links'
 import { namedPieces, namedText, type PiecedText, plainText, withNamesInRows, wordsOf } from './named'
-import { fileGiven, fileNamesIn, inOneLine, piecesOf, piecesOfFile, type TextPiece } from './names'
+import { fileGiven, fileNamesIn, inOneLine, piecesOf, piecesOfFile, type TextPiece, WHOLE } from './names'
 import { badgeLinks, gitlabHost, remoteRepo } from './remotes'
 import { patchOf } from './patch'
 import { type Reply, replyReader, replyTree } from './reply'
@@ -323,9 +323,17 @@ export function capMap(map: Map<string, unknown> | Set<string>, cap: number, liv
 /** The path a call that works on one file was given: a notebook's, or any other file's. */
 const givenPath = (input: unknown): string => asString(field(input, 'file_path') ?? field(input, 'notebook_path'))
 
-/** The place in the icon set (icons.ts), a verb pair (present, past) and a detail for one tool call, in plain words. */
-export function describeTool(tool: string, input: unknown, cwd: string): Described {
-  const path = (value: unknown) => relative(asString(value), cwd)
+/**
+ * The place in the icon set (icons.ts), a verb pair (present, past) and a detail for one tool call, in plain words, a path
+ * in it from the folder `cwd` or from the home folder `home` after a `~` (`pathOutside`), whole where that is not given.
+ */
+export function describeTool(tool: string, input: unknown, cwd: string, home = ''): Described {
+  const path = (value: unknown) => {
+    const given = asString(value)
+    const within = relative(given, cwd)
+
+    return within.length < given.length || !WHOLE.test(given) ? within : pathOutside(given, home)
+  }
 
   switch (tool) {
     case 'Bash':
@@ -1294,7 +1302,10 @@ async function putHeard($: EngineInterface, { links, editors }: Sources): Promis
  */
 const gitlabHostAtom = atom({ plugin: 'better-tui', key: 'gitlabHost' } as const, null as string | null)
 
-/** Bumped when a lookup after the draw says other than rows and cards were drawn by, a file there or gone: those redraw. */
+/**
+ * Bumped when a lookup after the draw says other than rows and cards were drawn by, a file there or gone, and when a new
+ * file's row is drawn after its result (`isNamedAbove`): those redraw.
+ */
 const filesChanged = atom({ plugin: 'better-tui', key: 'filesChanged' } as const, 0)
 
 /** The tool rows whose detail is a file's path. */
@@ -1334,6 +1345,62 @@ async function linkOf($: EngineInterface, files: Files, d: Described, root: stri
   }
 
   return clickRuns(file.path, await opening(file.path)) ? 'runs' : { text: d.detail, href: file.href }
+}
+
+/**
+ * The row of the call `d` in `state` as it stands in a window of `columns`: its icon and its words, the cells between them
+ * that its detail may take (`room`), and the detail as it is said there, a link with its address. A finished call's file or
+ * page is a link (`linkOf`) where it fits whole; else the row says it as far as it fits. A file that runs has a colour of
+ * its own and never a link. The file icon stands before every file's name, linked or not, and a page's before its link
+ * alone (Doofess/better-tui#112). `isNamed` is whether the detail is a file's or a page's that was `found`, whole.
+ */
+async function rowIn($: EngineInterface, { sources, files, glyphs, pending }: Naming, d: Described, state: RowState, root: string, columns: number) {
+  const icons = await drawnIcons($, glyphs, pending)
+  const lead = iconText(icons, d.site)
+  const verb = state === 'running' ? d.verb[0] : d.verb[1]
+  const mark = MARK[state]
+  const room = columns - cellsOf(`${lead}${verb} `) - mark.length
+  const found = state === 'running' ? undefined : await linkOf($, files, d, root, path => openingOf($, sources, pending, isScript(path)))
+  const icon = iconText(icons, d.site === 'webFetch' ? 'web' : 'file')
+  // A control character in a name or a command has Claude Code refuse the row (Doofess/better-tui#119).
+  const detail = shownLine(d.detail)
+  const isFile = FILE_SITES.has(d.site) && detail !== ''
+  const cut = (text: string) => cutTo(text, room)
+  const said = isFile || found !== undefined ? nameOnRow({ text: d.detail, found }, icon, room, isFile ? cutName : cut) : { text: cut(detail), isWhole: false }
+
+  return { lead, verb, mark, room, detail, said: said.text, href: said.href, runsOnClick: found === 'runs', isNamed: found !== undefined && said.isWhole }
+}
+
+/** What the rows of the `Write` calls tell the results under them: the input of each one `drawn`, and the calls whose row is `awaited`. */
+type WriteRows = { drawn: Map<string, unknown>; awaited: Set<string> }
+
+/** The most calls kept whose row is awaited, as it may never come: another plugin may draw it. */
+const AWAITED_MAX = 1000
+
+/**
+ * Whether the row above the result of the `Write` call `id`, which made the file at `path`, names that file whole, a link or
+ * one that runs, in a window of `columns` (Doofess/better-tui#135). Worked out as the row is (`rowIn`), by the input the row
+ * was drawn from, so that the two agree at every width and once the file is looked up, whichever is drawn first. Of a row
+ * the mod has not drawn, as another plugin has or as it is yet to come, no one knows: no, until it is drawn.
+ */
+async function isNamedAbove($: EngineInterface, naming: Naming, { drawn, awaited }: WriteRows, { id, path }: { id: string; path: string }, columns: number): Promise<boolean> {
+  if (!drawn.has(id)) {
+    awaited.add(id)
+    capMap(awaited, AWAITED_MAX)
+    await read($, filesChanged)
+  }
+
+  // The row may have been drawn meanwhile.
+  if (!drawn.has(id)) {
+    return false
+  }
+
+  const root = await $.session.root()
+  const { home } = await folders($)
+  const row = describeTool('Write', drawn.get(id), root, home)
+
+  // A relative path the call gave may be another file's from the folder the row reads it from.
+  return row.detail === describeTool('Write', { file_path: path }, root, home).detail && (await rowIn($, naming, row, 'done', root, columns)).isNamed
 }
 
 /** Which of `paths` are files, by the last answers, for a draw, which reads none: any other is asked for once it is over. */
@@ -1461,10 +1528,11 @@ async function changedIn(
   }
 
   const root = await $.session.root()
+  const { home } = await folders($)
   const named = new Map<string, RowName>()
 
   for (const { filePath, what } of [...changes.files, ...changes.others.named]) {
-    const row = describeTool('Edit', { file_path: filePath }, root)
+    const row = describeTool('Edit', { file_path: filePath }, root, home)
     // One the command removed is told of as gone, whatever came to its place since.
     const found = what === 'deleted' ? undefined : await linkOf($, files, row, root, path => openingOf($, sources, pending, isScript(path)))
     named.set(filePath, { text: row.detail, found })
@@ -2198,7 +2266,7 @@ export const register: Register = on => {
     const last = result.toolUses.at(-1)
 
     if (last !== undefined) {
-      const d = describeTool(last.name, last.input as Record<string, unknown>, record.cwd ?? (await $.session.cwd()))
+      const d = describeTool(last.name, last.input, record.cwd ?? (await $.session.cwd()), (await folders($)).home)
       record.action = `${d.verb[0]} ${d.detail}`
       record.file = FILE_SITES.has(d.site) && d.detail !== '' ? { path: givenPath(last.input), at: d.verb[0].length + 1 } : undefined
     }
@@ -2293,6 +2361,10 @@ export const register: Register = on => {
   // no question (`refusedOf`), and is drawn after the row (2.1.358, observed). A hot reload empties it, and draws both again.
   const asked = new Map<string, unknown>()
 
+  // The input of each Write whose row the mod has drawn as its own, by the call's id, and the results drawn before that
+  // row (`isNamedAbove`).
+  const above: WriteRows = { drawn: new Map(), awaited: new Set() }
+
   // Whose conversation keeps a notice, by the row's id, as nothing the row is drawn from says it: an agent's, by its id, of
   // whose folder a file the notice names then is, or the session's own (null). One that is not here may be either's: a
   // conversation that was resumed keeps none of its rows anew, and a hot reload empties the map.
@@ -2333,7 +2405,7 @@ export const register: Register = on => {
     try {
       if (await read($, linksAtom)) {
         const root = await $.session.root()
-        const file = await fileNamed($, describeTool(e.tool, e, root), root)
+        const file = await fileNamed($, describeTool(e.tool, e, root, (await folders($)).home), root)
 
         if (file !== undefined) {
           await whatIsAt($, files, file.path)
@@ -2820,9 +2892,18 @@ export const register: Register = on => {
       return next(e)
     }
 
+    // For its result, which names the file where this row cannot (`isNamedAbove`). One drawn first goes by it from now on.
+    if (tool === 'Write') {
+      above.drawn.set(e.props.tool_use_id, input)
+      capMap(above.drawn, ROW_RESULTS_KEPT)
+
+      if (above.awaited.delete(e.props.tool_use_id)) {
+        afterDraw($, waiting, 'above', () => written($, async () => void (await update($, filesChanged, n => n + 1))))
+      }
+    }
+
     const { Box, Text } = $.ui.resolve(e)
     const ink = await inkOf($, colouring)
-    const icons = await drawnIcons($, glyphs, waiting)
 
     // Every row the mod draws here puts its icon and verb in the text colour, an Agent row's too. Reads, searches
     // and (in fullscreen) shell commands fold into the engine's ToolGroup count line, which the ToolGroup hook below
@@ -2830,6 +2911,7 @@ export const register: Register = on => {
     if (tool === 'Agent') {
       const columns = e.viewport?.columns ?? 120
       const record = agents.get(e.props.tool_use_id)
+      const icons = await drawnIcons($, glyphs, waiting)
       const agentIcon = iconText(icons, 'agent')
 
       // Only a running row reads the tick, so a finished one is not drawn again each second. A finished row with a
@@ -2910,22 +2992,9 @@ export const register: Register = on => {
     // The folder the session started in, which a shell's `cd` does not move (d.ts 2.1.358, 3900): a finished row drawn
     // again keeps its path, and every path on screen starts from one folder.
     const root = await $.session.root()
-    const d = describeTool(tool, input, root)
+    const d = describeTool(tool, input, root, (await folders($)).home)
     const state: RowState = isInterrupted ? 'stopped' : isErrored ? 'failed' : stillRunning ? 'running' : 'done'
-    const verb = state === 'running' ? d.verb[0] : d.verb[1]
-    const mark = MARK[state]
-    const lead = iconText(icons, d.site)
-    const room = (e.viewport?.columns ?? 120) - cellsOf(`${lead}${verb} `) - mark.length
-    // A finished call's file or page is a link (`linkOf`) where it fits whole; else the row says it as far as it fits. A
-    // file that runs has a colour of its own and never a link. The file icon stands before every file's name, linked or
-    // not, and a page's before its link alone (Doofess/better-tui#112).
-    const found = state === 'running' ? undefined : await linkOf($, files, d, root, path => openingOf($, sources, waiting, isScript(path)))
-    const icon = iconText(icons, d.site === 'webFetch' ? 'web' : 'file')
-    // A control character in a name or a command has Claude Code refuse the row (Doofess/better-tui#119).
-    const detail = shownLine(d.detail)
-    const isFile = FILE_SITES.has(d.site) && detail !== ''
-    const cut = (text: string) => cutTo(text, room)
-    const { text: said, href } = isFile || found !== undefined ? nameOnRow({ text: d.detail, found }, icon, room, isFile ? cutName : cut) : { text: cut(detail) }
+    const { lead, verb, mark, room, detail, said, href, runsOnClick } = await rowIn($, naming, d, state, root, e.viewport?.columns ?? 120)
     const names = await namesInk($, colouring)
     // The files a question (Doofess/better-tui#130) or a shell command's description (Doofess/better-tui#136) names are in
     // its words, which are cut as any row's. Any other detail, a command itself among them, is no text to find names in.
@@ -2948,7 +3017,7 @@ export const register: Register = on => {
         {href !== undefined && linkTree($.ui.resolve(e), { text: said, href }, names)}
         {sentence !== undefined && <Text color={ink.text}>{namedPieces($.ui.resolve(e), inOneLine(sentence.pieces, sentence.icon, room).pieces, names)}</Text>}
         {sentence === undefined && href === undefined && said !== '' && (
-          <Text color={found === 'runs' ? names.runs : ink.text} dir={d.isSentence ? undefined : 'ltr'}>
+          <Text color={runsOnClick ? names.runs : ink.text} dir={d.isSentence ? undefined : 'ltr'}>
             {said}
           </Text>
         )}
@@ -2961,7 +3030,8 @@ export const register: Register = on => {
   // A tool's result block under its row (d.ts 2.1.353 ToolResult, 15468), drawn by the mod in its own colours under any
   // theme: an Edit or Write diff (#416, `diffTree`), and (#419, hooks/results.tsx) a shell's, a whole file's read's and a
   // search's block in the full view and a fetch's line in the folded view. Of a file a Write made, the heading
-  // (Doofess/better-tui#100 and #112, `wroteTree`), and on a light background the preview of its code under that
+  // (Doofess/better-tui#100 and #112, `wroteTree`), which names the file only where the row above does not
+  // (Doofess/better-tui#135, `isNamedAbove`), and on a light background the preview of its code under that
   // (Doofess/better-tui#120, `previewTree`). Of a shell command's, the files it changed (hooks/changed.tsx). Of Claude's
   // questions, answered or refused, one that names a file, in the folded view (Doofess/better-tui#130, `saidTree`). Every
   // other result, and one whose shape the mod does not know, stays the engine's, as do any other error's text (the d.ts: an
@@ -3035,7 +3105,12 @@ export const register: Register = on => {
           const shown = shownLine(isExpanded === true ? made.filePath : pathShown(made.filePath, root, home))
           const icon = isLinked && place !== undefined ? iconText(await drawnIcons($, glyphs, waiting), 'file') : ''
           const names = await namesInk($, colouring)
-          heading = wroteHeading(el, made.content, shown, icon, columns, { ...names, dim }, isLinked && typeof place === 'object' ? place.href : undefined)
+          const headed = (isNamed: boolean) =>
+            wroteHeading(el, made.content, shown, icon, columns, { ...names, dim }, isLinked && typeof place === 'object' ? place.href : undefined, isNamed)
+          // No second time under a row that names it, which the full view's, Claude Code's own, is not known to. In a window so
+          // narrow that Claude Code's heading would show past the words alone, the name stays and fills those rows.
+          const bare = isExpanded !== true && (await isNamedAbove($, naming, above, { id: e.props.tool_use_id, path: made.filePath }, columns)) ? headed(false) : undefined
+          heading = bare !== undefined && (preview !== undefined || bare.covers <= bare.rows.length) ? bare : headed(true)
         }
       } catch {
         // Claude Code's.

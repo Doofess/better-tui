@@ -2253,6 +2253,23 @@ for (const [background, link, runs] of [
   })
 }
 
+test('a file in the home folder that an agent works on stands after a ~, and its link leads to it, as the folder it searches does', async ($, on) => {
+  const { time, spawned, steps } = await atWork($, on, [`${HOME}/a b/x.md`])
+  await spawned('x')
+
+  for (const [name, input, does, ...links] of [
+    ['Read', { file_path: 'C:\\Users\\me\\a b\\x.md' }, `Reading ${LINKED('~\\a b\\x.md')}`, 'file:///C:/Users/me/a%20b/x.md'],
+    ['Grep', { pattern: 'foo', path: 'C:\\Users\\me\\a b' }, 'Searching foo in ~\\a b'],
+  ] as const) {
+    await steps(name, input)
+
+    for (const target of [ROW(TU), TASK('a1', { cwd: CWD })]) {
+      const drawn = await doing($, time, target)
+      expect([drawn.does, drawn.links.map(([, href]) => href)]).toEqual([does, [...links]])
+    }
+  }
+})
+
 test("a name in what an agent is asked to do, or in what it runs, is drawn from the agent's own folder", async ($, on) => {
   const { time, spawned, steps, worksIn } = await atWork($, on, [`${CWD}/README.md`, `${COPY}/README.md`, `${COPY}/src/new.md`])
   // As Windows writes a folder.

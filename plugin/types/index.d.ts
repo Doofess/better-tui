@@ -89,7 +89,8 @@ declare module 'claude-code' {
       links: boolean
       /**
        * Bumped when a lookup says other than rows were drawn by, as a draw reads no file: a file is there (a resumed
-       * conversation's) or gone. Those rows redraw, with their links or without.
+       * conversation's) or gone. Those rows redraw, with their links or without. Also when the row of a new file is drawn
+       * after its result, which then names the file no second time.
        */
       filesChanged: number
       /**

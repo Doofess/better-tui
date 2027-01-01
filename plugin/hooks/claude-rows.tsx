@@ -232,8 +232,9 @@ const MARKS = /[`*[\]<|&@]|~.*~|:\/\/|www\.|#\d|\\[!-\-/:-@[-`{-~]/i
 
 /**
  * What a slash command printed, where it is one line of plain text, no longer than a row of a card whose inside is `room`
- * cells. Undefined for any other: what Claude Code draws as Markdown is its own, and how it draws an error, several lines and
- * a line that goes on in the next row was not seen.
+ * cells. Undefined for any other, which stays Claude Code's own: what it draws as Markdown, and an error, several lines and a
+ * line that goes on in the next row, whose cells were seen (2.1.358, observed: agent-wiki shared/notes/claude-code/
+ * 2027-01-01-names-in-shell-descriptions-and-command-cards-2.1.358.md) and which the mod does not draw.
  */
 export function printedOf({ text, isErrored }: RenderPropsOf['CommandOutput'], room: number): string | undefined {
   const isPlain = !/^\s|\s$|\n/.test(text) && isShownAsIs(text) && !startsBlock(text) && !MARKS.test(text) && !LOOSE_UNDERSCORE.test(text)

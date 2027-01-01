@@ -251,7 +251,7 @@ Of the two left of the 55, one has a list below a heading and more that was not 
 long with its names as the mod draws them, it is a row of Claude Code's own: whether a `Markdown` element draws the `⧉` in a
 table was not seen.
 
-Update (2027-01-01, the last of that day): the two places the release before had left plain (the owner's Q226;
+Update (2027-01-01, later that day): the two places the release before had left plain (the owner's Q226;
 Doofess/better-tui#136).
 
 - The row of a shell command, `Ran Check README.md`, is a line as a question's is, read from the session's folder, or in an
@@ -262,13 +262,37 @@ Doofess/better-tui#136).
   from the drive. Of its output the mod draws one row of plain text that names a file, `Conversation exported to: <path>`, in
   Claude Code's words, mark and place (2.1.358, observed: agent-wiki shared/notes/claude-code/
   2026-12-31-every-place-a-file-name-shows-2.1.358.md, its folded row 12). Claude Code reads an output as Markdown, so one in
-  which that may change a character stays its own, as do an error, several lines, and a line that does not fit the card's row:
-  how those are drawn was not seen. The card has the rows it would have with its words alone, at every width: a name's icon and
-  blanks take only the cells its own row has to spare, every name's blanks go before any icon, and one with room for neither
-  is its word, still the link, or in the colour of a file that runs. So the mod works out where Claude Code breaks the head,
-  by the rule seen for the heading of a new file, and adds nothing in a row where that is not known (a tab) or in a word cut
-  in two (measured: agent-wiki shared/notes/claude-code/
-  2027-01-01-names-in-shell-descriptions-and-command-cards-2.1.358.md, "Fault: a card gains a row").
+  which that may change a character stays its own. So do an error, several lines, and a line that does not fit the card's row:
+  their cells were seen since (agent-wiki shared/notes/claude-code/
+  2027-01-01-names-in-shell-descriptions-and-command-cards-2.1.358.md, "Claude Code's own cells in the card"), and the mod
+  does not draw them. The card has the rows it would have with its words alone, at every width: a name's icon and blanks take
+  only the cells its own row has to spare, every name's blanks go before any icon, and one with room for neither is its word,
+  still the link, or in the colour of a file that runs. So the mod works out where Claude Code breaks the head, by the rule
+  seen for the heading of a new file, and adds nothing in a row where that is not known (a tab) or in a word cut in two
+  (measured: the same note, "Fault: a card gains a row").
+
+Update (2027-01-01, last): a new file's name stands once (Doofess/better-tui#135; the owner, on a picture of 1.2.16: a second
+row with the same name is a waste). Its result says `Wrote 8 lines`, no more, where the tool row above it shows the name whole,
+as a link or as a file that runs. The two are drawn by two hooks, neither of which sees the other's drawing, so the row leaves
+the input it was drawn from, by the call's id, and the result works out from that, by the same code and the same lookups, what
+the row shows at the width of the moment. That holds in a live session, in one that was resumed and after a hot reload, as each
+draws its rows anew; a result drawn before its row is drawn again once the row is there. The result keeps the name
+
+- where the row cuts it, or has it with no link: the file is gone, was not looked up yet, or the terminal shows no links;
+- where the mod did not draw the row, as another plugin did, and in the full view (ctrl+o), whose row is Claude Code's;
+- where the call gave a path from a folder the session was not started in, as the row may then name another file;
+- under `NO_COLOR`, and for a plan, whose results are Claude Code's own;
+- over Claude Code's preview, in a window so narrow that its own heading would take more rows than the words alone, and show:
+  under 32 columns for a `.tsx`, and wider for a long name with no ending or one Claude Code may colour by the whole of it
+  (`CMakeLists.txt`).
+
+For the last, the stand-in path Claude Code is handed is cut to the name's endings where the name is long (`_.test.tsx`). Which
+names it colours a preview by, and not by their ending, was not seen. So the preview now often stands a row higher than Claude
+Code's, where that breaks a long path over two.
+
+With it, a path outside the project reads the same on every row, the result's among them: from the home folder after a `~`,
+whichever slashes Claude gave it, else as given. Claude Code writes the `~` in its own heading only for a path with Windows' own
+slashes. A path in the project keeps the forward slashes it has on a tool row, and Windows' own in the result.
 
 The reason (the owner, 2026-12-19): better-tui is built to be fit for Anthropic's official plugin directory. It never
 changes a setting silently and may only encourage a change, and it must look right out of the box with nothing

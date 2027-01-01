@@ -166,6 +166,46 @@ test('the heading over it is the one over a preview of Claude Code, its link too
   }
 })
 
+test("under a row that names the file the heading is how many lines it has, and the preview is the same, the plugin's and Claude Code's", async ($, on) => {
+  const time = engine(on, { files: { [PATH]: 'x', [`${CWD}/src/b.ts`]: 'x' }, env: { TERMINAL_BACKGROUND: LIGHT } })
+  await start($)
+  await laidOut($, 1)
+  const named: RenderElement[][] = []
+  const bare: RenderElement[][] = []
+  const views = [60, 130, 26].flatMap(columns => [{ columns, isExpanded: false }, { columns, isExpanded: true }])
+  const both = async (view: { columns: number; isExpanded: boolean }) => [await drawn($, WROTE(PATH, CODE.repeat(5), view)), await drawn($, WROTE(PATH, 'zz\n', view))]
+
+  for (const view of views) {
+    named.push(await both(view))
+  }
+
+  // The row above it, in the shape of d.ts 2.1.358 ToolUse at 15400, and its file looked up once it is drawn.
+  const row = await $.ui.mount({
+    plugin: 'better-tui',
+    surface: 'terminal',
+    component: 'ToolUse',
+    requestId: 'w0',
+    props: { tool_use_id: 'w1', tool: 'Write', input: { file_path: PATH, content: CODE }, isRunning: false, isErrored: false, isInterrupted: false },
+    viewport: { columns: 130, rows: 30 },
+  } as never)
+  await time.advance(1)
+  await row.unmount()
+
+  for (const view of views) {
+    bare.push(await both(view))
+  }
+
+  for (const [i, { columns, isExpanded }] of views.entries()) {
+    const [ours, theirs] = bare[i] as [RenderElement, RenderElement]
+    const [before] = named[i] as [RenderElement, RenderElement]
+    // The full view names the file, and so does a window too narrow for Claude Code's own heading under the words alone.
+    expect([columns, headingOf(ours)]).toEqual([columns, isExpanded ? headingOf(before) : ['  ⎿  Wrote 20 lines']])
+    expect([columns, textOf(theirs).includes(' to')]).toEqual([columns, isExpanded || columns === 26])
+    expect(childrenOf(ours)[1]).toEqual(childrenOf(before)[1])
+    expect(textOf(theirs)).toContain('engine')
+  }
+})
+
 // Claude Code refuses a whole tree for one of these characters (tests/patch.test.mjs, `REFUSED`). Two reach the heading over
 // Claude Code's own preview too: a program's folder is looked at before a name's characters are, and U+10EEEE has a link.
 for (const [path, said, before] of [

@@ -97,7 +97,7 @@ export function pathsOfWord(word: string): Stretch[] {
 export type Base = { from: string | null; root: string; home: string }
 
 /** A path that says itself where it starts. */
-const WHOLE = /^(?:[a-z]:|~)?[\\/]/i
+export const WHOLE =/^(?:[a-z]:|~)?[\\/]/i
 
 /**
  * A place in a text that may be a file's name, from its `start` to its `end`, and the file it is one of where that is there.
