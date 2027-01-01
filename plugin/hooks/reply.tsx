@@ -8,10 +8,11 @@ import type { Elements, RenderElement } from 'claude-code'
 import type { NameInk } from './colour'
 import { keeping } from './kept'
 import { fits, type Size } from './limits'
+import type { OwnLine } from './lines'
 import { spanTrees } from './named'
 import { INDENT, layoutOf, type ReplyPart } from './parts'
 import { type Linking, shownReply } from './replies'
-import { type Line, sizeOf, spansIn } from './spans'
+import { type Line, sizeOf, type Span, spansIn } from './spans'
 
 /** Claude Code's bullet where it was seen, on Windows; a Mac's was not, and is likely another. */
 const BULLET = '●'
@@ -51,11 +52,54 @@ export function replyReader(): (text: string, linking: Linking, view: View, know
     })
 }
 
+type El = Pick<Elements['terminal'], 'Box' | 'Text' | 'Link' | 'Markdown'>
 /** How the plugin's blocks look: the names' `ink`, the icons before them, and the window's `columns`. */
 type Look = { ink: Partial<NameInk>; icons: Line['icons']; columns: number }
 
 /** The boxes and the bullet around a part, and the box around them all. */
 const AROUND: Size = { nodes: 8, characters: 2 }
+
+/** A line of a block with its text's spans. */
+type Drawn = { line: OwnLine; spans: Span[] }
+
+/** What a line comes to besides its spans: its boxes and its lead, or code. The Text of one with no lead is of `AROUND`. */
+const aroundLine = (line: OwnLine): Size =>
+  'code' in line ? { nodes: 2, characters: line.code.length } : line.lead === '' ? { nodes: 0, characters: 0 } : { nodes: 6, characters: line.lead.length }
+
+/** What a part comes to. */
+const sizesOf = (part: ReplyPart, lines: readonly Drawn[]): Size[] => [
+  AROUND,
+  ...(part.by === 'claude' ? [{ nodes: 1, characters: part.markdown.length }] : []),
+  ...lines.flatMap(({ line, spans }) => [aroundLine(line), ...spans.map(sizeOf)]),
+]
+
+/** A line in `room` cells: a text, in a list beside its lead, so that its later rows stand under the lead's end. */
+function lineTree(el: El, { line, spans }: Drawn, ink: Look['ink'], room: number): RenderElement {
+  const { Box, Text, Markdown } = el
+
+  if ('code' in line) {
+    return (
+      <Box marginTop={line.gap} flexDirection="column">
+        <Markdown text={line.code} />
+      </Box>
+    )
+  }
+
+  const text = <Text>{spanTrees(el, spans, ink)}</Text>
+
+  return line.lead === '' ? (
+    text
+  ) : (
+    <Box flexDirection="row" marginTop={line.gap}>
+      <Box width={line.lead.length} flexShrink={0}>
+        <Text>{line.lead}</Text>
+      </Box>
+      <Box width={room - line.lead.length} flexShrink={0}>
+        {text}
+      </Box>
+    </Box>
+  )
+}
 
 /**
  * The tree of a reply in `parts`, `claudeRow` the drawing of one that is a row of Claude Code's own, the reply's first or
@@ -64,22 +108,25 @@ const AROUND: Size = { nodes: 8, characters: 2 }
  * 2026-12-31-replies-drawn-by-the-plugin-to-the-cell-2.1.358.md): Claude Code refuses a row of its own in a Box with a width.
  */
 export async function replyTree(
-  el: Pick<Elements['terminal'], 'Box' | 'Text' | 'Link' | 'Markdown'>,
+  el: El,
   parts: readonly ReplyPart[],
   { ink, icons, columns }: Look,
   claudeRow: (markdown: string, isFirst: boolean) => Promise<RenderElement>,
 ): Promise<RenderElement | undefined> {
   const { Box, Text, Markdown } = el
-  const drawn = parts.map(part => ({ part, spans: part.by === 'plugin' ? spansIn(part.block, { room: columns - INDENT, icons }) : [] }))
-  const sizes = drawn.flatMap(({ part, spans }): Size[] => [AROUND, part.by === 'claude' ? { nodes: 1, characters: part.markdown.length } : { nodes: 0, characters: 0 }, ...spans.map(sizeOf)])
+  const room = columns - INDENT
+  const drawn = parts.map(part => ({
+    part,
+    lines: part.by === 'plugin' ? part.lines.map((line): Drawn => ({ line, spans: 'code' in line ? [] : spansIn(line, { room, icons }) })) : [],
+  }))
 
-  if (!fits(sizes, size => size, AROUND)) {
+  if (!fits(drawn.flatMap(({ part, lines }) => sizesOf(part, lines)), size => size, AROUND)) {
     return undefined
   }
 
   const trees: RenderElement[] = []
 
-  for (const [i, { part, spans }] of drawn.entries()) {
+  for (const [i, { part, lines }] of drawn.entries()) {
     const isFirst = i === 0
 
     if (part.by === 'plugin') {
@@ -88,8 +135,8 @@ export async function replyTree(
           <Box width={INDENT} flexShrink={0}>
             <Text color="text">{isFirst ? BULLET : ' '}</Text>
           </Box>
-          <Box width={columns - INDENT} flexDirection="column">
-            <Text>{spanTrees(el, spans, ink)}</Text>
+          <Box width={room} flexDirection="column">
+            {lines.map(line => lineTree(el, line, ink, room))}
           </Box>
         </Box>,
       )
