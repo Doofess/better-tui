@@ -82,7 +82,7 @@ export const namedPieces = (el: El, pieces: readonly TextPiece[], ink: Partial<N
 const asItStands = (piece: TextPiece): Span =>
   piece.kind === 'link' ? { is: 'link', href: piece.href, text: piece.text, marks: {} } : { is: piece.kind, text: piece.text, marks: {} }
 
-const isNamed = (pieces: readonly TextPiece[]): boolean => pieces.some(({ kind }) => kind !== 'text')
+const hasNames = (pieces: readonly TextPiece[]): boolean => pieces.some(({ kind }) => kind !== 'text')
 
 /**
  * The children of a Text that draw a text in lines of `room` cells, for Claude Code to break. Undefined where the text names
@@ -91,12 +91,12 @@ const isNamed = (pieces: readonly TextPiece[]): boolean => pieces.some(({ kind }
 export function withNames(el: El, { pieces, icon, ink }: PiecedText, room: number) {
   const spans = spansOf(pieces.map(asPiece), { room, icons: { web: '', file: icon } })
 
-  return isNamed(pieces) && fits(spans, sizeOf, AROUND) ? spanTrees(el, spans, ink) : undefined
+  return hasNames(pieces) && fits(spans, sizeOf, AROUND) ? spanTrees(el, spans, ink) : undefined
 }
 
 /** The same for a text that takes no more rows than its words alone (`inItsRows`). */
 export function withNamesInRows(el: El, { pieces, icon, ink }: PiecedText, room: number) {
-  if (!isNamed(pieces)) {
+  if (!hasNames(pieces)) {
     return undefined
   }
 

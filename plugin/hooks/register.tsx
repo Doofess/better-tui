@@ -35,7 +35,7 @@ import { CYCLE_HINT, DEFAULT_HINT, hintLine, type HintPiece } from './hint'
 import { folders, noColourIn } from './home'
 import { cutName, cutTo, type FileAt, fileAt, type Files, isNetwork, type Linked, linkTree, nameOnRow, outdate, pathOutside, pathShown, placeAt, relative, type RowName, webLink, whatIsAt } from './links'
 import { namedPieces, namedText, type PiecedText, plainText, withNamesInRows, wordsOf } from './named'
-import { fileGiven, fileNamesIn, inOneLine, piecesOf, piecesOfFile, type TextPiece, WHOLE } from './names'
+import { type Base, fileGiven, fileNamesIn, inOneLine, piecesOf, piecesOfFile, type TextPiece, WHOLE } from './names'
 import { badgeLinks, gitlabHost, remoteRepo } from './remotes'
 import { patchOf } from './patch'
 import { type Reply, replyReader, replyTree } from './reply'
@@ -324,14 +324,20 @@ export function capMap(map: Map<string, unknown> | Set<string>, cap: number, liv
 /** The path a call that works on one file was given: a notebook's, or any other file's. */
 const givenPath = (input: unknown): string => asString(field(input, 'file_path') ?? field(input, 'notebook_path'))
 
+/** The folders a row shows its paths from: the one its work is in, and the home folder, '' where nothing says it. */
+type RowBase = Pick<Base, 'root' | 'home'>
+
+/** Those of a row of the session's own. */
+const rowBase = async ($: EngineInterface): Promise<RowBase> => ({ root: await $.session.root(), home: (await folders($)).home })
+
 /**
  * The place in the icon set (icons.ts), a verb pair (present, past) and a detail for one tool call, in plain words, a path
- * in it from the folder `cwd` or from the home folder `home` after a `~` (`pathOutside`), whole where that is not given.
+ * in it from the folder `root` or from the home folder `home` after a `~` (`pathOutside`), whole where that is not known.
  */
-export function describeTool(tool: string, input: unknown, cwd: string, home = ''): Described {
+export function describeTool(tool: string, input: unknown, { root, home }: RowBase): Described {
   const path = (value: unknown) => {
     const given = asString(value)
-    const within = relative(given, cwd)
+    const within = relative(given, root)
 
     return within.length < given.length || !WHOLE.test(given) ? within : pathOutside(given, home)
   }
@@ -1360,7 +1366,7 @@ async function linkOf($: EngineInterface, files: Files, d: Described, root: stri
  * that its detail may take (`room`), and the detail as it is said there, a link with its address. A finished call's file or
  * page is a link (`linkOf`) where it fits whole; else the row says it as far as it fits. A file that runs has a colour of
  * its own and never a link. The file icon stands before every file's name, linked or not, and a page's before its link
- * alone (Doofess/better-tui#112). `isNamed` is whether the detail is a file's or a page's that was `found`, whole.
+ * alone (Doofess/better-tui#112). `isFoundWhole` is whether the detail is a file's or a page's that was `found`, whole.
  */
 async function rowIn($: EngineInterface, { sources, files, glyphs, pending }: Naming, d: Described, state: RowState, root: string, columns: number) {
   const icons = await drawnIcons($, glyphs, pending)
@@ -1376,7 +1382,7 @@ async function rowIn($: EngineInterface, { sources, files, glyphs, pending }: Na
   const cut = (text: string) => cutTo(text, room)
   const said = isFile || found !== undefined ? nameOnRow({ text: d.detail, found }, icon, room, isFile ? cutName : cut) : { text: cut(detail), isWhole: false }
 
-  return { lead, verb, mark, room, detail, said: said.text, href: said.href, runsOnClick: found === 'runs', isNamed: found !== undefined && said.isWhole }
+  return { lead, verb, mark, room, detail, said: said.text, href: said.href, runsOnClick: found === 'runs', isFoundWhole: found !== undefined && said.isWhole }
 }
 
 /** What the rows of the `Write` calls tell the results under them: the input of each one `drawn`, and the calls whose row is `awaited`. */
@@ -1403,12 +1409,11 @@ async function isNamedAbove($: EngineInterface, naming: Naming, { drawn, awaited
     return false
   }
 
-  const root = await $.session.root()
-  const { home } = await folders($)
-  const row = describeTool('Write', drawn.get(id), root, home)
+  const base = await rowBase($)
+  const row = describeTool('Write', drawn.get(id), base)
 
   // A relative path the call gave may be another file's from the folder the row reads it from.
-  return row.detail === describeTool('Write', { file_path: path }, root, home).detail && (await rowIn($, naming, row, 'done', root, columns)).isNamed
+  return row.detail === describeTool('Write', { file_path: path }, base).detail && (await rowIn($, naming, row, 'done', base.root, columns)).isFoundWhole
 }
 
 /** Which of `paths` are files, by the last answers, for a draw, which reads none: any other is asked for once it is over. */
@@ -1587,14 +1592,13 @@ async function changedIn(
     return undefined
   }
 
-  const root = await $.session.root()
-  const { home } = await folders($)
+  const base = await rowBase($)
   const named = new Map<string, RowName>()
 
   for (const { filePath, what } of [...changes.files, ...changes.others.named]) {
-    const row = describeTool('Edit', { file_path: filePath }, root, home)
+    const row = describeTool('Edit', { file_path: filePath }, base)
     // One the command removed is told of as gone, whatever came to its place since.
-    const found = what === 'deleted' ? undefined : await linkOf($, files, row, root, path => openingOf($, sources, pending, isScript(path)))
+    const found = what === 'deleted' ? undefined : await linkOf($, files, row, base.root, path => openingOf($, sources, pending, isScript(path)))
     named.set(filePath, { text: row.detail, found })
   }
 
@@ -2326,7 +2330,7 @@ export const register: Register = on => {
     const last = result.toolUses.at(-1)
 
     if (last !== undefined) {
-      const d = describeTool(last.name, last.input, record.cwd ?? (await $.session.cwd()), (await folders($)).home)
+      const d = describeTool(last.name, last.input, { root: record.cwd ?? (await $.session.cwd()), home: (await folders($)).home })
       record.action = `${d.verb[0]} ${d.detail}`
       record.file = FILE_SITES.has(d.site) && d.detail !== '' ? { path: givenPath(last.input), at: d.verb[0].length + 1 } : undefined
       record.isInWords = isInWords(d)
@@ -2424,7 +2428,7 @@ export const register: Register = on => {
 
   // The input of each Write whose row the mod has drawn as its own, by the call's id, and the results drawn before that
   // row (`isNamedAbove`).
-  const above: WriteRows = { drawn: new Map(), awaited: new Set() }
+  const writeRows: WriteRows = { drawn: new Map(), awaited: new Set() }
 
   // Whose conversation keeps a notice, by the row's id, as nothing the row is drawn from says it: an agent's, by its id, of
   // whose folder a file the notice names then is, or the session's own (null). One that is not here may be either's: a
@@ -2474,8 +2478,8 @@ export const register: Register = on => {
 
     try {
       if (await read($, linksAtom)) {
-        const root = await $.session.root()
-        const file = await fileNamed($, describeTool(e.tool, e, root, (await folders($)).home), root)
+        const base = await rowBase($)
+        const file = await fileNamed($, describeTool(e.tool, e, base), base.root)
 
         if (file !== undefined) {
           await whatIsAt($, files, file.path)
@@ -2967,10 +2971,10 @@ export const register: Register = on => {
 
     // For its result, which names the file where this row cannot (`isNamedAbove`). One drawn first goes by it from now on.
     if (tool === 'Write') {
-      above.drawn.set(e.props.tool_use_id, input)
-      capMap(above.drawn, ROW_RESULTS_KEPT)
+      writeRows.drawn.set(e.props.tool_use_id, input)
+      capMap(writeRows.drawn, ROW_RESULTS_KEPT)
 
-      if (above.awaited.delete(e.props.tool_use_id)) {
+      if (writeRows.awaited.delete(e.props.tool_use_id)) {
         afterDraw($, waiting, 'above', () => written($, async () => void (await update($, filesChanged, n => n + 1))))
       }
     }
@@ -3064,10 +3068,10 @@ export const register: Register = on => {
 
     // The folder the session started in, which a shell's `cd` does not move (d.ts 2.1.358, 3900): a finished row drawn
     // again keeps its path, and every path on screen starts from one folder.
-    const root = await $.session.root()
-    const d = describeTool(tool, input, root, (await folders($)).home)
+    const base = await rowBase($)
+    const d = describeTool(tool, input, base)
     const state: RowState = isInterrupted ? 'stopped' : isErrored ? 'failed' : stillRunning ? 'running' : 'done'
-    const { lead, verb, mark, room, detail, said, href, runsOnClick } = await rowIn($, naming, d, state, root, e.viewport?.columns ?? 120)
+    const { lead, verb, mark, room, detail, said, href, runsOnClick } = await rowIn($, naming, d, state, base.root, e.viewport?.columns ?? 120)
     const names = await namesInk($, colouring)
     // The files a question (Doofess/better-tui#130) or a shell command's description (Doofess/better-tui#136) names are in
     // its words, which are cut as any row's. Any other detail, a command itself among them, is no text to find names in.
@@ -3179,11 +3183,12 @@ export const register: Register = on => {
           const shown = shownLine(isExpanded === true ? made.filePath : pathShown(made.filePath, root, home))
           const icon = isLinked && place !== undefined ? iconText(await drawnIcons($, glyphs, waiting), 'file') : ''
           const names = await namesInk($, colouring)
-          const headed = (isNamed: boolean) =>
-            wroteHeading(el, made.content, shown, icon, columns, { ...names, dim }, isLinked && typeof place === 'object' ? place.href : undefined, isNamed)
-          // No second time under a row that names it, which the full view's, Claude Code's own, is not known to. In a window so
-          // narrow that Claude Code's heading would show past the words alone, the name stays and fills those rows.
-          const bare = isExpanded !== true && (await isNamedAbove($, naming, above, { id: e.props.tool_use_id, path: made.filePath }, columns)) ? headed(false) : undefined
+          const href = isLinked && typeof place === 'object' ? place.href : undefined
+          const headed = (isSaid: boolean) => wroteHeading(el, made.content, { shown, icon, href, isSaid }, columns, { ...names, dim })
+          // No second time under a row that names it, but in the full view, where the name stays under every file's row, Claude
+          // Code's own and the mod's of a file that runs (`fileRow`). In a window so narrow that Claude Code's heading would
+          // show past the words alone, the name stays and fills those rows.
+          const bare = isExpanded !== true && (await isNamedAbove($, naming, writeRows, { id: e.props.tool_use_id, path: made.filePath }, columns)) ? headed(false) : undefined
           heading = bare !== undefined && (preview !== undefined || bare.covers <= bare.rows.length) ? bare : headed(true)
         }
       } catch {

@@ -284,16 +284,18 @@ the row shows at the width of the moment. That holds in a live session, in one t
 draws its rows anew; a result drawn before its row is drawn again once the row is there. The result keeps the name
 
 - where the row cuts it, or has it with no link: the file is gone, was not looked up yet, or the terminal shows no links;
-- where the mod did not draw the row, as another plugin did, and in the full view (ctrl+o), whose row is Claude Code's;
+- where the mod did not draw the row, as another plugin did;
+- in the full view (ctrl+o), under every file's row: Claude Code's own, and the mod's, which it draws there for a file that runs;
 - where the call gave a path from a folder the session was not started in, as the row may then name another file;
 - under `NO_COLOR`, and for a plan, whose results are Claude Code's own;
 - over Claude Code's preview, in a window so narrow that its own heading would take more rows than the words alone, and show:
-  under 32 columns for a `.tsx`, and wider for a long name with no ending or one Claude Code may colour by the whole of it
-  (`CMakeLists.txt`).
+  under 32 columns for a `.tsx`, and wider for a name Claude Code may colour by the whole of it: `CMakeLists.txt`, `Dockerfile`
+  and `Makefile` with any ending of their own (`Dockerfile.dev`), `GNUmakefile`, and one of up to 33 characters with no ending.
 
-For the last, the stand-in path Claude Code is handed is cut to the name's endings where the name is long (`_.test.tsx`). Which
-names it colours a preview by, and not by their ending, was not seen. So the preview now often stands a row higher than Claude
-Code's, where that breaks a long path over two.
+For the last, the stand-in path Claude Code is handed is cut to the name's endings where the name is long (`_.test.tsx`), and to
+`_` where it has none. Which names it colours a preview by, and not by their ending, was not seen, so those that may be such
+stay whole; one longer than 33 characters with no ending is taken for none. So the preview now often stands a row higher than
+Claude Code's, where that breaks a long path over two.
 
 With it, a path outside the project reads the same on every row, the result's among them: from the home folder after a `~`,
 whichever slashes Claude gave it, else as given. Claude Code writes the `~` in its own heading only for a path with Windows' own
