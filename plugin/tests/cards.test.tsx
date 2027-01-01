@@ -1294,6 +1294,8 @@ for (const [background, link, runs] of [
   })
 
   test(`on ${background} the row of a shell command names the files of its description as a tool row does, in one line`, async ($, on) => {
+    // The session's own call (d.ts 2.1.358 SessionMessage at 17798, ToolUseSummary at 21850).
+    on('session.messages', () => ({ value: [{ role: 'assistant', text: '', toolUses: [{ tool_use_id: 's1', tool: 'Bash', input: { command: 'ls' } }] }] }) as never)
     const { time } = await project($, on, ['README.md', 'setup.exe'], { env: { TERMINAL_BACKGROUND: background } })
     const description = 'Check README.md, not setup.exe'
     const names = `${FILE('README.md')}, not ${RUNS('setup.exe')}`
@@ -1462,16 +1464,19 @@ test("the names in the head of a command's card take the cells their own row has
 
 test('a file a command made is a link in its card, though it was looked up before and not there', async ($, on) => {
   const files: Record<string, string> = {}
-  // Every slash command raises command.run, the engine's own too ("Core is the engine's command", d.ts 2.1.346).
+  const exported = 'Conversation exported to: C:\\dev\\claude-setup\\out.txt'
+  // Every slash command raises command.run, the engine's own too ("Core is the engine's command", d.ts 2.1.358 at 6400), and
+  // answers with the text it printed (CommandRunResult at 2567).
   on('command.run', () => {
     files[`${CWD}/out.txt`] = 'x'
-    return { text: '' } as never
+    return { text: exported }
   })
   const { time } = await project($, on, [], { files })
   expect((await drawnRow($, time, MESSAGE('m1', 'I want it in out.txt'))).links).toEqual([])
 
-  await $.command.run({ command: 'export', args: 'out.txt' } as never)
-  const card = COMMAND({ command: 'export', args: 'out.txt', text: 'Conversation exported to: C:\\dev\\claude-setup\\out.txt' })
+  // The person's Enter (CommandRunInput at 2521, CommandPresentation at 2485).
+  await $.command.run({ command: 'export', args: 'out.txt', origin: { kind: 'composer' }, presentation: { isFullscreen: true, columns: 130 } })
+  const card = COMMAND({ command: 'export', args: 'out.txt', text: exported })
   expect((await drawnRow($, time, card)).links).toEqual([`file:///${CWD}/out.txt`, `file:///${CWD}/out.txt`])
 })
 

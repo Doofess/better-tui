@@ -27,6 +27,7 @@ import { changedFiles } from './changes'
 import { answersOf, noticeOf, printedOf, printedTree, refusedOf, saidTree, taskNoticeTree } from './claude-rows'
 import { addPlugin, colourOf, type Definitions, definitions, keptColour, lookedUpBefore } from './definitions'
 import { diffTree } from './diff'
+import { foldersRanIn } from './folder'
 import { movesTree } from './gitstep'
 import { field } from './records'
 import { callRow, fetchTree, fileOfRow, fileRow, groupTree, isPlan, madeFile, madeTree, noticeTree, previewTree, readTree, SHELL_TOOLS, searchTree, shellTree, wroteHeading, wroteTree } from './results'
@@ -482,8 +483,8 @@ export type AgentRecord = {
   action?: string
   /** The file `action` ends with, for a tool that takes one. */
   file?: GivenFile
-  /** Whether `action` ends with words of Claude's that may name files (`isSaid`), and not with a command, say, or a pattern. */
-  isSaid?: boolean
+  /** Whether `action` ends with words of Claude's that may name files (`isInWords`), and not with a command, say, or a pattern. */
+  isInWords?: boolean
   /**
    * The folder it works in, its own copy of the project's or the session's, as the session said at its last step; none
    * where that is not known.
@@ -521,7 +522,7 @@ export function agentRow(a: AgentRecord, now: number) {
     action: finished ? (a.action === 'remote' ? 'remote' : 'done') : shownLine(a.action ?? a.description),
     file: finished || a.action === undefined ? undefined : a.file,
     // What the agent was asked to do is Claude's words too.
-    isSaid: a.action === undefined || a.isSaid === true,
+    isInWords: a.action === undefined || a.isInWords === true,
     elapsed: fmtElapsed((a.finishedAt ?? now) - a.startedAt),
     tokens: fmtTokens(a.tokens),
   }
@@ -1307,8 +1308,9 @@ async function putHeard($: EngineInterface, { links, editors }: Sources): Promis
 const gitlabHostAtom = atom({ plugin: 'better-tui', key: 'gitlabHost' } as const, null as string | null)
 
 /**
- * Bumped when a lookup after the draw says other than rows and cards were drawn by, a file there or gone, and when a new
- * file's row is drawn after its result (`isNamedAbove`): those redraw.
+ * Bumped when a lookup after the draw says other than rows and cards were drawn by, a file there or gone, when a new file's
+ * row is drawn after its result (`isNamedAbove`), and when a shell call starts whose row was drawn before (`whereRan`): those
+ * redraw.
  */
 const filesChanged = atom({ plugin: 'better-tui', key: 'filesChanged' } as const, 0)
 
@@ -1317,7 +1319,7 @@ const FILE_SITES: ReadonlySet<ToolSite> = new Set<ToolSite>(['edit', 'write', 'r
 /** The tools whose detail, where it is a sentence of Claude's, is read for the files it names; a web search's is not. */
 const NAMING_SITES: ReadonlySet<ToolSite> = new Set<ToolSite>(['question', 'shell'])
 /** Whether a call's detail is such a sentence, and no command, pattern or query: a word of those may look like a file and be none. */
-const isSaid = (d: Described): boolean => d.isSentence === true && NAMING_SITES.has(d.site)
+const isInWords = (d: Described): boolean => d.isSentence === true && NAMING_SITES.has(d.site)
 
 /** The file a tool row's detail names, whatever its name, as the tool gave the path whole; undefined for any other row. */
 async function fileNamed($: EngineInterface, d: Described, root: string): Promise<FileAt | undefined> {
@@ -1477,6 +1479,54 @@ async function stepsOf($: EngineInterface, steps: GitSteps, id: string): Promise
   return steps.known.get(id)
 }
 
+/**
+ * Where each shell call ran, by the call's id, as nothing its row is drawn from says it: in the folder of an agent, by that
+ * agent's id, or in one of the session's own conversation, null where no one says which. `awaited` are the calls drawn before
+ * they started, and `reading` a read of the transcript under way.
+ */
+type ShellCalls = { ran: Map<string, { agentId: string } | { folder: string | null }>; awaited: Set<string>; reading?: Promise<void> }
+
+/**
+ * Where the shell call `id` ran. An agent's conversation has told it as it kept the call, and the session's own as the call
+ * started, in the folder the shell stood in then. One of neither is of a conversation that was resumed, or from before a hot
+ * reload, and then the transcript is read, once for all those drawn meanwhile: it holds the session's own calls
+ * (`foldersRanIn`), so one it does not hold may be any agent's. One that is yet to start is drawn again once it has.
+ */
+async function whereRan($: EngineInterface, calls: ShellCalls, id: string, isRunning: boolean): Promise<{ agentId: string } | { folder: string | null }> {
+  const { ran, awaited } = calls
+
+  if (!ran.has(id) && isRunning) {
+    awaited.add(id)
+    capMap(awaited, AWAITED_MAX)
+    await read($, filesChanged)
+  } else if (!ran.has(id)) {
+    const readAll = async () => {
+      for (const [each, folder] of foldersRanIn(await $.session.messages(), await $.session.root(), SHELL_TOOLS)) {
+        if (!ran.has(each)) {
+          ran.set(each, { folder })
+        }
+      }
+    }
+
+    // A transcript that cannot be read says nothing of any.
+    calls.reading ??= readAll()
+      .catch(() => undefined)
+      .finally(() => {
+        calls.reading = undefined
+      })
+    await calls.reading
+
+    // One the transcript does not hold is not looked for again at each draw.
+    if (!ran.has(id)) {
+      ran.set(id, { folder: null })
+    }
+
+    capMap(ran, STEPS_KEPT)
+  }
+
+  return ran.get(id) ?? { folder: null }
+}
+
 /** What the mod holds for a text with files' names in it: how files open, what was looked up, the colours and the icons. */
 type Naming = { sources: Sources; files: Files; colouring: Colouring; glyphs: Glyphs; pending: Set<string> }
 
@@ -1514,8 +1564,8 @@ async function findNames($: EngineInterface, { sources, files, colouring, glyphs
 }
 
 /** What an agent's row says it does (`agentRow`), with the files of its folder `from` where a tool was given one or Claude's words name them. */
-const activityOf = async ($: EngineInterface, naming: Naming, { action, file, isSaid }: ReturnType<typeof agentRow>, from: string | null): Promise<PiecedText> =>
-  file !== undefined || isSaid ? findNames($, naming, action, from, file) : plainText(action)
+const activityOf = async ($: EngineInterface, naming: Naming, row: ReturnType<typeof agentRow>, from: string | null): Promise<PiecedText> =>
+  row.file !== undefined || row.isInWords ? findNames($, naming, row.action, from, row.file) : plainText(row.action)
 
 /**
  * The rows of the files a shell command changed (`changedRows`, Doofess/better-tui#127), each name written and looked up as
@@ -2045,11 +2095,11 @@ export const register: Register = on => {
     if (e.agentId !== undefined) {
       for (const { type, id, name } of e.message.content) {
         if (type === 'tool_use' && SHELL_TOOLS.has(asString(name))) {
-          shellOwners.set(asString(id), e.agentId)
+          shellCalls.ran.set(asString(id), { agentId: e.agentId })
         }
       }
 
-      capMap(shellOwners, ROW_RESULTS_KEPT)
+      capMap(shellCalls.ran, STEPS_KEPT)
     }
 
     if (e.agentId === undefined && (e.door === 'prompt' || e.door === 'delivery')) {
@@ -2279,7 +2329,7 @@ export const register: Register = on => {
       const d = describeTool(last.name, last.input, record.cwd ?? (await $.session.cwd()), (await folders($)).home)
       record.action = `${d.verb[0]} ${d.detail}`
       record.file = FILE_SITES.has(d.site) && d.detail !== '' ? { path: givenPath(last.input), at: d.verb[0].length + 1 } : undefined
-      record.isSaid = isSaid(d)
+      record.isInWords = isInWords(d)
     }
 
     // One bump when the step ends, and none when it changed nothing the row shows.
@@ -2381,11 +2431,8 @@ export const register: Register = on => {
   // conversation that was resumed keeps none of its rows anew, and a hot reload empties the map.
   const noticeOwners = new Map<string, string | null>()
 
-  // The agent that ran a shell command, by the call's id, as nothing its row is drawn from says it: the files its description
-  // names are of that agent's folder. One that is not here is taken for the session's own: a conversation that was resumed
-  // keeps no row anew, and no agent's own was seen to open there (2.1.358: agent-wiki shared/notes/claude-code/
-  // 2026-12-30-wrote-row-in-a-subagents-transcript-and-on-resize-2.1.358.md).
-  const shellOwners = new Map<string, string>()
+  // Of whose folder the files are that a shell command's description names (`whereRan`).
+  const shellCalls: ShellCalls = { ran: new Map(), awaited: new Set() }
 
   // A call that went to the background (run_in_background, ctrl+b, a timeout) answers with the task's id.
   const backgrounded = (answer: { result?: unknown }) => {
@@ -2409,7 +2456,19 @@ export const register: Register = on => {
   // Any tool call may have written, renamed or deleted a file, so once it finishes each is asked for again by the next
   // draw that wants it. Its own file is looked up here, before its finished row is drawn, as a draw reads no file. The
   // call's answer waits on no failure of this.
+  //
+  // Before a shell command of the session's own conversation runs, the folder it runs in is kept (`whereRan`): a `cd` in it, or
+  // in one before it, moves the shell (d.ts 2.1.358 `$.session.cwd()` at 3892).
   on('tool.call', async ($, e, next) => {
+    if (e.agentId === undefined && e.tool_use_id !== undefined && SHELL_TOOLS.has(e.tool)) {
+      shellCalls.ran.set(e.tool_use_id, { folder: await $.session.cwd().catch(() => null) })
+      capMap(shellCalls.ran, STEPS_KEPT)
+
+      if (shellCalls.awaited.delete(e.tool_use_id)) {
+        await written($, async () => void (await update($, filesChanged, n => n + 1)))
+      }
+    }
+
     const answer = await next(e)
     outdate(files)
 
@@ -2834,7 +2893,8 @@ export const register: Register = on => {
     const icons = await drawnIcons($, glyphs, waiting)
     // Between the card's bars and the blank beside each.
     const room = (e.viewport?.columns ?? 120) - 4
-    // The arguments alone are read for files' names (Doofess/better-tui#136): `/export` reads as a path from the drive.
+    // The arguments alone are read for files' names (Doofess/better-tui#136): `/export` reads as a path from the drive. From
+    // the session's folder, as nothing says from which a command reads them (d.ts 2.1.358 CommandRunInput at 2521).
     const given = await findNames($, naming, shownText(args))
     const before = { kind: 'text', text: shownText(`${iconText(icons, 'command')}/${command}${args === '' ? '' : ' '}`) } as const
     const head = { ...given, pieces: [before, ...given.pieces] }
@@ -3011,9 +3071,10 @@ export const register: Register = on => {
     const names = await namesInk($, colouring)
     // The files a question (Doofess/better-tui#130) or a shell command's description (Doofess/better-tui#136) names are in
     // its words, which are cut as any row's. Any other detail, a command itself among them, is no text to find names in.
-    const owner = shellOwners.get(e.props.tool_use_id)
-    const from = owner === undefined ? undefined : (known(owner)?.cwd ?? null)
-    const sentence = isSaid(d) && detail !== '' ? await findNames($, naming, detail, from) : undefined
+    const isText = isInWords(d) && detail !== ''
+    const ran = isText && SHELL_TOOLS.has(tool) && (await read($, linksAtom)) ? await whereRan($, shellCalls, e.props.tool_use_id, stillRunning) : undefined
+    const from = ran === undefined ? undefined : 'agentId' in ran ? (known(ran.agentId)?.cwd ?? null) : ran.folder
+    const sentence = isText ? await findNames($, naming, detail, from) : undefined
 
     // The icon, the verb and a plain detail in the text colour: a verb in the lavender (`permission`) stood too near the
     // link's blue (Doofess/better-tui#108, the owner's Q202). A name, an address or a command is drawn from the left, as a

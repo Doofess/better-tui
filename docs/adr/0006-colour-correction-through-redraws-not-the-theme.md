@@ -254,10 +254,14 @@ table was not seen.
 Update (2027-01-01, later that day): the two places the release before had left plain (the owner's Q226;
 Doofess/better-tui#136).
 
-- The row of a shell command, `Ran Check README.md`, is a line as a question's is, read from the session's folder, or in an
-  agent's own conversation from the agent's: whose call it is the mod hears as the conversation keeps it, and where that
-  agent's folder is not known a relative name has its icon alone. Its description alone is read for names, as it is a
-  sentence of Claude's: a word of a command, a pattern or what a command printed may look like a file and be none.
+- The row of a shell command, `Ran Check README.md`, is a line as a question's is, read from the folder the command ran in,
+  which a `cd` in one before it may have moved: the mod keeps the shell's folder as the call starts. An agent's command is read
+  from the agent's folder: whose call it is the mod hears as the conversation keeps it. Of a conversation that was resumed, or
+  from before a hot reload, it heard neither. The transcript then says which calls are the session's own, and not where they
+  ran, so those are read from the folder the session started in up to the first command that may have moved the shell. Where
+  the folder is not known, as after that one and for a call the transcript does not hold, a relative name has its icon alone.
+  The description alone is read for names, as it is a sentence of Claude's, on an agent's row too: a word of a command, a
+  pattern or what a command printed may look like a file and be none.
 - The card of a slash command. Of its head the arguments are read (`/export out.txt`), not the command, which reads as a path
   from the drive. Of its output the mod draws plain text that names a file, `Conversation exported to: <path>`, in one row or
   in several, in Claude Code's words, mark and places, and an error in the theme's own red (2.1.358, observed: agent-wiki
