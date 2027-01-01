@@ -9,10 +9,10 @@ import type { Icon, Piece } from './pieces'
 
 /**
  * A stretch of a text in one look, with the `marks` Claude gave it, bold and the like: text, inline code, a link or a part of
- * one, which leads to `href`, a file that `runs`, or a file's `name` alone. Each has its whole look, as one inside another would
- * take on the other's.
+ * one, which leads to `href`, a file that `runs`, a file's `name` alone, or the `bar` of a quote. Each has its whole look, as
+ * one inside another would take on the other's.
  */
-export type Span = { text: string; marks: Marks } & ({ is: 'text' | 'code' | 'runs' | 'name' } | { is: 'link'; href: string })
+export type Span = { text: string; marks: Marks } & ({ is: 'text' | 'code' | 'runs' | 'name' | 'bar' } | { is: 'link'; href: string })
 
 /** A piece of a plain text that no reply has: a file's name with its icon and no more, as no one knows which file it is. */
 export type NameAlone = { is: 'name'; icon: Icon; text: string }

@@ -1,7 +1,7 @@
 /**
- * One of Claude's replies as the screen shows it (Doofess/better-tui#131): the blocks that hold a link or a file's name drawn
- * by the plugin, in the look of a tool row's, and every other by Claude Code (parts.ts says which), cell for cell where it
- * stood. Nothing lies over Claude Code's drawing.
+ * One of Claude's replies as the screen shows it (Doofess/better-tui#131, #132, #133): the blocks that hold a link or a
+ * file's name drawn by the plugin, in the look of a tool row's, and every other by Claude Code (parts.ts says which), cell
+ * for cell where it stood. Nothing lies over Claude Code's drawing.
  */
 import type { Elements, RenderElement } from 'claude-code'
 
@@ -29,7 +29,8 @@ async function readFor(text: string, linking: Linking, { columns, hasBullet }: V
   const { markdown, shown, blocks } = await shownReply(text, linking)
 
   try {
-    return { markdown, parts: columns === undefined ? undefined : layoutOf({ markdown: shown, blocks: blocks() }, { columns, hasBullet }) }
+    const icons = { web: linking.web, file: linking.file }
+    return { markdown, parts: columns === undefined ? undefined : layoutOf({ markdown: shown, blocks: blocks() }, { columns, hasBullet, icons }) }
   } catch {
     // A guard: Claude Code then draws the reply whole, with none but the links that may be clicked.
     return { markdown, parts: undefined }
@@ -60,11 +61,17 @@ type Look = { ink: Partial<NameInk>; icons: Line['icons']; columns: number }
 const AROUND: Size = { nodes: 8, characters: 2 }
 
 /** A line of a block with its text's spans. */
-type Drawn = { line: OwnLine; spans: Span[] }
+type Drawn = { line: OwnLine; spans: readonly Span[] }
 
-/** What a line comes to besides its spans: its boxes and its lead, or code. The Text of one with no lead is of `AROUND`. */
+/** What a line comes to besides its spans: its Text, its boxes and its lead, or code. The Text of a paragraph or a heading is of `AROUND`. */
 const aroundLine = (line: OwnLine): Size =>
-  'code' in line ? { nodes: 2, characters: line.code.length } : line.lead === '' ? { nodes: 0, characters: 0 } : { nodes: 6, characters: line.lead.length }
+  'row' in line
+    ? { nodes: 1, characters: 0 }
+    : 'code' in line
+      ? { nodes: 2, characters: line.code.length }
+      : line.lead === ''
+        ? { nodes: 0, characters: 0 }
+        : { nodes: 6, characters: line.lead.length }
 
 /** What a part comes to. */
 const sizesOf = (part: ReplyPart, lines: readonly Drawn[]): Size[] => [
@@ -73,9 +80,14 @@ const sizesOf = (part: ReplyPart, lines: readonly Drawn[]): Size[] => [
   ...lines.flatMap(({ line, spans }) => [aroundLine(line), ...spans.map(sizeOf)]),
 ]
 
-/** A line in `room` cells: a text, in a list beside its lead, so that its later rows stand under the lead's end. */
+/** A line in `room` cells: a row as it was laid out; or a text, in a list beside its lead, so that its later rows stand under the lead's end. */
 function lineTree(el: El, { line, spans }: Drawn, ink: Look['ink'], room: number): RenderElement {
   const { Box, Text, Markdown } = el
+
+  if ('row' in line) {
+    // Never broken again, where a character took more cells than were counted.
+    return <Text wrap="truncate-end">{spanTrees(el, spans, ink)}</Text>
+  }
 
   if ('code' in line) {
     return (
@@ -117,7 +129,7 @@ export async function replyTree(
   const room = columns - INDENT
   const drawn = parts.map(part => ({
     part,
-    lines: part.by === 'plugin' ? part.lines.map((line): Drawn => ({ line, spans: 'code' in line ? [] : spansIn(line, { room, icons }) })) : [],
+    lines: part.by === 'plugin' ? part.lines.map((line): Drawn => ({ line, spans: 'row' in line ? line.row : 'code' in line ? [] : spansIn(line, { room, icons }) })) : [],
   }))
 
   if (!fits(drawn.flatMap(({ part, lines }) => sizesOf(part, lines)), size => size, AROUND)) {

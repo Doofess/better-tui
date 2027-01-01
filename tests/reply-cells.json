@@ -768,5 +768,608 @@
     [["● No other name here.", ""]],
     [],
     [["  Second block with ⧉ ", ""], ["https://claude.ai/artifact/AbCdEfGhJkLmNpQrStUvWx", "", "https://claude.ai/artifact/AbCdEfGhJkLmNpQrStUvWx"], [" only.", ""]]
+  ]},
+  {"columns": 130, "reply": "> quote one with [link](https://example.com/l) and enough words to wrap over more than one row at the narrow widths, for sure it will\n> second line of the quote\n\n> first par\n>\n> second par *italic*\n> > nested quote [link](https://example.com/l)\n\n> - list in quote [link](https://example.com/l)\n> - two", "rows": [
+    [["● ", ""], ["▎ ", "D"], ["quote one with ", "I"], ["link", "I", "https://example.com/l"], [" ", ""], ["and enough words to wrap over more than one row at the narrow widths, for sure it will", "I"]],
+    [["  ", "I"], ["▎ ", "D"], ["second line of the quote", "I"]],
+    [],
+    [["  ", "I"], ["▎ ", "D"], ["first par", "I"]],
+    [["  ", "I"], ["▎", "D"]],
+    [["  ▎ ", "D"], ["second par italic", "I"]],
+    [["  ", "I"], ["▎ ", "D"], ["▎ ", "DI"], ["nested quote ", "I"], ["link", "I", "https://example.com/l"]],
+    [],
+    [["  ", ""], ["▎ ", "D"], ["- list in quote ", "I"], ["link", "I", "https://example.com/l"]],
+    [["  ", ""], ["▎ ", "D"], ["- two", "I"]]
+  ]},
+  {"columns": 80, "reply": "> quote one with [link](https://example.com/l) and enough words to wrap over more than one row at the narrow widths, for sure it will\n> second line of the quote\n\n> first par\n>\n> second par *italic*\n> > nested quote [link](https://example.com/l)\n\n> - list in quote [link](https://example.com/l)\n> - two", "rows": [
+    [["● ", ""], ["▎ ", "D"], ["quote one with ", "I"], ["link", "I", "https://example.com/l"], [" ", ""], ["and enough words to wrap over more than one row at the", "I"]],
+    [["  ", "I"], ["▎ ", "D"], ["narrow widths, for sure it will", "I"]],
+    [["  ", "I"], ["▎ ", "D"], ["second line of the quote", "I"]],
+    [],
+    [["  ", "I"], ["▎ ", "D"], ["first par", "I"]],
+    [["  ", "I"], ["▎", "D"]],
+    [["  ▎ ", "D"], ["second par italic", "I"]],
+    [["  ", "I"], ["▎ ", "D"], ["▎ ", "DI"], ["nested quote ", "I"], ["link", "I", "https://example.com/l"]],
+    [],
+    [["  ", ""], ["▎ ", "D"], ["- list in quote ", "I"], ["link", "I", "https://example.com/l"]],
+    [["  ", ""], ["▎ ", "D"], ["- two", "I"]]
+  ]},
+  {"columns": 45, "reply": "> quote one with [link](https://example.com/l) and enough words to wrap over more than one row at the narrow widths, for sure it will\n> second line of the quote\n\n> first par\n>\n> second par *italic*\n> > nested quote [link](https://example.com/l)\n\n> - list in quote [link](https://example.com/l)\n> - two", "rows": [
+    [["● ", ""], ["▎ ", "D"], ["quote one with ", "I"], ["link", "I", "https://example.com/l"], [" ", ""], ["and enough words to", "I"]],
+    [["  ", "I"], ["▎ ", "D"], ["wrap over more than one row at the narrow", "I"]],
+    [["  ", "I"], ["▎ ", "D"], ["widths, for sure it will", "I"]],
+    [["  ", "I"], ["▎ ", "D"], ["second line of the quote", "I"]],
+    [],
+    [["  ", "I"], ["▎ ", "D"], ["first par", "I"]],
+    [["  ", "I"], ["▎", "D"]],
+    [["  ▎ ", "D"], ["second par italic", "I"]],
+    [["  ", "I"], ["▎ ", "D"], ["▎ ", "DI"], ["nested quote ", "I"], ["link", "I", "https://example.com/l"]],
+    [],
+    [["  ", ""], ["▎ ", "D"], ["- list in quote ", "I"], ["link", "I", "https://example.com/l"]],
+    [["  ", ""], ["▎ ", "D"], ["- two", "I"]]
+  ]},
+  {"columns": 130, "reply": "| Name | What | Where |\n|---|---|---|\n| alpha | a [link](https://example.com/t) | here |\n| beta | plain | there |", "rows": [
+    [["● ┌───────┬────────┬───────┐", ""]],
+    [["  │ Name  │  What  │ Where │", ""]],
+    [["  ├───────┼────────┼───────┤", ""]],
+    [["  │ alpha │ a ", ""], ["link", "", "https://example.com/t"], [" │ here  │", ""]],
+    [["  ├───────┼────────┼───────┤", ""]],
+    [["  │ beta  │ plain  │ there │", ""]],
+    [["  └───────┴────────┴───────┘", ""]]
+  ]},
+  {"columns": 130, "reply": "| L | C | R |\n|:--|:-:|--:|\n| a [link](https://example.com/a) | b | c |\n| longer cell text | centred longer | right longer text |\n| | x | |", "rows": [
+    [["● ┌──────────────────┬────────────────┬───────────────────┐", ""]],
+    [["  │        L         │       C        │         R         │", ""]],
+    [["  ├──────────────────┼────────────────┼───────────────────┤", ""]],
+    [["  │ a ", ""], ["link", "", "https://example.com/a"], ["           │       b        │                 c │", ""]],
+    [["  ├──────────────────┼────────────────┼───────────────────┤", ""]],
+    [["  │ longer cell text │ centred longer │ right longer text │", ""]],
+    [["  ├──────────────────┼────────────────┼───────────────────┤", ""]],
+    [["  │                  │       x        │                   │", ""]],
+    [["  └──────────────────┴────────────────┴───────────────────┘", ""]]
+  ]},
+  {"columns": 130, "reply": "| File | Purpose of it | Note |\n|---|---|---|\n| [register](https://example.com/r) | registers every hook the plugin has and hands each row to its drawing function, which is long | `code here` and **bold** |\n| replies | splits a reply | 漢字テスト漢字テスト |", "rows": [
+    [["● ┌──────────┬──────────────────────────────────────────────────────────────────────────────────────────┬──────────────────────┐", ""]],
+    [["  │   File   │                                      Purpose of it                                       │         Note         │", ""]],
+    [["  ├──────────┼──────────────────────────────────────────────────────────────────────────────────────────┼──────────────────────┤", ""]],
+    [["  │ ", ""], ["register", "", "https://example.com/r"], [" │ registers every hook the plugin has and hands each row to its drawing function, which is │ ", ""], ["code here ", "C"], ["and ", ""], ["bold   ", "B"], ["│", ""]],
+    [["  │          │  long                                                                                    │                      │", ""]],
+    [["  ├──────────┼──────────────────────────────────────────────────────────────────────────────────────────┼──────────────────────┤", ""]],
+    [["  │ replies  │ splits a reply                                                                           │ 漢字テスト漢字テスト │", ""]],
+    [["  └──────────┴──────────────────────────────────────────────────────────────────────────────────────────┴──────────────────────┘", ""]]
+  ]},
+  {"columns": 130, "reply": "| A | B |\n|---|---|\n| https://example.com/a/very/long/path/that/cannot/break/anywhere/at/all/ever/ok | second column has words that could wrap over several rows if the table is narrow |", "rows": [
+    [["● ┌────────────────────────────────────────────────────────────────────────────────┬───────────────────────────────────────────┐", ""]],
+    [["  │                                       A                                        │                     B                     │", ""]],
+    [["  ├────────────────────────────────────────────────────────────────────────────────┼───────────────────────────────────────────┤", ""]],
+    [["  │ ", ""], ["https://example.com/a/very/long/path/that/cannot/break/anywhere/at/all/ever/ok", "", "https://example.com/a/very/long/path/that/cannot/break/anywhere/at/all/ever/ok"], [" │ second column has words that could wrap   │", ""]],
+    [["  │                                                                                │ over several rows if the table is narrow  │", ""]],
+    [["  └────────────────────────────────────────────────────────────────────────────────┴───────────────────────────────────────────┘", ""]]
+  ]},
+  {"columns": 130, "reply": "| c1 | c2 | c3 | c4 | c5 | c6 | c7 |\n|---|---|---|---|---|---|---|\n| alpha words | beta words | gamma words | delta words | epsilon words | zeta words | eta [link](https://example.com/7) |", "rows": [
+    [["● ┌─────────────┬────────────┬─────────────┬─────────────┬───────────────┬────────────┬──────────┐", ""]],
+    [["  │     c1      │     c2     │     c3      │     c4      │      c5       │     c6     │    c7    │", ""]],
+    [["  ├─────────────┼────────────┼─────────────┼─────────────┼───────────────┼────────────┼──────────┤", ""]],
+    [["  │ alpha words │ beta words │ gamma words │ delta words │ epsilon words │ zeta words │ eta ", ""], ["link", "", "https://example.com/7"], [" │", ""]],
+    [["  └─────────────┴────────────┴─────────────┴─────────────┴───────────────┴────────────┴──────────┘", ""]]
+  ]},
+  {"columns": 130, "reply": "| Heading that is itself quite long and wraps when narrow | B |\n|---|---|\n| one<br>two | x |\n| y | z |", "rows": [
+    [["● ┌─────────────────────────────────────────────────────────┬─────┐", ""]],
+    [["  │ Heading that is itself quite long and wraps when narrow │  B  │", ""]],
+    [["  ├─────────────────────────────────────────────────────────┼─────┤", ""]],
+    [["  │ one<br>two                                              │ x   │", ""]],
+    [["  ├─────────────────────────────────────────────────────────┼─────┤", ""]],
+    [["  │ y                                                       │ z   │", ""]],
+    [["  └─────────────────────────────────────────────────────────┴─────┘", ""]]
+  ]},
+  {"columns": 80, "reply": "| Name | What | Where |\n|---|---|---|\n| alpha | a [link](https://example.com/t) | here |\n| beta | plain | there |", "rows": [
+    [["● ┌───────┬────────┬───────┐", ""]],
+    [["  │ Name  │  What  │ Where │", ""]],
+    [["  ├───────┼────────┼───────┤", ""]],
+    [["  │ alpha │ a ", ""], ["link", "", "https://example.com/t"], [" │ here  │", ""]],
+    [["  ├───────┼────────┼───────┤", ""]],
+    [["  │ beta  │ plain  │ there │", ""]],
+    [["  └───────┴────────┴───────┘", ""]]
+  ]},
+  {"columns": 80, "reply": "| L | C | R |\n|:--|:-:|--:|\n| a [link](https://example.com/a) | b | c |\n| longer cell text | centred longer | right longer text |\n| | x | |", "rows": [
+    [["● ┌──────────────────┬────────────────┬───────────────────┐", ""]],
+    [["  │        L         │       C        │         R         │", ""]],
+    [["  ├──────────────────┼────────────────┼───────────────────┤", ""]],
+    [["  │ a ", ""], ["link", "", "https://example.com/a"], ["           │       b        │                 c │", ""]],
+    [["  ├──────────────────┼────────────────┼───────────────────┤", ""]],
+    [["  │ longer cell text │ centred longer │ right longer text │", ""]],
+    [["  ├──────────────────┼────────────────┼───────────────────┤", ""]],
+    [["  │                  │       x        │                   │", ""]],
+    [["  └──────────────────┴────────────────┴───────────────────┘", ""]]
+  ]},
+  {"columns": 80, "reply": "| File | Purpose of it | Note |\n|---|---|---|\n| [register](https://example.com/r) | registers every hook the plugin has and hands each row to its drawing function, which is long | `code here` and **bold** |\n| replies | splits a reply | 漢字テスト漢字テスト |", "rows": [
+    [["● ┌──────────┬────────────────────────────────────────┬──────────────────────┐", ""]],
+    [["  │   File   │             Purpose of it              │         Note         │", ""]],
+    [["  ├──────────┼────────────────────────────────────────┼──────────────────────┤", ""]],
+    [["  │          │ registers every hook the plugin has    │                      │", ""]],
+    [["  │ ", ""], ["register", "", "https://example.com/r"], [" │ and hands each row to its drawing      │ ", ""], ["code here ", "C"], ["and ", ""], ["bold   ", "B"], ["│", ""]],
+    [["  │          │ function, which is long                │                      │", ""]],
+    [["  ├──────────┼────────────────────────────────────────┼──────────────────────┤", ""]],
+    [["  │ replies  │ splits a reply                         │ 漢字テスト漢字テスト │", ""]],
+    [["  └──────────┴────────────────────────────────────────┴──────────────────────┘", ""]]
+  ]},
+  {"columns": 80, "reply": "| A | B |\n|---|---|\n| https://example.com/a/very/long/path/that/cannot/break/anywhere/at/all/ever/ok | second column has words that could wrap over several rows if the table is narrow |", "rows": [
+    [["● ┌────────────────────────────────────────────────────────────────────────────", ""], ["…", "D"]],
+    [["  ", "D"], ["│                                       A                                    ", ""], ["…", "D"]],
+    [["  ", "D"], ["├────────────────────────────────────────────────────────────────────────────", ""], ["…", "D"]],
+    [["  ", "D"], ["│ ", ""], ["https://example.com/a/very/long/path/that/cannot/break/anywhere/at/all/ever", "", "https://example.com/a/very/long/path/that/cannot/break/anywhere/at/all/ever/ok"], ["…", "D"]],
+    [["  ", "D"], ["│                                                                            ", ""], ["…", "D"]],
+    [["  ", "D"], ["└────────────────────────────────────────────────────────────────────────────", ""], ["…", "D"]]
+  ]},
+  {"columns": 80, "reply": "| c1 | c2 | c3 | c4 | c5 | c6 | c7 |\n|---|---|---|---|---|---|---|\n| alpha words | beta words | gamma words | delta words | epsilon words | zeta words | eta [link](https://example.com/7) |", "rows": [
+    [["● ┌─────────┬─────────┬─────────┬─────────┬───────────┬─────────┬───────┐", ""]],
+    [["  │   c1    │   c2    │   c3    │   c4    │    c5     │   c6    │  c7   │", ""]],
+    [["  ├─────────┼─────────┼─────────┼─────────┼───────────┼─────────┼───────┤", ""]],
+    [["  │ alpha   │ beta    │ gamma   │ delta   │ epsilon   │ zeta    │ eta   │", ""]],
+    [["  │ words   │ words   │ words   │ words   │ words     │ words   │ ", ""], ["link", "", "https://example.com/7"], ["  │", ""]],
+    [["  └─────────┴─────────┴─────────┴─────────┴───────────┴─────────┴───────┘", ""]]
+  ]},
+  {"columns": 80, "reply": "| Heading that is itself quite long and wraps when narrow | B |\n|---|---|\n| one<br>two | x |\n| y | z |", "rows": [
+    [["● ┌─────────────────────────────────────────────────────────┬─────┐", ""]],
+    [["  │ Heading that is itself quite long and wraps when narrow │  B  │", ""]],
+    [["  ├─────────────────────────────────────────────────────────┼─────┤", ""]],
+    [["  │ one<br>two                                              │ x   │", ""]],
+    [["  ├─────────────────────────────────────────────────────────┼─────┤", ""]],
+    [["  │ y                                                       │ z   │", ""]],
+    [["  └─────────────────────────────────────────────────────────┴─────┘", ""]]
+  ]},
+  {"columns": 45, "reply": "| Name | What | Where |\n|---|---|---|\n| alpha | a [link](https://example.com/t) | here |\n| beta | plain | there |", "rows": [
+    [["● ┌───────┬────────┬───────┐", ""]],
+    [["  │ Name  │  What  │ Where │", ""]],
+    [["  ├───────┼────────┼───────┤", ""]],
+    [["  │ alpha │ a ", ""], ["link", "", "https://example.com/t"], [" │ here  │", ""]],
+    [["  ├───────┼────────┼───────┤", ""]],
+    [["  │ beta  │ plain  │ there │", ""]],
+    [["  └───────┴────────┴───────┘", ""]]
+  ]},
+  {"columns": 45, "reply": "| L | C | R |\n|:--|:-:|--:|\n| a [link](https://example.com/a) | b | c |\n| longer cell text | centred longer | right longer text |\n| | x | |", "rows": [
+    [["● ┌────────────┬────────────┬────────────┐", ""]],
+    [["  │     L      │     C      │     R      │", ""]],
+    [["  ├────────────┼────────────┼────────────┤", ""]],
+    [["  │ a ", ""], ["link", "", "https://example.com/a"], ["     │     b      │          c │", ""]],
+    [["  ├────────────┼────────────┼────────────┤", ""]],
+    [["  │ longer     │  centred   │     right  │", ""]],
+    [["  │ cell text  │   longer   │    longer  │", ""]],
+    [["  │            │            │       text │", ""]],
+    [["  ├────────────┼────────────┼────────────┤", ""]],
+    [["  │            │     x      │            │", ""]],
+    [["  └────────────┴────────────┴────────────┘", ""]]
+  ]},
+  {"columns": 45, "reply": "| File | Purpose of it | Note |\n|---|---|---|\n| [register](https://example.com/r) | registers every hook the plugin has and hands each row to its drawing function, which is long | `code here` and **bold** |\n| replies | splits a reply | 漢字テスト漢字テスト |", "rows": [
+    [["● ┌──────────┬──────────────────────────────", ""], ["…", "D"]],
+    [["  ", "D"], ["│   File   │                   Purpose of ", ""], ["…", "D"]],
+    [["  ", "D"], ["├──────────┼──────────────────────────────", ""], ["…", "D"]],
+    [["  ", "D"], ["│ ", ""], ["register", "", "https://example.com/r"], [" │ registers every hook the plug", ""], ["…", "D"]],
+    [["  ", "D"], ["│          │  row to its drawing function,", ""], ["…", "D"]],
+    [["  ", "D"], ["├──────────┼──────────────────────────────", ""], ["…", "D"]],
+    [["  ", "D"], ["│ replies  │ splits a reply               ", ""], ["…", "D"]],
+    [["  ", "D"], ["└──────────┴──────────────────────────────", ""], ["…", "D"]]
+  ]},
+  {"columns": 45, "reply": "| A | B |\n|---|---|\n| https://example.com/a/very/long/path/that/cannot/break/anywhere/at/all/ever/ok | second column has words that could wrap over several rows if the table is narrow |", "rows": [
+    [["● ┌─────────────────────────────────────────", ""], ["…", "D"]],
+    [["  ", "D"], ["│                                       A ", ""], ["…", "D"]],
+    [["  ", "D"], ["├─────────────────────────────────────────", ""], ["…", "D"]],
+    [["  ", "D"], ["│ ", ""], ["https://example.com/a/very/long/path/tha", "", "https://example.com/a/very/long/path/that/cannot/break/anywhere/at/all/ever/ok"], ["…", "D"]],
+    [["  ", "D"], ["│                                         ", ""], ["…", "D"]],
+    [["  ", "D"], ["└─────────────────────────────────────────", ""], ["…", "D"]]
+  ]},
+  {"columns": 45, "reply": "| c1 | c2 | c3 | c4 | c5 | c6 | c7 |\n|---|---|---|---|---|---|---|\n| alpha words | beta words | gamma words | delta words | epsilon words | zeta words | eta [link](https://example.com/7) |", "rows": [
+    [["● ┌─────────────┬────────────┬─────────────┬", ""], ["…", "D"]],
+    [["  ", "D"], ["│     c1      │     c2     │     c3      │", ""], ["…", "D"]],
+    [["  ", "D"], ["├─────────────┼────────────┼─────────────┼", ""], ["…", "D"]],
+    [["  ", "D"], ["│ alpha words │ beta words │ gamma words │", ""], ["…", "D"]],
+    [["  ", "D"], ["└─────────────┴────────────┴─────────────┴", ""], ["…", "D"]]
+  ]},
+  {"columns": 45, "reply": "| Heading that is itself quite long and wraps when narrow | B |\n|---|---|\n| one<br>two | x |\n| y | z |", "rows": [
+    [["● ┌─────────────────────────────────┬─────┐", ""]],
+    [["  │  Heading that is itself quite   │  B  │", ""]],
+    [["  │   long and wraps when narrow    │     │", ""]],
+    [["  ├─────────────────────────────────┼─────┤", ""]],
+    [["  │ one<br>two                      │ x   │", ""]],
+    [["  ├─────────────────────────────────┼─────┤", ""]],
+    [["  │ y                               │ z   │", ""]],
+    [["  └─────────────────────────────────┴─────┘", ""]]
+  ]},
+  {"columns": 130, "reply": "| A | B |\n|---|---|\n| word word word xxxxxxxxxxxxxxxxxxxxxxxxx | word word word word word word  |", "rows": [
+    [["● ┌──────────────────────────────────────────┬───────────────────────────────┐", ""]],
+    [["  │                    A                     │               B               │", ""]],
+    [["  ├──────────────────────────────────────────┼───────────────────────────────┤", ""]],
+    [["  │ word word word xxxxxxxxxxxxxxxxxxxxxxxxx │ word word word word word word │", ""]],
+    [["  └──────────────────────────────────────────┴───────────────────────────────┘", ""]]
+  ]},
+  {"columns": 130, "reply": "| Key | Value |\n|---|---|\n| alpha | lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem |", "rows": [
+    [["● ┌───────┬────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐", ""]],
+    [["  │  Key  │                                                       Value                                                        │", ""]],
+    [["  ├───────┼────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┤", ""]],
+    [["  │       │ lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem  │", ""]],
+    [["  │ alpha │ lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem  │", ""]],
+    [["  │       │ lorem lorem                                                                                                        │", ""]],
+    [["  └───────┴────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘", ""]]
+  ]},
+  {"columns": 130, "reply": "| Key | Value | Third |\n|---|---|---|\n| alpha | lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem | [link](https://example.com/l) and more |\n| beta | short | x |", "rows": [
+    [["● ┌───────┬─────────────────────────────────────────────────────────────────────────┬───────────────┐", ""]],
+    [["  │  Key  │                                  Value                                  │     Third     │", ""]],
+    [["  ├───────┼─────────────────────────────────────────────────────────────────────────┼───────────────┤", ""]],
+    [["  │ alpha │ lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem │ ", ""], ["link", "", "https://example.com/l"], [" and more │", ""]],
+    [["  ├───────┼─────────────────────────────────────────────────────────────────────────┼───────────────┤", ""]],
+    [["  │ beta  │ short                                                                   │ x             │", ""]],
+    [["  └───────┴─────────────────────────────────────────────────────────────────────────┴───────────────┘", ""]]
+  ]},
+  {"columns": 130, "reply": "| n | m |\n|---|---|\n| aaaa bbbb cccc dddd eeee | 1 |\n| f | gggg hhhh iiii jjjj kkkk llll mmmm nnnn oooo pppp |", "rows": [
+    [["● ┌──────────────────────────┬───────────────────────────────────────────────────┐", ""]],
+    [["  │            n             │                         m                         │", ""]],
+    [["  ├──────────────────────────┼───────────────────────────────────────────────────┤", ""]],
+    [["  │ aaaa bbbb cccc dddd eeee │ 1                                                 │", ""]],
+    [["  ├──────────────────────────┼───────────────────────────────────────────────────┤", ""]],
+    [["  │ f                        │ gggg hhhh iiii jjjj kkkk llll mmmm nnnn oooo pppp │", ""]],
+    [["  └──────────────────────────┴───────────────────────────────────────────────────┘", ""]]
+  ]},
+  {"columns": 100, "reply": "| A | B |\n|---|---|\n| word word word xxxxxxxxxxxxxxxxxxxxxxxxx | word word word word word word  |", "rows": [
+    [["● ┌──────────────────────────────────────────┬───────────────────────────────┐", ""]],
+    [["  │                    A                     │               B               │", ""]],
+    [["  ├──────────────────────────────────────────┼───────────────────────────────┤", ""]],
+    [["  │ word word word xxxxxxxxxxxxxxxxxxxxxxxxx │ word word word word word word │", ""]],
+    [["  └──────────────────────────────────────────┴───────────────────────────────┘", ""]]
+  ]},
+  {"columns": 100, "reply": "| Key | Value |\n|---|---|\n| alpha | lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem |", "rows": [
+    [["● ┌───────┬──────────────────────────────────────────────────────────────────────────────────────┐", ""]],
+    [["  │  Key  │                                        Value                                         │", ""]],
+    [["  ├───────┼──────────────────────────────────────────────────────────────────────────────────────┤", ""]],
+    [["  │       │ lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem  │", ""]],
+    [["  │ alpha │ lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem  │", ""]],
+    [["  │       │ lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem              │", ""]],
+    [["  └───────┴──────────────────────────────────────────────────────────────────────────────────────┘", ""]]
+  ]},
+  {"columns": 100, "reply": "| Key | Value | Third |\n|---|---|---|\n| alpha | lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem | [link](https://example.com/l) and more |\n| beta | short | x |", "rows": [
+    [["● ┌───────┬──────────────────────────────────────────────────────────────────────┬──────────────┐", ""]],
+    [["  │  Key  │                                Value                                 │    Third     │", ""]],
+    [["  ├───────┼──────────────────────────────────────────────────────────────────────┼──────────────┤", ""]],
+    [["  │ alpha │ lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem    │ ", ""], ["link", "", "https://example.com/l"], [" and     │", ""]],
+    [["  │       │ lorem                                                                │ more         │", ""]],
+    [["  ├───────┼──────────────────────────────────────────────────────────────────────┼──────────────┤", ""]],
+    [["  │ beta  │ short                                                                │ x            │", ""]],
+    [["  └───────┴──────────────────────────────────────────────────────────────────────┴──────────────┘", ""]]
+  ]},
+  {"columns": 100, "reply": "| n | m |\n|---|---|\n| aaaa bbbb cccc dddd eeee | 1 |\n| f | gggg hhhh iiii jjjj kkkk llll mmmm nnnn oooo pppp |", "rows": [
+    [["● ┌──────────────────────────┬───────────────────────────────────────────────────┐", ""]],
+    [["  │            n             │                         m                         │", ""]],
+    [["  ├──────────────────────────┼───────────────────────────────────────────────────┤", ""]],
+    [["  │ aaaa bbbb cccc dddd eeee │ 1                                                 │", ""]],
+    [["  ├──────────────────────────┼───────────────────────────────────────────────────┤", ""]],
+    [["  │ f                        │ gggg hhhh iiii jjjj kkkk llll mmmm nnnn oooo pppp │", ""]],
+    [["  └──────────────────────────┴───────────────────────────────────────────────────┘", ""]]
+  ]},
+  {"columns": 60, "reply": "| A | B |\n|---|---|\n| word word word xxxxxxxxxxxxxxxxxxxxxxxxx | word word word word word word  |", "rows": [
+    [["● ┌──────────────────────────────────┬──────────────────┐", ""]],
+    [["  │                A                 │        B         │", ""]],
+    [["  ├──────────────────────────────────┼──────────────────┤", ""]],
+    [["  │ word word word                   │ word word word   │", ""]],
+    [["  │ xxxxxxxxxxxxxxxxxxxxxxxxx        │ word word word   │", ""]],
+    [["  └──────────────────────────────────┴──────────────────┘", ""]]
+  ]},
+  {"columns": 60, "reply": "| Key | Value |\n|---|---|\n| alpha | lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem |", "rows": [
+    [["● ┌───────┬────────────────────────────────────────────────", ""], ["…", "D"]],
+    [["  ", "D"], ["│  Key  │                       Value                    ", ""], ["…", "D"]],
+    [["  ", "D"], ["├───────┼────────────────────────────────────────────────", ""], ["…", "D"]],
+    [["  ", "D"], ["│ alpha │ lorem lorem lorem lorem lorem lorem lorem lorem", ""], ["…", "D"]],
+    [["  ", "D"], ["│       │ lorem lorem lorem lorem lorem lorem lorem lorem", ""], ["…", "D"]],
+    [["  ", "D"], ["│       │ lorem lorem lorem lorem lorem lorem lorem lorem", ""], ["…", "D"]],
+    [["  ", "D"], ["│       │ lorem lorem lorem lorem lorem lorem lorem lorem", ""], ["…", "D"]],
+    [["  ", "D"], ["│       │ lorem lorem lorem lorem lorem lorem lorem lorem", ""], ["…", "D"]],
+    [["  ", "D"], ["└───────┴────────────────────────────────────────────────", ""], ["…", "D"]]
+  ]},
+  {"columns": 60, "reply": "| Key | Value | Third |\n|---|---|---|\n| alpha | lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem | [link](https://example.com/l) and more |\n| beta | short | x |", "rows": [
+    [["● ┌───────┬──────────────────────────────────┬──────────┐", ""]],
+    [["  │  Key  │              Value               │  Third   │", ""]],
+    [["  ├───────┼──────────────────────────────────┼──────────┤", ""]],
+    [["  │       │ lorem lorem lorem lorem lorem    │ ", ""], ["link", "", "https://example.com/l"], [" and │", ""]],
+    [["  │ alpha │ lorem lorem lorem lorem lorem    │  more    │", ""]],
+    [["  │       │ lorem lorem                      │          │", ""]],
+    [["  ├───────┼──────────────────────────────────┼──────────┤", ""]],
+    [["  │ beta  │ short                            │ x        │", ""]],
+    [["  └───────┴──────────────────────────────────┴──────────┘", ""]]
+  ]},
+  {"columns": 60, "reply": "| n | m |\n|---|---|\n| aaaa bbbb cccc dddd eeee | 1 |\n| f | gggg hhhh iiii jjjj kkkk llll mmmm nnnn oooo pppp |", "rows": [
+    [["● ┌──────────────────┬──────────────────────────────────┐", ""]],
+    [["  │        n         │                m                 │", ""]],
+    [["  ├──────────────────┼──────────────────────────────────┤", ""]],
+    [["  │ aaaa bbbb cccc   │ 1                                │", ""]],
+    [["  │ dddd eeee        │                                  │", ""]],
+    [["  ├──────────────────┼──────────────────────────────────┤", ""]],
+    [["  │ f                │ gggg hhhh iiii jjjj kkkk llll    │", ""]],
+    [["  │                  │ mmmm nnnn oooo pppp              │", ""]],
+    [["  └──────────────────┴──────────────────────────────────┘", ""]]
+  ]},
+  {"columns": 45, "reply": "| A | B |\n|---|---|\n| word word word xxxxxxxxxxxxxxxxxxxxxxxxx | word word word word word word  |", "rows": [
+    [["● ┌─────────────────────────────────────────", ""], ["…", "D"]],
+    [["  ", "D"], ["│                    A                    ", ""], ["…", "D"]],
+    [["  ", "D"], ["├─────────────────────────────────────────", ""], ["…", "D"]],
+    [["  ", "D"], ["│ word word word xxxxxxxxxxxxxxxxxxxxxxxxx", ""], ["…", "D"]],
+    [["  ", "D"], ["└─────────────────────────────────────────", ""], ["…", "D"]]
+  ]},
+  {"columns": 45, "reply": "| Key | Value |\n|---|---|\n| alpha | lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem |", "rows": [
+    [["● ┌───────┬─────────────────────────────────", ""], ["…", "D"]],
+    [["  ", "D"], ["│  Key  │                       Value     ", ""], ["…", "D"]],
+    [["  ", "D"], ["├───────┼─────────────────────────────────", ""], ["…", "D"]],
+    [["  ", "D"], ["│ alpha │ lorem lorem lorem lorem lorem lo", ""], ["…", "D"]],
+    [["  ", "D"], ["│       │ lorem lorem lorem lorem lorem lo", ""], ["…", "D"]],
+    [["  ", "D"], ["│       │ lorem lorem lorem lorem lorem lo", ""], ["…", "D"]],
+    [["  ", "D"], ["│       │ lorem lorem lorem lorem lorem lo", ""], ["…", "D"]],
+    [["  ", "D"], ["│       │ lorem lorem lorem lorem lorem lo", ""], ["…", "D"]],
+    [["  ", "D"], ["└───────┴─────────────────────────────────", ""], ["…", "D"]]
+  ]},
+  {"columns": 45, "reply": "| Key | Value | Third |\n|---|---|---|\n| alpha | lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem | [link](https://example.com/l) and more |\n| beta | short | x |", "rows": [
+    [["● ┌───────┬─────────────────────┬────────┐", ""]],
+    [["  │  Key  │        Value        │ Third  │", ""]],
+    [["  ├───────┼─────────────────────┼────────┤", ""]],
+    [["  │       │ lorem lorem lorem   │ ", ""], ["link", "", "https://example.com/l"], ["   │", ""]],
+    [["  │ alpha │ lorem lorem lorem   │ and    │", ""]],
+    [["  │       │ lorem lorem lorem   │ more   │", ""]],
+    [["  │       │ lorem lorem lorem   │        │", ""]],
+    [["  ├───────┼─────────────────────┼────────┤", ""]],
+    [["  │ beta  │ short               │ x      │", ""]],
+    [["  └───────┴─────────────────────┴────────┘", ""]]
+  ]},
+  {"columns": 45, "reply": "| n | m |\n|---|---|\n| aaaa bbbb cccc dddd eeee | 1 |\n| f | gggg hhhh iiii jjjj kkkk llll mmmm nnnn oooo pppp |", "rows": [
+    [["● ┌──────────────┬────────────────────────┐", ""]],
+    [["  │      n       │           m            │", ""]],
+    [["  ├──────────────┼────────────────────────┤", ""]],
+    [["  │ aaaa bbbb    │                        │", ""]],
+    [["  │ cccc dddd    │ 1                      │", ""]],
+    [["  │ eeee         │                        │", ""]],
+    [["  ├──────────────┼────────────────────────┤", ""]],
+    [["  │              │ gggg hhhh iiii jjjj    │", ""]],
+    [["  │ f            │ kkkk llll mmmm nnnn    │", ""]],
+    [["  │              │ oooo pppp              │", ""]],
+    [["  └──────────────┴────────────────────────┘", ""]]
+  ]},
+  {"columns": 80, "reply": "| Key | Value |\n|---|---|\n| alpha | lorem lorem lorem lorem lorem lorem lorem lorem |", "rows": [
+    [["● ┌───────┬─────────────────────────────────────────────────┐", ""]],
+    [["  │  Key  │                      Value                      │", ""]],
+    [["  ├───────┼─────────────────────────────────────────────────┤", ""]],
+    [["  │ alpha │ lorem lorem lorem lorem lorem lorem lorem lorem │", ""]],
+    [["  └───────┴─────────────────────────────────────────────────┘", ""]]
+  ]},
+  {"columns": 80, "reply": "| Key | Value |\n|---|---|\n| alpha | lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem |", "rows": [
+    [["● ┌───────┬──────────────────────────────────────────────────────────────────┐", ""]],
+    [["  │  Key  │                              Value                               │", ""]],
+    [["  ├───────┼──────────────────────────────────────────────────────────────────┤", ""]],
+    [["  │ alpha │ lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem      │", ""]],
+    [["  │       │ lorem lorem lorem lorem lorem lorem                              │", ""]],
+    [["  └───────┴──────────────────────────────────────────────────────────────────┘", ""]]
+  ]},
+  {"columns": 80, "reply": "| Key | Value |\n|---|---|\n| alpha | lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem |", "rows": [
+    [["● ┌───────┬──────────────────────────────────────────────────────────────────┐", ""]],
+    [["  │  Key  │                              Value                               │", ""]],
+    [["  ├───────┼──────────────────────────────────────────────────────────────────┤", ""]],
+    [["  │       │ lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem      │", ""]],
+    [["  │ alpha │ lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem      │", ""]],
+    [["  │       │ lorem lorem lorem lorem                                          │", ""]],
+    [["  └───────┴──────────────────────────────────────────────────────────────────┘", ""]]
+  ]},
+  {"columns": 45, "reply": "| Key | Value |\n|---|---|\n| alpha | lorem lorem lorem lorem lorem lorem lorem lorem |", "rows": [
+    [["● ┌───────┬───────────────────────────────┐", ""]],
+    [["  │  Key  │             Value             │", ""]],
+    [["  ├───────┼───────────────────────────────┤", ""]],
+    [["  │ alpha │ lorem lorem lorem lorem lorem │", ""]],
+    [["  │       │  lorem lorem lorem            │", ""]],
+    [["  └───────┴───────────────────────────────┘", ""]]
+  ]},
+  {"columns": 45, "reply": "| Key | Value |\n|---|---|\n| alpha | lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem |", "rows": [
+    [["● ┌───────┬───────────────────────────────┐", ""]],
+    [["  │  Key  │             Value             │", ""]],
+    [["  ├───────┼───────────────────────────────┤", ""]],
+    [["  │       │ lorem lorem lorem lorem lorem │", ""]],
+    [["  │ alpha │  lorem lorem lorem lorem      │", ""]],
+    [["  │       │ lorem lorem lorem lorem lorem │", ""]],
+    [["  │       │  lorem lorem                  │", ""]],
+    [["  └───────┴───────────────────────────────┘", ""]]
+  ]},
+  {"columns": 45, "reply": "| Key | Value |\n|---|---|\n| alpha | lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem |", "rows": [
+    [["● ┌───────┬─────────────────────────────────", ""], ["…", "D"]],
+    [["  ", "D"], ["│  Key  │                       Value     ", ""], ["…", "D"]],
+    [["  ", "D"], ["├───────┼─────────────────────────────────", ""], ["…", "D"]],
+    [["  ", "D"], ["│       │ lorem lorem lorem lorem lorem lo", ""], ["…", "D"]],
+    [["  ", "D"], ["│ alpha │ lorem lorem lorem lorem lorem lo", ""], ["…", "D"]],
+    [["  ", "D"], ["│       │ lorem lorem lorem lorem lorem lo", ""], ["…", "D"]],
+    [["  ", "D"], ["└───────┴─────────────────────────────────", ""], ["…", "D"]]
+  ]},
+  {"columns": 60, "reply": "| Key | Value |\n|---|---|\n| alpha | lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem |", "rows": [
+    [["● ┌───────┬──────────────────────────────────────────────┐", ""]],
+    [["  │  Key  │                    Value                     │", ""]],
+    [["  ├───────┼──────────────────────────────────────────────┤", ""]],
+    [["  │       │ lorem lorem lorem lorem lorem lorem lorem    │", ""]],
+    [["  │ alpha │ lorem lorem lorem lorem lorem lorem lorem    │", ""]],
+    [["  │       │ lorem lorem lorem lorem lorem lorem          │", ""]],
+    [["  └───────┴──────────────────────────────────────────────┘", ""]]
+  ]},
+  {"columns": 60, "reply": "| Key | Value |\n|---|---|\n| alpha | lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem |", "rows": [
+    [["● ┌───────┬──────────────────────────────────────────────┐", ""]],
+    [["  │  Key  │                    Value                     │", ""]],
+    [["  ├───────┼──────────────────────────────────────────────┤", ""]],
+    [["  │       │ lorem lorem lorem lorem lorem lorem lorem    │", ""]],
+    [["  │ alpha │ lorem lorem lorem lorem lorem lorem lorem    │", ""]],
+    [["  │       │ lorem lorem lorem lorem lorem lorem lorem    │", ""]],
+    [["  └───────┴──────────────────────────────────────────────┘", ""]]
+  ]},
+  {"columns": 60, "reply": "| Key | Value |\n|---|---|\n| alpha | lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem |", "rows": [
+    [["● ┌───────┬──────────────────────────────────────────────┐", ""]],
+    [["  │  Key  │                    Value                     │", ""]],
+    [["  ├───────┼──────────────────────────────────────────────┤", ""]],
+    [["  │       │ lorem lorem lorem lorem lorem lorem lorem    │", ""]],
+    [["  │ alpha │ lorem lorem lorem lorem lorem lorem lorem    │", ""]],
+    [["  │       │ lorem lorem lorem lorem lorem lorem lorem    │", ""]],
+    [["  │       │ lorem lorem lorem lorem lorem lorem lorem    │", ""]],
+    [["  └───────┴──────────────────────────────────────────────┘", ""]]
+  ]},
+  {"columns": 60, "reply": "| Key | Value |\n|---|---|\n| alpha | lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem |", "rows": [
+    [["● ┌───────┬────────────────────────────────────────────────", ""], ["…", "D"]],
+    [["  ", "D"], ["│  Key  │                       Value                    ", ""], ["…", "D"]],
+    [["  ", "D"], ["├───────┼────────────────────────────────────────────────", ""], ["…", "D"]],
+    [["  ", "D"], ["│       │ lorem lorem lorem lorem lorem lorem lorem lorem", ""], ["…", "D"]],
+    [["  ", "D"], ["│ alpha │ lorem lorem lorem lorem lorem lorem lorem lorem", ""], ["…", "D"]],
+    [["  ", "D"], ["│       │ lorem lorem lorem lorem lorem lorem lorem lorem", ""], ["…", "D"]],
+    [["  ", "D"], ["│       │ lorem lorem lorem lorem lorem                  ", ""], ["…", "D"]],
+    [["  ", "D"], ["└───────┴────────────────────────────────────────────────", ""], ["…", "D"]]
+  ]},
+  {"columns": 130, "reply": "> A quote with [a link](https://example.com/q) and `package.json` and enough words after them that it wraps over a second row at every width probed, yes really over one hundred and thirty columns wide.\n> second source line", "rows": [
+    [["● ", ""], ["▎ ", "D"], ["A quote with ", "I"], ["a link", "I", "https://example.com/q"], [" ", ""], ["and ", "I"], ["package.json ", "IC"], ["and enough words after them that it wraps over a second row at every width probed, yes", "I"]],
+    [["  ", "I"], ["▎ ", "D"], ["really over one hundred and thirty columns wide.", "I"]],
+    [["  ", "I"], ["▎ ", "D"], ["second source line", "I"]]
+  ]},
+  {"columns": 130, "reply": "> outer one `package.json`\n> > inner [link](https://example.com/n) with words enough to wrap at forty five columns\n> outer again", "rows": [
+    [["● ", ""], ["▎ ", "D"], ["outer one ", "I"], ["package.json", "IC"]],
+    [["  ", "IC"], ["▎ ", "D"], ["▎ ", "DI"], ["inner ", "I"], ["link", "I", "https://example.com/n"], [" ", ""], ["with words enough to wrap at forty five columns", "I"]],
+    [["  ", "I"], ["▎ ", "D"], ["▎ ", "DI"], ["outer again", "I"]]
+  ]},
+  {"columns": 130, "reply": "> intro:\n> - one `package.json`\n> - two with words enough that the item wraps at forty five columns for sure\n>   - nested [link](https://example.com/x)\n> 1. num\n\nafter the quote", "rows": [
+    [["● ", ""], ["▎ ", "D"], ["intro:", "I"]],
+    [["  ", "I"], ["▎ ", "D"], ["- one ", "I"], ["package.json", "IC"]],
+    [["  ", "IC"], ["▎ ", "D"], ["- two with words enough that the item wraps at forty five columns for sure", "I"]],
+    [["  ", "I"], ["▎   ", "D"], ["- nested ", "I"], ["link", "I", "https://example.com/x"]],
+    [["  ", ""], ["▎ ", "D"], ["1. num", "I"]],
+    [],
+    [["  ", "I"], ["after the quote", ""]]
+  ]},
+  {"columns": 130, "reply": "> first paragraph\n>\n> second paragraph `docs/manual.md`\n\ntext after", "rows": [
+    [["● ", ""], ["▎ ", "D"], ["first paragraph", "I"]],
+    [["  ", "I"], ["▎", "D"]],
+    [["  ▎ ", "D"], ["second paragraph ", "I"], ["docs/manual.md", "IC"]],
+    [],
+    [["  ", "IC"], ["text after", ""]]
+  ]},
+  {"columns": 130, "reply": "| File | What |\n|---|---|\n| `package.json` | short |\n| [manual](https://example.com/m) | a bit longer description that has to wrap in the cell at forty five columns |", "rows": [
+    [["● ┌──────────────┬─────────────────────────────────────────────────────────────────────────────┐", ""]],
+    [["  │     File     │                                    What                                     │", ""]],
+    [["  ├──────────────┼─────────────────────────────────────────────────────────────────────────────┤", ""]],
+    [["  │ ", ""], ["package.json ", "C"], ["│ short                                                                       │", ""]],
+    [["  ├──────────────┼─────────────────────────────────────────────────────────────────────────────┤", ""]],
+    [["  │ ", ""], ["manual", "", "https://example.com/m"], ["       │ a bit longer description that has to wrap in the cell at forty five columns │", ""]],
+    [["  └──────────────┴─────────────────────────────────────────────────────────────────────────────┘", ""]]
+  ]},
+  {"columns": 130, "reply": "before\n\n| L | C | R |\n|:--|:-:|--:|\n| `a.md` | b | c |\n\nafter", "rows": [
+    [["● before", ""]],
+    [],
+    [["  ┌──────┬─────┬─────┐", ""]],
+    [["  │  L   │  C  │  R  │", ""]],
+    [["  ├──────┼─────┼─────┤", ""]],
+    [["  │ ", ""], ["a.md ", "C"], ["│  b  │   c │", ""]],
+    [["  └──────┴─────┴─────┘", ""]],
+    [],
+    [["  after", ""]]
+  ]},
+  {"columns": 80, "reply": "> A quote with [a link](https://example.com/q) and `package.json` and enough words after them that it wraps over a second row at every width probed, yes really over one hundred and thirty columns wide.\n> second source line", "rows": [
+    [["● ", ""], ["▎ ", "D"], ["A quote with ", "I"], ["a link", "I", "https://example.com/q"], [" ", ""], ["and ", "I"], ["package.json ", "IC"], ["and enough words after them that it", "I"]],
+    [["  ", "I"], ["▎ ", "D"], ["wraps over a second row at every width probed, yes really over one hundred", "I"]],
+    [["  ", "I"], ["▎ ", "D"], ["and thirty columns wide.", "I"]],
+    [["  ", "I"], ["▎ ", "D"], ["second source line", "I"]]
+  ]},
+  {"columns": 80, "reply": "> outer one `package.json`\n> > inner [link](https://example.com/n) with words enough to wrap at forty five columns\n> outer again", "rows": [
+    [["● ", ""], ["▎ ", "D"], ["outer one ", "I"], ["package.json", "IC"]],
+    [["  ", "IC"], ["▎ ", "D"], ["▎ ", "DI"], ["inner ", "I"], ["link", "I", "https://example.com/n"], [" ", ""], ["with words enough to wrap at forty five columns", "I"]],
+    [["  ", "I"], ["▎ ", "D"], ["▎ ", "DI"], ["outer again", "I"]]
+  ]},
+  {"columns": 80, "reply": "> intro:\n> - one `package.json`\n> - two with words enough that the item wraps at forty five columns for sure\n>   - nested [link](https://example.com/x)\n> 1. num\n\nafter the quote", "rows": [
+    [["● ", ""], ["▎ ", "D"], ["intro:", "I"]],
+    [["  ", "I"], ["▎ ", "D"], ["- one ", "I"], ["package.json", "IC"]],
+    [["  ", "IC"], ["▎ ", "D"], ["- two with words enough that the item wraps at forty five columns for sure", "I"]],
+    [["  ", "I"], ["▎   ", "D"], ["- nested ", "I"], ["link", "I", "https://example.com/x"]],
+    [["  ", ""], ["▎ ", "D"], ["1. num", "I"]],
+    [],
+    [["  ", "I"], ["after the quote", ""]]
+  ]},
+  {"columns": 80, "reply": "> first paragraph\n>\n> second paragraph `docs/manual.md`\n\ntext after", "rows": [
+    [["● ", ""], ["▎ ", "D"], ["first paragraph", "I"]],
+    [["  ", "I"], ["▎", "D"]],
+    [["  ▎ ", "D"], ["second paragraph ", "I"], ["docs/manual.md", "IC"]],
+    [],
+    [["  ", "IC"], ["text after", ""]]
+  ]},
+  {"columns": 80, "reply": "| File | What |\n|---|---|\n| `package.json` | short |\n| [manual](https://example.com/m) | a bit longer description that has to wrap in the cell at forty five columns |", "rows": [
+    [["● ┌──────────────┬───────────────────────────────────────────────────────────┐", ""]],
+    [["  │     File     │                           What                            │", ""]],
+    [["  ├──────────────┼───────────────────────────────────────────────────────────┤", ""]],
+    [["  │ ", ""], ["package.json ", "C"], ["│ short                                                     │", ""]],
+    [["  ├──────────────┼───────────────────────────────────────────────────────────┤", ""]],
+    [["  │ ", ""], ["manual", "", "https://example.com/m"], ["       │ a bit longer description that has to wrap in the cell at  │", ""]],
+    [["  │              │ forty five columns                                        │", ""]],
+    [["  └──────────────┴───────────────────────────────────────────────────────────┘", ""]]
+  ]},
+  {"columns": 80, "reply": "before\n\n| L | C | R |\n|:--|:-:|--:|\n| `a.md` | b | c |\n\nafter", "rows": [
+    [["● before", ""]],
+    [],
+    [["  ┌──────┬─────┬─────┐", ""]],
+    [["  │  L   │  C  │  R  │", ""]],
+    [["  ├──────┼─────┼─────┤", ""]],
+    [["  │ ", ""], ["a.md ", "C"], ["│  b  │   c │", ""]],
+    [["  └──────┴─────┴─────┘", ""]],
+    [],
+    [["  after", ""]]
+  ]},
+  {"columns": 45, "reply": "> A quote with [a link](https://example.com/q) and `package.json` and enough words after them that it wraps over a second row at every width probed, yes really over one hundred and thirty columns wide.\n> second source line", "rows": [
+    [["● ", ""], ["▎ ", "D"], ["A quote with ", "I"], ["a link", "I", "https://example.com/q"], [" ", ""], ["and ", "I"], ["package.json ", "IC"], ["and", "I"]],
+    [["  ", "I"], ["▎ ", "D"], ["enough words after them that it wraps", "I"]],
+    [["  ", "I"], ["▎ ", "D"], ["over a second row at every width probed,", "I"]],
+    [["  ", "I"], ["▎ ", "D"], ["yes really over one hundred and thirty", "I"]],
+    [["  ", "I"], ["▎ ", "D"], ["columns wide.", "I"]],
+    [["  ", "I"], ["▎ ", "D"], ["second source line", "I"]]
+  ]},
+  {"columns": 45, "reply": "> outer one `package.json`\n> > inner [link](https://example.com/n) with words enough to wrap at forty five columns\n> outer again", "rows": [
+    [["● ", ""], ["▎ ", "D"], ["outer one ", "I"], ["package.json", "IC"]],
+    [["  ", "IC"], ["▎ ", "D"], ["▎ ", "DI"], ["inner ", "I"], ["link", "I", "https://example.com/n"], [" ", ""], ["with words enough to wrap at", "I"]],
+    [["  ", "I"], ["▎ ", "D"], ["forty five columns", "I"]],
+    [["  ", "I"], ["▎ ", "D"], ["▎ ", "DI"], ["outer again", "I"]]
+  ]},
+  {"columns": 45, "reply": "> intro:\n> - one `package.json`\n> - two with words enough that the item wraps at forty five columns for sure\n>   - nested [link](https://example.com/x)\n> 1. num\n\nafter the quote", "rows": [
+    [["● ", ""], ["▎ ", "D"], ["intro:", "I"]],
+    [["  ", "I"], ["▎ ", "D"], ["- one ", "I"], ["package.json", "IC"]],
+    [["  ", "IC"], ["▎ ", "D"], ["- two with words enough that the item", "I"]],
+    [["  ", "I"], ["▎ ", "D"], ["wraps at forty five columns for sure", "I"]],
+    [["  ", "I"], ["▎   ", "D"], ["- nested ", "I"], ["link", "I", "https://example.com/x"]],
+    [["  ", ""], ["▎ ", "D"], ["1. num", "I"]],
+    [],
+    [["  ", "I"], ["after the quote", ""]]
+  ]},
+  {"columns": 45, "reply": "> first paragraph\n>\n> second paragraph `docs/manual.md`\n\ntext after", "rows": [
+    [["● ", ""], ["▎ ", "D"], ["first paragraph", "I"]],
+    [["  ", "I"], ["▎", "D"]],
+    [["  ▎ ", "D"], ["second paragraph ", "I"], ["docs/manual.md", "IC"]],
+    [],
+    [["  ", "IC"], ["text after", ""]]
+  ]},
+  {"columns": 45, "reply": "| File | What |\n|---|---|\n| `package.json` | short |\n| [manual](https://example.com/m) | a bit longer description that has to wrap in the cell at forty five columns |", "rows": [
+    [["● ┌──────────────┬────────────────────────┐", ""]],
+    [["  │     File     │          What          │", ""]],
+    [["  ├──────────────┼────────────────────────┤", ""]],
+    [["  │ ", ""], ["package.json ", "C"], ["│ short                  │", ""]],
+    [["  ├──────────────┼────────────────────────┤", ""]],
+    [["  │              │ a bit longer           │", ""]],
+    [["  │ ", ""], ["manual", "", "https://example.com/m"], ["       │ description that has   │", ""]],
+    [["  │              │ to wrap in the cell at │", ""]],
+    [["  │              │  forty five columns    │", ""]],
+    [["  └──────────────┴────────────────────────┘", ""]]
+  ]},
+  {"columns": 45, "reply": "before\n\n| L | C | R |\n|:--|:-:|--:|\n| `a.md` | b | c |\n\nafter", "rows": [
+    [["● before", ""]],
+    [],
+    [["  ┌──────┬─────┬─────┐", ""]],
+    [["  │  L   │  C  │  R  │", ""]],
+    [["  ├──────┼─────┼─────┤", ""]],
+    [["  │ ", ""], ["a.md ", "C"], ["│  b  │   c │", ""]],
+    [["  └──────┴─────┴─────┘", ""]],
+    [],
+    [["  after", ""]]
+  ]},
+  {"columns": 130, "reply": "> quote package.json aa 1. bb 2) cc 12. dd 2026. ee 3), ff 4): (story 5), hh 1.5 ii a. jj 7 kk 100000000. ll 9!", "rows": [
+    [["● ", ""], ["▎ ", "D"], ["quote package.json aa 1. bb 2) cc 12. dd 2026. ee 3), ff 4): (story 5), hh 1.5 ii a. jj 7 kk 100000000. ll 9!", "I"]]
+  ]},
+  {"columns": 80, "reply": "> quote package.json aa 1. bb 2) cc 12. dd 2026. ee 3), ff 4): (story 5), hh 1.5 ii a. jj 7 kk 100000000. ll 9!", "rows": [
+    [["● ", ""], ["▎ ", "D"], ["quote package.json aa 1. bb 2) cc 12. dd 2026. ee 3), ff 4): (story 5), hh", "I"]],
+    [["  ", "I"], ["▎ ", "D"], ["1.5 ii a. jj 7 kk 100000000. ll 9!", "I"]]
   ]}
 ]
