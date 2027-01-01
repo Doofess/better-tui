@@ -11,8 +11,9 @@ import { test } from "node:test";
 import { isDeepStrictEqual } from "node:util";
 import { hooksOf } from "./plugin-source.mjs";
 import { ICONS, repliesAt, worldOf } from "./replies.mjs";
-import { faultsOfBlocks, piecesIn, tokensOf } from "./reply-blocks.mjs";
-import { drawAsked, drawnList, drawnQuote, drawnReply, drawnTable, randomFrom, textOf, WORLDS } from "./reply-cases.mjs";
+import { faultsOfBlocks, piecesIn, shownBy, tokensOf } from "./reply-blocks.mjs";
+import { drawAsked, drawnLikeTable, drawnList, drawnQuote, drawnReply, drawnTable, randomFrom, textOf, WORLDS } from "./reply-cases.mjs";
+import { isUnsure, splitRow } from "./reply-tables.mjs";
 
 const { seed, count } = drawAsked();
 
@@ -401,18 +402,120 @@ test("a row that has but begun, a lone `|`, changes nothing in whether a table k
   assert.equal(await handed(`${TIGHT}\n|\n\nsee a.ts\n\n${TIGHT}\n|`, 29), `${TIGHT_BARE}\n|\n\nsee ${fileLink("a.ts")}\n\n${TIGHT_BARE}\n|`);
 });
 
-test("a cell past those of its table's head, which Claude Code does not draw, counts for nothing, and an icon in it goes with the table's others", async () => {
-  // A `|` in code ends its cell too.
-  const words = "one two six ten red blue green white black brown grey pink gold lime teal plum";
-  const split = (name) => tableOf(["File", "What"], [name("src/a/b.ts"), words], [name("c.ts"), "runs `a || b` here"]);
-  assert.equal(await handed(split((path) => `\`${path}\``), 60), split((path) => fileLink(path)));
+test("a cell with a `|` in its code counts whole in whether a table keeps its icons", async () => {
+  // Seen whole with no icons in a window of 45 columns, and cut with them (agent-wiki shared/notes/claude-code/
+  // 2027-01-01-pipes-in-a-reply-table-cells-2.1.358.md, "Long table cut").
+  const table = (name) => tableOf(["File", "What it does"], [name("plugin/hooks/register.tsx"), "`adds | hook and draws the rows`"], [name("plugin/hooks/tables.ts"), "lays a short table out"]);
+  for (const [columns, icon] of [[45, ""], [65, ICONS.file]]) assert.equal(await handed(table((path) => `\`${path}\``), columns), table((path) => fileLink(path, icon)), `at ${columns}`);
+});
 
-  const past = (name) => tableOf(["a", "b"], ["x", "y", name("c.ts"), "y".repeat(40)], [name("src/a/b.ts"), "123456789"]);
-  for (const [columns, icon] of [[30, ICONS.file], [29, ""]]) assert.equal(await handed(past((path) => `\`${path}\``), columns), past((path) => fileLink(path, icon)), `at ${columns}`);
+test("lines with more cells in a row than in the head are text for Claude Code, which is never cut: their names keep their icons, and no link there leads to a file that runs", async () => {
+  const past = (name, more = "`c.ts`") => tableOf(["a", "b"], [name, "123456789"], ["x", "y", more, "y".repeat(40)]);
+  assert.equal(await handed(past("`src/a/b.ts`"), 29), past(fileLink("src/a/b.ts"), fileLink("c.ts")));
+  // Blank ones are none, and it is a table.
+  const blank = (name) => `${TIGHT_TABLE(name)}\n|b|c| ||`;
+  assert.equal(await handed(blank("`src/a/b.ts`"), 29), blank(fileLink("src/a/b.ts", "")));
 
-  // What may be a link to an artifact leaves no name its icon, but for one that is not drawn.
-  const page = (name, icon) => tableOf(["a"], [name, `[${icon}x](https://claude.ai/artifact/my-page)`]);
-  assert.equal(await handed(page("`a.ts`", ""), 130), page(fileLink("a.ts"), ICONS.web));
+  const setup = "[x](setup.exe)";
+  for (const [reply, drawn] of [
+    [past(setup), past(`${ICONS.file}\`x\``, fileLink("c.ts"))],
+    [tableOf(["a", "b"], ["[v1 \\| v2](setup.exe)", "c", "d"]), tableOf(["a", "b"], [`${ICONS.file}v1 \\| v2`, "c", "d"])],
+    // With a `|` less there would be as many cells as in the head, and a table: each the link had stays, in the words Claude
+    // Code draws of it, its address and its title where it has one.
+    [tableOf(["a", "b"], ["[v1 | v2](setup.exe)", "c"]), tableOf(["a", "b"], [`${ICONS.file}v1 | v2`, "c"])],
+    [tableOf(["a", "b"], ['[x](setup.exe "a|b")', "c"]), tableOf(["a", "b"], [`${ICONS.file}x (setup.exe) ("a|b")`, "c"])],
+    [tableOf(["a", "b"], ["[v1 | v2](setup.exe 't')", "c"]), tableOf(["a", "b"], [`${ICONS.file}v1 | v2 (setup.exe) ("t")`, "c"])],
+    [tableOf(["a", "b"], ['[**x** `y|z`](file:///C:/d/setup.exe "a|_b_")', "c"]), tableOf(["a", "b"], [`${ICONS.file}**x** \`y|z\` (C:/d/setup.exe) ("a|\\_b\\_")`, "c"])],
+    [tableOf(["a", "b"], ['[](setup.exe "a|b")', "c"]), tableOf(["a", "b"], [`${ICONS.file}setup.exe ("a|b")`, "c"])],
+    ["|[`a|b` | c](setup.exe)|\n|---|---|---|\n|d|e|f|", `|${ICONS.file}\`a|b\` | c|\n|---|---|---|\n|d|e|f|`],
+    // One in an address that Claude Code does not draw is drawn with it, for want of another place.
+    ["|a|b|\n|---|\n|[x](<my|setup.exe>)|c|\n|---|---|", "|a|b|\n|---|\n|x (my|setup.exe)|c|\n|---|---|"],
+    [tableOf(["a", "b"], ["<file:///C:/d/my|setup.exe>", "c"]), tableOf(["a", "b"], ["C:/d/my|setup.exe", "c"])],
+    // What the label holds besides text has its `|` too, and is no link either.
+    [tableOf(["a", "b"], ['[see [y](//s/b.exe "a|b") [1]](//s/a.exe)', "c"]), tableOf(["a", "b"], ['see y (//s/b.exe) ("a|b") \\[1\\]', "c"])],
+    [tableOf(["a", "b"], ['[see [y](b.exe "a|b") or | so](setup.exe)', "c"]), tableOf(["a", "b"], [`${ICONS.file}\`see\` ${ICONS.file}y (b.exe) ("a|b") or | so`, "c"])],
+    // A link parted from one in its label has its title, and the `|` of that, once, at its end.
+    [tableOf(["a", "b"], ['[see [y](setup.exe) so](c.ts "a|b")', "c"]), tableOf(["a", "b"], [`[see](c.ts) ${ICONS.file}\`y\` [so](c.ts "a|b")`, "c"])],
+    [tableOf(["a", "b"], ['[see [y](setup.exe)](c.ts "a|b")', "c"]), tableOf(["a", "b"], [`[see](c.ts) ${ICONS.file}\`y\` (c.ts) ("a|b")`, "c"])],
+    [tableOf(["a", "b"], ['[[y](setup.exe)](c.ts "a|b")', "c"]), tableOf(["a", "b"], [`${ICONS.file}\`y\` (c.ts) ("a|b")`, "c"])],
+    [tableOf(["a", "b"], ['[see [y](c.ts) so](setup.exe "a|b")', "c"]), tableOf(["a", "b"], [`${ICONS.file}\`see\` ${fileLink("c.ts").replace("c.ts", "y")} so (setup.exe) ("a|b")`, "c"])],
+    [tableOf(["a", "b"], ["[see [y](c.ts)](<//s/my|a.exe>)", "c"]), tableOf(["a", "b"], [`\`see\` ${fileLink("c.ts").replace("c.ts", "y")} (//s/my|a.exe)`, "c"])],
+    // Beside other code the label's own is text, or stands apart where a `|` in it ends no cell.
+    [tableOf(["a", "b"], ["`d`[`x` | y](setup.exe)", "c", "d"]), tableOf(["a", "b"], [`\`d\`${ICONS.file}\`x\` | y`, "c", "d"])],
+    [tableOf(["a", "b"], ["`d`[`x` | `y`](//s/a.exe)`e`", "c", "d"]), tableOf(["a", "b"], ["`d`x | y`e`", "c", "d"])],
+    [tableOf(["a", "b"], ["`d`[`x|y`](//server/a.exe)", "c", "d"]), tableOf(["a", "b"], ["`d` `x|y`", "c", "d"])],
+    // One that stays a link stays as written where its new label would be a line less, or have the `|` of its own behind a `\`.
+    [tableOf(["a", "b"], ["[x.com/a|b](https://x.com/a|b)", "c"]), tableOf(["a", "b"], ["[x.com/a|b](https://x.com/a|b)", "c"])],
+    [tableOf(["a", "b"], ["[plan.md | so](docs/plan.md)", "c"]), tableOf(["a", "b"], [`[${ICONS.file}plan.md | so](file:///C:/dev/app/docs/plan.md)`, "c"])],
+    [tableOf(["a", "b"], ["[docs/plan.md\n](docs/plan.md)", "c", "d"]), tableOf(["a", "b"], ["[docs/plan.md\n](docs/plan.md)", "c", "d"])],
+    // A line that ends in the link still ends there.
+    ["|a|b|\n|---|---|\n|[c|\n|d](setup.exe)|e|f|", `|a|b|\n|---|---|\n|${ICONS.file}c|\n|d|e|f|`],
+    // Another number of columns under the head, as a `|` in its code is none.
+    [`|\`a|b\`|${setup}|\n|---|---|---|\n|c|d|e|`, `|\`a|b\`|${ICONS.file}\`x\`|\n|---|---|---|\n|c|d|e|`],
+  ]) {
+    assert.deepEqual([reply, await handed(reply, 130)], [reply, drawn]);
+  }
+
+  // So does one to a document with a place in it, which no file that runs has the whole name of.
+  const place = tableOf(["a", "b"], ["[docs/plan.md\n](docs/plan.md#install.sh)", "c", "d"]);
+  assert.equal((await linkedReply(place, WORLDS.windows)).text, place);
+});
+
+test("lines that only look like a table, with a backtick, a tag or a comment open above, get no mark of the plugin's own, and keep each line and backtick", async () => {
+  // Each drawn by Claude Code 2.1.358 with the `\` the plugin once put before `|---|---|` (agent-wiki shared/notes/claude-code/
+  // 2027-01-01-pipes-in-a-reply-table-cells-2.1.358.md, "New faults").
+  const [rows, link, words] = ["|H1|H2|\n|---|---|\n", '[x](setup.exe "a|b")', `${ICONS.file}x (setup.exe) ("a|b")`];
+  for (const [reply, drawn] of [
+    [`some \`code words\n${rows}|more\` file:///C:/d/setup.exe|c|d|`, `some \`code words\n${rows}|more\` C:/d/setup.exe|c|d|`],
+    [`some \`code words\n${rows}|more\` ${link}|c|`, `some \`code words\n${rows}|more\` ${words}|c|`],
+    [`run \`a\n${rows}|b\` ${link}|c|`, `run \`a\n${rows}|b\` ${words}|c|`],
+    [`some \`\`code\n${rows}|more\`\` ${link}|c|`, `some \`\`code\n${rows}|more\`\` ${words}|c|`],
+    [`|H1 \`x|H2|\n|---|---|\n|y\` ${link}|c|`, `|H1 \`x|H2|\n|---|---|\n|y\` ${words}|c|`],
+    [`see <span t="\n${rows}|"> ${link}|c|`, `see <span t="\n${rows}|"> ${words}|c|`],
+    [`see <!-- \n${rows}| --> ${link}|c|`, `see <!-- \n${rows}| --> ${words}|c|`],
+    [`some \`code words\n${rows}|more\` [x](setup.exe)|c|d|`, `some \`code words\n${rows}|more\` ${ICONS.file}x|c|d|`],
+  ]) {
+    assert.deepEqual([reply, await handed(reply, 130)], [reply, drawn]);
+  }
+});
+
+test("where a backtick of a row has no end no other comes or goes behind it, as the row could be split elsewhere, and the names lose their icons where the table may be cut", async () => {
+  const setup = "[x](setup.exe)";
+  for (const [row, drawn] of [
+    // Before it a name is as ever, and behind it one with no backticks.
+    ["`a.ts`|b ` c|d.ts", `${fileLink("a.ts")}|b \` c|${fileLink("d.ts")}`],
+    ["a ` b|`c.ts`|d", "a ` b|`c.ts`|d"],
+    // What runs is no link, and no code either where that would end the backtick.
+    [`${setup}|b \` c|d`, `${ICONS.file}\`x\`|b \` c|d`],
+    [`a \` b|${setup}|d`, `a \` b|${ICONS.file}x|d`],
+    // One behind a `\` pairs with the next, which starts the code for Markdown: a label loses none of its own.
+    ["\\` a|[`b | c`](d.ts) `e`", "\\` a|[`b | c`](d.ts) `e`"],
+    // More cells than the head: a text, in which a backtick with no end leaves what is code to no one, and no such link stays.
+    [`${setup}|b \` c|d|e`, `${ICONS.file}x|b \` c|d|e`],
+  ]) {
+    assert.deepEqual([row, await handed(`|H1|H2|H3|\n|---|---|---|\n|${row}|`, 130)], [row, `|H1|H2|H3|\n|---|---|---|\n|${drawn}|`]);
+  }
+
+  // A label with a backtick in its code stays as written, as a text of it would be one with no end, and take in the next `|`.
+  const odd = tableOf(["a", "b"], ["[``c`d`` e](https://x.com/a)", "`f|g`"]);
+  assert.equal(await handed(odd, 130), odd);
+  // That of what runs keeps its backticks as Claude wrote them, or none where another stands beside it.
+  for (const [label, drawn] of [["[``c`|d``](setup.exe)", `${ICONS.file}\`\`c\`|d\`\``], ["[``c`|d``](setup.exe)`e`", `${ICONS.file}c\\|d\`e\``]]) {
+    assert.equal(await handed(tableOf(["a", "b"], [label, "`f|g`"]), 130), tableOf(["a", "b"], [drawn, "`f|g`"]));
+  }
+
+  for (const unsure of [
+    (name) => `${TIGHT_TABLE(name)}\n|b|\`c|`,
+    // Not seen: blank cells in the head past the columns, and a row of a text with another under it as under a head.
+    (name) => TIGHT_TABLE(name).replace("|b|", "|b||"),
+    (name) => `|c|d|e|\n|---|---|\n${TIGHT_TABLE(name)}`,
+  ]) {
+    for (const [columns, icon] of [[30, ICONS.file], [29, ""]]) {
+      const reply = unsure("`src/a/b.ts`");
+      assert.deepEqual([reply, columns, await handed(reply, columns)], [reply, columns, unsure(fileLink("src/a/b.ts", icon))]);
+      assert.equal((await linkedReply(reply, WORLDS.windows)).blocks()[0].drawn(), undefined, reply);
+    }
+  }
 });
 
 test("lines that only look like a table, as a text goes on over them, keep their icons, but for some right below an item", async () => {
@@ -1033,7 +1136,8 @@ function goneBelowItems(whole, markdown) {
 
 /**
  * What is wrong with the `markdown` Claude Code is handed in a window, by the one it is handed in none, where every name has its
- * icon: a table with some of its icons, one out of a table gone but for `goneBelowItems`, another text, and a link gone, new or
+ * icon: a table with some of its icons, one out of a table gone but for `goneBelowItems` and where no one can tell whether it is
+ * one (`isUnsure`), another text, and a link gone, new or
  * leading elsewhere.
  */
 function faultsOfIcons(whole, markdown) {
@@ -1043,25 +1147,112 @@ function faultsOfIcons(whole, markdown) {
   const all = [whole, markdown].map((text) => text.match(ICON)?.length ?? 0);
   const gone = counts[0].reduce((sum, count, i) => sum + count - counts[1][i], 0);
   if (counts[0].length !== counts[1].length || counts[1].some((count, i) => count !== 0 && count !== counts[0][i])) faults.push(`tables of ${counts[1]} icons, not ${counts[0]} or none`);
-  if (all[0] - all[1] !== gone && all[0] - all[1] !== gone + goneBelowItems(whole, markdown)) faults.push(`${all[0] - all[1]} icons gone, and ${gone} of them in a table`);
+  if (all[0] - all[1] !== gone && all[0] - all[1] !== gone + goneBelowItems(whole, markdown) && !isUnsure(whole)) faults.push(`${all[0] - all[1]} icons gone, and ${gone} of them in a table`);
   if (textAlone(whole) !== textAlone(markdown)) faults.push(`another text: ${JSON.stringify(markdown)}`);
   if (!isDeepStrictEqual(linksIn(before), linksIn(after))) faults.push(`other links: ${JSON.stringify(linksIn(after))}, not ${JSON.stringify(linksIn(before))}`);
   return faults;
 }
 
-/** A reply with the rows of each of its tables written with the cells `marked` draws of them alone: as many as the head has. */
-const evened = (reply) =>
-  tablesIn(tokensOf(reply)).reduce((text, { raw, rows }) => {
-    const [head, delimiters] = raw.split("\n");
-    const own = rows.map((row) => `| ${row.map((cell) => cell.text.replaceAll("|", "\\|")).join(" | ")} |`);
-    return text.replace(raw, () => `${[head, delimiters, ...own].join("\n")}${/\n*$/.exec(raw)[0]}`);
-  }, reply);
+/** A text as it is drawn, without what the plugin adds to it or takes off on purpose: icons, the marks of code and a page's scheme. */
+const less = (text) => bared(text).replace(/https?:\/\//g, "");
+/** What Claude Code draws of a Markdown of texts and tables: each text, and of a table its columns and each cell. */
+const textsDrawn = (markdown) =>
+  tokensOf(markdown)
+    .filter(isBlock)
+    .flatMap(({ type, tokens = [], header, rows }) => (type === "table" ? [header.length, ...[header, ...rows].flat().map((cell) => less(shownBy(cell.tokens)))] : [less(shownBy(tokens))]));
 
-/** What is wrong with the icons of the tables in the `markdown` Claude Code is handed, by the one it is handed for the same reply `evened`: what a table has beside the cells that are drawn takes none of theirs, and leaves none. */
-function faultsOfUndrawn(markdown, even) {
-  const [own, others] = [markdown, even].map((text) => tablesIn(tokensOf(text)).map(({ header, rows }) => [header, ...rows].flat().reduce((sum, cell) => sum + (cell.text.match(ICON)?.length ?? 0), 0)));
-  return isDeepStrictEqual(own, others) ? [] : [`tables of ${own} icons, and of ${others} with no cell that is not drawn`];
+/** A table's words as they stand in a text of it, in one: no mark, no border, and not where a link leads. */
+const wordsAlone = (text) => less(text.replace(/\]\([^()]*\)/g, "")).replace(/[|*[\]\s\u00A0⧉]+/g, "");
+
+/**
+ * What is lost or moved of a `reply` of texts and tables: a text or a cell that Claude Code draws otherwise of the `markdown` it
+ * is handed than of the reply itself, and a table of the plugin's `blocks` without one of the words that stand in the reply.
+ * A link taken off a file that runs is its label alone: no more the address Claude Code writes beside one with a title, nor,
+ * where a backtick has no end, the marks of what is a link for some and code for others. An address with a `|` is the other way
+ * round: in lines that look like a table the plugin writes it out, as nothing else would keep the `|` (`faultsOfMarks`).
+ */
+function faultsOfWords(reply, markdown, blocks) {
+  const labelled = (text) => {
+    if (typeof text !== "string") return text;
+    const titled = text.replace(/ \(setup\.exe\) \("[^"]*"\)| \(my\|setup\.exe\)/g, "");
+    return isUnsure(reply) ? titled.replace(/\[([^[\]]*)\]\([^()]*\)/g, "$1") : titled;
+  };
+  const [was, is] = [reply, markdown].map((text) => textsDrawn(text).map(labelled));
+  const at = was.findIndex((text, i) => text !== is[i]);
+  const moved = isDeepStrictEqual(was, is) ? [] : [`${JSON.stringify(was[at] ?? "nothing")} is drawn as ${JSON.stringify(is[at])}, in ${JSON.stringify(markdown)}`];
+  const lost = blocks.flatMap((block) => {
+    const told = block.kind === "table" ? block.drawn() : undefined;
+    if (told === undefined) return [];
+    const [own, drawn] = [reply.slice(block.start, block.end).split("\n").toSpliced(1, 1).join("\n"), spelled(piecesIn(told))].map(wordsAlone);
+    return own === drawn ? [] : [`a table of ${JSON.stringify(own)} has ${JSON.stringify(drawn)}`];
+  });
+  return [...moved, ...lost];
 }
+
+/**
+ * The lines of a Markdown less what the plugin's links and icons are written with, and less blanks: each link of its own, by its
+ * icon or by the file's whole address, which the draw gives none, as its label, and so one to `a.ts` with no title, as a link
+ * parted from one in its label is two.
+ */
+const lessMarks = (markdown) =>
+  markdown
+    .replace(/(?<!!\[[^[\]]*)\]\(a\.ts\)/g, "")
+    .replace(/\[((?:\\.|[^\]\\])*)\]\((?:(?<=\[[➚▤]\u00A0(?:\\.|[^\]\\])*\]\()|file:[^()]*\/a\.ts)[^()]*\)/g, (_, label) => label.replace(/\\(.)/g, "$1"))
+    .split("\n")
+    .map((line) => line.replace(/[➚▤\s`"'()[\]<>]/g, ""));
+
+/** Whether each character of `part` stands in `whole`, in its turn. */
+function isHeldIn(part, whole) {
+  let at = -1;
+  return [...part].every((char) => (at = whole.indexOf(char, at + 1)) >= 0);
+}
+
+/**
+ * What the plugin has done to the lines of a `reply` that look like a table in the `markdown` Claude Code is handed, past its
+ * links and icons: a line more or less, one with a character that did not stand there (a `\` above all, which `less` leaves
+ * out; not a blank, which may part two codes), one split into other cells, and the row under a head changed at all.
+ */
+function faultsOfMarks(reply, markdown) {
+  const [was, is] = [reply, markdown].map((text) => text.split("\n"));
+  const [held, own] = [reply, markdown].map(lessMarks);
+  if (was.length !== is.length) return [`${is.length} lines, not ${was.length}: ${JSON.stringify(markdown)}`];
+  return was.flatMap((line, i) => {
+    const said = JSON.stringify(is[i]);
+    const [before, after] = [line, is[i]].map(splitRow);
+    if (/^[|-]+$/.test(line) && line !== is[i]) return [`the row under the head is ${said}`];
+    if (!isHeldIn(own[i], held[i])) return [`a character of the plugin's own in ${said}`];
+    return before.cells.length === after.cells.length && before.closed === after.closed ? [] : [`other cells in ${said}`];
+  });
+}
+
+/** Whether the lines of a reply are a table anywhere, in which a `\` before a `|` is not drawn. */
+const holdsTable = (reply) => tokensOf(reply).some(({ type }) => type === "table");
+
+test(`of ${count} texts drawn from seed ${seed} that look like a table, none has a mark of the plugin's own, or a line that is split or ends elsewhere`, async () => {
+  const faults = [];
+  let texts = 0;
+  for (let index = 0; index < count; index++) {
+    const reply = drawnLikeTable(seed, index);
+    if (holdsTable(reply)) continue;
+    texts++;
+    for (const world of Object.values(WORLDS)) {
+      const { text } = await linkedReply(reply, world, 130);
+      faults.push(...faultsOfMarks(reply, text).map((what) => ({ what, reply, index, on: world.name })));
+    }
+  }
+  faults.sort((a, b) => a.reply.length - b.reply.length);
+  const shown = faults.slice(0, 10).map(({ what, reply, index, on }) => `${what}\n  ${index} of seed ${seed} (${on}): ${JSON.stringify(reply)}`);
+  assert.ok(faults.length === 0, `faults: ${faults.length}, the shortest reply first\n\n${shown.join("\n\n")}\n`);
+  if (count >= 1000) assert.ok(texts / count > 0.5, `${texts} of ${count} are text`);
+});
+
+test("the judge finds a mark before the row under a head, one before a `|`, a `|` gone, a backtick left open and two lines in one", () => {
+  const reply = 'some `code\n|a|b|\n|---|---|\n|c` [x](setup.exe "a|b")|d|';
+  assert.deepEqual(faultsOfMarks(reply, `some \`code\n|a|b|\n|---|---|\n|c\` ${ICONS.file}x (setup.exe) ("a|b")|d|`), []);
+  for (const [from, to] of [["\n|---", "\n\\|---"], ["a|b\")", "a\\|b\")"], ['[x](setup.exe "a|b")', "x"], ["[x]", "`x"], ["\n|c", " |c"], ["|d|", "|d||"]]) {
+    assert.notDeepEqual(faultsOfMarks(reply, reply.replace(from, to)), [], to);
+  }
+});
 
 for (const [what, drawn, kinds, share] of [
   // Of replies as they come nearly all is drawn; less than half of this draw would be a layout that gives up.
@@ -1090,7 +1281,7 @@ for (const [what, drawn, kinds, share] of [
         // What a quote or a table holds is read as `marked` does, as these draw more of them than reply-pieces.test.mjs. In no
         // window: a table that is cut in this one is handed over without the icons its pieces have.
         if (what === "quotes" || what === "tables") faults.push(...faultsOfBlocks(reply, inNone.text, inNone.blocks()).map(({ what }) => ({ what, reply, index, on: world.name })));
-        if (what === "tables") faults.push(...faultsOfUndrawn(read.markdown, (await linkedReply(evened(reply), world, columns)).text).map((what) => ({ what, reply, index, on: `${world.name}, ${columns} columns` })));
+        if (what === "tables") faults.push(...faultsOfWords(reply, read.markdown, read.blocks).map((what) => ({ what, reply, index, on: `${world.name}, ${columns} columns` })));
         named += read.blocks.filter((block) => block.holdsName && block.kind in kinds && block.drawn() !== undefined).length;
         own += (parts ?? []).filter((part) => part.by === "plugin" && Object.values(kinds).includes(kindOf(part))).length;
       }
@@ -1150,12 +1341,18 @@ test("the judge finds an icon gone where no table is cut, one of several in a ta
   }
 });
 
-test("the judge finds a table whose icons go or stay by what it has beside the cells that are drawn", () => {
-  assert.equal(evened("see\n\n| a |\n|---|\n| `b || c` |\n| d\\|e | f |\n|\n\n| g |"), "see\n\n| a |\n|---|\n| `b |\n| d\\|e |\n|  |\n\n| g |");
-  const [named, bare] = [ICONS.file, ""].map((icon) => (more) => `${tableOf(["a"], [fileLink("a.ts", icon), ...more])}\n|`);
-  assert.deepEqual(faultsOfUndrawn(named([fileLink("b.ts")]), named([])), []);
-  assert.notDeepEqual(faultsOfUndrawn(named([]), bare([])), []);
-  assert.notDeepEqual(faultsOfUndrawn(bare([]), named([])), []);
+test("the judge finds a word of a table lost, and one in another cell, in text that was a table or in a table that was text", async () => {
+  const reply = `see\n\n${tableOf(["a", "b"], ["`src/a.ts`", "`c || d` **e**"], ["f", "g"])}`;
+  const { text, blocks: read } = await linkedReply(reply, WORLDS.windows);
+  const blocks = read();
+  assert.deepEqual(faultsOfWords(reply, text, blocks), []);
+  for (const broken of [text.replace("g|", "|"), text.replace("|f|g|", "|f g||"), text.replace("|f|g|", "|g|f|"), text.replace("`c || d`", "c || d"), text.replace("|---|---|", "|---|")]) {
+    assert.notDeepEqual(faultsOfWords(reply, broken, blocks), [], broken);
+  }
+  assert.notDeepEqual(faultsOfWords("|a|\n|---|\n|b|c|", "|a|\n|---|\n|b|", []), []);
+  const [see, table] = blocks;
+  const told = table.drawn();
+  assert.notDeepEqual(faultsOfWords(reply, text, [see, { ...table, drawn: () => ({ ...told, rows: told.rows.map((row) => row.with(1, [])) }) }]), []);
 });
 
 test("the judge finds a row of a quote or a table broken, filled or drawn otherwise", async () => {

@@ -5,9 +5,11 @@
 // which reads definitions to find more links.
 import { Marked, Tokenizer } from "marked";
 import { ICONS } from "./replies.mjs";
+import { table } from "./reply-tables.mjs";
 
 const marked = new Marked({
   tokenizer: {
+    table,
     def() {},
     reflink() {},
     del(src, ...rest) {
@@ -57,6 +59,9 @@ const drawnTokens = (tokens, style = {}) =>
     });
     return [...parts, ...drawnText(raw.slice(past), style)];
   });
+
+/** The text `marked`'s inline tokens are drawn as. */
+export const shownBy = (tokens) => drawnTokens(tokens).map(({ char }) => char).join("");
 
 /** What the plugin's pieces are drawn as today: an icon is a part of its link's label, and a name that runs is inline code. */
 const drawnPieces = (pieces) =>

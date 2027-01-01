@@ -480,14 +480,15 @@ const holdsName = (block: Outline<Piece[]>): boolean => textsOf(block).some(text
 
 /**
  * What writes each of `changes` in the `run` it stands in, the runs given in their order, and what is put there; undefined
- * where one stands in more than that run. Its later lines lose the blanks they start with, a cell its `\` before a `|`.
+ * where one stands in more than that run. Its later lines lose the blanks they start with, a cell its `\` before a `|`, but for
+ * two in code, which stay (observed: the note of `rowOf` in markdown.ts).
  */
 function writerOf(changes: Written[]) {
   // The first change not written yet.
   let next = 0
 
   const write = ({ at, text }: Run, isCell: boolean): { text: string; puts: Put[] } | undefined => {
-    const own = (part: string) => (isCell ? part.replace(/\\\|/g, '|') : part.replace(/(?:\r\n|\r|\n)[ \t]*/g, '\n'))
+    const own = (part: string) => (isCell ? part.replace(/\\([\s\S])/g, (pair, mark) => (mark === '|' ? mark : pair)) : part.replace(/(?:\r\n|\r|\n)[ \t]*/g, '\n'))
     const end = at + text.trimEnd().length
     const puts: Put[] = []
     let past = at + (isCell ? text.length - text.trimStart().length : 0)
@@ -516,7 +517,7 @@ function writerOf(changes: Written[]) {
   return { write, isDone: () => next === changes.length }
 }
 
-/** A table's `rows` as they are drawn, each of as many cells as the first, its head: what is more is left out, and one that is missing is empty. */
+/** A table's `rows` as they are drawn, each of as many cells as the first, its head: one that is missing is empty, and no row has more (`blocksOf`). */
 const asDrawn = (rows: Piece[][][]): Piece[][][] => rows.map(row => (rows[0] ?? []).map((_, column) => row[column] ?? []))
 
 /** `outline` with its texts as pieces, each of `changes` written in the text it stands in; undefined where that cannot be told. */
@@ -615,8 +616,7 @@ function cursorOver<T extends Swap>(changes: readonly T[]) {
 
 /**
  * A table with a name's icon in it: its `rows` as they are drawn, its head first, each cell in pieces, and `iconsOut`, what
- * takes its icons out of the Markdown. One in a cell that is not drawn is among them: it goes or stays with the others, and no
- * one sees it. A cell whose pieces cannot be told is one text, no shorter than its own (`atMost`).
+ * takes its icons out of the Markdown. A cell whose pieces cannot be told is one text, no shorter than its own (`atMost`).
  */
 export type IconTable = { rows: Piece[][][]; iconsOut: Swap[] }
 
@@ -648,7 +648,6 @@ export function iconTables(tables: Run[][][], changes: Written[], isBarred: IsBa
       return piecesOf(text, puts, isBarred) ?? [{ is: 'text', text: atMost(text) }]
     }
 
-    // Each cell is read, drawn or not, as the changes are written in their turn.
     return [{ iconsOut, rows: asDrawn(rows.map(row => row.map(read))) }]
   })
 }

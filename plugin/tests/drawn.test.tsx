@@ -202,6 +202,14 @@ test("a short table with a link or a file's name has a tool row's look, and one 
   expect(await drawn($, wrote)).toEqual([`own 1● ${rows}`])
   expect(await drawn($, `One.\n\n${wrote}\n\nTwo.`)).toEqual(['next One.', `own 1 ${rows}`, 'md 1 Two.'])
 
+  // A `|` in code, or behind a \, ends no cell. With more cells in a row than in the head the whole is no table, and where a
+  // backtick has no end Claude Code may split the row elsewhere: both are its own.
+  expect(await drawn($, wrote.replace('`5`', '`a|b`').replace('**b**', '**a\\|b**'))).toEqual([`own 1● ${rows.replace('  {C 5}', '{C a|b}').replace('  {B b}', '{B a|b}')}`])
+  for (const cell of ['5 | 6', '5 ` 6']) {
+    const reply = wrote.replace('`5`', cell)
+    expect((await drawn($, `src/a.ts\n\n${reply}`))[1]).toBe(`later next ${reply.replace('src/a.ts', A_WHOLE).replace('`setup.exe`', `${FILE}\`setup.exe\``)}`)
+  }
+
   // In a window of 120 columns a table is at most 116 wide and its one cell 112: with its fill's ends a name takes 2 of them
   // more than in Claude Code's own drawing, which the table then is, as it was.
   const table = (label: string) => `| a |\n|---|\n| [${label}](${PAGE}) |`

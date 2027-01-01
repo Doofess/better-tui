@@ -5,14 +5,16 @@
 // the names of reply-cases.mjs, and never asked of the plugin, whose answers are what is judged.
 import { Marked, Tokenizer } from "marked";
 import { ICONS } from "./replies.mjs";
+import { table } from "./reply-tables.mjs";
 
 /**
- * `marked`, but for a link in another's label, which it reads as the inner one alone, the rest text: both are links for Claude
- * Code 2.1.358, the outer one over what the inner leaves of the label, and none in it is one by a name (agent-wiki shared/
- * notes/claude-code/2026-12-30-known-link-faults-in-claude-code-2.1.358.md, section 3).
+ * `marked`, but for a table's rows (reply-tables.mjs), and for a link in another's label, which it reads as the inner one
+ * alone, the rest text: both are links for Claude Code 2.1.358, the outer one over what the inner leaves of the label, and none
+ * in it is one by a name (agent-wiki shared/notes/claude-code/2026-12-30-known-link-faults-in-claude-code-2.1.358.md, section 3).
  */
 const marked = new Marked({
   tokenizer: {
+    table,
     link(src) {
       const label = src.startsWith("[") ? this.rules.inline.link.exec(src)?.[1] : undefined;
       if (!label?.includes("[")) return false;

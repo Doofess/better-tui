@@ -344,6 +344,32 @@ columns, and 4 in one of 130; now none is.
   goes on over. Right below a list's item, with no blank line between and left of its text, what looks like a table may be a
   table or the item's text, and the mod does not tell which: it is taken for a table, so a name in such a text may have no icon.
 
+Update (2027-01-01, for 1.2.19): a table's rows are split as Claude Code splits them (Doofess/better-tui#145). Until then the
+mod ended a cell at every `|` but `\|`, as `marked` does, and left out what a row had past its head's cells: a table with a `|`
+in code lost the end of that row, or had it in the next column. Claude Code's rule (2.1.358, observed: agent-wiki
+`shared/notes/claude-code/2027-01-01-pipes-in-a-reply-table-cells-2.1.358.md`) is now in one place, `rowOf` in
+`plugin/hooks/markdown.ts`, which every reader of cells goes by, and apart from it in `tests/reply-tables.mjs`, by which the
+tests judge. A `|` between two runs of as many backticks ends no cell, nor does `\|`; any other does, in a link's label or
+address too. Lines with more cells in any row than in the head, blank ones at its end aside, or with another number of columns
+under the head, are no table but text, and the names in them are as in any text. What follows from it:
+
+- Where it was not seen how a row is split, the block is Claude Code's, and its names have no icons where it may be cut: a
+  backtick that has no end in its row, one behind a `\` whose end has no `\` before it, three `\` before a `|`, blank cells in
+  the head past the columns, and a second row under a head within lines that are text.
+- No name may move a cell's end. In a row with such a backtick none that would bring or take a backtick behind it is linked, and
+  none anywhere whose label would have one with no end. So such a name stays as Claude wrote it.
+- A link to a file that runs goes behind such a backtick too, but its label is then a text, without the colour of code.
+- In lines that only look like a table the mod puts no mark to keep them text. A `\` before the row under the head did that for
+  a day: Claude Code drew it where code, a tag or a comment goes on over that row, and made one line of four. With a `|` or a
+  line's end gone, such lines might be a table, or one line. So a link that is taken off there leaves its own words as Claude
+  wrote them, each `|`, backtick and line's end in its place. Where its target holds a `|` or a line's end, or it has a title
+  and its label a `|`, its address and its title stay too, as Claude Code draws them: `x (setup.exe) ("a|b")`. An address with
+  no title is not drawn by Claude Code; where that holds the `|`, the mod writes it out, `x (my|setup.exe)`, as nothing else
+  would keep it. A link parted from one in its label has its title once, at its end. Of its own the mod writes only a `\`
+  before a mark of these words that would else be read as more than text, a bracket say, and a blank between two codes side
+  by side whose backticks both have to stay. A link that stays is written anew only where its row and its lines are then split
+  as they were.
+
 The reason (the owner, 2026-12-19): better-tui is built to be fit for Anthropic's official plugin directory. It never
 changes a setting silently and may only encourage a change, and it must look right out of the box with nothing
 changed. A plugin cannot set the theme: its `settings.json` drops `theme`, and `$.config.set` refuses custom themes

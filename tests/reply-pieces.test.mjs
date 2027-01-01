@@ -5,8 +5,8 @@
 // More of them, or others: `node tests/reply-pieces.test.mjs --seed 2 --replies 50000`.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { ICONS, repliesAt } from "./replies.mjs";
-import { faultsOfBlocks, piecesIn } from "./reply-blocks.mjs";
+import { ICONS, repliesAt, worldOf } from "./replies.mjs";
+import { faultsOfBlocks, piecesIn, shownBy, tokensOf } from "./reply-blocks.mjs";
 import { drawAsked, drawnReply, textOf, WORLDS } from "./reply-cases.mjs";
 import { KNOWN, LEFT, leadsTo } from "./reply-rules.mjs";
 
@@ -79,7 +79,7 @@ test("a block has its kind, what stands in it, and whether a blank line parts it
     ["- one\n  - in\n\n\n- two\n-\n- four", [{ "-": [["~one", { "-": [["~in"]] }], ["__", "~two"], [], ["~four"]] }]],
     ["- [ ] a\n- [x] b\n- [X] c", [{ "-": [["~[ ] a"], ["~[x] b"], ["~[x] c"]] }]],
     ["> said\n> # `src/a.ts`\n> - in\n\nafter", [{ ">": ["~said", `~# ${A}`, { "-": [["~in"]] }] }, "after"]],
-    ["| a | b | c |\n|:--|:-:|--:|\n| `src/a.ts` | x \\| y |\n| 1 | 2 | 3 | 4 |", [{ "left center right": [["a", "b", "c"], [A, "x | y", ""], ["1", "2", "3"]] }]],
+    ["| a | b | c |\n|:--|:-:|--:|\n| `src/a.ts` | x \\| y |\n| 1 | 2 | 3 | |", [{ "left center right": [["a", "b", "c"], [A, "x | y", ""], ["1", "2", "3"]] }]],
     ["```\nsetup.exe\n```\n\n---\n\n<!-- c -->", [{ code: "```\nsetup.exe\n```" }, { other: "---" }, { other: "<!-- c -->" }]],
   ]) {
     const told = (await blocksOf(reply)).map((block) => block.drawn());
@@ -100,6 +100,63 @@ test("a block says where it stands in the reply, the Markdown Claude Code draws 
       ["`setup.exe`", "paragraph", `${ICONS.file}\`setup.exe\``, true],
     ],
   );
+});
+
+/**
+ * Tables as Claude Code 2.1.358 was seen to draw them (agent-wiki shared/notes/claude-code/
+ * 2027-01-01-pipes-in-a-reply-table-cells-2.1.358.md, "Cases"): a head, the columns of the row under it, rows, and the cells
+ * seen of the head and the rows, none where the whole was text. `isUnsure` where a backtick has no end, or a `\` stands before
+ * one of a pair alone: these the plugin leaves to Claude Code.
+ */
+const SPLIT_AS_SEEN = [
+  ...[
+    ["|c.ts|runs `a || b` here|", ["c.ts", "runs a || b here"]],
+    ["|`a1 | a2`|a3|", ["a1 | a2", "a3"]],
+    ["|b1|`b2 || b3`|", ["b1", "b2 || b3"]],
+    ["|`a | b | c | d`|e9|", ["a | b | c | d", "e9"]],
+    ["|`a7 ||| a8`|a9|", ["a7 ||| a8", "a9"]],
+    ["|e1|e2 || e3|"], ["|g1|g2|g3|g4|"], ["|v1|v2 | v3|"],
+    ["|`h1 \\| h2`|h3|", ["h1 | h2", "h3"]],
+    ["|i1 \\| i2|i3|", ["i1 | i2", "i3"]],
+    ["|``j1 | j2``|j3|", ["j1 | j2", "j3"]],
+    ["|`` k1 ` | k2 ``|k3|", ["k1 ` | k2", "k3"]],
+    ["|```a | b```|c|", ["a | b", "c"]],
+    ["|`l1 | l2|l3|"], ["|m1|`m2 | m3|"], ["|k1|k2 ``k3 | k4` k5|"],
+    ["|n1 ` n2|n3 ` n4|", ["n1 n2|n3 n4", ""]],
+    ["|o1 \\`| o2 \\` o3|", ["o1 `| o2 ` o3", ""]],
+    ["|\\`a1|a2\\`|x9|", ["`a1|a2`", "x9"]],
+    ["w1|`w2 | w3`", ["w1", "w2 | w3"]],
+    ["|x1|`x2|x3`|", ["x1", "x2|x3"]],
+    ["|[p1 | p2](https://x.com/a)|p3|"], ["|[q1](https://x.com/q|r)|q2|"], ["|*u1 | u2*|u3|"], ['|<span title="t1|t2">|t3|'], ["|https://x.com/u|t|u3|"],
+    // Cells past the head's that are blank are none.
+    ["|b1|b2||", ["b1", "b2"]], ["|b1|b2| |", ["b1", "b2"]],
+    ["|a1|", ["a1", ""]], ["b1", ["b1", ""]],
+    // A row of more makes text of the whole, wherever it stands.
+    ["|b1|b2|\n|c1|c2|c3|"], ["|b1|b2|\n|c1|c2|\n|d1|d2|d3|\n|e1|e2|"],
+    // A `\` before the `|` that parts two cells, and two in code.
+    ["|i4 \\\\| i5|", ["i4 \\", "i5"]], ["|`i6 \\\\| i7`|i8|", ["i6 \\\\| i7", "i8"]],
+  ].map(([rows, cells]) => ({ reply: `|H1|H2|\n|---|---|\n${rows}`, cells: cells && ["H1", "H2", ...cells] })),
+  ...[
+    ["|`ha1 | ha2`|ha3|", 2, ["ha1 | ha2", "ha3"]], ["|`ha1 | ha2`|ha3|", 3],
+    ["|hd1|hd2 || hd3|", 2], ["|hd1|hd2 || hd3|", 3],
+    ["|[hi1 | hi2](https://x.com/a)|hi3|", 2],
+    ["|hj1|`hj2|hj3|", 2],
+    ["|a|b|c|", 2], ["|a|b|", 3],
+  ].map(([head, columns, cells]) => ({ reply: `${head}\n|${"---|".repeat(columns)}\n|b1|b2|`, cells: cells && [...cells, "b1", "b2"] })),
+  { reply: "|H1|H2|\n|---|---|\n|a \\`|`b.ts`|\\` c|", cells: ["H1", "H2", "a `|b.ts|` c", ""], isUnsure: true },
+  { reply: "|hk1|`hk2|hk3|\n|---|---|---|\n|b1|b2|b3|", cells: ["hk1", "`hk2", "hk3", "b1", "b2", "b3"], isUnsure: true },
+];
+
+test("a table's rows are split as Claude Code was seen to split them, and one with more cells than its head is no table", async () => {
+  for (const { reply, cells, isUnsure = false } of SPLIT_AS_SEEN) {
+    const [token, ...rest] = tokensOf(reply);
+    const judged = token.type === "table" ? [token.header, ...token.rows].flat().map(({ tokens }) => shownBy(tokens)) : undefined;
+    assert.deepEqual(["the judge", reply, judged, rest], ["the judge", reply, cells, []]);
+    // With no file there, so that a cell's text is its own.
+    const [block, ...others] = (await linkedReply(reply, worldOf("none"))).blocks();
+    const told = block.drawn()?.rows?.flat().map((pieces) => pieces.map((piece) => piece.text ?? piece.label.map(({ text }) => text).join("")).join(""));
+    assert.deepEqual(["the plugin", reply, told, others], ["the plugin", reply, isUnsure ? undefined : cells, []]);
+  }
 });
 
 /** A link to a file that runs that the rewriting misses, on a line that reads as a definition's (reply 4327 of seed 2). */
@@ -222,6 +279,8 @@ test("the blocks of a long reply take no longer to read than those of as much te
     "many links": lines((i) => (i % 4 === 3 ? "" : `line ${i} of a paragraph with some *words* in it and [x](src/a.ts) and \`run.py\`, that goes on`)),
     "one paragraph with no end": "word *it* `code` [x](src/a.ts) and ".repeat(3000),
     "marks that never close": "*a _b **c [d ".repeat(8000),
+    "rows that are no table, each with what is under a head below it": "|a|b|\n|---|\n".repeat(9000),
+    "a table whose last row makes text of it": `|a|b|\n|-|-|\n${"|[x](src/a.ts)|`c|d`|\n\n|a|b|\n|-|-|\n|e|f|g|\n\n".repeat(2500)}`,
   };
 
   for (const [name, text] of Object.entries(shapes)) {
