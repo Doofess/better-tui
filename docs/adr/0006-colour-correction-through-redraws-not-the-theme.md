@@ -95,6 +95,27 @@ those blanks in a copied text. A card is drawn from the last answers and asks fo
 a prompt never waits for a disk; it asks for 200 files at most. The names stay plain text under `NO_COLOR`, where the terminal
 shows no links, past the 200, and in a prompt that would come to more than Claude Code draws (`plugin/hooks/limits.ts`).
 
+Update (2027-01-01): more rows share the two (Doofess/better-tui#130).
+
+- An agent's row, in the conversation and in the task list. The time and tokens keep their place, so its line gives up what a
+  tool row does: the blanks of the fill, the icon, then the link and the name's end. A name is looked for in the agent's own
+  folder, which may be a worktree, as the session's list of agents says it at each of its steps. Where that is not known the
+  name has its icon alone, no link: the session's folder may hold another copy of the file. That a word names a file at all
+  is then taken from the session's folder, as a worktree holds the same names.
+- The row of a question Claude asked, `Asked you Keep README.md?`, a line of the same kind, from the session's folder.
+- The notice of an agent or a background command that finished, waits, failed or was stopped. An agent's, and that of a
+  command an agent ran, is read from the agent's own folder, as its row is.
+- The result of Claude's questions, answered or refused. A refused call's result holds no question, so the mod keeps those of
+  the call as its row is drawn.
+
+The mod draws the last two (`plugin/hooks/claude-rows.tsx`) in Claude Code's words, marks and place, measured cell by cell
+(2.1.358, observed: agent-wiki shared/notes/claude-code/
+2027-01-01-how-claude-code-draws-question-answers-and-task-notices-2.1.358.md), and hands the text to Claude Code whole, which
+breaks it by words as its own. It draws them only where they name a file, and leaves to Claude Code every shape not seen there,
+several notices merged into one, a monitor's, a workflow's, and answers with notes, a time-out or another round. The list of
+agents started together (`5 background agents launched`) stays Claude Code's: it raises no event for the mod to answer
+(2.1.358, observed in a conversation that was resumed).
+
 Update (2027-01-01): the files a shell command changed, which Claude Code lists under the command's output, are drawn by the
 mod too, so that a file's name has one look (the same Q218, built in Doofess/better-tui#127): each name as on a tool row, over
 the mod's own diff, in Claude Code's words and places as read from its cells (2.1.358), to be read again after each engine
