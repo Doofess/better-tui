@@ -4,9 +4,10 @@
  */
 
 import { cellsOf } from './bar'
+import { wrapped } from './breaks'
 import { keeping } from './kept'
 import { cutName, cutTo, type FileAt, fileAt, looksLikePath, nameIn } from './links'
-import { shownLine } from './shown'
+import { isShownAsIs, shownLine } from './shown'
 
 /** The most files one text asks for, always the same ones, so that a second draw asks for no more. */
 export const FILES_ASKED = 200
@@ -96,7 +97,7 @@ export function pathsOfWord(word: string): Stretch[] {
 export type Base = { from: string | null; root: string; home: string }
 
 /** A path that says itself where it starts. */
-const WHOLE = /^(?:[a-z]:|~)?[\\/]/i
+export const WHOLE = /^(?:[a-z]:|~)?[\\/]/i
 
 /**
  * A place in a text that may be a file's name, from its `start` to its `end`, and the file it is one of where that is there.
@@ -255,4 +256,98 @@ export function inOneLine(pieces: readonly TextPiece[], icon: string, room: numb
   const shown = drawn.filter(({ text }) => text !== '')
 
   return { pieces: shown, cells: shown.reduce((sum, { text }) => sum + cellsOf(text), 0) }
+}
+
+/**
+ * A row of a text, from its `start` to its `end`, and the cells it has to `spare`, where it has a `next` in its line beside the
+ * one its last blank takes: that blank begins the next row, and takes a cell there, where this one is full (`wrapped`).
+ */
+type Row = { start: number; end: number; spare: number; next: Row | undefined }
+
+/**
+ * The rows of `text` in `room` cells. One that ends within a word has no cell to spare, as more in it would move the place the
+ * word is cut at, and nor has one of a line with a character whose cells are not known, a tab among them.
+ */
+function rowsIn(text: string, room: number): Row[] {
+  let at = 0
+
+  return text.split('\n').flatMap(line => {
+    const isKnown = isShownAsIs(line)
+    const words = wrapped(line, room)
+    const rows = words.map((row, i): Row => {
+      const [start, after] = [at, words[i + 1]]
+      at += row.length
+      const isInWord = after !== undefined && !row.endsWith(' ') && !after.startsWith(' ')
+
+      return { start, end: at, spare: isKnown && !isInWord ? room - cellsOf(row) : 0, next: undefined }
+    })
+    at++
+
+    // Where two blanks or more go that have no room at a row's end was not seen.
+    return rows.map((row, i) => Object.assign(row, { next: /(?<! ) $/.test(words[i] as string) ? rows[i + 1] : undefined }))
+  })
+}
+
+/**
+ * Whether `row` had `cells` to spare, which are then taken: all it has with its last blank's too, where the next row has one for
+ * that blank, which may pass its own on in turn.
+ */
+function takes(row: Row, cells: number): boolean {
+  const full: Row[] = []
+  let last = row
+  let more = cells
+
+  while (last.spare < more) {
+    if (last.spare + 1 < more || last.next === undefined) {
+      return false
+    }
+
+    full.push(last)
+    last = last.next
+    more = 1
+  }
+
+  last.spare -= more
+
+  for (const each of full) {
+    each.spare = 0
+    each.next = undefined
+  }
+
+  return true
+}
+
+/**
+ * `pieces` with each name's text as it is to stand where the text keeps the rows it has with no look at all, for Claude Code
+ * to break into `room` cells (Doofess/better-tui#136). What a row has to spare its names share, those that stand first before
+ * the others: first their `icon`s, then the blanks at the ends of a link's fill. So a name with no room gives up its blanks,
+ * then its icon, one that runs too, and no word and no link. A name that is on two rows has neither.
+ */
+export function inItsRows(pieces: readonly TextPiece[], icon: string, room: number): TextPiece[] {
+  const rows = rowsIn(pieces.map(({ text }) => text).join(''), room)
+  let [at, next] = [0, 0]
+  const placed = pieces.map(piece => {
+    const start = at
+    at += piece.text.length
+
+    while ((rows[next]?.end ?? at) < at) {
+      next++
+    }
+
+    const row = rows[next]
+    return { piece, row: piece.kind === 'text' || row === undefined || row.start > start ? undefined : row, hasIcon: false, hasEnds: false }
+  })
+
+  for (const name of placed) {
+    name.hasIcon = name.row !== undefined && takes(name.row, cellsOf(icon))
+  }
+
+  for (const name of placed) {
+    name.hasEnds = name.hasIcon && name.row !== undefined && name.piece.kind === 'link' && takes(name.row, 2)
+  }
+
+  return placed.map(({ piece, hasIcon, hasEnds }) => {
+    const text = piece.kind === 'text' ? piece.text : `${hasIcon ? icon : ''}${shownLine(piece.text)}`
+    return { ...piece, text: hasEnds ? `\u00A0${text}\u00A0` : text }
+  })
 }

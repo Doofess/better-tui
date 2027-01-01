@@ -251,6 +251,56 @@ Of the two left of the 55, one has a list below a heading and more that was not 
 long with its names as the mod draws them, it is a row of Claude Code's own: whether a `Markdown` element draws the `⧉` in a
 table was not seen.
 
+Update (2027-01-01, later that day): the two places the release before had left plain (the owner's Q226;
+Doofess/better-tui#136).
+
+- The row of a shell command, `Ran Check README.md`, is a line as a question's is, read from the folder the command ran in,
+  which a `cd` in one before it may have moved: the mod keeps the shell's folder as the call starts. An agent's command is read
+  from the agent's folder: whose call it is the mod hears as the conversation keeps it. Of a conversation that was resumed, or
+  from before a hot reload, it heard neither. The transcript then says which calls are the session's own, and not where they
+  ran, so those are read from the folder the session started in up to the first command that may have moved the shell. Where
+  the folder is not known, as after that one and for a call the transcript does not hold, a relative name has its icon alone.
+  The description alone is read for names, as it is a sentence of Claude's, on an agent's row too: a word of a command, a
+  pattern or what a command printed may look like a file and be none.
+- The card of a slash command. Of its head the arguments are read (`/export out.txt`), not the command, which reads as a path
+  from the drive. Of its output the mod draws plain text that names a file, `Conversation exported to: <path>`, in one row or
+  in several, in Claude Code's words, mark and places, and an error in the theme's own red (2.1.358, observed: agent-wiki
+  shared/notes/claude-code/2026-12-31-every-place-a-file-name-shows-2.1.358.md, its folded row 12, and
+  2027-01-01-names-in-shell-descriptions-and-command-cards-2.1.358.md, "Claude Code's own cells in the card"). Claude Code
+  reads an output as Markdown, so one in which that may change a character stays its own. So does one whose cells were not
+  seen: one with a blank line or a line that starts or ends in a blank, and an error of several lines. So does what another
+  plugin draws for its own command. The card has the rows it would have with its words alone, at every width: a name's icon
+  and blanks take only the cells its own row has to spare, every name's blanks go before any icon, and one with room for
+  neither is its word, still the link, or in the colour of a file that runs. So the mod works out where Claude Code breaks the
+  head and the output, by the rule seen for the heading of a new file, and adds nothing in a row where that is not known (a
+  tab) or that ends in a word cut in two (measured: the second note, "Fault: a card gains a row"). The blank a row breaks at
+  goes to the next row once this one is full, so its cell is a name's too where the next row has one for it.
+
+Update (2027-01-01, last): a new file's name stands once (Doofess/better-tui#135; the owner, on a picture of 1.2.16: a second
+row with the same name is a waste). Its result says `Wrote 8 lines`, no more, where the tool row above it shows the name whole,
+as a link or as a file that runs. The two are drawn by two hooks, neither of which sees the other's drawing, so the row leaves
+the input it was drawn from, by the call's id, and the result works out from that, by the same code and the same lookups, what
+the row shows at the width of the moment. That holds in a live session, in one that was resumed and after a hot reload, as each
+draws its rows anew; a result drawn before its row is drawn again once the row is there. The result keeps the name
+
+- where the row cuts it, or has it with no link: the file is gone, was not looked up yet, or the terminal shows no links;
+- where the mod did not draw the row, as another plugin did;
+- in the full view (ctrl+o), under every file's row: Claude Code's own, and the mod's, which it draws there for a file that runs;
+- where the call gave a path from a folder the session was not started in, as the row may then name another file;
+- under `NO_COLOR`, and for a plan, whose results are Claude Code's own;
+- over Claude Code's preview, in a window so narrow that its own heading would take more rows than the words alone, and show:
+  under 32 columns for a `.tsx`, and wider for a name Claude Code may colour by the whole of it: `CMakeLists.txt`, `Dockerfile`
+  and `Makefile` with any ending of their own (`Dockerfile.dev`), `GNUmakefile`, and one of up to 33 characters with no ending.
+
+For the last, the stand-in path Claude Code is handed is cut to the name's endings where the name is long (`_.test.tsx`), and to
+`_` where it has none. Which names it colours a preview by, and not by their ending, was not seen, so those that may be such
+stay whole; one longer than 33 characters with no ending is taken for none. So the preview now often stands a row higher than
+Claude Code's, where that breaks a long path over two.
+
+With it, a path outside the project reads the same on every row, the result's among them: from the home folder after a `~`,
+whichever slashes Claude gave it, else as given. Claude Code writes the `~` in its own heading only for a path with Windows' own
+slashes. A path in the project keeps the forward slashes it has on a tool row, and Windows' own in the result.
+
 The reason (the owner, 2026-12-19): better-tui is built to be fit for Anthropic's official plugin directory. It never
 changes a setting silently and may only encourage a change, and it must look right out of the box with nothing
 changed. A plugin cannot set the theme: its `settings.json` drops `theme`, and `$.config.set` refuses custom themes

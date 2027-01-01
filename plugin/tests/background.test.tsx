@@ -488,11 +488,11 @@ test('the cards and the hint line follow the font the bar does', async ($, on) =
 
   files[STABLE] = settings({ font: { face: 'JetBrainsMono Nerd Font' } })
   await start($)
-  expect(await drawn()).toEqual(['\u{F120}  /reviewengine', 'engine \u{F0BC5} (shift+tab to cycle)'])
+  expect(await drawn()).toEqual(['\u{F120}  /review','engine \u{F0BC5} (shift+tab to cycle)'])
 
   files[STABLE] = settings({ font: { face: 'Consolas' } })
   await start($)
-  expect(await drawn()).toEqual(['⌘  /reviewengine', 'engine ⛊ (shift+tab to cycle)'])
+  expect(await drawn()).toEqual(['⌘  /review','engine ⛊ (shift+tab to cycle)'])
 })
 
 // A hot reload runs `register` again with no session.start (bar.test.tsx's hot-reload tests), so nothing has read the

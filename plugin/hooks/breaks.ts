@@ -1,8 +1,9 @@
 /**
- * Where a reply's text breaks into rows. The plugin breaks it itself (Doofess/better-tui#132) where what stands beside each
- * row must be known: a bar before it in a quote, the blanks and borders around it in a table. Any other Claude Code breaks.
+ * Where a text breaks into rows. A reply's the plugin breaks itself (Doofess/better-tui#132) where what stands beside each row
+ * must be known: a bar before it in a quote, the blanks and borders around it in a table. Any other Claude Code breaks, and a
+ * drawing that is to keep to its rows asks where (`wrapped`).
  */
-import { cellsOf } from './bar'
+import { cellsOf, charactersOf } from './bar'
 import { isSameStyle, joined, type Piece } from './pieces'
 import type { Span } from './spans'
 
@@ -22,6 +23,57 @@ export const isOtherInItem = (pieces: readonly Piece[]): boolean => pieces.some(
 
 /** An item's text as Claude Code draws it. */
 export const inItem = (pieces: readonly Piece[]): Piece[] => pieces.map(piece => (piece.is === 'text' && holdsMarkLike(piece) ? { ...piece, text: piece.text.replace(MARK_LIKE, '\u00A0$1') } : piece))
+
+/**
+ * A plain line `text` in the rows Claude Code breaks it into where a row holds `width` cells (2.1.358, observed on its own
+ * headings at 20 to 130 columns): between words, whose blank stays at its row's end; a word longer than a row is cut anywhere,
+ * and begins on a row of its own only where that takes no more rows. After a full row the blank begins the next one, and
+ * takes a cell there, though it is not drawn. The rows together are `text`.
+ */
+export function wrapped(text: string, width: number): string[] {
+  const rows: string[] = []
+  let row = ''
+  const end = () => {
+    rows.push(row)
+    row = ''
+  }
+
+  text.split(' ').forEach((word, i) => {
+    if (i > 0) {
+      if (cellsOf(row) >= width) {
+        end()
+      }
+
+      row += ' '
+    }
+
+    const cells = cellsOf(word)
+    const room = width - cellsOf(row)
+
+    if (cells <= width) {
+      if (cells > room) {
+        end()
+      }
+
+      row += word
+      return
+    }
+
+    if (Math.floor((cells - 1) / width) <= Math.floor((cells - room - 1) / width)) {
+      end()
+    }
+
+    for (const character of charactersOf(word)) {
+      if (cellsOf(row + character) > width) {
+        end()
+      }
+
+      row += character
+    }
+  })
+
+  return [...rows, row]
+}
 
 /** A word, a blank or a line's end: its `parts`, each of one span, and the cells it takes. */
 type Token = { is: 'word' | 'blank' | 'end'; parts: Span[]; cells: number }

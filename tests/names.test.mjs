@@ -3,11 +3,13 @@
 // is plugin/tests/cards.test.tsx's.
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { isDeepStrictEqual } from "node:util";
 import { hooksOf } from "./plugin-source.mjs";
 import { randomFrom } from "./reply-cases.mjs";
 
-const { fileGiven, fileNamesIn, inOneLine, piecesOf, piecesOfFile } = await import(new URL("names.ts", hooksOf()).href);
+const { fileGiven, fileNamesIn, inItsRows, inOneLine, piecesOf, piecesOfFile } = await import(new URL("names.ts", hooksOf()).href);
 const { cellsOf } = await import(new URL("bar.ts", hooksOf()).href);
+const { wrapped } = await import(new URL("breaks.ts", hooksOf()).href);
 
 const ROOT = "C:/dev/app";
 const BASE = { from: ROOT, root: ROOT, home: "C:/Users/me" };
@@ -164,6 +166,73 @@ test("at every width a line of one row fits it, says where anything is left out,
 });
 
 const textOf = (found) => found.map(({ text }) => text).join("");
+
+/**
+ * The words on each row Claude Code breaks a text into in `room` cells, whatever blanks stand at its ends: a blank past a full
+ * row begins the next one, where it is not drawn.
+ */
+const rowsIn = (text, room) => text.split("\n").flatMap((line) => wrapped(line, room).map((row) => row.trim()));
+const bare = (rows) => rows.map((row) => row.replace(/[#\u00A0]/g, ""));
+
+/** What `inItsRows` is held to on any text: names beside each other, at a row's end, before a full row, and longer than one. */
+const ROWS = [
+  "/export README.md", "/export README.md, docs/plan.md", "/export setup.exe README.md docs/plan.md", "README.md the_docs docs/plan.md", "README.md\ndocs/plan.md and setup.exe",
+  "Conversation exported to: C:\\dev\\app\\plugin\\hooks\\links.tsx", "\"my notes/plan.md\" docs/plan.md", `${"x".repeat(30)} README.md docs/plan.md`, "src/מסמך.md ו-README.md", "日本 README.md 日本 docs/plan.md",
+  "README.md docs/plan.md ab cd README.md ef gh setup.exe ij README.md, README.md", "README.md  docs/plan.md ", "no name in it", "",
+];
+
+test("at every width a text with names keeps its rows, and a name goes without its icon or its blanks only where they would change one", () => {
+  for (const text of ROWS) {
+    const all = pieces(text);
+
+    for (let room = 1; room <= 70; room++) {
+      const drawn = inItsRows(all, "#\u00A0", room);
+      const where = `${JSON.stringify(text)} in ${room}: ${JSON.stringify(shownAs(drawn))}`;
+      const rows = rowsIn(text, room);
+      /** Whether the text keeps its rows with the piece at `i` drawn as `name`, all of it on one. */
+      const keeps = (i, name) => {
+        const tried = textOf(drawn.with(i, { ...drawn[i], text: name }));
+        return isDeepStrictEqual(bare(rowsIn(tried, room)), rows) && tried.split("\n").some((line) => wrapped(line, room).some((row) => row.includes(name)));
+      };
+
+      assert.deepEqual(bare(rowsIn(textOf(drawn), room)), rows, where);
+      // No name loses its link, its colour or a word.
+      assert.deepEqual(drawn.map(({ kind, href }) => [kind, href]), all.map(({ kind, href }) => [kind, href]), where);
+      assert.deepEqual(bare(drawn.map(({ text: each }) => each)), all.map(({ text: each }) => each), where);
+
+      for (const [i, { kind, text: name }] of drawn.entries()) {
+        const own = all[i].text;
+        assert.ok(kind === "text" ? name === own : [own, `#\u00A0${own}`, ...(kind === "link" ? [`\u00A0#\u00A0${own}\u00A0`] : [])].includes(name), where);
+
+        if (kind !== "text" && isFree(text, room, textOf(all.slice(0, i)).length, own)) {
+          assert.ok(name !== own || !keeps(i, `#\u00A0${own}`), `${where}, room for the icon of ${own}`);
+          assert.ok(kind !== "link" || name !== `#\u00A0${own}` || !keeps(i, `\u00A0${name}\u00A0`), `${where}, room for the blanks of ${own}`);
+        }
+      }
+    }
+  }
+});
+
+/**
+ * Whether the name `own` at `at` is whole on a row that may take more: not one that ends within a word, where that is cut would
+ * move, nor one that ends in two blanks, as where those go was not seen.
+ */
+function isFree(text, room, at, own) {
+  let start = 0;
+
+  for (const line of text.split("\n")) {
+    const rows = wrapped(line, room);
+
+    for (const [i, row] of rows.entries()) {
+      if (at >= start && at + own.length <= start + row.length) return !row.endsWith("  ") && (i === rows.length - 1 || row.endsWith(" ") || rows[i + 1].startsWith(" "));
+      start += row.length;
+    }
+
+    start++;
+  }
+
+  return false;
+}
 
 test("a text asks for 200 files at most, always the same ones, and one named again is no other", () => {
   const paths = Array.from({ length: 300 }, (_, i) => `src/file${i}.ts`);

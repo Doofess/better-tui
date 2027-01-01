@@ -31,35 +31,60 @@ const toolEngine = (on: Parameters<TestBody>[1]) => {
 
 const BASH = { command: 'git status', description: 'Show status' }
 
+/** The folders of a session in C:/dev, where nothing says which is the home folder. */
+const IN_DEV = { root: 'C:/dev', home: '' }
+
 test('describeTool names each tool in plain words', () => {
-  expect(describeTool('Bash', BASH, 'C:/dev')).toEqual({ site: 'shell', verb: ['Running', 'Ran'], detail: 'Show status', isSentence: true })
-  expect(describeTool('Bash', { command: 'git status\nmore' }, 'C:/dev').detail).toBe('git status')
-  expect(describeTool('PowerShell', { command: 'ls' }, 'C:/dev')).toEqual({ site: 'shell', verb: ['Running', 'Ran'], detail: 'ls' })
-  expect(describeTool('Edit', { file_path: 'C:/dev/a/b.py' }, 'C:/dev')).toEqual({ site: 'edit', verb: ['Editing', 'Edited'], detail: 'a/b.py' })
-  expect(describeTool('Edit', { file_path: 'C:\\dev\\a\\b.py' }, 'C:\\dev').detail).toBe('a/b.py')
-  expect(describeTool('MultiEdit', { file_path: 'D:\\other\\b.py' }, 'C:/dev').detail).toBe('D:/other/b.py')
-  expect(describeTool('Write', { file_path: 'C:/dev/n.md' }, 'C:/dev')).toEqual({ site: 'write', verb: ['Writing', 'Wrote'], detail: 'n.md' })
-  expect(describeTool('NotebookEdit', { notebook_path: 'C:/dev/n.ipynb' }, 'C:/dev')).toEqual({ site: 'edit', verb: ['Editing', 'Edited'], detail: 'n.ipynb' })
-  expect(describeTool('Read', { file_path: 'C:/dev/x/y.ts' }, 'C:/dev')).toEqual({ site: 'read', verb: ['Reading', 'Read'], detail: 'x/y.ts' })
-  expect(describeTool('Grep', { pattern: 'foo', path: 'src' }, 'C:/dev')).toEqual({ site: 'search', verb: ['Searching', 'Searched'], detail: 'foo in src' })
-  expect(describeTool('Glob', { pattern: '**/*.ts' }, 'C:/dev').detail).toBe('**/*.ts')
-  expect(describeTool('Skill', { skill: 'plugin-authoring' }, 'C:/dev')).toEqual({ site: 'skill', verb: ['Using skill', 'Used skill'], detail: 'plugin-authoring' })
-  expect(describeTool('AskUserQuestion', { questions: [{ question: 'Which?' }] }, 'C:/dev')).toEqual({ site: 'question', verb: ['Asking you', 'Asked you'], detail: 'Which?', isSentence: true })
-  expect(describeTool('WebFetch', { url: 'https://a.b/c' }, 'C:/dev')).toEqual({ site: 'webFetch', verb: ['Fetching', 'Fetched'], detail: 'https://a.b/c' })
-  expect(describeTool('WebSearch', { query: 'cats' }, 'C:/dev')).toEqual({ site: 'webSearch', verb: ['Searching', 'Searched'], detail: 'cats', isSentence: true })
-  expect(describeTool('mcp__plugin_context7_context7__query-docs', {}, 'C:/dev')).toEqual({ site: 'mcp', verb: ['Calling', 'Called'], detail: 'plugin_context7_context7 query-docs' })
-  expect(describeTool('Mystery', { n: 3, s: 'x'.repeat(80), t: 'short' }, 'C:/dev')).toEqual({ site: 'tool', verb: ['Using', 'Used'], detail: 'Mystery short' })
-  expect(describeTool('Mystery', null, 'C:/dev').detail).toBe('Mystery')
+  expect(describeTool('Bash', BASH, IN_DEV)).toEqual({ site: 'shell', verb: ['Running', 'Ran'], detail: 'Show status', isSentence: true })
+  expect(describeTool('Bash', { command: 'git status\nmore' }, IN_DEV).detail).toBe('git status')
+  expect(describeTool('PowerShell', { command: 'ls' }, IN_DEV)).toEqual({ site: 'shell', verb: ['Running', 'Ran'], detail: 'ls' })
+  expect(describeTool('Edit', { file_path: 'C:/dev/a/b.py' }, IN_DEV)).toEqual({ site: 'edit', verb: ['Editing', 'Edited'], detail: 'a/b.py' })
+  expect(describeTool('Edit', { file_path: 'C:\\dev\\a\\b.py' }, { root: 'C:\\dev', home: '' }).detail).toBe('a/b.py')
+  expect(describeTool('MultiEdit', { file_path: 'D:\\other\\b.py' }, IN_DEV).detail).toBe('D:\\other\\b.py')
+  expect(describeTool('Write', { file_path: 'C:/dev/n.md' }, IN_DEV)).toEqual({ site: 'write', verb: ['Writing', 'Wrote'], detail: 'n.md' })
+  expect(describeTool('NotebookEdit', { notebook_path: 'C:/dev/n.ipynb' }, IN_DEV)).toEqual({ site: 'edit', verb: ['Editing', 'Edited'], detail: 'n.ipynb' })
+  expect(describeTool('Read', { file_path: 'C:/dev/x/y.ts' }, IN_DEV)).toEqual({ site: 'read', verb: ['Reading', 'Read'], detail: 'x/y.ts' })
+  expect(describeTool('Grep', { pattern: 'foo', path: 'src' }, IN_DEV)).toEqual({ site: 'search', verb: ['Searching', 'Searched'], detail: 'foo in src' })
+  expect(describeTool('Glob', { pattern: '**/*.ts' }, IN_DEV).detail).toBe('**/*.ts')
+  expect(describeTool('Skill', { skill: 'plugin-authoring' }, IN_DEV)).toEqual({ site: 'skill', verb: ['Using skill', 'Used skill'], detail: 'plugin-authoring' })
+  expect(describeTool('AskUserQuestion', { questions: [{ question: 'Which?' }] }, IN_DEV)).toEqual({ site: 'question', verb: ['Asking you', 'Asked you'], detail: 'Which?', isSentence: true })
+  expect(describeTool('WebFetch', { url: 'https://a.b/c' }, IN_DEV)).toEqual({ site: 'webFetch', verb: ['Fetching', 'Fetched'], detail: 'https://a.b/c' })
+  expect(describeTool('WebSearch', { query: 'cats' }, IN_DEV)).toEqual({ site: 'webSearch', verb: ['Searching', 'Searched'], detail: 'cats', isSentence: true })
+  expect(describeTool('mcp__plugin_context7_context7__query-docs', {}, IN_DEV)).toEqual({ site: 'mcp', verb: ['Calling', 'Called'], detail: 'plugin_context7_context7 query-docs' })
+  expect(describeTool('Mystery', { n: 3, s: 'x'.repeat(80), t: 'short' }, IN_DEV)).toEqual({ site: 'tool', verb: ['Using', 'Used'], detail: 'Mystery short' })
+  expect(describeTool('Mystery', null, IN_DEV).detail).toBe('Mystery')
+})
+
+test('describeTool gives a path from the home folder after a ~, one in the project from there, and any other as given', () => {
+  const detail = (path: string, tool = 'Write') => describeTool(tool, tool === 'NotebookEdit' ? { notebook_path: path } : { file_path: path }, { root: 'C:\\Users\\me\\work', home: 'C:\\Users\\me' }).detail
+
+  for (const tool of ['Write', 'Edit', 'MultiEdit', 'Read', 'NotebookEdit']) {
+    expect([tool, detail('C:\\Users\\me\\AppData\\Local\\Temp\\notes.txt', tool)]).toEqual([tool, '~\\AppData\\Local\\Temp\\notes.txt'])
+  }
+
+  // Claude writes a path with either slash, and Windows reads any case of it.
+  expect(detail('C:/Users/me/AppData/notes.txt')).toBe('~\\AppData\\notes.txt')
+  expect(detail('c:\\users\\ME\\a.txt')).toBe('~\\a.txt')
+  expect(detail('C:\\Users\\me\\work\\docs\\a.txt')).toBe('docs/a.txt')
+  expect(detail('C:\\Users\\meg\\a.txt')).toBe('C:\\Users\\meg\\a.txt')
+  expect(detail('C:\\Users\\me')).toBe('C:\\Users\\me')
+  expect(describeTool('Grep', { pattern: 'foo', path: 'C:\\Users\\me\\logs' }, { root: 'C:/dev', home: 'C:/Users/me' }).detail).toBe('foo in ~\\logs')
+  expect(describeTool('Read', { file_path: '/home/u/a.txt' }, { root: '/home/u/p', home: '/home/u' }).detail).toBe('~/a.txt')
+  expect(describeTool('Read', { file_path: '/home/U/a.txt' }, { root: '/home/u/p', home: '/home/u' }).detail).toBe('/home/U/a.txt')
+  // A path from the folder a shell is in says nothing of either, and has the slashes of one in the project.
+  expect(describeTool('Grep', { pattern: 'foo', path: 'src\\hooks' }, { root: 'C:/dev', home: 'C:/Users/me' }).detail).toBe('foo in src/hooks')
+  // Where nothing says which folder is the home folder.
+  expect(describeTool('Read', { file_path: 'C:\\Users\\me\\a.txt' }, IN_DEV).detail).toBe('C:\\Users\\me\\a.txt')
 })
 
 test('describeTool survives input that is not the expected shape', () => {
-  expect(describeTool('Bash', undefined, 'C:/dev').detail).toBe('')
-  expect(describeTool('Read', {}, 'C:/dev').detail).toBe('')
-  expect(describeTool('AskUserQuestion', { questions: [] }, 'C:/dev').detail).toBe('')
+  expect(describeTool('Bash', undefined, IN_DEV).detail).toBe('')
+  expect(describeTool('Read', {}, IN_DEV).detail).toBe('')
+  expect(describeTool('AskUserQuestion', { questions: [] }, IN_DEV).detail).toBe('')
 })
 
 test('rowText: words per state', () => {
-  const d = describeTool('Bash', BASH, 'C:/dev')
+  const d = describeTool('Bash', BASH, IN_DEV)
 
   expect(rowText('nerd', d,'running', 80)).toBe('\uf120 Running Show status')
   expect(rowText('nerd', d,'done', 80)).toBe('\uf120 Ran Show status')
@@ -68,7 +93,7 @@ test('rowText: words per state', () => {
 })
 
 test('test_long_command_is_cut_to_the_row', () => {
-  const d = describeTool('Bash', { command: 'a'.repeat(200) + '\nsecond' }, 'C:/dev')
+  const d = describeTool('Bash', { command: 'a'.repeat(200) + '\nsecond' }, IN_DEV)
 
   expect(rowText('nerd', d,'done', 40).length).toBeLessThanOrEqual(40)
   expect(rowText('nerd', d,'done', 40).endsWith('…')).toBe(true)

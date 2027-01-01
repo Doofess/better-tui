@@ -3,7 +3,7 @@ import { expect, mock, test, type TestBody } from 'claude-code/testing'
 import type { PromptOrigin } from 'claude-code'
 
 import { clock, palette, promptText, REFERENCE } from '../hooks/register'
-import { CWD, engine as world, ICONS, IN_VSCODE, laidOut, LONG, noticeKept, runsOn, start } from './engine'
+import { CWD, engine as world, HOME, ICONS, IN_VSCODE, laidOut, LONG, noticeKept, runsOn, start, textOf } from './engine'
 
 /** The cards' colours: the palette on the dark reference background, which a session that finds no other draws on. */
 const INK = palette(REFERENCE)
@@ -1021,9 +1021,10 @@ const drawnRow = async ($: Parameters<TestBody>[0], time: ReturnType<typeof worl
   const boxes = await ui.findAll({ type: 'Box' })
   const texts = await ui.findAll({ type: 'Text' })
   const links = (await ui.findAll({ type: 'Link' })).map(each => each.props.href)
+  const row = textOf(await ui.drawn())
   await ui.unmount()
 
-  return { row: boxes[0]?.text ?? texts[0]?.text, margin: boxes[0]?.props.marginTop, boxes, texts, links }
+  return { row, margin: boxes[0]?.props.marginTop, boxes, texts, links }
 }
 
 for (const [background, link, runs] of [
@@ -1204,6 +1205,311 @@ test("the row of Claude's question names its file as a tool row does, in one lin
   ] as const) {
     expect([columns, ...(await row('Keep README.md?', columns))]).toEqual([columns, `Asked you ${said}`, links])
   }
+})
+
+/** A call of `tool` as its row is drawn (d.ts 2.1.358 ToolUse at 15400), done unless `props` say otherwise. */
+const CALL = (tool: string, input: unknown, props: object = {}, columns = 130) =>
+  ({
+    plugin: 'better-tui',
+    surface: 'terminal',
+    component: 'ToolUse',
+    requestId: 's1',
+    props: { tool_use_id: 's1', tool, input, isRunning: false, isErrored: false, isInterrupted: false, isExpanded: false, ...props },
+    viewport: { columns, rows: 30 },
+  }) as const
+
+for (const [background, link, runs] of [
+  ['#0c0c0c', ['#6cb8d8', '#092936'], '#ffb000'],
+  ['#fafafa', ['#2e5ec7', '#dbe5fb'], '#00853b'],
+] as const) {
+  test(`on ${background} the head of a command's card names the files of its arguments as a tool row does`, async ($, on) => {
+    const { time } = await project($, on, ['README.md', 'setup.exe', 'export'], { env: { TERMINAL_BACKGROUND: background } })
+    const { permission, error } = palette(background)
+
+    for (const isErrored of [false, true]) {
+      const { row, texts, links } = await drawnRow($, time, COMMAND({ command: 'export', args: 'README.md setup.exe gone.md', isErrored }))
+      const [head, name, program] = texts
+      expect([row, links]).toEqual([`\u{F120}  /export ${FILE('README.md')} ${RUNS('setup.exe')} gone.mdengine`, [`file:///${CWD}/README.md`]])
+      expect([head?.props.color, head?.props.bold]).toEqual([isErrored ? error : permission, true])
+      expect([name?.text, name?.props.color, name?.props.backgroundColor, name?.props.underline]).toEqual([FILE('README.md'), ...link, true])
+      expect([program?.text, program?.props.color]).toEqual([RUNS('setup.exe'), runs])
+    }
+
+    // The command's own name is none, though it reads as a path from the drive.
+    expect((await drawnRow($, time, COMMAND({ command: 'dev/claude-setup/README.md', args: '' }))).links).toEqual([])
+  })
+
+  test(`on ${background} a command's output of plain text names its files as a tool row does, the rest as Claude Code draws it`, async ($, on) => {
+    const files = Object.fromEntries([`${CWD}/out.txt`, `${CWD}/setup.exe`, `${CWD}/my_notes.md`, `${HOME}/.claude/CLAUDE.md`].map(path => [path, 'x']))
+    const { time } = await project($, on, [], { env: { TERMINAL_BACKGROUND: background }, files })
+    const { dim } = palette(background)
+
+    // Read off 2.1.358's screen cell by cell (agent-wiki shared/notes/claude-code/
+    // 2026-12-31-every-place-a-file-name-shows-2.1.358.md, folded row 12): the mark in the dim grey, the words in no colour
+    // of their own, no blank row above, and the `\` before a full stop kept, which Markdown would take out.
+    for (const [text, drawn, hrefs] of [
+      ['Conversation exported to: C:\\dev\\claude-setup\\out.txt', `Conversation exported to: ${FILE('C:\\dev\\claude-setup\\out.txt')}`, [`file:///${CWD}/out.txt`]],
+      ['Opened memory file at ~\\.claude\\CLAUDE.md', `Opened memory file at ${FILE('~\\.claude\\CLAUDE.md')}`, [`file:///${HOME}/.claude/CLAUDE.md`]],
+      ['Wrote my_notes.md, not setup.exe', `Wrote ${FILE('my_notes.md')}, not ${RUNS('setup.exe')}`, [`file:///${CWD}/my_notes.md`]],
+    ] as const) {
+      const { row, boxes, texts, links } = await drawnRow($, time, { ...COMMAND({ args: '', text }), viewport: { columns: 130, rows: 30 } })
+      expect([row, links]).toEqual([`\u{F120}  /review  \u23BF  ${drawn}`, [...hrefs]])
+      const [, mark, body, name] = texts
+      expect([mark?.text, mark?.props.color]).toEqual(['  \u23BF  ', dim])
+      expect([body?.props.color, body?.props.dimColor]).toEqual([undefined, undefined])
+      expect([name?.props.color, name?.props.backgroundColor, name?.props.underline]).toEqual([...link, true])
+      expect(boxes.map(each => each.props.marginTop)).toEqual(boxes.map(() => undefined))
+      // The card's bars and the blank beside each take 4 cells, the mark 5.
+      expect(boxes.at(-1)?.props.width).toBe(121)
+    }
+  })
+
+  test(`on ${background} an output of several lines, one too wide for its row and an error's name their files as a tool row does, in the cells Claude Code draws them in`, async ($, on) => {
+    const { time } = await project($, on, ['README.md', 'docs/a.md', 'setup.exe', `docs/${'y'.repeat(60)}.md`], { env: { TERMINAL_BACKGROUND: background } })
+    const { dim } = palette(background)
+    const root = 'C:\\dev\\claude-setup\\'
+    const long = `${root}docs\\${'y'.repeat(60)}.md`
+
+    // Claude Code's own cells of each (agent-wiki shared/notes/claude-code/
+    // 2027-01-01-names-in-shell-descriptions-and-command-cards-2.1.358.md, "Claude Code's own cells in the card"): every row
+    // from the same column, an error in the theme's own red and any other in no colour of its own.
+    for (const [text, columns, isErrored, drawn, hrefs] of [
+      ['Kept:\nREADME.md\ngone.md', 130, false, `Kept:\n${FILE('README.md')}\ngone.md`, ['README.md']],
+      // 52 cells where a row has 51: the path is on the second, which has room for its icon and blanks.
+      [`Conversation exported to: ${root}docs\\a.md`, 60, false, `Conversation exported to: ${FILE(`${root}docs\\a.md`)}`, ['docs/a.md']],
+      // Longer than a row, and so on two: still the link, with no cell for more.
+      [`Conversation exported to: ${long}`, 60, false, `Conversation exported to: ${long}`, [`docs/${'y'.repeat(60)}.md`]],
+      ['Error: could not write README.md', 130, true, `Error: could not write ${FILE('README.md')}`, ['README.md']],
+      [`Failed to export conversation: EPERM: operation not permitted, open ${root}README.md`, 60, true, `Failed to export conversation: EPERM: operation not permitted, open ${FILE(`${root}README.md`)}`, ['README.md']],
+      ['Error: setup.exe is running', 130, true, `Error: ${RUNS('setup.exe')} is running`, []],
+    ] as const) {
+      const { row, boxes, texts, links } = await drawnRow($, time, { ...COMMAND({ args: '', text, isErrored }), viewport: { columns, rows: 30 } })
+      expect([row, links]).toEqual([`\u{F120}  /review  \u23BF  ${drawn}`, hrefs.map(path => `file:///${CWD}/${path}`)])
+      const [, mark, body, name] = texts
+      expect([mark?.text, mark?.props.color]).toEqual(['  \u23BF  ', dim])
+      expect([body?.props.color, body?.props.bold, body?.props.backgroundColor]).toEqual([isErrored ? 'error' : undefined, undefined, undefined])
+      expect(name?.props.color).toBe(hrefs.length === 0 ? runs : link[0])
+      expect(boxes.at(-1)?.props.width).toBe(columns - 9)
+    }
+  })
+
+  test(`on ${background} the row of a shell command names the files of its description as a tool row does, in one line`, async ($, on) => {
+    // The session's own call (d.ts 2.1.358 SessionMessage at 17798, ToolUseSummary at 21850).
+    on('session.messages', () => ({ value: [{ role: 'assistant', text: '', toolUses: [{ tool_use_id: 's1', tool: 'Bash', input: { command: 'ls' } }] }] }) as never)
+    const { time } = await project($, on, ['README.md', 'setup.exe'], { env: { TERMINAL_BACKGROUND: background } })
+    const description = 'Check README.md, not setup.exe'
+    const names = `${FILE('README.md')}, not ${RUNS('setup.exe')}`
+
+    for (const tool of ['Bash', 'PowerShell']) {
+      for (const [props, said] of [
+        [{}, `Ran Check ${names}`],
+        [{ isErrored: true }, `Ran Check ${names} ✗`],
+        [{ isInterrupted: true }, `Ran Check ${names} (stopped)`],
+        [{ isRunning: true }, `Running Check ${names}`],
+      ] as const) {
+        const { row, texts, links } = await drawnRow($, time, CALL(tool, { command: 'cat README.md', description }, props))
+        expect([tool, row, links]).toEqual([tool, `\u{F120} ${said}`, [`file:///${CWD}/README.md`]])
+        expect(texts.filter(({ text }) => text === FILE('README.md')).map(each => [each.props.color, each.props.backgroundColor, each.props.underline])).toEqual([[...link, true]])
+        expect(texts.find(({ text }) => text === RUNS('setup.exe'))?.props.color).toBe(runs)
+      }
+    }
+
+    // The icon and the verb take 6 cells, the description 15, and the name's icon and blanks 4 more.
+    for (const [columns, said, links] of [
+      [25, `Check ${FILE('README.md')}`, 1],
+      [24, 'Check \u{F15C}\u00A0README.md', 1],
+      [21, 'Check README.md', 1],
+      [20, 'Check \u{F15C}\u00A0READM…', 0],
+      [10, 'Che…', 0],
+    ] as const) {
+      const drawn = await drawnRow($, time, CALL('Bash', { command: 'ls', description: 'Check README.md' }, {}, columns))
+      expect([columns, drawn.row, drawn.links.length]).toEqual([columns, `\u{F120} Ran ${said}`, links])
+    }
+  })
+}
+
+test("a command's output that Claude Code may read as Markdown, one of a shape not seen, and one that names no file, is its own", async ($, on) => {
+  const { time } = await project($, on, ['README.md', '_a_.md'])
+  const draw = async (text: string, { columns = 130, ...props }: { columns?: number; isErrored?: boolean } = {}) =>
+    (await drawnRow($, time, { ...COMMAND({ args: '', text, ...props }), viewport: { columns, rows: 30 } })).row?.replace('\u{F120}  /review', '')
+
+  for (const text of [
+    'See it',
+    'See gone.md',
+    // Markdown's: seen on 2.1.358 drawn in its own colours, a link among them.
+    'See README.md (`README.md`, [GLOSSARY.md](GLOSSARY.md))',
+    '**README.md** kept',
+    '# README.md',
+    '- README.md',
+    '1. README.md',
+    '> README.md',
+    '| README.md |',
+    '<b>README.md',
+    'README.md &amp; more',
+    '~~gone~~ README.md',
+    'README.md is at https://a.b/c',
+    'README.md closes a/b#12',
+    'README.md for me@a.bc',
+    'README.md and _a_.md',
+    'README.md in C:\\dev\\_x',
+    // So in a later line, or over two: a list, a heading by the line under it, a table of one column, a line's forced end.
+    'Kept:\n- README.md',
+    'README.md\n===',
+    'README.md\n--',
+    'README.md\n:-:',
+    'README.md in C:\\dev\\\nor there',
+    '~gone\nREADME.md~',
+    // A blank line, an indented one, a blank at an end, a tab and a colour.
+    'Kept:\n\nREADME.md',
+    'Kept:\n  README.md',
+    'Kept: \nREADME.md',
+    'Kept README.md\n',
+    ' README.md',
+    'Kept\tREADME.md',
+    '\u001b[1mREADME.md\u001b[22m',
+  ]) {
+    expect([text, await draw(text)]).toEqual([text, 'engine'])
+  }
+
+  // An error of several lines was not seen.
+  expect(await draw('Error:\nREADME.md is locked', { isErrored: true })).toBe('engine')
+})
+
+test("what another plugin draws for a command's output stays in the card, whatever the output says", async ($, on) => {
+  let theirs = true
+  // A plugin beneath, as its own hook on its command answers (d.ts 2.1.358 CommandOutput at 15569: "a hook's own tree draws in
+  // the row's place").
+  on('ui.render', { component: 'CommandOutput' }, ($, e, next) => {
+    const { Box, Text } = $.ui.resolve(e)
+    return theirs ? <Box><Text color="success">Saved, see README.md</Text></Box> : next(e)
+  })
+  const { time } = await project($, on, ['README.md'])
+  const card = COMMAND({ args: '', text: 'Kept README.md' })
+
+  expect((await drawnRow($, time, card)).row).toBe('\u{F120}  /reviewSaved, see README.md')
+  theirs = false
+  expect((await drawnRow($, time, card)).row).toBe(`\u{F120}  /review  \u23BF  Kept ${FILE('README.md')}`)
+})
+
+/** A file's name whose fill has given up its blanks. */
+const ICON_ONLY = (name: string) => `\u{F15C}\u00A0${name}`
+
+test("the names in a command's output give up the blanks, then the icon, where its row has no room for them, and never the link", async ($, on) => {
+  const { time } = await project($, on, ['README.md', 'docs/a.md', 'setup.exe'])
+  const [path, name] = ['C:\\dev\\claude-setup\\README.md', 'README.md']
+
+  // The columns less those of the card's sides and the mark, 9, are the output's (2.1.358, observed: agent-wiki shared/notes/
+  // claude-code/2027-01-01-names-in-shell-descriptions-and-command-cards-2.1.358.md, "Claude Code's own cells in the card").
+  for (const [text, drawings, links] of [
+    // 55 cells, the icon 2 more, the blanks 2.
+    [`Conversation exported to: ${path}`, { 64: path, 65: path, 66: ICON_ONLY(path), 67: ICON_ONLY(path), 68: FILE(path) }, 1],
+    // 34 cells: every name's blanks go before any icon, and what stands last gives up first.
+    [
+      `Kept ${name} docs/a.md setup.exe`,
+      {
+        43: `${name} docs/a.md setup.exe`,
+        45: `${ICON_ONLY(name)} docs/a.md setup.exe`,
+        47: `${ICON_ONLY(name)} ${ICON_ONLY('docs/a.md')} setup.exe`,
+        49: `${ICON_ONLY(name)} ${ICON_ONLY('docs/a.md')} ${RUNS('setup.exe')}`,
+        51: `${FILE(name)} ${ICON_ONLY('docs/a.md')} ${RUNS('setup.exe')}`,
+        53: `${FILE(name)} ${FILE('docs/a.md')} ${RUNS('setup.exe')}`,
+      },
+      2,
+    ],
+  ] as const) {
+    for (const [columns, names] of Object.entries(drawings)) {
+      const drawn = await drawnRow($, time, { ...COMMAND({ args: '', text }), viewport: { columns: Number(columns), rows: 30 } })
+      expect([columns, drawn.row, drawn.links.length]).toEqual([columns, `\u{F120}  /review  \u23BF  ${text.slice(0, text.indexOf(text.includes(path) ? path : name))}${names}`, links])
+    }
+  }
+})
+
+test("the names in the head of a command's card take the cells their own row has to spare, and its rows stay as they are with none", async ($, on) => {
+  const { time } = await project($, on, ['README.md', 'docs/a.md', 'setup.exe', 'my notes/plan.md'])
+
+  // The card's sides take 4 columns, and the head's `\uF120  /export ` 11 cells.
+  for (const [columns, args, drawn] of [
+    [24, 'README.md', 'README.md'],
+    [25, 'README.md', 'README.md'],
+    [26, 'README.md', ICON_ONLY('README.md')],
+    [27, 'README.md', ICON_ONLY('README.md')],
+    [28, 'README.md', FILE('README.md')],
+    [24, 'setup.exe', 'setup.exe'],
+    [26, 'setup.exe', RUNS('setup.exe')],
+    // Two rows, broken after `README.md, `: in 27 columns the first has 2 cells free and in 29 4, as its last blank takes one of
+    // the next row once it is full.
+    [26, 'README.md, docs/a.md', `README.md, ${FILE('docs/a.md')}`],
+    [27, 'README.md, docs/a.md', `${ICON_ONLY('README.md')}, ${FILE('docs/a.md')}`],
+    [28, 'README.md, docs/a.md', `${ICON_ONLY('README.md')}, ${FILE('docs/a.md')}`],
+    [29, 'README.md, docs/a.md', `${FILE('README.md')}, ${FILE('docs/a.md')}`],
+    // The first row is full, and the blank after it takes a cell of the second, which has one left.
+    [24, 'README.md the_docs docs/a.md', 'README.md the_docs docs/a.md'],
+    // Each line of the arguments has rows of its own.
+    [24, 'README.md\ndocs/a.md', `README.md\n${FILE('docs/a.md')}`],
+    // A name on two rows, one on a third, and a word wider than a row, which is cut anywhere.
+    [24, '"my notes/plan.md" docs/a.md', `"my notes/plan.md" ${FILE('docs/a.md')}`],
+    [24, `${'x'.repeat(30)} README.md\nREADME.md`, `${'x'.repeat(30)} README.md\n${FILE('README.md')}`],
+    // How many cells a tab takes is not known.
+    [60, 'README.md\tx', 'README.md\tx'],
+  ] as const) {
+    const { row } = await drawnRow($, time, { ...COMMAND({ command: 'export', args }), viewport: { columns, rows: 30 } })
+    expect([columns, args, row]).toEqual([columns, args, `\u{F120}  /export ${drawn}engine`])
+  }
+
+  // Whole or broken, a name is the link it was.
+  const narrow = await drawnRow($, time, { ...COMMAND({ command: 'export', args: '"my notes/plan.md" docs/a.md setup.exe' }), viewport: { columns: 24, rows: 30 } })
+  expect(narrow.links).toEqual([`file:///${CWD}/my%20notes/plan.md`, `file:///${CWD}/docs/a.md`])
+  expect(narrow.texts.find(({ text }) => text.endsWith('setup.exe') && !text.includes('/'))?.props.color).toBe('#ffb000')
+})
+
+test('a file a command made is a link in its card, though it was looked up before and not there', async ($, on) => {
+  const files: Record<string, string> = {}
+  const exported = 'Conversation exported to: C:\\dev\\claude-setup\\out.txt'
+  // Every slash command raises command.run, the engine's own too ("Core is the engine's command", d.ts 2.1.358 at 6400), and
+  // answers with the text it printed (CommandRunResult at 2567).
+  on('command.run', () => {
+    files[`${CWD}/out.txt`] = 'x'
+    return { text: exported }
+  })
+  const { time } = await project($, on, [], { files })
+  expect((await drawnRow($, time, MESSAGE('m1', 'I want it in out.txt'))).links).toEqual([])
+
+  // The person's Enter (CommandRunInput at 2521, CommandPresentation at 2485).
+  await $.command.run({ command: 'export', args: 'out.txt', origin: { kind: 'composer' }, presentation: { isFullscreen: true, columns: 130 } })
+  const card = COMMAND({ command: 'export', args: 'out.txt', text: exported })
+  expect((await drawnRow($, time, card)).links).toEqual([`file:///${CWD}/out.txt`, `file:///${CWD}/out.txt`])
+})
+
+for (const [what, columns, env] of [
+  ['where the terminal shows no links', 44, {}],
+  ['under NO_COLOR', 1, { NO_COLOR: '1' }],
+] as const) {
+  test(`${what} a command's card and the row of a shell command are plain, and no file is asked for`, async ($, on) => {
+    const { time, stats } = await project($, on, ['README.md'], { env })
+    await laidOut($, columns)
+    expect((await drawnRow($, time, COMMAND({ command: 'export', args: 'README.md', text: 'Kept README.md' }))).row).toBe('\u{F120}  /export README.mdengine')
+    expect((await drawnRow($, time, CALL('Bash', { command: 'ls', description: 'Check README.md' }))).row).toBe('\u{F120} Ran Check README.md')
+    expect(stats()).toEqual([])
+  })
+}
+
+test('no command, pattern or query is read for the names of files, be there one', async ($, on) => {
+  const { time, stats } = await project($, on, ['README.md'])
+
+  for (const [tool, input, said] of [
+    ['Bash', { command: 'cat README.md' }, 'Ran cat README.md'],
+    ['PowerShell', { command: 'gc README.md', description: '' }, 'Ran gc README.md'],
+    ['Bash', { command: 'cat README.md', description: 'Read it' }, 'Ran Read it'],
+    ['Grep', { pattern: 'README.md' }, 'Searched README.md'],
+    ['WebSearch', { query: 'README.md' }, 'Searched README.md'],
+  ] as const) {
+    for (const props of [{}, { isErrored: true, output: 'cat: README.md: Permission denied' }]) {
+      const { row, links } = await drawnRow($, time, CALL(tool, input, props))
+      expect([row?.replace(/^\S+ | ✗$/g, ''), links]).toEqual([said, []])
+    }
+  }
+
+  expect(stats()).toEqual([])
 })
 
 /** What the result of a refused call holds, in the two forms stored (that note, "Refused"). */
