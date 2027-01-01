@@ -357,8 +357,9 @@ const TO = ' to '
  * break it, and for what is not ASCII, as two cells may not fit at a row's end; no known ending or name has either.
  *
  * A heading that does not name the file has fewer rows to lay over it. For a name too long for those the stand-in is the
- * longest of its endings that fits them (`fits`), `_.test.tsx` or `_.tsx`, and the last where none does. A name that may be
- * coloured by the whole of it stays whole (`BY_NAME`), and so does one with no ending.
+ * longest of its endings that fits them (`fits`), `_.test.tsx` or `_.tsx`, and the last where none does, or `_` where that is
+ * no ending Claude Code can know (`KNOWN_MAX`). A name that may be coloured by the whole of it stays whole (`BY_NAME`), and so
+ * does a shorter one with no ending, as which of those Claude Code knows (`Jenkinsfile`) no one has seen.
  */
 function standIn(path: string, runs: boolean, fits: (word: string) => boolean): string {
   const name = path.slice(Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\')) + 1)
@@ -368,15 +369,24 @@ function standIn(path: string, runs: boolean, fits: (word: string) => boolean): 
   const endings = [...word.matchAll(/(?!^)\./g)].map(({ index }) => `_${word.slice(index)}`)
   const last = endings.at(-1) ?? word
 
-  if (runs) {
-    return last
+  if (!runs && BY_NAME.test(word)) {
+    return word
   }
 
-  return BY_NAME.test(word) ? word : ([word, ...endings].find(fits) ?? last)
+  return (runs ? [last] : [word, ...endings]).find(fits) ?? (last.length > KNOWN_MAX ? '_' : last)
 }
 
-/** The names with an ending that Claude Code may colour by more than that (`standIn`). */
-const BY_NAME = /^cmakelists\.txt$|dockerfile|makefile/i
+/**
+ * The most characters of an ending, or of a name with none, that is taken for one Claude Code may colour a preview by. Which it
+ * knows no one has seen, and this is longer than any such name in use.
+ */
+const KNOWN_MAX = 33
+
+/**
+ * The names that Claude Code may colour a preview by, and not by their ending (`standIn`): `Dockerfile.dev`, `GNUmakefile`. One
+ * that only holds such a word, `dockerfile-lint.ts`, has the colours of its ending, as has `x.Dockerfile`.
+ */
+const BY_NAME = /^(?:cmakelists\.txt|(?:dockerfile|(?:gnu)?makefile)(?:\..*)?)$/i
 
 /** The part of `text` a row draws that holds the characters `from` to `to` of a line, where `text` begins at `start`. */
 const partOf = (text: string, start: number, from: number, to: number) => text.slice(Math.max(0, from - start), Math.max(0, to - start))
@@ -395,6 +405,12 @@ function runsOf(runs: readonly Run[], from: number, to: number): Run[] {
 }
 
 /**
+ * A new file as its heading names it: its path as `shown`, its `icon`, '' for none, and where a link on it leads; `isSaid`
+ * false where the heading leaves the name to the row above it.
+ */
+type HeadingName = { shown: string; icon: string; href: string | undefined; isSaid: boolean }
+
+/**
  * The heading of a new file (Doofess/better-tui#100, #112), which `wroteTree` lays over Claude Code's own: Claude Code's
  * words, `icon` and the path as `shown`, as a tool row has a name: a link to `href`, on each row the path takes, or with
  * no `href`, for a file that a click would run, in that file's colour alone. Its `rows` are each blank to the end; `path`
@@ -407,22 +423,22 @@ function runsOf(runs: readonly Run[], from: number, to: number): Run[] {
  * With no icon it is Claude Code's own heading in a terminal that shows no links, the path bold: for over a preview of the
  * mod's there, and over one of a file that has no address.
  *
- * Under a row that shows the file's name whole it names it no second time (Doofess/better-tui#135): `isNamed` false, it is
+ * Under a row that shows the file's name whole it names it no second time (Doofess/better-tui#135): `isSaid` false, it is
  * the words before the path alone, `Wrote 8 lines`. Those take fewer rows than Claude Code's own may: where `covers` is
  * more than the `rows`, it cannot stand over that.
  */
-export function wroteHeading(el: LinkEl, content: string, shown: string, icon: string, columns: number, ink: DimInk & Partial<NameInk>, href?: string, isNamed = true) {
+export function wroteHeading(el: LinkEl, content: string, { shown, icon, href, isSaid }: HeadingName, columns: number, ink: DimInk & Partial<NameInk>) {
   const { Text } = el
   const count = wroteWords(content)
-  const words = isNamed ? [...count, { text: TO }] : count
-  const name = isNamed ? shown : ''
+  const words = isSaid ? [...count, { text: TO }] : count
+  const name = isSaid ? shown : ''
   const textOf = (runs: readonly Run[]) => runs.map(run => run.text).join('')
   const pathStart = textOf(words).length
   const rowsOf = (text: string) => wrapped(text, besideConnector(columns))
   // The rows of Claude Code's own heading for a stand-in.
   const coveredBy = (path: string) => rowsOf(`${textOf(count)}${TO}${path}`).length
   const own = rowsOf(`${textOf(words)}${name}`)
-  const path = standIn(shown, href === undefined, each => isNamed || coveredBy(each) <= own.length)
+  const path = standIn(shown, href === undefined, each => isSaid || coveredBy(each) <= own.length)
   let at = 0
 
   const parts = own.map((row, i) => {
