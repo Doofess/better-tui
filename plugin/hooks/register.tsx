@@ -886,7 +886,7 @@ const LABEL_CELLS: Record<string, number> = { default: 19, acceptEdits: 21, auto
  */
 const MODE_LABEL = 27
 
-/** The PR badge's mark in the palette's yellow, its number in its text colour. */
+/** The mark of a PR badge that is no link in the palette's yellow, its number in its text colour. */
 const BADGE_MARK: Role = 'warning'
 const BADGE_NUMBER: Role = 'text'
 
@@ -3516,16 +3516,22 @@ export const register: Register = on => {
     const columns = e.viewport?.columns ?? 80
     colouring.none ??= await noColourIn($)
     // The status line's own width, as its last draw found it; before that draw, the footer's as the engine keeps it.
-    const record: Overflow = { ...laidAt(footer?.columns ?? columns - MARGIN, colouring.none, icons).overflow, label }
-    const drawn = hintLine(record, hint, shield, columns)
+    const { badgeLinks: known, ...overflow } = laidAt(footer?.columns ?? columns - MARGIN, colouring.none, icons).overflow
+    // A PR badge is a link only where the terminal shows links, as on a tool row: elsewhere Claude Code writes the address after
+    // it (d.ts 2.1.358 LinkProps, 8644), past the cells the row has for it.
+    const isLinked = known !== undefined && (await read($, linksAtom))
+    const record: Overflow = { ...overflow, label, ...(isLinked ? { badgeLinks: known } : {}) }
+    const drawn = hintLine(record, hint, shield, columns, labelIcon(icons, 'web'))
 
     if ('tail' in drawn) {
       return engineLine(drawn.tail)
     }
 
     const { parts, cells, placed } = drawn
-    const { Box, Text, Link, Button } = $.ui.resolve(e)
+    const el = $.ui.resolve(e)
+    const { Box, Text, Button } = el
     const ink = await inkOf($, colouring)
+    const names = await namesInk($, colouring)
     const colourless = ink === NO_INK
     let at = cells
 
@@ -3547,24 +3553,24 @@ export const register: Register = on => {
       ]
     })
 
-    // The hint dim, but the PR badge: its mark in the palette's yellow and its number in its text colour, underlined and a
-    // link to the PR where its repo is known (the engine's badge is a link, which a rewritten line loses; `badgeLinks`). And
-    // the pill as the engine draws it at rest (#420): its words in the palette's pill, the engine's cyan (PILL_COLOUR)
-    // corrected to the background, with no inverse and no fill.
+    // The hint dim, but the PR badge: where its repo is known a link as the transcript's are (Doofess/better-tui#143; the
+    // engine's badge is a link, which a rewritten line loses; `badgeLinks`), else its mark in the palette's yellow and its
+    // number in its text colour. And the pill as the engine draws it at rest (#420): its words in the palette's pill, the
+    // engine's cyan (PILL_COLOUR) corrected to the background, with no inverse and no fill.
     const run = (part: HintPiece) => {
+      if (part.kind === 'link') {
+        return linkTree(el, part, names)
+      }
+
       if (part.kind !== 'badge') {
         return <Text color={part.kind === 'pill' ? ink.pill : ink.dim}>{part.text}</Text>
       }
 
-      const before = record.badgeLinks?.[part.mark]
-      const href = before === undefined ? undefined : `${before}${part.number}`
-      const number = [
+      return [
+        <Text color={ink.dim}>{`${part.word} `}</Text>,
         <Text color={ink[markOf(BADGE_MARK)]}>{part.mark}</Text>,
-        <Text color={ink[BADGE_NUMBER]} underline={href !== undefined}>
-          {part.number}
-        </Text>,
+        <Text color={ink[BADGE_NUMBER]}>{part.number}</Text>,
       ]
-      return [<Text color={ink.dim}>{`${part.word} `}</Text>, href === undefined ? number : <Link href={href}>{number}</Link>]
     }
 
     // While a turn runs the pill is text and no button: a press would only queue /tasks until the turn ends (the owner's

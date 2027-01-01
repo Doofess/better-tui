@@ -644,7 +644,7 @@ const HINT_WORDS = /shift\+tab|for shortcuts|esc to interrupt|ctrl\+t|\/tasks to
  */
 export function hintsLast({ reader, bar, r, line, form, fault, met }) {
   const { says, windows } = reader;
-  const { hint, count, shield, front } = form;
+  const { hint, count, shield, front, linkIn } = form;
   const whole = (hint) => `${shield}${hint}`;
 
   if (r.pieces.length === 0) {
@@ -660,7 +660,16 @@ export function hintsLast({ reader, bar, r, line, form, fault, met }) {
     ["model", "cost", "time", ...windows, ...(says.effort === undefined ? [] : ["effort"]), ...(says.cache === undefined ? [] : ["cache"])].every(r.has);
   const cells = [...r.row];
   const hasRoom = (front) => cellsIn(front) + 2 <= r.pieces[0].col;
-  const withFront = (front) => `${front}${cells.slice([...front].length).join("")}`;
+  // A linked number (Doofess/better-tui#143) moves no piece and no cost, hint or count goes for it: the row is the one behind
+  // Claude Code's words (`PR #55`), in whose cells it always has its icon (the owner, 2027-01-01), its blanks where two cells
+  // stay blank after them too.
+  const withFront = (front) => {
+    const [bare, wide] = [linkIn(front), linkIn(front, " ")];
+    const drawn = hasRoom(wide) ? wide : bare;
+    if (/[#!]\d/.test(front)) met(bare === front ? "a number that is no link" : drawn === bare ? "a linked number without its blanks" : "a linked number with its blanks");
+    if (cellsIn(bare) > cellsIn(front)) fault("a linked number wider than Claude Code's words", bare);
+    return `${drawn}${" ".repeat(Math.max(0, cellsIn(front) - cellsIn(drawn)))}${cells.slice(Math.max([...front].length, [...drawn].length)).join("")}`;
+  };
 
   // Beside a `$ 0.00` alone the hints stay, all of them or none (Doofess/better-tui#73), the waiting count among them.
   const isZeroAlone = r.pieces.every(({ role, text }) => role === "cost" && / 0\.00$/.test(text));

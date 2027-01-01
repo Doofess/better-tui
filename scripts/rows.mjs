@@ -74,8 +74,8 @@ const linesOf = (version, { set }, { says }) => {
 };
 
 /** Claude Code's hints whole for the case at `index` of a sweep, or all of them for the one case the values name. */
-const formsOf = (version, { set }, index) =>
-  options.behind !== undefined ? [] : hintForms(version.iconText(set, "shield"), isOneCase || options.hint !== undefined ? undefined : index).filter(({ mode, hint }) => (options.mode ?? mode) === mode && (options.hint ?? hint) === hint);
+const formsOf = (version, { set }, { says }, index) =>
+  options.behind !== undefined ? [] : hintForms({ shield: version.iconText(set, "shield"), web: version.labelIcon?.(set, "web") ?? "" }, says.repo, isOneCase || options.hint !== undefined ? undefined : index).filter(({ mode, hint }) => (options.mode ?? mode) === mode && (options.hint ?? hint) === hint);
 
 /** The pieces of a row by name, `texts` its parts between separators, by what each opens with or says. */
 function piecesOf(version, set, texts) {
@@ -111,6 +111,7 @@ const GROUPS = [
   ["/tasks to see subagents", /\/tasks to see subagents/],
   ["← … done", /← \d+\+? done/],
   ["a part the plugin does not know", /◉ cloud/],
+  ["a pull request's number", /[PM]R [#!]\d/],
 ];
 const groupOf = (hint) => GROUPS.filter(([, is]) => is.test(hint)).map(([name]) => name).join(" and ") || "no such part";
 
@@ -122,9 +123,13 @@ function lineChanges(version, set, was, is) {
   const lost = words.filter((word) => word.endsWith(" gone"));
   const parts = [was, is].map(({ front }) => front.replace(version.iconText(set, "shield"), "").split(" · "));
   const isCount = (part) => /^← \d+\+? agents?$/.test(part);
-  const gone = parts[0].filter((part) => part !== "" && !parts[1].includes(part));
+  // The number of a pull request or a merge request, in Claude Code's words or as a link, with its blanks or without.
+  const numbers = parts.map((side) => side.find((part) => /[#!]\d+ ?$/.test(part)));
+  const isLink = numbers.map((number) => number !== undefined && !/^[PM]R /.test(number));
+  const gone = parts[0].filter((part) => part !== "" && !parts[1].includes(part) && (part !== numbers[0] || numbers[1] === undefined));
   return [
     ...(lineOf(was) === lineOf(is) ? [] : [`${lineOf(was)} > ${lineOf(is)}`]),
+    ...(numbers.includes(undefined) || numbers[0] === numbers[1] ? [] : [isLink[0] === isLink[1] ? "the number in another form" : `the number ${isLink[1] ? "a link" : "no link"}`]),
     ...(gone.some((part) => !isCount(part) && part !== version.iconAt(set, "shield").text) ? ["the hints gone"] : []),
     ...(gone.some(isCount) ? ["the count gone"] : parts[1].some(isCount) ? ["the count kept"] : []),
     ...lost,
@@ -180,7 +185,7 @@ async function compare() {
   for (const drawn of drawnOf(Object.keys(DRAWN))) {
     for (const [i, one] of casesOf(drawn).entries()) {
       const lines = linesOf(after, drawn, one);
-      const forms = formsOf(after, drawn, i);
+      const forms = formsOf(after, drawn, one, i);
       for (const columns of columnsAsked) {
         const [was, is] = [before, after].map((version) => version.barOf(one.data, drawn, columns));
         const at = `${drawn.name}: ${one.name}`;

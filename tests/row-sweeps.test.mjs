@@ -12,8 +12,17 @@ import { cellsIn, rowsAt, textOf } from "./rows.mjs";
 
 const { barOf, rowOf, lineOf, tailOf } = await rowsAt();
 
-/** The shield of each icon set and the cells after it, as the row opens in a mode that has one. */
-const SHIELDS = { nerd: "\u{F0BC5} ", symbols: "⛊ ", linux: "♜  ", vscodeWindows: "⛊  ", words: "⛊ " };
+/**
+ * Two icons of each set and the cells after each: the shield, as the row opens in a mode that has one, and the web icon a linked
+ * number has before it, whose cells never break (Doofess/better-tui#143).
+ */
+const ICONS = {
+  nerd: { shield: "\u{F0BC5} ", web: "\u{F08E}\u00A0" },
+  symbols: { shield: "⛊ ", web: "➚\u00A0" },
+  linux: { shield: "♜  ", web: "➚\u00A0\u00A0" },
+  vscodeWindows: { shield: "⛊  ", web: "➚\u00A0\u00A0" },
+  words: { shield: "⛊ ", web: "➚\u00A0" },
+};
 
 /**
  * Faults in the rows as they are, found when these cases were first swept (Doofess/better-tui#90) and left for a ticket of
@@ -65,8 +74,8 @@ function sweep(name) {
   for (const [i, one] of casesFor(name).entries()) {
     const { says, data } = one;
     const reader = readerOf(one, way);
-    const forms = hintForms(SHIELDS[way.set], i);
-    const lines = [...new Map(hintLines(SHIELDS[way.set], says.repo).map((line) => [`${line.label} ${line.front}`, line]))];
+    const forms = hintForms(ICONS[way.set], says.repo, i);
+    const lines = [...new Map(hintLines(ICONS[way.set].shield, says.repo).map((line) => [`${line.label} ${line.front}`, line]))];
     const wide = reader.bar(barOf(data, way, 500).bar);
     /** The window one column wider, by the hint line. */
     const wider = new Map();
@@ -169,6 +178,7 @@ const MET = [
   "the tail: the word costs the cache meter nothing", "the tail: the word costs the cache meter its time", "the tail: the word costs the cache meter its place",
   "the cache meter missing, the tail", "the tail without the model", "a plan meter missing, the tail",
   "the waiting count", "no waiting count, for want of room", "no waiting count, for a piece on neither row", "a part the plugin does not know", "no piece beside a hint", "the hints beside a $ 0.00 alone",
+  "a linked number with its blanks", "a linked number without its blanks", "a number that is no link",
 ];
 /** With no colour the context meter says its percentage, not its amount, right after its blocks, so the cache meter's lines up with none. */
 const MET_IN_COLOUR = ["the cache meter's 2 cells lined up", "the cache meter's 3 cells lined up", "the cache meter's 4 cells lined up", "the cache meter's percentage with no room to line up"];

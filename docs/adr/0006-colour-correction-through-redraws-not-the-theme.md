@@ -309,6 +309,16 @@ are not spent. A line with a tab, or with a character no one sees, may be pasted
 not known, but at most 8 for a tab: such a line has the look where it is one row all the same, in a command's card too, which
 had none there. Replies are not part of it: a name in one can still add a row.
 
+Update (2027-01-01, the pull request's number): on the status bar too a link has the transcript's look (the owner;
+Doofess/better-tui#143). The number of a pull request or a merge request, a dim `PR`, a yellow mark and a white number until
+then, is the web icon and `#12` or `!12` on the fill, over the line, drawn by the same code (`linkTree`). Two things differ
+from a tool row's name. The icon never goes, as the owner asked for it. And the row's pieces are laid out after the cells of
+Claude Code's `PR #12`, not after the fewer the icon and the number take: in a row a cell shorter in front the plan meters may
+stand in other places, one of them without its blocks or its time (swept, 2027-01-01), and a new look may cost no piece
+anything. So the cell is left blank, and the blanks at the fill's ends stand where two cells stay blank after the front with
+them, as after a waiting count. Where the repo is not known the number is no link and stays as it was. So it does now in a terminal
+that shows no links, as the transcript's pages do: Claude Code wrote the address after the number there, past the row's cells.
+
 The reason (the owner, 2026-12-19): better-tui is built to be fit for Anthropic's official plugin directory. It never
 changes a setting silently and may only encourage a change, and it must look right out of the box with nothing
 changed. A plugin cannot set the theme: its `settings.json` drops `theme`, and `$.config.set` refuses custom themes
