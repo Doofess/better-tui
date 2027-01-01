@@ -470,7 +470,7 @@ export const REPLY = (text: string, props: object = {}, extra: object = {}) =>
 
 /**
  * A block Claude Code draws the whole of, from the Markdown the mod hands on: a summary. Of any other reply the mod draws the
- * paragraphs and headings that hold a name itself (drawn.test.tsx).
+ * paragraphs, headings and lists that hold a name itself (drawn.test.tsx).
  */
 export const WHOLE_REPLY = (text: string, extra: object = {}) => REPLY(text, { isSummary: true }, extra)
 

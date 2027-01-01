@@ -159,3 +159,37 @@ export function drawnReply(seed, index) {
   const reply = blocks(times(1, 3, () => block(1)), isOnce(6) ? "\n" : "\n\n");
   return isOnce(12) ? { parts: [reply], write: ([text]) => text.replaceAll("\n", "\r\n") } : reply;
 }
+
+/** What an item of a drawn list says, names far the likeliest: how a text is read is `drawnReply`'s to try. */
+const SAID = ["word", "`src/a.ts`", "[the file](src/a.ts:12)", "src/a.ts", "`setup.exe`", "[x](setup.exe)", "https://x.com/a", "**bold**", "`code`", "see 3. and 4), `5. x`", "long enough to wrap over more than one row"];
+
+/**
+ * Reply `index` of `seed` that is a list, now and then with text around it: nested up to four deep, of any mark and number,
+ * tight, loose and looser, with boxes, and with each kind of block in an item, at its start too.
+ */
+export function drawnList(seed, index) {
+  const below = randomFrom(Math.imul(seed, 0x27d4eb2f) ^ Math.imul(index + 1, 0x165667b1));
+  const one = (list) => list[below(list.length)];
+  const isOnce = (n) => below(n) === 0;
+  const many = (least, most, make) => Array.from({ length: least + below(most - least + 1) }, make);
+
+  const text = () => many(1, 4, () => one(SAID)).join(" ");
+  const fence = () => `\`\`\`ts\n${one(["let a = 1", "a\n\n  b", "x".repeat(60)])}\n\`\`\``;
+  const heading = () => `${"#".repeat(1 + below(3))} ${text()}`;
+  const odd = [fence, heading, () => `> ${text()}`, () => "---", () => `| a |\n|---|\n| ${text()} |`, () => "<div>a</div>"];
+
+  const list = (depth) => {
+    const [mark, first] = [one(["-", "-", "-", "*", ".", ".", ")"]), one([1, 1, 1, 2, 9, 26, 99, 0])];
+    const gap = one(["\n", "\n", "\n\n", "\n\n", "\n\n\n", "\n  \n"]);
+    const inner = () => (depth > 0 ? list(depth - 1) : text());
+    const item = (_, i) => {
+      const lead = /[.)]/.test(mark) ? `${first + i}${mark} ` : `${mark} `;
+      const start = isOnce(20) ? "" : isOnce(12) ? one([...odd, inner])() : `${isOnce(6) ? one(["[ ] ", "[x] ", "[X] "]) : ""}${text()}`;
+      const more = many(0, 2, () => `${one(["\n", "\n", "\n\n", "\n\n\n"])}${one([inner, inner, inner, text, fence, one(odd)])()}`);
+      return `${lead}${[start, ...more].join("").replace(/\n(?=[^\n])/g, `\n${" ".repeat(lead.length)}`)}`.trimEnd();
+    };
+    return many(1, 4, item).join(gap);
+  };
+
+  return `${isOnce(3) ? `${text()}${one(["\n", "\n\n"])}` : ""}${list(3)}${isOnce(3) ? `${one(["\n\n", "\n\n\n"])}${one([text, heading])()}` : ""}`;
+}

@@ -1,6 +1,7 @@
 /**
  * A text with names in it drawn in the look of a tool row's (Doofess/better-tui#112, #128, #131): a plain one with the files it
- * names (names.ts), as the prompt card's and a row of one line (Doofess/better-tui#130), and a paragraph of a reply (reply.tsx).
+ * names (names.ts), as the prompt card's and a row of one line (Doofess/better-tui#130), and a line of a reply's block
+ * (reply.tsx).
  */
 import type { Elements } from 'claude-code'
 

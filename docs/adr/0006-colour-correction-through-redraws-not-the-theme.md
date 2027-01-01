@@ -172,17 +172,43 @@ code it would cut.
 But for the names, the mod's blocks have Claude Code's cells (`tests/reply-parts.test.mjs`, held to `tests/reply-cells.json`).
 Where a cell was not seen the block stays Claude Code's, with its blue links:
 
-- lists, quotes and tables, until they are built (Doofess/better-tui#132, Doofess/better-tui#133);
+- quotes and tables, until they are built (Doofess/better-tui#132);
 - the first block on a Mac, whose bullet is likely not the `●` seen on Windows;
 - one with letters read from the right, as Hebrew, with a character no one sees, or with an address longer than a `Link` takes;
-- one with no blank line between it and a fence, a quote, a table or HTML below it, a heading with none below a list, a fence,
-  a quote or a table, and one after a comment or HTML that may go on past a blank line;
+- a paragraph with no blank line between it and a fence below it, any block with none between it and a quote, a table or HTML,
+  a heading or a list with none below a fence, and one after a comment or HTML that may go on past a blank line;
 - the whole reply for a screen reader, with `maxProseWidth` set, under `NO_COLOR`, where the terminal shows no links, for a
   summary, a block that goes on with a reply, and past what Claude Code takes of a mod (`plugin/hooks/limits.ts`).
 
 What it costs, in ctrl+o alone: a blank row more above a reply whose first block is the mod's (the owner's Q220), and one less
 above a long table or cut code that stands after one of the mod's blocks. A copy of the mod's blocks, and of those after them,
 holds their indent, and another plugin's `CodeBlock` hook is not asked for code in a `Markdown` element.
+
+Update (2027-01-01, later that day): lists too (Doofess/better-tui#133). Each block the mod draws is now lines
+(`plugin/hooks/lines.ts`), a list's each behind the indent and the mark of its item; code in an item is a `Markdown` element at
+the reply's own edge, where Claude Code has it. A list is drawn whole or not at all, and every cell of one was seen, or is of
+a kind that was: where one was not, the list stays Claude Code's. Of the 9,570 lists in the owner's replies that may hold a
+name the mod drew 96 of 100 in a window of 130 columns when this was built, and since then also those with an item that goes
+on with a text below a list in it and a blank line (1.5 of 100). What is left is mostly a text whose pieces cannot be told,
+and:
+
+- a quote, a table, HTML or a rule in an item, a heading below other blocks of one or too long for a row, and a list that
+  starts an item;
+- code or a heading in a list in another, code with a list or more code below it, and two lists side by side in an item;
+- a list counted from 0, one lettered past `z`, and a numbered one below the fourth level;
+- a blank line after an empty item or a heading's, two after one that ends in code or a list, and a line that ends in blanks;
+- a list with a paragraph right below it, and one that ends in a heading and has any block below it.
+
+Of those, a list with a quote in an item has no pieces at all: some readers give what stands below such a quote to the item,
+and some to the quote. What cannot be told goes to a row of Claude Code's own where its text may hold code or a table, as a
+`Markdown` element would wrap a line of code that Claude Code cuts.
+
+Two things Claude Code adds to a text, the mod adds too, as seen in its cells and its binary (2.1.358; agent-wiki
+`shared/notes/claude-code/2026-12-31-a-name-that-wraps-and-a-live-reply-drawn-by-the-plugin-2.1.358.md`): in an item the blank
+before a word that reads as an item's number, as `3.`, is U+00A0, so that no row starts with it; and before a link to an artifact on
+claude.ai stands `⧉`. The mod draws that mark before the link's fill, joined to it, where Claude Code has a blank a row may
+end at. Which of the address patterns in the binary the mark goes by is not known, so a block with an address that only some
+of them take, as one on another claude.ai host, stays Claude Code's.
 
 The reason (the owner, 2026-12-19): better-tui is built to be fit for Anthropic's official plugin directory. It never
 changes a setting silently and may only encourage a change, and it must look right out of the box with nothing

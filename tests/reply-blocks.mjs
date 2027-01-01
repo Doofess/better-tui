@@ -97,6 +97,9 @@ function inItem({ tokens }) {
   return tokens.filter(isBlock);
 }
 
+/** The blank lines after an item as `marked` has it, none before the first. */
+const blanksAbove = (item) => Math.max(0, (/\s*$/.exec(item?.raw ?? "")[0].match(/\n/g) ?? []).length - 1);
+
 const own = (text) => text.replace(/\r\n?/g, "\n").trimEnd();
 
 /** How a block as the plugin reads it differs from `marked`'s token, undefined where it does not. */
@@ -111,7 +114,7 @@ function differ(block, token) {
     case "list": {
       if ((block.first ?? "") !== token.start) return `the list starts at ${block.first}, not ${token.start}`;
       if (block.items.length !== token.items.length) return `${block.items.length} items are ${token.items.length}`;
-      return first(block.items.map((item, i) => differAll(item, inItem(token.items[i]))));
+      return first(block.items.map(({ blanks, blocks }, i) => (blanks === blanksAbove(token.items[i - 1]) ? differAll(blocks, inItem(token.items[i])) : `${blanks} blank lines before item ${i} are ${blanksAbove(token.items[i - 1])}`)));
     }
     case "quote":
       return differAll(block.blocks, token.tokens.filter(isBlock));
@@ -130,7 +133,7 @@ function differ(block, token) {
 /** The pieces of a drawn block, of every text in it. */
 export function piecesIn(block) {
   const inAll = (blocks) => blocks.flatMap(piecesIn);
-  return { paragraph: () => block.text, heading: () => block.text, list: () => block.items.flatMap(inAll), quote: () => inAll(block.blocks), table: () => block.rows.flat(2) }[block.kind]?.() ?? [];
+  return { paragraph: () => block.text, heading: () => block.text, list: () => block.items.flatMap(({ blocks }) => inAll(blocks)), quote: () => inAll(block.blocks), table: () => block.rows.flat(2) }[block.kind]?.() ?? [];
 }
 
 /** What is wrong with whether a block says that it holds a link or a file that runs, undefined where nothing is. */

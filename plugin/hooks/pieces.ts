@@ -454,7 +454,7 @@ function holdsName(block: Outline<Piece[]>): boolean {
     case 'heading':
       return block.text.some(isName)
     case 'list':
-      return block.items.some(item => item.some(holdsName))
+      return block.items.some(({ blocks }) => blocks.some(holdsName))
     case 'quote':
       return block.blocks.some(holdsName)
     case 'table':
@@ -510,7 +510,12 @@ function drawnBy(outline: Outline, changes: Written[], isBarred: IsBarred): Outl
         return text && { ...block, text }
       }
       case 'list': {
-        const items = all(block.items.map(item => boxed(drawnAll(item))))
+        const items = all(
+          block.items.map(({ blanks, blocks }) => {
+            const own = boxed(drawnAll(blocks))
+            return own && { blanks, blocks: own }
+          }),
+        )
         return items && { ...block, items }
       }
       case 'quote': {

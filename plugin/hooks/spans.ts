@@ -3,8 +3,8 @@
  * reply's (reply.tsx), before a colour or an element.
  */
 import type { Size } from './limits'
-import { type Marks, nameIn } from './links'
-import type { OwnBlock } from './parts'
+import type { TextLine } from './lines'
+import { artifactMark, type Marks, nameIn } from './links'
 import type { Icon, Piece } from './pieces'
 
 /**
@@ -63,20 +63,21 @@ function spansOfPiece(piece: Piece | NameAlone, { room, icons }: Line, around: M
       .map((own): Span => ({ ...(own === '\n' ? { is: 'text' } : { is: 'link', href }), text: own, marks: { ...around, ...marks } })),
   )
   const links = spans.filter(({ is }) => is === 'link')
-  const [before, after] = endsOf(label.map(({ text }) => text).join('').replaceAll('\n', ' '), icon, room)
+  // Before the name and no part of it: the name has the look it has everywhere.
+  const mark = artifactMark(href) ?? ''
+  const [before, after] = endsOf(label.map(({ text }) => text).join('').replaceAll('\n', ' '), icon, room - mark.length)
 
-  return spans.map(span => ({ ...span, text: `${span === links[0] ? before : ''}${span.text}${span === links.at(-1) ? after : ''}` }))
+  return spans.flatMap((span): Span[] => [
+    ...(mark !== '' && span === links[0] ? [{ is: 'text' as const, text: mark, marks: span.marks }] : []),
+    { ...span, text: `${span === links[0] ? before : ''}${span.text}${span === links.at(-1) ? after : ''}` },
+  ])
 }
 
 /** The spans that draw `pieces` in the lines of a Text. */
 export const spansOf = (pieces: readonly (Piece | NameAlone)[], line: Line, around: Marks = {}): Span[] => pieces.flatMap(piece => spansOfPiece(piece, line, around))
 
-/** The spans of a block of a reply the plugin draws, a heading's with the marks Claude Code gives its level. */
-export function spansIn(block: OwnBlock, line: Line): Span[] {
-  const isTitle = block.kind === 'heading' && block.level === 1
-
-  return spansOf(block.text, line, isTitle ? { bold: true, italic: true, underline: true } : block.kind === 'heading' ? { bold: true } : {})
-}
+/** The spans of a line of a reply's block, in `room` cells with its lead. */
+export const spansIn = ({ lead, text, marks }: TextLine, { room, icons }: Line): Span[] => spansOf(text, { room: room - lead.length, icons }, marks)
 
 /** What a span comes to as it is drawn: a link's Text, its Link and the label, any other's Text and its string. */
 export const sizeOf = ({ is, text }: Span): Size => ({ nodes: is === 'link' ? 3 : 2, characters: text.length })
