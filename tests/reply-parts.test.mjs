@@ -48,6 +48,7 @@ const kindOf = ({ lines: [{ row, lead, marks }] }) => (row !== undefined ? (row[
 const inShort = (parts) => parts?.map((part) => `${part.gap} ${part.by === "claude" ? (part.isRow ? "next" : "md") : kindOf(part)}`).join(", ");
 
 const LINK = "a [x](src/a.ts)";
+const ARTIFACT = "https://claude.ai/artifact/AbCdEfGhJkLmNpQrStUvWx";
 
 test("a block that holds a name is the plugin's, and all between two of them one part of Claude Code's", async () => {
   for (const [reply, parts] of [
@@ -80,11 +81,22 @@ test("a blank row stands between two parts where Claude Code draws one", async (
     [`# One\n${LINK}\n\n## Two\n***\n${LINK}`, "1 next, 1 P, 1 md, 0 P"],
     [`- ${LINK}\n# ${LINK}`, "1 L, 0 H"],
     [`- ${LINK}\n***\n- ${LINK}\n7. ${LINK}\n\`\`\`\na\n\`\`\``, "1 L, 0 md, 0 L, 0 L, 0 md"],
+    // A quote has one on either side, whoever draws it.
+    [`One.\n> ${LINK}\n# ${LINK}`, "1 next, 1 Q, 1 H"],
+    [`# ${LINK}\n> ${LINK}\n- ${LINK}`, "1 H, 1 Q, 1 L"],
+    [`\`\`\`\na\n\`\`\`\n> ${LINK}\n\`\`\`\na\n\`\`\``, "1 next, 1 Q, 1 md"],
+    [`${LINK}\n> said`, "1 P, 1 md"],
+    // One whose end no one can tell too, and it may hold code.
+    [`${LINK}\n> b\n    c`, "1 P, 1 next"],
+    // Right below a list Claude Code draws one with no blank row above it and no bar where a line goes on; beside what else it was not seen.
+    [`- ${LINK}\n> ${LINK}`, undefined],
+    [`***\n> ${LINK}`, undefined],
+    [`> ${LINK}\n***`, undefined],
+    [`<br>\n> ${LINK}`, undefined],
     // Not seen, so the block stays Claude Code's.
     [`- # One\n\n${LINK}`, undefined],
     [`- one \n# ${LINK}`, undefined],
     [`${LINK}\n\`\`\`\na\n\`\`\``, undefined],
-    [`${LINK}\n> said`, undefined],
     [`<!-- a -->\n\n${LINK}`, undefined],
     [`<!-- a -->\n${LINK}`, undefined],
     [`| a |\n|---|\n| b |\n# ${LINK}`, undefined],
@@ -177,6 +189,12 @@ test("a quote has its bar on every row, and where a line goes on no mark and no 
     ["> **Note**\r\n> > see `src/a.ts`, then go on and on\r\n> > c", ["▎ Note", "▎ ▎ see < ▤ src/a.ts >, then", "▎ go on and on", "▎ ▎ c"]],
     ["> Do:\n> * one `src/a.ts`\n>   * two goes on for more than a row\n> 9. a\n> 10) b", ["▎ Do:", "▎ - one < ▤ src/a.ts >", "▎   - two goes on for more", "▎ than a row", "▎ 9. a", "▎ 10. b"]],
     ["> - `src/a.ts`", ["▎ - < ▤ src/a.ts >"]],
+    // A row of its bar alone below a heading, with a blank line there or none, and beside a list where one is.
+    ["> a\n> # see `src/a.ts` and on and on it goes\n> b\n>\n> c", ["▎ a", "▎ see < ▤ src/a.ts > and on", "▎ and on it goes", "▎ ", "▎ b", "▎ ", "▎ c"]],
+    ["> ### `src/a.ts`\n>\n> a\n>\n> - b\n>\n> c", ["▎ < ▤ src/a.ts >", "▎ ", "▎ a", "▎ ", "▎ - b", "▎ ", "▎ c"]],
+    ["> a\n> ## `src/a.ts`", ["▎ a", "▎ < ▤ src/a.ts >"]],
+    // Before a link to an artifact its mark, which goes to the next row with the name.
+    [`> - see [it](${ARTIFACT})\n> - [the page](${ARTIFACT}) goes on with [it](${ARTIFACT})`, ["▎ - see ⧉ < ➚ it >", "▎ - ⧉ < ➚ the page > goes on", "▎ with ⧉ < ➚ it >"]],
     // None of these numbers reads as an item's, so none has another blank before it outside a quote.
     ["> - `src/a.ts` 1.2.17 b `3.`\n> - [12. it](src/a.ts) 3.5 MB", ["▎ - < ▤ src/a.ts > 1.2.17 b 3.", "▎ - < ▤ 12. it > 3.5 MB"]],
     // A full row, and no blank before the word after it.
@@ -190,15 +208,20 @@ test("a quote of a shape that was not seen is Claude Code's", async () => {
   const A = "`src/a.ts`";
   for (const reply of [
     // What stands in it, and in which order.
-    `> # ${A}`,
-    `> ${A}\n> # b`,
+    `> ${A}\n>\n> # b`,
+    `> # ${A}\n> # b`,
+    `> # ${A}\n> - b`,
+    `> - ${A}\n> # b`,
     `> ${A}\n>\n> \`\`\`\n> b\n> \`\`\``,
     `> ${A}\n>\n> | a |\n> |---|\n> | b |`,
-    `> ${A}\n>\n> - b`,
-    `> - ${A}\n>\n> b`,
+    `> - ${A}\n>\n> 1. b`,
     `> ${A}\n>\n> > b`,
     `> > ${A}\n>\n> b`,
-    // A quote in a quote that holds more than a text, a third among it.
+    // A block below a heading that ends it.
+    `> # ${A}\n\nb`,
+    `> # ${A}\n- b`,
+    // A quote in a quote that holds more than a text, or another block, a third quote among it.
+    `> > # ${A}`,
     `> > ${A}\n> >\n> > b`,
     `> > - ${A}`,
     `> > > ${A}`,
@@ -217,8 +240,8 @@ test("a quote of a shape that was not seen is Claude Code's", async () => {
     `>\n> ${A}`,
     `> ${A}\n>`,
     `> - ${A} \n> - b`,
-    // The mark before a link to an artifact, and letters from the right.
-    "> [x](https://claude.ai/artifact/AbCdEfGhJkLmNpQrStUvWx)",
+    // A link to what may be an artifact or none, and letters from the right.
+    "> [x](https://claude.ai/artifact/my-page)",
     `> ${A}\n>\n> שלום`,
   ]) {
     assert.deepEqual([reply, (await laid(reply)).parts], [reply, undefined]);
@@ -234,10 +257,22 @@ test("a quote of a shape that was not seen is Claude Code's", async () => {
     assert.deepEqual([reply, await isOwn(columns), await isOwn(columns - 1)], [reply, true, false]);
   }
 
-  for (const [more, isOwn] of [["b", true], [" b", false]]) assert.equal((await laid(`> \`src/a.ts\` 123456789 ${more}`, { columns: 4 + 22 })).parts !== undefined, isOwn);
-  // Whether the blank no one sees past a full row takes a cell was not seen: it says where `b` stands.
-  for (const [word, isOwn] of [["1".repeat(18), true], ["1".repeat(19), true], ["1".repeat(20), false]])
-    assert.deepEqual([word, (await laid(`> \`src/a.ts\` 123456789 ${word} b`, { columns: 4 + 22 })).parts !== undefined], [word, isOwn]);
+  // A word as wide as a row right below a full one, where the blank that is not shown leaves it no room.
+  for (const [more, isOwn] of [["b", true], [" b", false], ["1".repeat(21), true], ["1".repeat(22), false]])
+    assert.deepEqual([more, (await laid(`> \`src/a.ts\` 123456789 ${more}`, { columns: 4 + 22 })).parts !== undefined], [more, isOwn]);
+});
+
+test("below a full row of a quote the blank that is not shown takes a cell of the next", async () => {
+  // Rows of 22 cells: with that blank one of 20 has room for no more than a blank, and one of 21 is full itself.
+  for (const rows of [
+    [`${"1".repeat(19)} b`],
+    ["1".repeat(20), "b"],
+    ["1".repeat(21), "2".repeat(20), "b"],
+    ["1".repeat(20), `${"2".repeat(20)} b`],
+  ]) {
+    const { parts } = await laid(`> \`src/a.ts\` 123456789 ${rows.join(" ")}`, { columns: 4 + 22 });
+    assert.deepEqual(laidRows(parts), ["< ▤ src/a.ts > 123456789", ...rows].map((row) => `▎ ${row}`));
+  }
 });
 
 /** A name of 8 cells as the plugin draws it, and 6 as Claude Code does. */
@@ -262,6 +297,9 @@ test("a table is as wide as its names as the plugin draws them make it, each cel
         "└─────────┴─────────────────┴─────┘",
       ],
     ],
+    // The mark before a link to an artifact takes its cells of the column, and stays beside the name.
+    [130, `| a |\n|:-:|\n| see [x](${ARTIFACT}) |\n| b |`, ["┌─────────────┐", "│      a      │", "├─────────────┤", "│ see ⧉ < ➚ x > │", "├─────────────┤", "│      b      │", "└─────────────┘"]],
+    [18, `| a |\n|---|\n| see [x](${ARTIFACT}) |`, ["┌────────────┐", "│     a      │", "├────────────┤", "│ see        │", "│ ⧉ < ➚ x >    │", "└────────────┘"]],
     // A full row sends its blank to the next, in front of a name there too.
     [
       28,
@@ -287,8 +325,12 @@ test("a table that is long with its names as the plugin draws them is Claude Cod
   const wordy = (n) => `${LINK}\n\n| a |\n|---|\n| ${Array(n).fill(A_TS).join(" ")} |`;
   for (const [n, parts] of [[8, "1 P, 1 T"], [9, "1 P, 1 md"], [10, "1 P, 1 md"], [11, "1 P, 1 next"]]) assert.deepEqual([n, inShort((await laid(wordy(n), { columns: 8 + 20 })).parts)], [n, parts]);
 
-  // What was not seen: a link to an artifact in a cell, letters from the right, and no blank line beside the table.
-  for (const reply of ["| a |\n|---|\n| [x](https://claude.ai/artifact/AbCdEfGhJkLmNpQrStUvWx) |", "| a | b |\n|---|---|\n| `src/a.ts` | שלום |", `b\n${table}`, `${table}\n# b`]) {
+  // One with a link to an artifact is then a row of Claude Code's own, as what its Markdown element draws before it was not seen.
+  const page = `${LINK}\n\n| a |\n|---|\n| [page](${ARTIFACT}) |`;
+  for (const [cells, parts] of [[10, "1 P, 1 T"], [9, "1 P, 1 next"]]) assert.deepEqual([cells, inShort((await laid(page, { columns: 8 + cells })).parts)], [cells, parts]);
+
+  // What was not seen: a link to what may be an artifact or none, letters from the right, and no blank line beside the table.
+  for (const reply of ["| a |\n|---|\n| [x](https://claude.ai/artifact/my-page) |","| a | b |\n|---|---|\n| `src/a.ts` | שלום |", `b\n${table}`, `${table}\n# b`]) {
     assert.deepEqual([reply, (await laid(reply)).parts], [reply, undefined]);
   }
 });
@@ -301,8 +343,7 @@ test("what a Text is not known to draw as Claude Code draws it is Claude Code's,
     [`[x](https://x.com/${"a".repeat(2040)})`, undefined],
     [`[x](https://x.com/${"a".repeat(2000)})`, "1 P"],
     [`see https://x.com/a_(b)_c|d\n\n${LINK}`, "1 next, 1 P"],
-    // No blank line above a quote, one whose end no one can tell too; above such a list the text is the plugin's.
-    [`${LINK}\n> b\n    c`, undefined],
+    // Above a list whose end no one can tell the text is the plugin's.
     [`${LINK}\n- c\n  > d`, "1 P, 0 md"],
     // A page that may be an artifact, before a link to which Claude Code draws a mark, or may be none; and one that is, and none.
     ["- [x](https://claude.ai/code/artifact/01234567-89ab-cdef-0123-456789abcdef)", "1 L"],
@@ -426,7 +467,14 @@ function rowsOf(chars, room) {
 const unmarked = (text) => [...text].map((char) => [char, "", ""]);
 
 /** A row the plugin laid out whole, as such characters, a name's with no letters: here it is two shorter than the one seen. */
-const charsOfRow = (row) => row.flatMap((span) => [...span.text].map((char) => (span.is === "link" ? ["*", letters(span), span.href] : [char, letters(span), ""])));
+const charsOfRow = (row) => row.flatMap((span) => [...span.text.replaceAll(MARK, "⧉ ")].map((char) => (span.is === "link" ? ["*", letters(span), span.href] : [char, letters(span), ""])));
+
+/** A run of a captured row as such a row has it: a link's characters with no letters, and before them the mark of an artifact that Claude Code has in the link where that has a label. */
+function withoutLetters([text, marks, href]) {
+  if (href === undefined) return [[text, marks]];
+  const label = text.replace(/^⧉ /, "");
+  return [[text.slice(0, text.length - label.length), marks], ["*".repeat(label.length), marks, href]];
+}
 
 /**
  * The rows that draw a block's `lines` in `room` cells: a text's behind its lead, the later ones under the lead's end. Code
@@ -470,7 +518,7 @@ test("a block of the plugin's stands in the very cells Claude Code draws it in, 
     for (const [i, part] of parts.entries()) {
       if (part.by === "claude") continue;
       const own = rowsOfLines(part.lines, columns - 2);
-      const seen = rows.map((runs) => seenRow(part.lines[0].row === undefined ? runs : runs.map(([text, marks, href]) => [href === undefined ? text : "*".repeat(text.length), marks, href])));
+      const seen = rows.map((runs) => seenRow(part.lines[0].row === undefined ? runs : runs.flatMap(withoutLetters)));
       const at = seen.findIndex(({ chars }, y) => y >= past && chars.map(([char]) => char).join("") === own[0].map(([char]) => char).join(""));
       const where = `${JSON.stringify(reply.slice(0, 40))} at ${columns}, part ${i}`;
       assert.ok(at >= 0, `${where}: ${JSON.stringify(own[0].map(([char]) => char).join(""))} is on no row`);
@@ -484,22 +532,30 @@ test("a block of the plugin's stands in the very cells Claude Code draws it in, 
       held++;
     }
   }
-  assert.ok(held >= 150, `${held} blocks held to their cells`);
-  // Every quote, every table that is not long, and every list but two: with a quote in an item, which is not told, and with a
-  // text right below it, which has another row above it below an empty item.
-  assert.deepEqual([...left], [CELLS.find(({ reply }) => reply.includes("> quote in item")).reply, "- ```\n  a\n  ```\nx"]);
+  assert.ok(held >= 350,`${held} blocks held to their cells`);
+  // Every table that is not long, every list but two, with a quote in an item, which is not told, and with a text right below
+  // it, which has another row above it below an empty item, and every quote but the one right below a list.
+  const quoteBelowList = CELLS.find(({ reply }) => reply.startsWith("- item one\n- item two\n> ")).reply;
+  assert.deepEqual([...left], [CELLS.find(({ reply }) => reply.includes("> quote in item")).reply, "- ```\n  a\n  ```\nx", quoteBelowList]);
 });
 
 const isBlock = ({ type }) => type !== "space";
 /** Top blocks as `marked` reads them, and the line ends between them as one. */
 const shapes = (markdown) => tokensOf(markdown).map(({ type, raw }) => (type === "space" ? "" : `${type} ${raw.replace(/\s+$/, "")}`)).filter((one) => one !== "");
 
-/** The block that starts at `at` of a Markdown as `marked` reads it, and the blank rows above it as Claude Code was seen to draw them from such tokens; `{}` where none does. */
+/** The blank rows Claude Code was seen to draw between two of `marked`'s tokens, or above the reply's first, with a blank line between them or none. */
+function gapSeen(above, token, isApart) {
+  if (above === undefined || above.type === "heading") return 1;
+  if (above.codeBlockStyle === "indented") return 0;
+  return Number(isApart || above.type === "blockquote" || (token.type === "blockquote" && above.type !== "list"));
+}
+
+/** The block that starts at `at` of a Markdown as `marked` reads it, and the blank rows above it; `{}` where none does. */
 function blockAt(markdown, at) {
   let [start, above, isApart] = [0, undefined, false];
   for (const token of tokensOf(markdown)) {
     if (isBlock(token)) {
-      if (start + token.raw.search(/\S/) === at) return { token, gap: above === undefined || above.type === "heading" ? 1 : above.codeBlockStyle === "indented" ? 0 : Number(isApart) };
+      if (start + token.raw.search(/\S/) === at) return { token, gap: gapSeen(above, token, isApart) };
       [above, isApart] = [token, false];
     } else isApart = true;
     start += token.raw.length;
@@ -559,16 +615,23 @@ const wordsOf = (text) => text.replace(/[\u00A0➚▤]/g, "").split(/\s+/).filte
 /** The text of pieces as the plugin spells it, each name with its icon and blanks. */
 const spelled = (pieces) => said(spansIn({ lead: "", text: pieces, marks: {} }, { room: Number.POSITIVE_INFINITY, icons: ICONS }));
 
-/** The lines of a quote, each what it starts with, after the quote's bar, and its text, as the scout's own drawing of `marked`'s tokens had them (agent-wiki, the note above, section 3). */
+/**
+ * The lines of a quote, each what it starts with, after the quote's bar, its text and the marks it has at least, as the scout
+ * saw them (agent-wiki, the note above, section 3, and the last section of 2026-12-31-a-name-that-wraps-and-a-live-reply-
+ * drawn-by-the-plugin-2.1.358.md): one of the bar alone where a blank line stands, and below a heading.
+ */
 const quotedLines = (blocks, edge = "") =>
   blocks.flatMap((block, i) => {
-    const apart = block.isApart && i > 0 ? [[edge, ""]] : [];
-    if (block.kind === "quote") return [...apart, ...quotedLines(block.blocks, `${edge}▎ `)];
-    if (block.kind !== "list") return [...apart, ...spelled(block.text).split("\n").map((line) => [edge, line])];
-    return block.items.flatMap(({ blocks: [text, ...lists] }, n) => {
-      const mark = `${edge}${block.first === undefined ? "-" : `${block.first + n}.`} `;
-      return [[mark, spelled(text.text)], ...quotedLines(lists, " ".repeat(mark.length))];
-    });
+    const marks = block.kind !== "heading" ? "I" : block.level === 1 ? "BIU" : "BI";
+    const own = () => {
+      if (block.kind === "quote") return quotedLines(block.blocks, `${edge}▎ `);
+      if (block.kind !== "list") return spelled(block.text).split("\n").map((line) => [edge, line, marks]);
+      return block.items.flatMap(({ blocks: [text, ...lists] }, n) => {
+        const mark = `${edge}${block.first === undefined ? "-" : `${block.first + n}.`} `;
+        return [[mark, spelled(text.text), marks], ...quotedLines(lists, " ".repeat(mark.length))];
+      });
+    };
+    return [...(i > 0 && (block.isApart || blocks[i - 1].kind === "heading") ? [[edge, "", ""]] : []), ...own()];
   });
 
 /** What is wrong with the rows of a quote in `room` cells: one with no bar or too wide, a word lost, doubled or cut, and a line that goes on before its row is full or not at its edge. */
@@ -578,16 +641,24 @@ function faultsOfQuote({ blocks }, rows, room) {
   if (texts.some((text) => !text.startsWith("▎ ") || cellsOf(text) > room)) faults.push("a row with no bar, or too wide");
   if (rows.some(([bar, ...row]) => bar.is !== "bar" || row.some(({ is, marks, text }) => !marks.italic || (is === "bar") !== text.startsWith("▎")))) faults.push("a row not in italics, or a bar that is none");
   let at = 0;
-  for (const [lead, text] of quotedLines(blocks)) {
+  for (const [lead, text, marks] of quotedLines(blocks)) {
     const left = [...wordsOf(text)];
+    const blanks = Math.max(1, ...(text.match(/ +/g) ?? []).map((run) => run.length));
+    // The cell of the blank below a full row, which is not shown.
+    let hidden = 0;
     for (let n = 0; n === 0 || left.length > 0; n++, at++) {
       const row = texts[at]?.slice(2);
       const own = n === 0 ? row?.slice(lead.length) : row;
       const words = wordsOf(own ?? "");
       if (row === undefined || (n === 0 ? !row.startsWith(lead) : /^ /.test(row)) || (n > 0 && words.length === 0) || !isDeepStrictEqual(left.splice(0, words.length), words)) return [...faults, `row ${at} ${JSON.stringify(row)} is not ${JSON.stringify(lead)} and what goes on of ${JSON.stringify(text)}`];
+      // A name that runs has no line under it.
+      if (rows[at].slice(1).some((span) => [...marks].some((mark) => !letters(span).includes(mark) && !(mark === "U" && span.is === "runs")))) faults.push(`row ${at} has not the marks ${marks}`);
       // The word that goes on has no room before.
+      const used = hidden + cellsOf(row);
       const next = texts[at + 1]?.slice(2).split(" ")[0];
-      if (left.length > 0 && cellsOf(row) + 1 + cellsOf(next ?? "") < room - 2) faults.push(`row ${at} has room for ${JSON.stringify(next)}`);
+      if (used > room - 2) faults.push(`row ${at} has no room for the blank below a full row`);
+      if (left.length > 0 && used + blanks + cellsOf(next ?? "") <= room - 2) faults.push(`row ${at} has room for ${JSON.stringify(next)}`);
+      hidden = Number(used === room - 2);
     }
   }
   return at === rows.length ? faults : [...faults, `${rows.length - at} rows too many`];
@@ -785,6 +856,14 @@ test("the judge finds a row of a quote or a table broken, filled or drawn otherw
     ["a row broken before it is full", ([first, ...rows]) => [first.slice(0, 2), [first[0], ...first.slice(2)], ...rows]],
   ]) {
     assert.notDeepEqual(await faultsWith(`> ${LINK} and **more** of it that goes on to another row\n> > b`, 40, change), [], what);
+  }
+
+  for (const [what, change] of [
+    ["a heading as thin as a text", ([first, ...rows]) => [[first[0], ...first.slice(1).map((span) => ({ ...span, marks: { italic: true } }))], ...rows]],
+    ["no row of the bar alone below a heading", ([first, , ...rows]) => [first, ...rows]],
+    ["a word in the cell of a blank that is not shown", (rows) => [...rows.slice(0, 3), [...rows[3], { ...plain(" b"), marks: { italic: true } }]]],
+  ]) {
+    assert.notDeepEqual(await faultsWith(`> ## ${LINK}\n> ${"1".repeat(20)} ${"2".repeat(18)} b`, 4 + 20, change), [], what);
   }
 
   const table = `| File | n |\n|---|--:|\n| ${LINK} and words to fill another row of it, and more | 5 |\n| b | 12345 |`;

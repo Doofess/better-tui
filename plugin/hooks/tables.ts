@@ -67,7 +67,7 @@ function laidOut(rows: readonly (readonly Span[][])[], room: number): Laid | und
 /**
  * Whether a table at the top of a reply is short with its names as Claude Code draws them, after an icon and no more: a
  * `Markdown` element then draws it as Claude Code's own row does. In doubt a table is long, as where a cell holds a link to an
- * artifact, before which a mark stands that was not seen in one.
+ * artifact: whether such an element draws the mark before it in a table was not seen.
  */
 export function isShort({ rows }: Table, { room, icons }: Line): boolean {
   const asToday = (piece: Piece): string => (piece.is === 'text' ? piece.text : `${piece.icon === undefined ? '' : icons[piece.icon]}${piece.is === 'link' ? piece.label.map(({ text }) => text).join('') : piece.text}`)

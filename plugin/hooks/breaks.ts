@@ -83,21 +83,18 @@ function spansOfRow(tokens: readonly Token[]): Span[] {
  * The rows Claude Code breaks a text into in `width` cells (2.1.358, observed: agent-wiki shared/notes/claude-code/
  * 2026-12-31-replies-drawn-by-the-plugin-to-the-cell-2.1.358.md, section 2, and 2026-12-31-a-name-that-wraps-and-a-live-
  * reply-drawn-by-the-plugin-2.1.358.md): at a line's end, and at a blank before the word that does not fit, which stays at
- * the row's end. One past a full row starts the next, where a table `keepsBlanks`; a quote shows none there. Undefined where
- * that was not seen: a word wider than a row, a row of blanks alone, and more than one blank past a full row, or in a quote,
- * where the blank not shown may take a cell, a word for which that cell counts.
+ * the row's end. One past a full row takes the first cell of the next, where a table `keepsBlanks`; a quote does not show it,
+ * and its row has a cell less for words all the same. Undefined where that was not seen: a word with no room in a row of its
+ * own, a row of blanks alone, and more than one blank past a full row.
  */
 export function rowsOf(spans: readonly Span[], width: number, keepsBlanks: boolean): Span[][] | undefined {
   const tokens = tokensOf(spans)
   const rows: Token[][] = [[]]
   let used = 0
-  // The cell of a blank that is not shown.
-  let unsure = 0
 
   const next = () => {
     rows.push([])
     used = 0
-    unsure = 0
   }
 
   for (const [i, token] of tokens.entries()) {
@@ -106,29 +103,27 @@ export function rowsOf(spans: readonly Span[], width: number, keepsBlanks: boole
       continue
     }
 
-    if (token.is === 'blank' && used === width) {
+    const isPushed = token.is === 'blank' && used === width
+
+    if (isPushed) {
       if (tokens[i - 1]?.is !== 'word' || tokens[i + 1]?.is !== 'word') {
         return undefined
       }
 
       next()
-
-      if (!keepsBlanks) {
-        unsure = 1
-        continue
-      }
     } else if (token.is === 'word' && used + token.cells > width) {
       if (token.cells > width || !rows.at(-1)?.some(({ is }) => is === 'word')) {
         return undefined
       }
 
       next()
-    } else if (used + token.cells + unsure > width) {
-      return undefined
     }
 
-    rows.at(-1)?.push(token)
     used += token.cells
+
+    if (keepsBlanks || !isPushed) {
+      rows.at(-1)?.push(token)
+    }
   }
 
   return rows.map(row => spansOfRow(keepsBlanks ? row : row.slice(0, row.findLastIndex(({ is }) => is === 'word') + 1)))

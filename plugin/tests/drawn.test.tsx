@@ -180,8 +180,11 @@ test("a quote with a link or a file's name has a tool row's look behind its bars
     ['> See src/a.ts, **b** and `c`.\n>\n> `setup.exe`', [`own 1● \n▎ {I See }${A_ITALIC}{I , }{BI b}{I  and }{IC c}{I .}\n▎ \n▎ !I ${FILE}setup.exe!`]],
     [`One.\n\n> a\n> > [a page](${PAGE})\n\nTwo.`, ['next One.', `own 1 \n▎ {I a}\n▎ {I ▎ }${PAGE_ITALIC}`, 'md 1 Two.']],
     ['> Do:\n> 1. src/a.ts\n> 2. b', [`own 1● \n▎ {I Do:}\n▎ {I 1. }${A_ITALIC}\n▎ {I 2. b}`]],
+    // A heading's marks beside the italics, and no blank line above the quote or below it.
+    ['One.\n> # See src/a.ts\n> a\n- b', ['next One.', `own 1 \n▎ {BIU See }${A_LINK.replace('<', '<BIU ')}\n▎ \n▎ {I a}`, 'md 1 - b']],
+    ['> ## `setup.exe`', [`own 1● \n▎ !BI ${FILE}setup.exe!`]],
     // What is not known is the whole quote's: today's text, and so is a quote with no name.
-    ['> # src/a.ts', [`> # ${A_WHOLE}`]],
+    ['> # src/a.ts\n> - b', [`> # ${A_WHOLE}\n> - b`]],
     ['src/a.ts\n\n> said', [`own 1● ${A_LINK}`, 'md 1 > said']],
   ] as const) {
     expect(await drawn($, wrote)).toEqual([...parts])
@@ -253,6 +256,8 @@ test('before a link to an artifact stands the mark Claude Code draws there, outs
     [`See ${artifact} and [a label](${artifact}).`, `own 1● See ⧉\u00A0${bare} and ⧉\u00A0${label()}.`],
     [`- ${artifact}\n- and [a label](${artifact})`, `own 1● \n- ⧉\u00A0${bare}\n- and ⧉\u00A0${label()}`],
     [`## See [a label](${artifact})`, `own 1● {B See }{B ⧉\u00A0}${label('BU ')}`],
+    [`> See [a label](${artifact})`, `own 1● \n▎ {I See ⧉\u00A0}${label('IU ')}`],
+    [`| a |\n|---|\n| [a label](${artifact}) |`, `own 1● \n┌${'─'.repeat(15)}┐\n│       a       │\n├${'─'.repeat(15)}┤\n│ ⧉\u00A0${label()} │\n└${'─'.repeat(15)}┘`],
     // Claude's other pages have none.
     ['[a label](https://claude.ai/code/artifacts)', `own 1● <\u00A0${WEB}a label\u00A0 -> https://claude.ai/code/artifacts>`],
   ] as const) {

@@ -6,16 +6,27 @@
  */
 import { isOtherInItem, rowsOf } from './breaks'
 import type { Told } from './lines'
-import { type Line, type Span, spansOf } from './spans'
+import type { Marks } from './links'
+import { headingMarks, type Line, type Span, spansOf } from './spans'
 
 type Block<Kind extends Told['kind']> = Extract<Told, { kind: Kind }>
-/** A text of a quote and what stands before each of its lines: nothing, the bar of a quote in the quote, or an item's mark. */
-type Quoted = { is: 'text' | 'bar' | 'item'; lead: string; text: Block<'paragraph'>['text'] }
+/** A text of a quote, a heading's with its `marks`, and what stands before each of its lines: nothing, the bar of a quote in the quote, or an item's mark. */
+type Quoted = { is: 'text' | 'bar' | 'item'; lead: string; text: Block<'paragraph'>['text']; marks?: Marks }
 
 const BAR = '▎ '
 
-/** The blocks seen one below the other in a quote, ` . ` tight and ` _ ` with a blank line between them, which is a row of its bar alone. */
-const IN_QUOTE: ReadonlySet<string> = new Set(['paragraph . list', 'paragraph . quote', 'paragraph _ paragraph', 'list . list'] satisfies `${Told['kind']} ${'.' | '_'} ${Told['kind']}`[])
+/** The blocks seen one below the other in a quote, ` . ` tight and ` _ ` with a blank line between them. */
+const IN_QUOTE: ReadonlySet<string> = new Set([
+  'paragraph . list',
+  'paragraph . quote',
+  'paragraph . heading',
+  'paragraph _ paragraph',
+  'paragraph _ list',
+  'heading . paragraph',
+  'heading _ paragraph',
+  'list . list',
+  'list _ paragraph',
+] satisfies `${Told['kind']} ${'.' | '_'} ${Told['kind']}`[])
 
 /**
  * The items of a list in a quote whose marks stand after `edge`. Seen were tight ones, each of one text, with lists of `-`
@@ -53,6 +64,8 @@ function textsIn(block: Told): Quoted[] | undefined {
   switch (block.kind) {
     case 'paragraph':
       return [{ is: 'text', lead: '', text: block.text }]
+    case 'heading':
+      return [{ is: 'text', lead: '', text: block.text, marks: headingMarks(block.level) }]
     case 'list':
       return itemsIn(block, '')
     case 'quote': {
@@ -65,8 +78,8 @@ function textsIn(block: Told): Quoted[] | undefined {
 }
 
 /** The rows of a text in `room` cells, without the quote's own bar. */
-function rowsIn({ is, lead, text }: Quoted, { room, icons }: Line): Span[][] | undefined {
-  const marks = { italic: true } as const
+function rowsIn({ is, lead, text, marks: ofHeading }: Quoted, { room, icons }: Line): Span[][] | undefined {
+  const marks: Marks = { ...ofHeading, italic: true }
   const start: Span[] = is === 'text' ? [] : [{ is: is === 'bar' ? 'bar' : 'text', text: lead, marks }]
   const spans = spansOf(text, { room: room - lead.length, icons }, marks)
   const saidOf = (own: readonly Span[]) => own.map(span => span.text).join('')
@@ -94,7 +107,8 @@ export function quoteRows({ blocks }: Block<'quote'>, { room, icons }: Line): Sp
       return undefined
     }
 
-    if (above !== undefined && block.isApart) {
+    // A row of its bar alone, below a heading with no blank line there too.
+    if (above !== undefined && (above.kind === 'heading' || block.isApart)) {
       rows.push([])
     }
 

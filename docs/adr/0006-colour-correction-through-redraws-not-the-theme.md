@@ -174,8 +174,9 @@ Where a cell was not seen the block stays Claude Code's, with its blue links:
 
 - the first block on a Mac, whose bullet is likely not the `●` seen on Windows;
 - one with letters read from the right, as Hebrew, with a character no one sees, or with an address longer than a `Link` takes;
-- a paragraph with no blank line between it and a fence below it, any block with none between it and a quote, a table or HTML,
-  a heading or a list with none below a fence, and one after a comment or HTML that may go on past a blank line;
+- a paragraph with no blank line between it and a fence below it, any block with none between it and a table or HTML (and
+  a quote, until the last update below), a heading or a list with none below a fence, and one after a comment or HTML that may
+  go on past a blank line;
 - the whole reply for a screen reader, with `maxProseWidth` set, under `NO_COLOR`, where the terminal shows no links, for a
   summary, a block that goes on with a reply, and past what Claude Code takes of a mod (`plugin/hooks/limits.ts`).
 
@@ -220,19 +221,26 @@ of their fill, the mod draws it. Any other is Claude Code's, with the names of b
 it into a list: in a `Markdown` element where it is short with those, else as a row of its own (the owner's Q219). Of the 435
 tables in the owner's replies that may hold a name the mod drew 81 of 100 in a window of 130 columns when this was built and
 45 of 100 in one of 80; most of the rest are long (61 of 81 at 130 columns), and five at 130 are so only with the wider names.
-Of 55 such quotes it drew 29. What was not seen, and so stays Claude Code's:
+Of 55 such quotes it drew 29 at first, and 53 once the shapes most of the others had were seen: one right below a paragraph, a
+list beside a paragraph in one, and a row that is full to its last cell, after which the blank that is not shown takes a cell of
+the next. What was not seen, and so stays Claude Code's:
 
-- a quote or a table with no blank line between it and the block above or below: 21 of the 55 quotes have none above them,
-  nearly all right below a paragraph;
-- a quote in a window where a row of it is full to its last cell and a later break goes by whether the blank after that row,
-  which is not shown, takes a cell of the next: a quote of four rows or more is so at one to three widths of ten;
-- in a quote: a heading, code, a table or a rule, a list after a blank line or with a paragraph below it, a quote below one,
-  a third quote in two others, and one in a quote that holds more than one paragraph;
+- a table with no blank line between it and the block above or below, and a quote with none between it and a rule, HTML or a
+  table;
+- a quote right below a list, and that list: there Claude Code draws no bar on a row where a line goes on, and how wide such a
+  row is was not seen;
+- a quote that ends in a heading and has any block below it, and that block;
+- in a quote: code, a table or a rule, any block but a paragraph below a heading, a heading below any other or below a blank
+  line, two lists with a blank line between them, a quote below a blank line or with anything below it, a third quote in two
+  others, and one in a quote that holds more than one paragraph;
 - in a list in a quote: blank lines, an item that is empty, goes on over two lines or ends in a blank, one with a word that
   reads as an item's number in it, a numbered list in another, and one counted from 0;
 - two blank lines in a quote, or one at its start or end;
-- in either, a link to an artifact, whose `⧉` was not seen there, and a row that breaks where two blanks stand or a word is
-  wider than it.
+- in either, a row that breaks where two blanks stand or a word is wider than it.
+
+Of the two left of the 55, one has a list below a heading and more that was not seen, and one cannot be told. Where a table with a link to an artifact is
+long with its names as the mod draws them, it is a row of Claude Code's own: whether a `Markdown` element draws the `⧉` in a
+table was not seen.
 
 The reason (the owner, 2026-12-19): better-tui is built to be fit for Anthropic's official plugin directory. It never
 changes a setting silently and may only encourage a change, and it must look right out of the box with nothing

@@ -2,7 +2,7 @@
  * A block of a reply as the lines the plugin draws it in (Doofess/better-tui#131, #132, #133), before a colour or an element:
  * cell for cell what Claude Code 2.1.358 was seen to draw but for the names (agent-wiki shared/notes/claude-code/
  * 2026-12-31-replies-drawn-by-the-plugin-to-the-cell-2.1.358.md, sections 1 to 3,
- * 2026-12-31-a-name-that-wraps-and-a-live-reply-drawn-by-the-plugin-2.1.358.md, its last section, and
+ * 2026-12-31-a-name-that-wraps-and-a-live-reply-drawn-by-the-plugin-2.1.358.md, its sections of 2027-01-01, and
  * 2026-12-30-marked-version-and-images-in-replies-2.1.358.md, whose cases are in tests/reply-cells.json). A block with a cell
  * that was not seen has none, and is Claude Code's to draw.
  */
@@ -13,7 +13,7 @@ import type { Item, Outline } from './markdown'
 import type { Piece } from './pieces'
 import { quoteRows } from './quotes'
 import { shownLine } from './shown'
-import type { Line, Span } from './spans'
+import { headingMarks, type Line, type Span } from './spans'
 import { tableRows } from './tables'
 
 export type Told = Outline<Piece[]>
@@ -74,9 +74,6 @@ const textsOf = (block: Told): Piece[][] => {
   }
 }
 
-/** Whether the texts of a quote or a table are so: what stands before a link to an artifact was not seen in one. */
-const isKnownThere = (block: Told): boolean => textsOf(block).every(text => text.every(piece => isKnown(piece) && (piece.is !== 'link' || artifactMark(piece.href) === '')))
-
 /** Whether `line` is drawn as Claude Code draws it in `room` cells. */
 function isDrawable(line: Flowing, room: number): boolean {
   if ('code' in line) {
@@ -96,7 +93,7 @@ const textLine = (lead: string, block: Extract<Told, { kind: 'paragraph' | 'head
   gap: 0,
   lead,
   text: lead === '' ? block.text : inItem(block.text),
-  marks: block.kind === 'paragraph' ? {} : block.level === 1 ? { bold: true, italic: true, underline: true } : { bold: true },
+  marks: block.kind === 'paragraph' ? {} : headingMarks(block.level),
 })
 
 /** `lines` with `gap` blank rows above them. */
@@ -154,13 +151,13 @@ const IN_ITEM: ReadonlySet<string> = new Set([
   'heading . paragraph',
 ] satisfies `${Told['kind']} ${'.' | '_'} ${Told['kind']}`[])
 
-/** What a block ends in: a list in what its last item does, which may be nothing. */
+/** What a block ends in: a list in what its last item does, which may be nothing, and a quote in what its last block does. */
 export function endsIn(block: Told): Told['kind'] | 'nothing' {
-  if (block.kind !== 'list') {
+  if (block.kind !== 'list' && block.kind !== 'quote') {
     return block.kind
   }
 
-  const last = block.items.at(-1)?.blocks.at(-1)
+  const last = (block.kind === 'list' ? block.items.at(-1) : block)?.blocks.at(-1)
   return last === undefined ? 'nothing' : endsIn(last)
 }
 
@@ -262,7 +259,11 @@ export function linesOf(block: Told, line: Line): OwnLine[] | undefined {
     }
     case 'quote':
     case 'table': {
-      const rows = !isKnownThere(block) ? undefined : block.kind === 'quote' ? quoteRows(block, line) : tableRows(block, line)
+      if (!textsOf(block).every(text => text.every(isKnown))) {
+        return undefined
+      }
+
+      const rows = block.kind === 'quote' ? quoteRows(block, line) : tableRows(block, line)
       return rows?.map(row => ({ row }))
     }
     default:

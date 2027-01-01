@@ -17,6 +17,9 @@ export type Span = { text: string; marks: Marks } & ({ is: 'text' | 'code' | 'ru
 /** A piece of a plain text that no reply has: a file's name with its icon and no more, as no one knows which file it is. */
 export type NameAlone = { is: 'name'; icon: Icon; text: string }
 
+/** The marks Claude Code gives the text of a heading, by its level. */
+export const headingMarks = (level: number): Marks => (level === 1 ? { bold: true, italic: true, underline: true } : { bold: true })
+
 /** The room a line has, in cells, and what stands before a name (`labelIcon`). */
 export type Line = { room: number; icons: Readonly<Record<Icon, string>> }
 

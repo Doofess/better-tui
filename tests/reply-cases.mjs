@@ -161,7 +161,7 @@ export function drawnReply(seed, index) {
 }
 
 /** What an item of a drawn list, a quote or a table says, names far the likeliest: how a text is read is `drawnReply`'s to try. */
-const SAID = ["word", "`src/a.ts`", "[the file](src/a.ts:12)", "src/a.ts", "`setup.exe`", "[x](setup.exe)", "https://x.com/a", "**bold**", "`code`", "see 3. and 4), `5. x`", "long enough to wrap over more than one row"];
+const SAID = ["word", "`src/a.ts`", "[the file](src/a.ts:12)", "src/a.ts", "`setup.exe`", "[x](setup.exe)", "https://x.com/a", "[it](https://claude.ai/artifact/AbCdEfGhJkLmNpQrStUvWx)", "**bold**", "`code`", "see 3. and 4), `5. x`", "long enough to wrap over more than one row"];
 
 /**
  * Reply `index` of `seed` that is a list, now and then with text around it: nested up to four deep, of any mark and number,
@@ -215,7 +215,10 @@ export function drawnQuote(seed, index) {
     return quoted(`${isOnce(8) ? items(1) : text()}${many(0, 2, more).join("")}`);
   };
 
-  return `${isOnce(3) ? `${line()}\n\n` : ""}${quote(1)}${isOnce(3) ? `\n\n${line()}` : ""}`;
+  const beside = () => one([line, line, line, () => `# ${line()}`, () => `- ${line()}`, () => "```\na\n```", () => "---"])();
+  const gap = () => one(["\n", "\n\n"]);
+
+  return `${isOnce(3) ? `${beside()}${gap()}` : ""}${quote(1)}${isOnce(3) ? `${gap()}${beside()}` : ""}`;
 }
 
 /** Reply `index` of `seed` that is a table, now and then with text around it: of few columns or many, aligned anyhow, with wide characters, empty cells and long ones. */

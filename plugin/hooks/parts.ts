@@ -29,40 +29,52 @@ function shapeOf({ kind, markdown }: ReplyBlock): Shape {
   return kind === 'code' ? (/^(?:```|~~~)/.test(start) ? 'fence' : 'indented') : kind === 'other' ? (start.startsWith('<') ? 'html' : 'rule') : kind
 }
 
-/** The blocks seen with no blank line between them in the reply, and none on screen. */
-const TIGHT: ReadonlySet<string> = new Set([
-  'paragraph heading',
-  'paragraph list',
-  'paragraph rule',
-  'rule paragraph',
-  'rule list',
-  'fence paragraph',
-  'list heading',
-  'list list',
-  'list rule',
-  'list fence',
-] satisfies `${Shape} ${Shape}`[])
+/**
+ * The blocks seen with no blank line between them in the reply, and the blank rows Claude Code draws there. A quote has one on
+ * either side (agent-wiki shared/notes/claude-code/2026-12-31-a-name-that-wraps-and-a-live-reply-drawn-by-the-plugin-
+ * 2.1.358.md, its last section), but none right below a list: there a row where a line goes on has no bar, and how wide such a
+ * row is was not seen.
+ */
+const TIGHT: Readonly<Partial<Record<string, number>>> = {
+  'paragraph heading': 0,
+  'paragraph list': 0,
+  'paragraph rule': 0,
+  'paragraph quote': 1,
+  'rule paragraph': 0,
+  'rule list': 0,
+  'fence paragraph': 0,
+  'fence quote': 1,
+  'list heading': 0,
+  'list list': 0,
+  'list rule': 0,
+  'list fence': 0,
+  'quote heading': 1,
+  'quote list': 1,
+  'quote fence': 1,
+} satisfies Partial<Record<`${Shape} ${Shape}`, number>>
 /** HTML that goes on past a blank line, or may: what stands on screen below it was not seen. */
 const LONG_HTML = /<(?:[!?]|(?:pre|script|style|textarea)(?=[\s>]|$))/i
 /** The last line of a text that may be indented code. */
 const MAY_BE_INDENTED = /(?:^|[\r\n])(?: {4}| {0,3}\t)[^\r\n]*$/
 
 /**
- * The blank rows between two blocks, undefined where they were not seen: one below a heading, none below indented code,
- * else one where a blank line, or more, stands `between` them. What cannot be told may end in any of them.
+ * The blank rows between two blocks, undefined where they were not seen: one below a heading, none below indented code, else
+ * one where a blank line, or more, stands `between` them, and `TIGHT` where none does. What cannot be told may end in any of
+ * them.
  */
 function gapBetween(above: ReplyBlock, below: ReplyBlock, between: string): number | undefined {
   const told = above.drawn()
   const isTold = told !== undefined
   const before = shapeOf(above)
 
-  // Below a list that ends in a heading or a blank some draw a row more.
-  if (between.trim() !== '' || (told?.kind === 'list' && (endsIn(told) === 'heading' || /[ \t]$/.test(above.markdown)))) {
+  // Below a list that ends in a blank some draw a row more.
+  if (between.trim() !== '' || (told?.kind === 'list' && /[ \t]$/.test(above.markdown))) {
     return undefined
   }
 
-  if (isTold && before === 'heading') {
-    return 1
+  // Below a list or a quote that ends in one some may draw a row more.
+  if (told !== undefined && endsIn(told) === 'heading') {
+    return told.kind === 'heading' ? 1 : undefined
   }
 
   if (isTold && before === 'indented') {
@@ -72,7 +84,7 @@ function gapBetween(above: ReplyBlock, below: ReplyBlock, between: string): numb
   const isApart = (between.match(/\r\n|\r|\n/g) ?? []).length > 1
 
   if (!isApart) {
-    return isTold && TIGHT.has(`${before} ${shapeOf(below)}`) ? 0 : undefined
+    return isTold ? TIGHT[`${before} ${shapeOf(below)}`] : undefined
   }
 
   const mayGoOn = (!isTold || before === 'html') && LONG_HTML.test(above.markdown)
