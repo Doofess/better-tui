@@ -153,7 +153,7 @@ const beforeModel = (r) => Math.min(r.end, r.of("model")?.col ?? r.end);
 
 /** Doofess/better-tui#73: what each row holds, blocks under blocks, a time after its own meter, the cost under the session time. */
 export function wholeRow({ reader, bar, r, rowWithout, fault, met }) {
-  const { says, icon } = reader;
+  const { says } = reader;
   const { cells, end, start, front, frontCells, pieces } = r;
 
   if (/[↻\u{F01E}$]/u.test(bar.text)) fault("the cache meter or the cost on the top row");
@@ -660,14 +660,14 @@ export function hintsLast({ reader, bar, r, line, form, fault, met }) {
     ["model", "cost", "time", ...windows, ...(says.effort === undefined ? [] : ["effort"]), ...(says.cache === undefined ? [] : ["cache"])].every(r.has);
   const cells = [...r.row];
   const hasRoom = (front) => cellsIn(front) + 2 <= r.pieces[0].col;
-  // A linked number (Doofess/better-tui#143) moves no piece and no cost, hint or count goes for it: the row is the one behind
+  // A linked PR badge (Doofess/better-tui#143) moves no piece and no cost, hint or count goes for it: the row is the one behind
   // Claude Code's words (`PR #55`), in whose cells it always has its icon (the owner, 2027-01-01), its blanks where two cells
   // stay blank after them too.
   const withFront = (front) => {
     const [bare, wide] = [linkIn(front), linkIn(front, " ")];
     const drawn = hasRoom(wide) ? wide : bare;
-    if (/[#!]\d/.test(front)) met(bare === front ? "a number that is no link" : drawn === bare ? "a linked number without its blanks" : "a linked number with its blanks");
-    if (cellsIn(bare) > cellsIn(front)) fault("a linked number wider than Claude Code's words", bare);
+    if (/[#!]\d/.test(front)) met(bare === front ? "a PR badge that is no link" : drawn === bare ? "a linked PR badge without its blanks" : "a linked PR badge with its blanks");
+    if (cellsIn(bare) > cellsIn(front)) fault("a linked PR badge wider than Claude Code's words", bare);
     return `${drawn}${" ".repeat(Math.max(0, cellsIn(front) - cellsIn(drawn)))}${cells.slice(Math.max([...front].length, [...drawn].length)).join("")}`;
   };
 

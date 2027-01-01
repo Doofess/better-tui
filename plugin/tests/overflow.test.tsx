@@ -398,7 +398,7 @@ test("at 60 columns beside a merge request's number the 7-day meter stands witho
 })
 
 // The same repo with both plan windows, narrower and narrower: the shorter forms of each meter, which leave the cache meter no
-// room with its name. The merge request's number gives up the two blanks of its link at 77 columns, where one cell would be left
+// room with its name. The PR badge gives up the two blanks of its link at 77 columns, where one cell would be left
 // after them, and never its icon (Doofess/better-tui#143).
 for (const [columns, row] of [
   // Both stand whole, the 7-day one under the blocks, a blank cell after the 5-hour one: no icon goes for a separator (the
@@ -1516,7 +1516,7 @@ for (const [name, env, icon, look] of [
 
 // As a page on a tool row: Claude Code writes a link's address after it in a terminal that shows none (d.ts 2.1.358 LinkProps,
 // 8644), which the row has no cells for.
-test('until the terminal is known to show links, and where it does not, the number is no link; the newest answer counts', async ($, on) => {
+test('until the terminal is known to show links, and where it does not, the PR badge is no link; the newest answer counts', async ($, on) => {
   engine(on, { vcs: () => copy(ON_GITHUB) })
   await start($)
   const drawn = async () => {
@@ -1533,7 +1533,7 @@ test('until the terminal is known to show links, and where it does not, the numb
   expect(await drawn()).toEqual(['PR #66', 0])
 })
 
-test('a number that is no link stays dim words, a mark in the warning colour and the number in text, with no line and no fill', async ($, on) => {
+test('a PR badge that is no link stays dim words, a mark in the warning colour and the number in text, with no line and no fill', async ($, on) => {
   engine(on, { vcs: () => copy(ON_GITLAB) })
   await start($)
   await showsLinks($)

@@ -111,7 +111,7 @@ const GROUPS = [
   ["/tasks to see subagents", /\/tasks to see subagents/],
   ["← … done", /← \d+\+? done/],
   ["a part the plugin does not know", /◉ cloud/],
-  ["a pull request's number", /[PM]R [#!]\d/],
+  ["a PR badge", /[PM]R [#!]\d/],
 ];
 const groupOf = (hint) => GROUPS.filter(([, is]) => is.test(hint)).map(([name]) => name).join(" and ") || "no such part";
 
@@ -123,13 +123,13 @@ function lineChanges(version, set, was, is) {
   const lost = words.filter((word) => word.endsWith(" gone"));
   const parts = [was, is].map(({ front }) => front.replace(version.iconText(set, "shield"), "").split(" · "));
   const isCount = (part) => /^← \d+\+? agents?$/.test(part);
-  // The number of a pull request or a merge request, in Claude Code's words or as a link, with its blanks or without.
-  const numbers = parts.map((side) => side.find((part) => /[#!]\d+ ?$/.test(part)));
-  const isLink = numbers.map((number) => number !== undefined && !/^[PM]R /.test(number));
-  const gone = parts[0].filter((part) => part !== "" && !parts[1].includes(part) && (part !== numbers[0] || numbers[1] === undefined));
+  // The PR badge, in Claude Code's words or as a link, with its blanks or without.
+  const badges = parts.map((side) => side.find((part) => /[#!]\d+ ?$/.test(part)));
+  const isLink = badges.map((badge) => badge !== undefined && !/^[PM]R /.test(badge));
+  const gone = parts[0].filter((part) => part !== "" && !parts[1].includes(part) && (part !== badges[0] || badges[1] === undefined));
   return [
     ...(lineOf(was) === lineOf(is) ? [] : [`${lineOf(was)} > ${lineOf(is)}`]),
-    ...(numbers.includes(undefined) || numbers[0] === numbers[1] ? [] : [isLink[0] === isLink[1] ? "the number in another form" : `the number ${isLink[1] ? "a link" : "no link"}`]),
+    ...(badges.includes(undefined) || badges[0] === badges[1] ? [] : [isLink[0] === isLink[1] ? "the PR badge in another form" : `the PR badge ${isLink[1] ? "a link" : "no link"}`]),
     ...(gone.some((part) => !isCount(part) && part !== version.iconAt(set, "shield").text) ? ["the hints gone"] : []),
     ...(gone.some(isCount) ? ["the count gone"] : parts[1].some(isCount) ? ["the count kept"] : []),
     ...lost,
