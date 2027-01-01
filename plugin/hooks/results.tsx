@@ -11,6 +11,7 @@ import type { CodeInk, NameInk } from './colour'
 import { CONNECTOR } from './diff'
 import { fileAt, linkTree } from './links'
 import { BLANK, NUMBER_AT, type Preview, previewOf } from './preview'
+import { field, only } from './records'
 
 /**
  * The colours these draw in: the palette's dim grey, where Claude Code draws its theme's `inactive`. The words Claude
@@ -22,10 +23,6 @@ type DimInk = { dim: string }
 
 /** The tools that run a shell command: their rows, results and folded lines are drawn alike. */
 export const SHELL_TOOLS: ReadonlySet<string> = new Set(['Bash', 'PowerShell'])
-
-/** A call's input field `key` (or any record's), undefined where the input is no object. */
-export const field = (input: unknown, key: string): unknown =>
-  typeof input === 'object' && input !== null ? (input as Record<string, unknown>)[key] : undefined
 
 /** A piece of a line: its text, bold or not. */
 type Run = { text: string; bold?: boolean }
@@ -136,10 +133,6 @@ export function shellTree(el: El, output: unknown, columns: number, ink: DimInk)
 
   return block(el, [{ text: first }], rest, ink)
 }
-
-/** Whether a value is a record whose keys are all among `keys`. */
-const only = (value: unknown, keys: readonly string[]): value is Record<string, unknown> =>
-  typeof value === 'object' && value !== null && !Array.isArray(value) && Object.keys(value).every(key => keys.includes(key))
 
 /**
  * A Read's result in the full view, as Claude Code draws a whole text file's (2.1.353, read-dark-ctrlo.png and
@@ -331,13 +324,13 @@ export function isPlan(path: string, setting: unknown, root: string, config: str
 }
 
 /**
- * The cells at a row's right end that Claude Code leaves blank past a new file's heading, and past what stands under a fold of
- * its preview (2.1.358, observed at 20 to 130 columns).
+ * The cells at a row's right end that Claude Code leaves blank past a new file's heading, past what stands under a fold of its
+ * preview (2.1.358, observed at 20 to 130 columns), and past what it says of the files a shell command changed (at 45 to 130).
  */
 const RIGHT = 5
 
-/** The cells of a row for the words of those two, which begin where the heading's do after the connector. */
-const besideConnector = (columns: number) => Math.max(1, columns - CONNECTOR.length - RIGHT)
+/** The cells of a row for the words of a result, which begin after the connector. */
+export const besideConnector = (columns: number) => Math.max(1, columns - CONNECTOR.length - RIGHT)
 
 /** What Claude Code says of a new file, in a heading `wroteHeading` draws, before the file's path. */
 function wroteWords(content: string): Run[] {

@@ -150,6 +150,8 @@ export const engine = (
   on: On,
   options: {
     usage?: () => object
+    /** The session's id; unset, one that stays. */
+    session?: () => string
     model?: () => string
     label?: () => string | undefined
     /** The summary breakdown (`breakdown`), less its model and label; undefined, the answer holds none. */
@@ -195,6 +197,8 @@ export const engine = (
   // d.ts SessionMeasureResult: `{ changed }`, echoed by core.
   on('session.measure', (_, e) => ({ changed: e.changed }))
   on('session.cwd', () => ({ value: CWD }))
+  // d.ts 2.1.358 `$.session.id()` (3919): a string, another after /clear, /resume and /branch.
+  on('session.id', () => ({ value: options.session?.() ?? 's1' }))
   on('session.root', () => ({ value: CWD }))
   on('session.model', () => ({ value: options.model?.() ?? 'claude-opus-5-5' }))
   // The display name comes with a summary breakdown (d.ts SessionContextBreakdown.modelLabel; observed as
@@ -466,7 +470,7 @@ export const REPLY = (text: string, props: object = {}, extra: object = {}) =>
 
 /**
  * A block Claude Code draws the whole of, from the Markdown the mod hands on: a summary. Of any other reply the mod draws the
- * paragraphs and headings that hold a name itself (drawn.test.tsx).
+ * paragraphs, headings and lists that hold a name itself (drawn.test.tsx).
  */
 export const WHOLE_REPLY = (text: string, extra: object = {}) => REPLY(text, { isSummary: true }, extra)
 

@@ -95,6 +95,35 @@ those blanks in a copied text. A card is drawn from the last answers and asks fo
 a prompt never waits for a disk; it asks for 200 files at most. The names stay plain text under `NO_COLOR`, where the terminal
 shows no links, past the 200, and in a prompt that would come to more than Claude Code draws (`plugin/hooks/limits.ts`).
 
+Update (2027-01-01): the files a shell command changed, which Claude Code lists under the command's output, are drawn by the
+mod too, so that a file's name has one look (the same Q218, built in Doofess/better-tui#127): each name as on a tool row, over
+the mod's own diff, in Claude Code's words and places as read from its cells (2.1.358), to be read again after each engine
+update. `plugin/hooks/changes.ts` reads the result and `plugin/hooks/changed.tsx` draws it. What the command printed stays
+Claude Code's: it is handed the result without the list, and nothing is asked of it for a command that printed nothing, which
+it would then say in words. A long diff is folded after 40 lines, as Claude Code folds it there; one under an Edit is folded
+by neither. Claude Code's note on where the list comes from stands under one result of a session: the first the mod draws
+has it, for as long as the mod runs. A result left to Claude Code can have Claude Code's own beside it.
+
+Under each result of a command with a git step that can move the working tree (`git pull`) Claude Code says that the changes
+may be git's, and in the folded view leaves out every line of their diffs. So does the mod. Claude Code finds the step in the
+command's text, which a result does not hold: the mod has it from the call's own row, or from the transcript where the result
+is drawn first. How Claude Code reads the text is not known, only what it said of some forty commands. So
+`plugin/hooks/gitstep.ts` holds the forms seen, with what leaves a step what it is (`-q`), and takes the git commands that
+write no file of the working tree to have no sentence, as `git log` was seen to have none.
+
+A list is the mod's or Claude Code's as a whole, never some files each, as one hook draws them all. Of the owner's own 1,885
+results that name a file the mod draws over nine in ten. It stays Claude Code's
+
+- where the command has a git step of any other form (`git rm`, `git worktree remove`), or the word `git` in a place Claude
+  Code may read as a step or not (`$(git …)`, `bash -c "git …"`, a heredoc): 141 of them; and where no command is found for
+  the call;
+- where its cells for some part of it were not read: a list of names cut short (at 200), a diff not to be had while another
+  command ran, a field of the result the mod does not know, and what says more than what was printed, as after a test run that
+  failed;
+- where it names no file: a git command it takes no diff of, one with no diff to be had, or none but another command's;
+- where the diffs together are more than Claude Code takes in one drawing, which folded ones seldom are;
+- in the full view (ctrl+o), and under `NO_COLOR`.
+
 Update (2027-01-01): the mod reads a reply as blocks and pieces, to draw the blocks that hold a link itself
 (Doofess/better-tui#124, built in Doofess/better-tui#129; the Markdown Claude Code is handed is the same to the byte). The pieces are read from that Markdown (`plugin/hooks/pieces.ts`), at the places it was changed at,
 so there is one finding of links and not two. They say what Claude Code 2.1.358 was seen to draw, to be read again after each
@@ -138,7 +167,7 @@ is the most of the rest (1.5 of 100), then a text whose pieces cannot be told. A
 - a quote, a table, HTML or a rule in an item, a heading below other blocks of one or too long for a row, and a list that
   starts an item;
 - code or a heading in a list in another, code with a list or more code below it, and two lists side by side in an item;
-- a list counted from 0, one lettered past `z`, and one numbered more than three deep;
+- a list counted from 0, one lettered past `z`, and a numbered one below the fourth level;
 - a blank line after an empty item or a heading's, two after one that ends in code or a list, and a line that ends in blanks;
 - a list with a paragraph right below it, and one that ends in a heading and has any block below it.
 
