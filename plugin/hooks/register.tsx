@@ -1,5 +1,5 @@
 import { atom, derive, read, update } from 'claude-code'
-import type { EngineInterface, Register, SessionContextBreakdown, Timer } from 'claude-code'
+import type { EngineInterface, Register, RenderElement, SessionContextBreakdown, Timer } from 'claude-code'
 
 import type { BarData, PromptTimes, TurnRecord } from '../types'
 import {
@@ -32,10 +32,10 @@ import { namedText } from './named'
 import { fileNamesIn, piecesOf } from './names'
 import { badgeLinks, gitlabHost, remoteRepo } from './remotes'
 import { patchOf } from './patch'
-import { linkedReply } from './replies'
+import { type Reply, replyReader, replyTree } from './reply'
 import { separatorSpan } from './row'
 import { clickRuns, isScript, namesScript, type Opening, scriptEditors } from './runs'
-import { shownLine, shownMarkdown, shownText } from './shown'
+import { shownLine, shownText } from './shown'
 import { type Found, themeFor, type Themed } from './theme'
 
 export type { BarData, Overflow, Palette, Role, TurnRecord }
@@ -1337,6 +1337,71 @@ async function withNames($: EngineInterface, { sources, files, colouring, glyphs
 }
 
 /**
+ * One of Claude's replies as it is to be drawn in a window of `columns` (`replyReader`), as written where the terminal shows
+ * no links and where anything fails.
+ */
+async function replyFor($: EngineInterface, { sources, files, glyphs, pending }: Naming, readOnce: ReturnType<typeof replyReader>, text: string, columns: number | undefined): Promise<Reply> {
+  try {
+    if (await read($, linksAtom)) {
+      const icons = await drawnIcons($, glyphs, pending)
+      const opening = await openingOf($, sources, pending, namesScript(text))
+      const { platform } = sources
+      const said = {
+        isMac: opening.isMac,
+        web: labelIcon(icons, 'web'),
+        file: labelIcon(icons, 'file'),
+        ownGitlab: await read($, gitlabHostAtom),
+        // The folder the session started in, as for a tool row's path: a shell's `cd` does not move it.
+        root: await $.session.root(),
+        home: text.includes('~') ? (await folders($)).home : '',
+      }
+      const linking = { ...said, runs: (path: string) => clickRuns(path, opening), whatIsAt: (path: string) => whatIsAt($, files, path) }
+
+      return await readOnce(text, linking, { columns, hasBullet: platform === 'windows' || platform === 'linux' || platform === 'wsl' }, [said, opening.editors, files.round])
+    }
+  } catch {
+    // As written.
+  }
+
+  return { markdown: text, parts: undefined }
+}
+
+/**
+ * The tree of a reply with a part of the mod's own (`replyTree`), undefined where Claude Code draws the whole of it, as it did
+ * before the mod drew any: what has none, a summary, whose mark only its own drawing has, under NO_COLOR, for a screen
+ * reader, which names who speaks by it, where `maxProseWidth` narrows its text and not a mod's (2.1.358, observed), one that
+ * goes on after another block of the reply, which was never seen, and where anything fails.
+ */
+async function drawnReply(
+  $: EngineInterface,
+  { colouring, glyphs, pending }: Naming,
+  el: Parameters<typeof replyTree>[0],
+  { parts }: Reply,
+  { props, viewport }: { props: { isFirstOfReply: boolean; isSummary?: boolean }; viewport?: { columns: number } },
+  claudeRow: Parameters<typeof replyTree>[3],
+): Promise<RenderElement | undefined> {
+  try {
+    if (parts === undefined || viewport === undefined || !props.isFirstOfReply || props.isSummary) {
+      return undefined
+    }
+
+    const ink = await namesInk($, colouring)
+
+    // Read at each draw, as either may be set while the session runs.
+    if (colouring.none || (await $.session.info()).isScreenReader || ((await $.settings.read({ key: 'maxProseWidth' })) ?? null) !== null) {
+      return undefined
+    }
+
+    const icons = await drawnIcons($, glyphs, pending)
+
+    return await replyTree(el, parts, { ink, icons: { web: labelIcon(icons, 'web'), file: labelIcon(icons, 'file') }, columns: viewport.columns }, claudeRow)
+  } catch {
+    // A guard: a hook that fails shows the user an error line, and costs the whole reply.
+    return undefined
+  }
+}
+
+/**
  * Looks `path` up once the draw that asks for it is over,with every other asked for by then (`files.wanted`), side by
  * side, and draws the rows again once where any answer is not what its row was drawn by (`isFile`): a long
  * conversation's rows redraw once, not once a file, and none where nothing changed. By what the row was drawn by, as a
@@ -2059,6 +2124,7 @@ export const register: Register = on => {
   const files: Files = { known: new Map(), round: 0, asked: new Map(), wanted: new Map() }
   /** What a text with files' names in it is drawn by (`withNames`). */
   const naming: Naming = { sources, files, colouring, glyphs, pending: waiting }
+  const readOnce = replyReader()
 
   // Any tool call may have written, renamed or deleted a file, so once it finishes each is asked for again by the next
   // draw that wants it. Its own file is looked up here, before its finished row is drawn, as a draw reads no file. The
@@ -2896,42 +2962,21 @@ export const register: Register = on => {
   })
 
   // A reply's links and files (d.ts 2.1.358 AssistantMessage, 15315), each with its icon, in the Markdown Claude Code
-  // draws the reply from (`linkedReply`), a file a click would run highlighted with no link, one Claude wrote to it taken
-  // off (Doofess/better-tui#86); the stored message and `/copy` keep the original. Only where the terminal
-  // shows links, as Claude Code writes the address after every label where it does not. A rewrite that fails leaves the
-  // reply as written.
+  // draws the reply from (replies.ts), a file a click would run highlighted with no link, one Claude wrote to it taken off
+  // (Doofess/better-tui#86), and the paragraphs and headings that hold one drawn here, in a tool row's look (reply.tsx,
+  // Doofess/better-tui#131); the stored message and `/copy` keep the original. Only where the terminal shows links, as Claude
+  // Code writes the address after every label where it does not. A reading that fails leaves the reply as written, and a
+  // drawing that does, or that is not the mod's to make (`drawnReply`), leaves the whole of it to Claude Code.
   on('ui.render', { component: 'AssistantMessage' }, async ($, e, next) => {
-    let { text } = e.props
-
-    if (e.surface === 'terminal' && (await read($, linksAtom))) {
-      try {
-        const icons = await drawnIcons($, glyphs, waiting)
-        const opening = await openingOf($, sources, waiting, namesScript(text))
-        const reading = {
-          runs: (path: string) => clickRuns(path, opening),
-          isMac: opening.isMac,
-          web: labelIcon(icons, 'web'),
-          file: labelIcon(icons, 'file'),
-          ownGitlab: await read($, gitlabHostAtom),
-          // The folder the session started in, as for a tool row's path: a shell's `cd` does not move it.
-          root: await $.session.root(),
-          home: text.includes('~') ? (await folders($)).home : '',
-          whatIsAt: (path: string) => whatIsAt($, files, path),
-        }
-        const linked = await linkedReply(text, reading)
-
-        // Claude Code refuses a text the mod changed that holds a control character, and would draw the reply as written, its
-        // link to a file that runs too. One with nothing changed goes on as it came. The pictures are put in before the reply
-        // is read, not after: a form feed ends an address and its picture does not, so `[x](my\fsetup.exe)`, no link as
-        // written, is one to a file that runs once drawn.
-        const shown = shownMarkdown(text)
-        text = linked === text || shown === text ? linked : await linkedReply(shown, reading)
-      } catch {
-        // As written.
-      }
+    if (e.surface !== 'terminal') {
+      return next(e)
     }
 
-    return next(text === e.props.text ? e : { ...e, props: { ...e.props, text } })
+    const { text } = e.props
+    const reply = await replyFor($, naming, readOnce, text, e.viewport?.columns)
+    const claudeRow = async (markdown: string, isFirstOfReply: boolean) => next({ ...e, props: { ...e.props, text: markdown, isFirstOfReply } })
+
+    return (await drawnReply($, naming, $.ui.resolve(e), reply, e, claudeRow)) ?? next(reply.markdown === text ? e : { ...e, props: { ...e.props, text: reply.markdown } })
   })
 
   // The mod's row of the band above the prompt (d.ts 2.1.353 AbovePrompt, 15968: each plugin that hooks it is asked for

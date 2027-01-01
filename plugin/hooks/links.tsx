@@ -206,13 +206,19 @@ export function outdate(files: Files): void {
 /** A link: what it shows and where it goes. */
 export type Linked = { text: string; href: string }
 
+/** How a text is marked, beside its colours. */
+export type Marks = { bold?: true; italic?: true; underline?: true; strikethrough?: true }
+
+/** Whether a `Link` takes `address`, each character past ASCII counted as the nine it may take percent-encoded. */
+export const fitsLink = (address: string): boolean => address.replace(/[^!-~]/g, '%EF%BF%BD').length <= HREF_MAX
+
 /**
  * A web address as a link under its short address (`shortAddress`, which `ownGitlab` is for). Undefined for any other
- * text, for one with a control character in it, as for a file's path (`placeAt`), and for one longer than a link takes, each
- * character past ASCII counted as the nine it may take percent-encoded: its short address would hide it.
+ * text, for one with a control character in it, as for a file's path (`placeAt`), and for one longer than a link takes
+ * (`fitsLink`): its short address would hide it.
  */
 export function webLink(address: string, ownGitlab: string | null): Linked | undefined {
-  if (!/^https?:\/\/[^\s\p{Cc}]+$/iu.test(address) || address.replace(/[^!-~]/g, '%EF%BF%BD').length > HREF_MAX) {
+  if (!/^https?:\/\/[^\s\p{Cc}]+$/iu.test(address) || !fitsLink(address)) {
     return undefined
   }
 
@@ -225,12 +231,13 @@ export function webLink(address: string, ownGitlab: string | null): Linked | und
  * terminal's own underline, as a plain one alone takes the place of the dots Windows Terminal draws under each link
  * (2.1.358, observed: agent-wiki shared/notes/claude-code/2026-12-30-look-of-a-link-what-can-be-done-2.1.358.md). It is
  * drawn from the left (`dir`), or a Hebrew name with no Nerd Font icon before it has its ending at the left end (observed).
+ * In a reply it has the `marks` Claude gave it too, bold and the like.
  */
-export function linkTree(el: Pick<Elements['terminal'], 'Text' | 'Link'>, link: Linked, ink: Partial<NameInk>) {
+export function linkTree(el: Pick<Elements['terminal'], 'Text' | 'Link'>, link: Linked, ink: Partial<NameInk>, marks: Marks = {}) {
   const { Link, Text } = el
 
   return (
-    <Text color={ink.link} backgroundColor={ink.fill} underline dir="ltr">
+    <Text {...marks} color={ink.link} backgroundColor={ink.fill} underline dir="ltr">
       <Link href={link.href} label={link.text} />
     </Text>
   )

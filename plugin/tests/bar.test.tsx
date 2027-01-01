@@ -307,9 +307,9 @@ const TWO_CELLS =
 
 /**
  * What the bar, the cards, the agent rows, the hint line and the replies draw past ASCII that is no icon: separators,
- * blocks, arrows, and the blank after a link's icon.
+ * blocks, arrows, a reply's bullet, and the blank after a link's icon.
  */
-const NO_ICON = new Set([...'│█→·\u00A0'])
+const NO_ICON = new Set([...'│█→·●\u00A0'])
 
 /** A tool of each kind a tool row has an icon for (Doofess/better-tui#33), the last any other tool. */
 const TOOLS = ['Bash', 'Edit', 'NotebookEdit', 'Write', 'Read', 'Grep', 'Skill', 'AskUserQuestion', 'WebFetch', 'WebSearch', 'mcp__docs__query', 'SendMessage']
