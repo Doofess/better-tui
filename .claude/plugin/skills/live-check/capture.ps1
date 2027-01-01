@@ -981,6 +981,8 @@ function Open-Demo {
 # Names this capture in the mark with the user's themes saved, just before it launches a demo; a demo it cannot save them
 # for is not launched.
 function Enter-Mark {
+  # Why here: a first demo's hook may have written its sign after that demo's stop, and it is no sign of the second's start.
+  Remove-Item -LiteralPath $startMarker -ErrorAction SilentlyContinue
   Clear-Captures -Join "livecheck-$token" -Themes $themeDir -Keep:$Keep
   if ($markFailed) {
     Write-Output "capture failed: the generated themes in $themeDir were not saved to put back after the demo, so none was started."

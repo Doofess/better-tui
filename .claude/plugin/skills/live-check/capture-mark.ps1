@@ -189,7 +189,8 @@ function Close-LeftDemo([string]$name, [string]$temp, [DateTime]$launched) {
   try { & $stop -Token $name -Temp $temp; $done = $LASTEXITCODE -eq 0 } catch { Write-Output "stop-demo.ps1 failed: $($_.Exception.Message)" }
   if (-not $done) {
     $script:demoUnclosed = $true
-    Write-Output "the demo $name could not be closed, and no later capture tries again: report it to the lead. Its stop is pwsh -NoProfile -File '$stop' -Token $name -Temp '$temp'"
+    # Why with no \ at its end: Windows PowerShell hands pwsh 'C:\a b\' as C:\a b", a folder that is not there.
+    Write-Output "the demo $name could not be closed, and no later capture tries again: report it to the lead. Its stop is pwsh -NoProfile -File '$stop' -Token $name -Temp '$($temp.TrimEnd('\'))'"
   }
 }
 # Clears the demo the killed capture $capture left: closes it, or for a -Keep one waits until its start is over, as it may

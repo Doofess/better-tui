@@ -106,12 +106,12 @@ async function kept(t, args, opts) {
  * folder is not made. The run, as capture gives it. */
 async function assertRefused(t, args, name, opts) {
   const run = await capture(t, args, { window: false, sub: "new", ...opts });
-  const { code, out, png } = run;
+  const { code, out, png, temp } = run;
   assert.ok(!existsSync(join(png, "..")), `${JSON.stringify(args)} left the picture's folder behind`);
+  assert.deepEqual(readdirSync(temp).filter((f) => /^livecheck-.*\.json$/.test(f)), [], JSON.stringify(args));
   assert.equal(code, 1, `${JSON.stringify(args)}\n${out}`);
   assert.match(out, /refused/, JSON.stringify(args));
   if (name) assert.ok(out.includes(name), `${JSON.stringify(args)}: no ${name} in\n${out}`);
-  assert.doesNotMatch(out, /--settings .*livecheck-[0-9a-f]{32}\.json/, JSON.stringify(args));
   assert.ok(!out.includes("started:"), JSON.stringify(args));
   return run;
 }
@@ -703,7 +703,8 @@ describe("the user's generated themes, which a demo writes over", { skip: SKIP, 
   const demoOf = (run) => /^started: .*(livecheck-[0-9a-f]{32})\.json/m.exec(run.out)[1];
 
   /** Kill a capture with a fake demo running, and run `script` of the skill, with the arguments `args` gives for the
-   * demo's token, where no process may be stopped; then stop the demo. The token, and what the script came to. */
+   * demo's token, where no process may be stopped; then stop the demo by the command it printed, from another temp
+   * folder. The token, and what the script came to. */
   async function stuck(t, at, script, args = () => "") {
     const { env } = fakeEngine(t);
     const run = await killed(t, ["-Prompt", "hello there", "-Then", "rem no hook runs", "-Wait", "60"], { env: { ...at.env, ...env } }, () => at.noted());
@@ -711,8 +712,16 @@ describe("the user's generated themes, which a demo writes over", { skip: SKIP, 
     const temp = { env: { ...process.env, ...at.env, TEMP: run.temp, TMP: run.temp }, timeout: 60000 };
     const denied = `. '${STAND_IN}'; function Stop-Process { throw 'Access is denied' }; & '${join(LIVE_CHECK, script)}' ${args(token)}; exit $LASTEXITCODE`;
     const p = await runShell("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", denied], temp);
-    const stop = await runShell("powershell.exe", ["-NoProfile", "-NonInteractive", "-File", join(LIVE_CHECK, "stop-demo.ps1"), "-Token", token], temp);
+    writeFileSync(run.settings, "{}"); // as the denied stop took it away, and the one below should find it
+    const said = p.stdout + (existsSync(join(at.mark, "unseen.txt")) ? readFileSync(join(at.mark, "unseen.txt"), "utf8") : "");
+    const printed = /Its stop is (pwsh .*?)\r?$/m.exec(said)?.[1] ?? "exit 1";
+    const other = tempFolder(t, "another temp ");
+    let stop = await runShell("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", printed], { env: { ...process.env, TEMP: other, TMP: other }, timeout: 60000 });
+    const left = existsSync(run.settings);
+    // Should the printed command be wrong, the demo still goes with the test.
+    if (!/stopped claude\.exe/.test(stop.stdout)) stop = await runShell("powershell.exe", ["-NoProfile", "-NonInteractive", "-File", join(LIVE_CHECK, "stop-demo.ps1"), "-Token", token], temp);
     assert.match(stop.stdout, /stopped claude\.exe/);
+    assert.ok(!left, `${printed}\n${stop.stdout}${stop.stderr}`);
     return { token, code: p.status, out: p.stdout + p.stderr };
   }
 
