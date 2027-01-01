@@ -645,7 +645,31 @@ describe("the user's generated themes, which a demo writes over", { skip: SKIP, 
     assert.equal([...out.matchAll(/The capture ended before it noted what its demo wrote/g)].length, 2, out);
   });
 
-  test("a change of the user's stays, at a capture's own end and after a kill, in one line", async (t) => {
+  test("the saved themes come back into a folder that is gone", async (t) => {
+    const at = user(t);
+    await killed(t, [], { env: { ...at.env, FAKE_SLEEP_MS: "60000" } }, () => at.files()["better-tui-light.json"] === "demo");
+    rmSync(at.env.FAKE_THEME_DIR, { recursive: true });
+    const { code, out } = await putBack(t, at);
+    assert.equal(code, 0, out);
+    assert.deepEqual(at.files(), { "better-tui-light.json": LIGHT }, out);
+  });
+
+  test("a killed capture's demo that cannot be closed is said with its token, and the themes are put back", async (t) => {
+    const at = user(t);
+    const { env } = fakeEngine(t);
+    const run = await killed(t, ["-Prompt", "hello there", "-Then", "rem no hook runs", "-Wait", "60"], { env: { ...at.env, ...env } }, () => at.noted());
+    const token = /^started: .*(livecheck-[0-9a-f]{32})\.json/m.exec(run.out)[1];
+    const temp = { env: { ...process.env, ...at.env, TEMP: run.temp, TMP: run.temp }, timeout: 60000 };
+    const denied = `. '${STAND_IN}'; function Stop-Process { throw 'Access is denied' }; & '${join(LIVE_CHECK, "put-back.ps1")}'; exit $LASTEXITCODE`;
+    const p = await runShell("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", denied], temp);
+    const stop = await runShell("powershell.exe", ["-NoProfile", "-NonInteractive", "-File", join(LIVE_CHECK, "stop-demo.ps1"), "-Token", token], temp);
+    assert.match(stop.stdout, /stopped claude\.exe/);
+    assert.equal(p.status, 1, p.stdout + p.stderr);
+    assert.ok(p.stdout.includes(`the demo ${token} could not be closed`), p.stdout);
+    assert.deepEqual(at.files(), AS_BEFORE, p.stdout);
+  });
+
+  test("a change of the user's stays, at a capture's own end and after a kill, in one line",async (t) => {
     await each([false, true], async (kill) => {
       const at = user(t);
       const change = () => at.write("better-tui-light.json", "the user's");

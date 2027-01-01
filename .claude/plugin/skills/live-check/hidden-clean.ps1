@@ -14,9 +14,10 @@ $capture = Get-Process -Id $CapturePid -ErrorAction SilentlyContinue
 # The start time, as a pid is used again.
 if ($capture -and "$($capture.StartTime.ToUniversalTime().Ticks)" -ceq $CaptureStart) { $capture.WaitForExit() }
 . (Join-Path $PSScriptRoot 'capture-mark.ps1')
-# Why its own demo by name first: it goes even where the mark cannot be read.
-Close-LeftDemo $Name
-Clear-Captures   # what it cannot put back stays in the mark, and the next start of capture.ps1 says so
+# Why its own demo by name first: it goes even where the mark cannot be read. What cannot be put back stays in the mark,
+# for the next start of capture.ps1.
+$said = @(Close-LeftDemo $Name; Clear-Captures)
+if ($said.Count) { Save-Unseen $said }
 $token = $Name.Substring('livecheck-'.Length)   # wt-settings.ps1 names the lock's caller by it
 . (Join-Path $PSScriptRoot 'wt-settings.ps1')
 $kinds = @((Get-LeftByNote $Name).Left)

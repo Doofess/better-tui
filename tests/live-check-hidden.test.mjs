@@ -118,6 +118,9 @@ describe("capture.ps1 on a hidden desktop", { skip: SKIP, concurrency: true }, (
       await until(async () => back() && (await nothingLeft(at)), 60000);
       await assertNothingLeft(at, tree);
       assert.ok(back(), "the user's theme is put back with no capture after it");
+      const putBack = () => runShell("pwsh", ["-NoProfile", "-NonInteractive", "-File", join(LIVE_CHECK, "put-back.ps1")], { env: at.env, timeout: 60000 });
+      assert.match((await putBack()).stdout, /^put back better-tui-dark\.json/m, "what was done unseen is said once");
+      assert.match((await putBack()).stdout, /^nothing to put back/);
     });
   });
 

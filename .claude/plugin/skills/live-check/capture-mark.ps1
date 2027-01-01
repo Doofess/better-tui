@@ -17,7 +17,9 @@
 # LIVECHECK_MARK names another folder for the mark and the copies (the tests' own).
 $markDir = if ($env:LIVECHECK_MARK) { $env:LIVECHECK_MARK } else { Join-Path $env:LOCALAPPDATA 'better-tui-live-check\themes' }
 $markFile = Join-Path $markDir 'mark.json'
-$markFailed = $false   # whether the last Clear-Captures could not do its work, as it said
+$markUnseen = Join-Path $markDir 'unseen.txt'   # what hidden-clean.ps1 did, which nobody saw it say
+$markFailed = $false   # whether the last Clear-Captures could not put the themes back or save them, as it said
+$markOpen = $false     # whether a killed capture's demo could not be closed, as was said
 $markOthers = 0        # the captures it found still running, this one left out
 $markName = ''         # this capture's name while it is under way, livecheck-<token>
 $markSeen = @{}        # each theme file's path: its print when this capture last looked
@@ -122,7 +124,13 @@ function Close-LeftDemo([string]$name) {
   # that fell back to the user's desktop runs from no copy, and one just launched may have no process yet.
   $hold = 20 - ((Get-Date) - @($made | Sort-Object)[-1]).TotalSeconds
   if ($hold -gt 0) { Start-Sleep -Milliseconds ([int]($hold * 1000)) }
-  try { & (Join-Path $PSScriptRoot 'stop-demo.ps1') -Token $name } catch { Write-Output "stop-demo.ps1 failed: $($_.Exception.Message)" }
+  $stop = Join-Path $PSScriptRoot 'stop-demo.ps1'
+  $done = $false
+  try { & $stop -Token $name; $done = $LASTEXITCODE -eq 0 } catch { Write-Output "stop-demo.ps1 failed: $($_.Exception.Message)" }
+  if (-not $done) {
+    $script:markOpen = $true
+    Write-Output "the demo $name could not be closed, and no later capture tries again: report it to the lead. Its stop is pwsh -NoProfile -File '$stop' -Token $name"
+  }
 }
 # Puts each theme file of $mark back as it was before the demos, but for one the user changed, and drops the mark, one
 # printed line a file. A file that could not be put back stays in the mark, for the next try, and sets $markFailed.
@@ -147,6 +155,7 @@ function Restore-Themes($mark) {
       }
       $was = Read-Theme (Join-Path $markDir $record.Copy)
       if ((Get-Print $was) -cne $record.Was) { throw "its saved copy, $markDir\$($record.Copy), is missing or changed" }
+      [void][IO.Directory]::CreateDirectory($folder)
       [IO.File]::WriteAllBytes($record.Path, $was)
       Write-Output "put back $name in $folder as it was before the demo$guess"
     } catch {
@@ -200,6 +209,7 @@ function Clear-Captures([string]$Join, [string]$Themes, [switch]$Keep, [switch]$
       $open = @()
       $lock = Lock-Mark
       try {
+        if ([IO.File]::Exists($markUnseen)) { [IO.File]::ReadAllLines($markUnseen); [IO.File]::Delete($markUnseen) }
         $mark = Read-Mark
         if ($Leave) {
           $me = @($mark.Captures | Where-Object { $_.Name -ceq $markName })[0]
@@ -226,6 +236,14 @@ function Clear-Captures([string]$Join, [string]$Themes, [switch]$Keep, [switch]$
     $script:markFailed = $true
     Write-Output "could not put back what an ended capture left: $($_.Exception.GetBaseException().Message). Report it to the lead."
   }
+}
+# Keeps $lines, what hidden-clean.ps1 did and said with no window to say it in, for the next Clear-Captures to print: a
+# change of the user's that was lost, or a demo still open, would otherwise go unsaid.
+function Save-Unseen([string[]]$lines) {
+  try {
+    $lock = Lock-Mark
+    try { [IO.File]::AppendAllLines($markUnseen, $lines) } finally { $lock.Dispose() }
+  } catch { }   # the themes are put back all the same
 }
 # Looks at the theme files in $folder and notes in the mark what the demo wrote there: each new content while other
 # captures are under way, whose demos write too, and alone only a file's first, as a demo writes at its start and any
