@@ -301,6 +301,98 @@ With it, a path outside the project reads the same on every row, the result's am
 whichever slashes Claude gave it, else as given. Claude Code writes the `~` in its own heading only for a path with Windows' own
 slashes. A path in the project keeps the forward slashes it has on a tool row, and Windows' own in the result.
 
+Update (2027-01-01, after that): the look adds no row to the other plain texts of several rows either, by the one rule the
+command's card has had (`inItsRows` in `plugin/hooks/names.ts`; Doofess/better-tui#139): the prompt card, the notice of an
+agent or a background command, whose time (`· 29s`) counts as the words it stands behind, and the answers to Claude's
+questions. So in a nearly full row, and on a name that is on two, the four cells a link costs (the update on the prompt card)
+are not spent. A line with a tab, or with a character no one sees, may be pasted into a prompt, and how many cells that takes is
+not known: a tab leads to the next multiple of 8, as Claude Code draws it, or takes none, and the character is spelled out or
+takes none. In such a line, of one row or more, a name has as much of its look as leaves every word on its row whichever of
+these it is, in a command's card too, which had none there. To find that, the names of a line with no room for all are tried one
+by one, up to a limit that only thousands of them in such lines reach (`TRIED_MAX`): past it they go without. Replies are not
+part of it: a name in one can still add a row.
+
+Update (2027-01-01, the pull request's number): on the status bar too a link has the transcript's look (the owner;
+Doofess/better-tui#143). The number of a pull request or a merge request, a dim `PR`, a yellow mark and a white number until
+then, is the web icon and `#12` or `!12` on the fill, over the line, drawn by the same code (`linkTree`). Two things differ
+from a tool row's name. The icon never goes, as the owner asked for it. And the row's pieces are laid out after the cells of
+Claude Code's `PR #12`, not after the fewer the icon and the number take: in a row a cell shorter in front the plan meters may
+stand in other places, one of them without its blocks or its time (swept, 2027-01-01), and a new look may cost no piece
+anything. So the cell is left blank, and the blanks at the fill's ends stand where two cells stay blank after the front with
+them, as after a waiting count. Where the repo is not known the number is no link and stays as it was. So it does now in a terminal
+that shows no links, as the transcript's pages do: Claude Code wrote the address after the number there, past the row's cells.
+
+Update (2027-01-01, for 1.2.19): a long table is not cut because its names have icons (Doofess/better-tui#140). Claude Code's
+own row keeps each column as wide as its longest word, and as its text where that is under 50 cells; where the columns do not
+fit so, it draws the table wider than the window and ends each line with a `…` (2.1.358, observed: agent-wiki
+`shared/notes/claude-code/2027-01-01-when-a-reply-table-is-cut-2.1.358.md`). An icon and its blank are two cells of a word, which
+can take a table over that edge. So where a table with its icons would be cut (`isCut` in `plugin/hooks/tables.ts`, held to the
+captured tables of `tests/reply-cells.json`), Claude Code is handed its names without them, each link still one, and under no
+longer a label than Claude wrote where that names the file. It is then whole if the icons alone cut it, and loses no more than
+it did if it is cut anyway. That is told of each table by itself, in a list too, at every draw, by the window of that draw, as
+a resize has the same reply drawn again. By that rule, of the 1,170 tables in the owner's transcripts that can be told, with a
+file taken to be at every path, 14 that are whole as Claude wrote them were cut with their names linked in a window of 80
+columns, and 4 in one of 130; now none is.
+
+- Where the text of a cell cannot be told, its Markdown counts for it, a link there as its label alone. Where a link may be to
+  an artifact or not, before which Claude Code would draw a mark, the icons go: that is less to lose than the end of every row.
+- A run of Chinese or Japanese, or of emoji, counts as one word, though Claude Code can break it: such a table may lose its
+  icons for nothing (7 of the 1,253 tables of the note).
+- A label that reads as another file's keeps the path beside it, `old.ts (src/bar.ts)`, in a table that is cut too: the link
+  is to hide nothing, and that may still take such a table over the edge.
+- In a quote Claude Code draws no table, and the names keep their icons, as do those in lines that a quote's text in a list
+  goes on over. Right below a list's item, with no blank line between and left of its text, what looks like a table may be a
+  table or the item's text, and the mod does not tell which: it is taken for a table, so a name in such a text may have no icon.
+
+Update (2027-01-01, for 1.2.19): a table's rows are split as Claude Code splits them (Doofess/better-tui#145). Until then the
+mod ended a cell at every `|` but `\|`, as `marked` does, and left out what a row had past its head's cells: a table with a `|`
+in code lost the end of that row, or had it in the next column. Claude Code's rule (2.1.358, observed: agent-wiki
+`shared/notes/claude-code/2027-01-01-pipes-in-a-reply-table-cells-2.1.358.md`) is now in one place, `rowOf` in
+`plugin/hooks/markdown.ts`, which every reader of cells goes by, and apart from it in `tests/reply-tables.mjs`, by which the
+tests judge. A `|` between two runs of as many backticks ends no cell, nor does `\|`; any other does, in a link's label or
+address too. Lines with more cells in any row than in the head, blank ones at its end aside, or with another number of columns
+under the head, are no table but text, and the names in them are as in any text. What follows from it:
+
+- Where it was not seen how a row is split, the block is Claude Code's, and its names have no icons where it may be cut: a
+  backtick that has no end in its row, one behind a `\` whose end has no `\` before it, three `\` before a `|`, blank cells in
+  the head past the columns, and a second row under a head within lines that are text.
+- No name may move a cell's end. In a row with such a backtick none that would bring or take a backtick behind it is linked, and
+  none anywhere whose label would have one with no end. So such a name stays as Claude wrote it.
+- A link to a file that runs goes behind such a backtick too, but its label is then a text, without the colour of code.
+- In lines that only look like a table the mod puts no mark to keep them text. A `\` before the row under the head did that for
+  a day: Claude Code drew it where code, a tag or a comment goes on over that row, and made one line of four. With a `|` or a
+  line's end gone, such lines might be a table, or one line. So a link that is taken off there leaves its own words as Claude
+  wrote them, each `|`, backtick and line's end in its place. Where its target holds a `|` or a line's end, or it has a title
+  and its label a `|`, its address and its title stay too, as Claude Code draws them: `x (setup.exe) ("a|b")`. An address with
+  no title is not drawn by Claude Code; where that holds the `|`, the mod writes it out, `x (my|setup.exe)`, as nothing else
+  would keep it. A link parted from one in its label has its title once, at its end. Of its own the mod writes only a `\`
+  before a mark of these words that would else be read as more than text, a bracket say, and a blank between two codes side
+  by side whose backticks both have to stay. A link that stays is written anew only where its row and its lines are then split
+  as they were.
+
+Update (2027-01-02, for 1.2.19): a link to a page has the look of before 1.2.15 again (the owner, on a picture of `#817` on the
+fill: "it's not what I meant to happen. The previous design for links is what I want specifically for links, which had no
+background and was just blue with a continued underline"; Doofess/better-tui#150). It has no fill and the plain blue of Claude
+Code's own links, `ansi256(12)` on a dark background and `ansi256(4)` on a light one, over the solid line, as Claude Code still
+draws it in a long table. This goes for every page's link the mod draws: in a reply's paragraphs, headings, lists, quotes and
+short tables, on a fetch's row and the pull request's number on the status bar. Files keep the fill. What follows from it:
+
+- The blanks at the ends were the fill's, so a page's link has none, and a sentence has one blank before it and one after. It
+  takes the cells Claude Code's own takes, so a table with no other names is the mod's wherever it is short, and the tests hold
+  quotes and tables with links to a page to the captured cells, letter for letter.
+- A paragraph, a heading, a list or a quote with such a link never takes a row more for it. A table too wide for its texts on one
+  row gives each column a share by Claude Code's own rule, and two cells fewer in one column change all shares: of 4,572 drawn
+  tables with a name, 30 that name files and pages both have another text break once more (and 222 have rows fewer), and 24 are
+  Claude Code's now, as they are long by that rule, where more than 40 others became the mod's. None of the 240 that name pages
+  alone has a row more.
+- One place tells the two apart, by the address (`isPage` in `plugin/hooks/links.tsx`), for the look and for the blanks. A link
+  that leads to neither, as Claude may write one (`docs/`, `vscode:`), keeps the look of a file's.
+- The blue is the terminal's own, which no mod can read or correct, so how well it reads is up to the terminal's colours. It
+  goes by the background, as all the mod draws, where 1.2.14 went by the kind of the theme first: with a theme of the wrong kind
+  it is another blue than Claude Code's.
+- On the status bar the number still stands in the cells of Claude Code's `PR #12`, and the rule on the blanks at its ends is
+  gone with them. No piece moved.
+
 The reason (the owner, 2026-12-19): better-tui is built to be fit for Anthropic's official plugin directory. It never
 changes a setting silently and may only encourage a change, and it must look right out of the box with nothing
 changed. A plugin cannot set the theme: its `settings.json` drops `theme`, and `$.config.set` refuses custom themes

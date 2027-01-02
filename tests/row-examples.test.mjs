@@ -184,6 +184,37 @@ for (const [name, columns, mode, hint, bar, row] of [
   });
 }
 
+// A linked PR badge, of a pull request or a merge request (Doofess/better-tui#143): the web icon and the number, never without its
+// icon (the owner, 2027-01-01), in the cells of Claude Code's words, so that one may be left blank after it. Each with the icon
+// set, the width, the mode, the hint, the mark of the repo's links and the row.
+const WEB = { nerd: "\u{F08E}\u00A0", symbols: "➚\u00A0", linux: "➚\u00A0\u00A0" };
+const AT_98 = "↻ Cache █████   100% → 59m ▦ 7D █████ → 2d6h      $ 0.42";
+for (const [name, set, columns, mode, hint, mark, data, row] of [
+  ["stands behind the shield", "symbols", 98, "dontAsk", "(shift+tab to cycle) · PR #55", "#", {}, `⛊ ${WEB.symbols}#55${" ".repeat(13)}${AT_98}`],
+  ["is a merge request's alike", "symbols", 98, "dontAsk", "(shift+tab to cycle) · MR !55", "!", GITLAB, `⛊ ${WEB.symbols}!55${" ".repeat(13)}${AT_98}`],
+  ["stands before a pill", "symbols", 98, "dontAsk", "PR #55 · 1 shell · ↓ to manage", "#", {}, `${WEB.symbols}#55 · 1 shell     ${AT_98}`],
+  ["stays as it is today where it is no link", "symbols", 98, "dontAsk", "(shift+tab to cycle) · PR #55", "!", {}, `⛊ PR #55${" ".repeat(12)}${AT_98}`],
+  ["stands before the waiting count", "symbols", 160, "dontAsk", "(shift+tab to cycle) · PR #55 · ← 2 agents", "#", {}, `⛊ ${WEB.symbols}#55 · ← 2 agents        ↻ Cache █████   100% → 59m${" ".repeat(78)}$ 0.42`],
+  ["leaves the cell it does not take blank", "nerd", 48, "dontAsk", "MR !1", "!", FRESH, `${WEB.nerd}!1   \u{F06A9} Opus 5.6 │ $ 0.05`],
+  ["takes as many cells as today's with the wider icons", "linux", 67, "default", "MR !1", "!", {}, `${WEB.linux}!1 ◷  5H 62% 7D █████ → 2d6h      $  0.42`],
+]) {
+  test(`with the ${set} icons at ${columns} columns in ${mode} mode a PR badge ${name}`, () => {
+    const { overflow } = barOf({ ...EARLY, ...data, badgeLinks: { [mark]: "https://example.com/" } }, { set }, columns);
+    assert.equal(lineOf(overflow, { label: LABELS[mode], hint, set }, columns).row, row);
+  });
+}
+
+// A linked PR badge takes a cell less than `PR #55`. Laid out for that cell, this row had
+// `◷ 5H 4% │ 7D █████ → 6d`: the 5-hour meter without its blocks and its time (the first sweep of Doofess/better-tui#143). So no
+// piece stands elsewhere for it.
+test("a linked PR badge leaves the 5-hour meter the blocks and the time it has behind Claude Code's words", () => {
+  const values = { model: "Fable", effort: "none", cache: "100-of-5m", cost: "123.45", session: "2h5m", context: "125k/267k" };
+  const { overflow } = barOf(caseOf(values).data, DRAWN.symbols, 77);
+  const rowFor = (badgeLinks) => lineOf({ ...overflow, badgeLinks }, { label: LABELS.dontAsk, hint: "(shift+tab to cycle) · PR #55", set: "symbols" }, 77).row;
+  const pieces = "◷ 5H █████ → 2h10m  ▦ 7D 20%  $ 123.45";
+  assert.deepEqual([rowFor(undefined), rowFor({ "#": "https://example.com/" })], [`⛊ PR #55         ${pieces}`, `⛊ ${WEB.symbols}#55          ${pieces}`]);
+});
+
 // Beside a `$ 0.00` alone, which tells nothing yet (Doofess/better-tui#73), all of the hint stays or none of the hints; the
 // waiting count then stands as beside any piece, not where one is on neither row.
 const LONG_HINT = "(shift+tab to cycle) · /tasks to see subagents · esc to interrupt · ← 1 agent";

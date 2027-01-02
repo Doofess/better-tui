@@ -26,9 +26,9 @@ const drawn = async ($: Raise, target: ReturnType<typeof ROW>) => {
   return link === undefined ? { row } : { row, link: link.text, href: link.props.href }
 }
 
-/** A link in a tool row as it reads, all of it the link: a blank, the icon of a file or of a page, the name, a blank. */
+/** A link in a tool row as it reads, all of it the link: its icon and its name, a file's with a blank at each end of its fill. */
 const FILE = (name: string) => ` \u{F15C} ${name} `
-const PAGE = (name: string) => ` \u{F08E} ${name} `
+const PAGE = (name: string) => `\u{F08E} ${name}`
 
 /** A reply as the plugin hands it to Claude Code, which draws the whole of it. */
 const replied = async ($: Raise, text: string) => {
@@ -123,17 +123,18 @@ const lookOf = async (row: { findAll: (q: { type: 'Text' }) => Promise<{ text: s
   return [props?.color, props?.backgroundColor, props?.underline === true]
 }
 
-// The terminal's background decides, whatever Claude Code's theme (Doofess/better-tui#112).
-for (const [theme, background, look, more] of [
-  ['dark', '#0c0c0c', ['#6cb8d8', '#092936', true], {}],
-  ['light', '#0c0c0c', ['#6cb8d8', '#092936', true], {}],
-  ['light', '#fafafa', ['#2e5ec7', '#dbe5fb', true], {}],
-  ['dark', '#fafafa', ['#2e5ec7', '#dbe5fb', true], {}],
-  ['auto', '#f6f5f3', [nameInk('#f6f5f3').link, nameInk('#f6f5f3').fill, true], {}],
+// The terminal's background decides, whatever Claude Code's theme (Doofess/better-tui#112). A page's has no fill and the plain
+// blue of Claude Code's own links (Doofess/better-tui#150).
+for (const [theme, background, look, page, more] of [
+  ['dark', '#0c0c0c', ['#6cb8d8', '#092936', true], 'ansi256(12)', {}],
+  ['light', '#0c0c0c', ['#6cb8d8', '#092936', true], 'ansi256(12)', {}],
+  ['light', '#fafafa', ['#2e5ec7', '#dbe5fb', true], 'ansi256(4)', {}],
+  ['dark', '#fafafa', ['#2e5ec7', '#dbe5fb', true], 'ansi256(4)', {}],
+  ['auto', '#f6f5f3', [nameInk('#f6f5f3').link, nameInk('#f6f5f3').fill, true], 'ansi256(4)', {}],
   // The line and the link itself stay.
-  ['dark', '#0c0c0c', [undefined, undefined, true], { NO_COLOR: '1' }],
+  ['dark', '#0c0c0c', [undefined, undefined, true], undefined, { NO_COLOR: '1' }],
 ] as const) {
-  test(`under the theme ${theme} on ${background}${'NO_COLOR' in more ? ' with NO_COLOR' : ''} a link stands on ${look[1] ?? 'no'} fill, in ${look[0] ?? 'no colour'}, over a solid line`, async ($, on) => {
+  test(`under the theme ${theme} on ${background}${'NO_COLOR' in more ? ' with NO_COLOR' : ''} a file's link stands on ${look[1] ?? 'no'} fill, in ${look[0] ?? 'no colour'}, a page's on none, in ${page ?? 'no colour'}, each over a solid line`, async ($, on) => {
     themeSetting(on, () => theme)
     engine(on, { files: { [`${CWD}/a.md`]: 'x' }, env: { TERMINAL_BACKGROUND: background, ...more } })
     runsTools(on)
@@ -141,12 +142,12 @@ for (const [theme, background, look, more] of [
     await laidOut($, 1)
     await $.tool.call({ tool: 'Read', tool_use_id: 't1', file_path: `${CWD}/a.md` } as never)
 
-    for (const [target, text, href] of [
-      [ROW('WebFetch', { url: HOOKS_PAGE, prompt: 'x' }), PAGE('code.claude.com/…/hooks.md'), HOOKS_PAGE],
-      [ROW('Read', { file_path: `${CWD}/a.md` }), FILE('a.md'), 'file:///C:/dev/claude-setup/a.md'],
+    for (const [target, text, href, own] of [
+      [ROW('WebFetch', { url: HOOKS_PAGE, prompt: 'x' }), PAGE('code.claude.com/…/hooks.md'), HOOKS_PAGE, [page, undefined, true]],
+      [ROW('Read', { file_path: `${CWD}/a.md` }), FILE('a.md'), 'file:///C:/dev/claude-setup/a.md', look],
     ] as const) {
       const row = await $.ui.mount(target)
-      expect([await lookOf(row, text), (await row.find({ type: 'Link' }))?.props.href]).toEqual([look, href])
+      expect([await lookOf(row, text), (await row.find({ type: 'Link' }))?.props.href]).toEqual([own, href])
       await row.unmount()
     }
   })
@@ -159,7 +160,7 @@ test('a new conversation in the same process keeps the links and their look', as
   await laidOut($, 1)
   await talk.next($, 'clear')
   const row = await $.ui.mount(ROW('WebFetch', { url: HOOKS_PAGE, prompt: 'x' }))
-  expect(await lookOf(row, PAGE('code.claude.com/…/hooks.md'))).toEqual(['#2e5ec7', '#dbe5fb', true])
+  expect(await lookOf(row, PAGE('code.claude.com/…/hooks.md'))).toEqual(['ansi256(4)', undefined, true])
   await row.unmount()
 })
 
@@ -553,8 +554,9 @@ test('a page whose short address does not fit the row, or whose address is longe
 
   // The row's 10 cells before the address, then its 26.
   expect((await drawn($, ROW('WebFetch', { url: HOOKS_PAGE }, {}, 36))).link).toBe('code.claude.com/…/hooks.md')
-  // The icon and its blank take two more, the fill's blanks two again, which go first.
-  expect((await drawn($, ROW('WebFetch', { url: HOOKS_PAGE }, {}, 38))).link).toBe('\u{F08E} code.claude.com/…/hooks.md')
+  // The icon and its blank take two more, and nothing stands at the link's ends, however much room there is.
+  expect((await drawn($, ROW('WebFetch', { url: HOOKS_PAGE }, {}, 37))).link).toBe('code.claude.com/…/hooks.md')
+  expect((await drawn($, ROW('WebFetch', { url: HOOKS_PAGE }, {}, 38))).link).toBe(PAGE('code.claude.com/…/hooks.md'))
   expect((await drawn($, ROW('WebFetch', { url: HOOKS_PAGE }, {}, 40))).link).toBe(PAGE('code.claude.com/…/hooks.md'))
   expect(await drawn($, ROW('WebFetch', { url: HOOKS_PAGE }, {}, 35))).toEqual({ row: '\u{F0AC} Fetched https://code.claude.com/…' })
 
@@ -571,7 +573,7 @@ for (const [name, options, file, page] of [
   ["Linux's Symbol icons", { env: { BETTER_TUI_NERD_FONT: '0' }, platform: () => 'linux' }, '▤  ', '➚  '],
   ["the icons of VS Code's terminal", { env: IN_VSCODE }, '▤  ', '➚  '],
 ] as const) {
-  test(`as a row narrows its link loses the two blanks, then the icon, then the link, a cut file name has its icon, and it stays one line, with ${name}`, LONG, async ($, on) => {
+  test(`as a row narrows a file's link loses the two blanks, then the icon, then the link, a page's the last two, a cut file name has its icon, and it stays one line, with ${name}`, LONG, async ($, on) => {
     const there = ['docs/plan.md', 'docs/文档 資料.md', 'setup.exe', '安装程序安装程序.exe']
     engine(on, { files: Object.fromEntries(there.map(path => [`${CWD}/${path}`, 'x'])), ...options })
     runsTools(on)
@@ -592,7 +594,8 @@ for (const [name, options, file, page] of [
     ] as const) {
       for (const [props, mark] of [[{}, ''], [{ isErrored: true }, ' ✗'], [{ isInterrupted: true }, ' (stopped)']] as const) {
         const wide = (await drawn($, ROW(tool, input, props))).row ?? ''
-        const whole = kind === 'link' ? ` ${icon}${shown} ` : `${icon}${shown}`
+        // A file's link alone has a fill, and blanks at its ends.
+        const whole = kind === 'link' && tool === 'Edit' ? ` ${icon}${shown} ` : `${icon}${shown}`
         expect(wide.endsWith(`${whole}${mark}`)).toBe(true)
         const lead = wide.slice(0, wide.length - whole.length - mark.length)
         // A whole name comes before its icon, but for a file that runs, which no click opens.

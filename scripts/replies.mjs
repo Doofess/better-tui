@@ -26,6 +26,7 @@ The replies, each option as often as needed:
   --nth <n>          that reply of the draw alone
   --replies <n>      so many of the draw, from the first
 
+  --columns <n>      as handed over in a window so wide, where a table that is cut has no icons; with none named every name has its own
   --on <system>      ${Object.keys(SYSTEMS).join(", ")}: whose rules, whatever this PC is (draw: windows, compare: both; a folder's files: this PC's alone)
   --files <name>     what is at each path (the draw's own replies: draw, others: opens)
 ${Object.entries({ draw: "the files the test's draw names, a folder or two among them", ...LOOKUPS_SAID, "<folder>": "what this PC has, the folder being the session's; every script counts as run, as which open in an editor is not asked" })
@@ -36,7 +37,7 @@ const { values: options, positionals } = parseArgs({
   allowPositionals: true,
   options: {
     help: { type: "boolean", short: "h" },
-    ...Object.fromEntries(["at", "seed", "nth", "replies", "on", "files"].map((name) => [name, { type: "string" }])),
+    ...Object.fromEntries(["at", "seed", "nth", "replies", "columns", "on", "files"].map((name) => [name, { type: "string" }])),
     ...Object.fromEntries(["reply", "json", "file"].map((name) => [name, { type: "string", multiple: true, default: [] }])),
   },
 });
@@ -47,6 +48,9 @@ const numberOf = (name, fallback) => {
   if (!/^\d+$/.test(text)) throw new Error(`--${name} "${text}": a whole number`);
   return Number(text);
 };
+
+/** The columns of the window the replies are handed over in, undefined for none. */
+const columnsAsked = () => (options.columns === undefined ? undefined : numberOf("columns"));
 
 const parsed = (text) => {
   try {
@@ -112,7 +116,7 @@ function whyNot(path, { asked, run }, isLink) {
 /** What a reply becomes, in lines. */
 async function linesOf({ linkedReply }, tree, name, world) {
   const reply = textOf(tree);
-  const drawing = await linkedReply(reply, world);
+  const drawing = await linkedReply(reply, world, columnsAsked());
   const [before, after] = [reply, drawing.text].map((text) => placed(readBy(text).links, world));
   const pairs = beside(before, after);
   const gone = pairs.filter(({ is }) => is === undefined).map(({ was }) => was);
@@ -161,6 +165,7 @@ function changes(was, is, world) {
 async function compare() {
   const asked = repliesAsked(4000);
   const worlds = worldsAsked(asked[0]?.name !== undefined, Object.keys(SYSTEMS));
+  const columns = columnsAsked();
   const [before, after] = [await repliesAt(versions[0]), await repliesAt(versions[1])];
   const kinds = new Map();
   let differ = 0;
@@ -168,7 +173,7 @@ async function compare() {
   /** How a reply differs from the one version to the other, undefined where it does not. */
   const differing = async (tree, world) => {
     const reply = textOf(tree);
-    const [was, is] = [(await before.linkedReply(reply, world)).text, (await after.linkedReply(reply, world)).text];
+    const [was, is] = [(await before.linkedReply(reply, world, columns)).text, (await after.linkedReply(reply, world, columns)).text];
     return was === is ? undefined : { tree, reply, was, is, kind: changes(was, is, world) };
   };
 
@@ -193,7 +198,7 @@ async function compare() {
   }
 
   const counted = (count) => `${count} ${count === 1 ? "reply" : "replies"}`;
-  console.log(`\n${differ === 0 ? "No reply differs" : `${counted(differ)} ${differ === 1 ? "differs" : "differ"}`}: ${counted(asked.length)} on ${worlds.map((world) => world.name).join(" and ")}.`);
+  console.log(`\n${differ === 0 ? "No reply differs" : `${counted(differ)} ${differ === 1 ? "differs" : "differ"}`}: ${counted(asked.length)} on ${worlds.map((world) => world.name).join(" and ")}${columns === undefined ? "" : `, in a window of ${columns} columns`}.`);
   process.exitCode = differ === 0 ? 0 : 1;
 }
 

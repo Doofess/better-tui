@@ -8,6 +8,7 @@
  * known to read so has no pieces, and the block it stands in is Claude Code's to draw.
  */
 
+import { artifactMark } from './links'
 import { matchAt, type Outline, type Part, partsOf, type Run, startsBlock, targetAt, type TopBlock, unescaped } from './markdown'
 
 /** Which icon stands before a name, a web link's or a file's. */
@@ -33,11 +34,13 @@ export type Piece = ({ is: 'text' } & Styled) | { is: 'link'; href: string; icon
  */
 export type ReplyBlock = { start: number; end: number; kind: Outline['kind']; at: number; markdown: string; holdsName: boolean; drawn: () => Outline<Piece[]> | undefined }
 
+/** What stands from `start` to `end` of a text becomes `text`. */
+export type Swap = { start: number; end: number; text: string }
 /**
- * A change of the reply (replies.ts) as it was written: what stood from `start` to `end` is `text` now, in which `put` is an
- * icon or, with its icon and marks, the name of a file that runs.
+ * A change of the reply (replies.ts) as it was written: what stood there is `text` now, in which `put` is an icon or, with its
+ * icon and marks, the name of a file that runs, and `bare` what it is without that icon.
  */
-export type Written = { start: number; end: number; text: string; put?: Put | undefined }
+export type Written = Swap & { put?: Put | undefined; bare?: string | undefined }
 /** From `at` to `end` of a text the plugin has put an `icon`, or the name `runs` after it. */
 type Put = { at: number; end: number; icon?: Icon | undefined; runs?: string | undefined }
 
@@ -475,14 +478,17 @@ export function textsOf(block: Outline<Piece[]>): Piece[][] {
 /** Whether any text of a block holds a link or a file that runs. */
 const holdsName = (block: Outline<Piece[]>): boolean => textsOf(block).some(text => text.some(({ is }) => is !== 'text'))
 
-/** `outline` with its texts as pieces, each of `changes` written in the text it stands in; undefined where that cannot be told. */
-function drawnBy(outline: Outline, changes: Written[], isBarred: IsBarred): Outline<Piece[]> | undefined {
+/**
+ * What writes each of `changes` in the `run` it stands in, the runs given in their order, and what is put there; undefined
+ * where one stands in more than that run. Its later lines lose the blanks they start with, a cell its `\` before a `|`, but for
+ * two in code, which stay (observed: the note of `rowOf` in markdown.ts).
+ */
+function writerOf(changes: Written[]) {
   // The first change not written yet.
   let next = 0
 
-  /** The pieces of a `run` with its changes written. Its later lines lose the blanks they start with, a cell its `\` before a `|`. */
-  const read = ({ at, text }: Run, isCell: boolean): Piece[] | undefined => {
-    const own = (part: string) => (isCell ? part.replace(/\\\|/g, '|') : part.replace(/(?:\r\n|\r|\n)[ \t]*/g, '\n'))
+  const write = ({ at, text }: Run, isCell: boolean): { text: string; puts: Put[] } | undefined => {
+    const own = (part: string) => (isCell ? part.replace(/\\([\s\S])/g, (pair, mark) => (mark === '|' ? mark : pair)) : part.replace(/(?:\r\n|\r|\n)[ \t]*/g, '\n'))
     const end = at + text.trimEnd().length
     const puts: Put[] = []
     let past = at + (isCell ? text.length - text.trimStart().length : 0)
@@ -505,7 +511,23 @@ function drawnBy(outline: Outline, changes: Written[], isBarred: IsBarred): Outl
       next++
     }
 
-    return piecesOf(written + own(text.slice(past - at, end - at)), puts, isBarred)
+    return { text: written + own(text.slice(past - at, end - at)), puts }
+  }
+
+  return { write, isDone: () => next === changes.length }
+}
+
+/** A table's `rows` as they are drawn, each of as many cells as the first, its head: one that is missing is empty, and no row has more (`blocksOf`). */
+const asDrawn = (rows: Piece[][][]): Piece[][][] => rows.map(row => (rows[0] ?? []).map((_, column) => row[column] ?? []))
+
+/** `outline` with its texts as pieces, each of `changes` written in the text it stands in; undefined where that cannot be told. */
+function drawnBy(outline: Outline, changes: Written[], isBarred: IsBarred): Outline<Piece[]> | undefined {
+  const { write, isDone } = writerOf(changes)
+
+  /** The pieces of a run with its changes written. */
+  const read = (run: Run, isCell: boolean): Piece[] | undefined => {
+    const written = write(run, isCell)
+    return written && piecesOf(written.text, written.puts, isBarred)
   }
 
   /** `found`, undefined where one of it is. */
@@ -535,8 +557,7 @@ function drawnBy(outline: Outline, changes: Written[], isBarred: IsBarred): Outl
       }
       case 'table': {
         const rows = all(block.rows.map(row => all(row.map(cell => read(cell, true)))))
-        // Each row as many cells as the head.
-        return rows && { ...block, rows: rows.map(row => block.aligned.map((_, column) => row[column] ?? [])) }
+        return rows && { ...block, rows: asDrawn(rows) }
       }
       default:
         return block
@@ -546,33 +567,135 @@ function drawnBy(outline: Outline, changes: Written[], isBarred: IsBarred): Outl
   const found = drawn(outline)
 
   // One in none of its texts is in what is drawn as written.
-  return next === changes.length ? found : undefined
+  return isDone() ? found : undefined
 }
 
-/** The blocks of a reply, `tops` as markdown.ts finds them, and `markdown` what `changes`, in the order they stand, make of it. */
-export function blocksWith(tops: TopBlock[], changes: Written[], markdown: string, isBarred: IsBarred): ReplyBlock[] {
-  // The first change not passed yet, and how much longer those before it have made the text.
+/**
+ * A text whose pieces cannot be told as no less than what Claude Code may draw for it: its Markdown, each link as its label
+ * alone, but for one whose address, or a mark before it, may be drawn too.
+ */
+function atMost(text: string): string {
+  let shown = ''
+  let past = 0
+
+  for (const { kind, start, end } of partsOf(text) ?? []) {
+    const target = kind === 'brackets' && start >= past && text[start - 1] !== '!' && text[end] === '(' ? targetAt(text, end) : undefined
+
+    if (target !== undefined && target.title === '' && /^(?:https?|file):/i.test(target.address) && artifactMark(target.address) === '') {
+      shown += `${text.slice(past, start)}${text.slice(start + 1, end - 1)}`
+      past = target.end
+    }
+  }
+
+  return `${shown}${text.slice(past)}`
+}
+
+/**
+ * Goes over `changes` of a text in the order they stand: `passed` are those not passed yet that start before a place, each with
+ * the place `at` which it stands once all are made, and `placeOf` where a place goes that all those passed stand before.
+ */
+function cursorOver<T extends Swap>(changes: readonly T[]) {
   let next = 0
+  // How much longer those passed have made the text.
   let longer = 0
 
-  /** The changes not passed that start before `end`. */
-  const passed = (end: number): Written[] => {
-    const first = next
+  const passed = (place: number): (T & { at: number })[] => {
+    const own: (T & { at: number })[] = []
 
-    for (let change = changes[next]; change !== undefined && change.start < end; change = changes[next]) {
+    for (let change = changes[next]; change !== undefined && change.start < place; change = changes[next]) {
+      own.push({ ...change, at: change.start + longer })
       longer += change.text.length - (change.end - change.start)
       next++
     }
 
-    return changes.slice(first, next)
+    return own
   }
+
+  return { passed, placeOf: (place: number) => place + longer }
+}
+
+/**
+ * A table with a name's icon in it: its `rows` as they are drawn, its head first, each cell in pieces, and `iconsOut`, what
+ * takes its icons out of the Markdown. A cell whose pieces cannot be told is one text, no shorter than its own (`atMost`).
+ */
+export type IconTable = { rows: Piece[][][]; iconsOut: Swap[] }
+
+/** Those of a reply's `tables` (`blocksOf`) that hold a name's icon, `changes` written in them. */
+export function iconTables(tables: Run[][][], changes: Written[], isBarred: IsBarred): IconTable[] {
+  const { passed } = cursorOver(changes)
+
+  return tables.flatMap(rows => {
+    // Of any row, as one that has but begun, a lone `|`, has no cell.
+    const cells = rows.flat()
+    const [first, last] = [cells[0], cells.at(-1)]
+
+    if (first === undefined || last === undefined) {
+      return []
+    }
+
+    passed(first.at)
+    // One may stand right at its end.
+    const own = passed(last.at + last.text.length + 1)
+    const iconsOut = own.flatMap(({ at, text, bare }) => (bare === undefined ? [] : [{ start: at, end: at + text.length, text: bare }]))
+
+    if (iconsOut.length === 0) {
+      return []
+    }
+
+    const { write } = writerOf(own)
+    const read = (run: Run): Piece[] => {
+      const { text, puts } = write(run, true) ?? { text: run.text, puts: [] }
+      return piecesOf(text, puts, isBarred) ?? [{ is: 'text', text: atMost(text) }]
+    }
+
+    return [{ iconsOut, rows: asDrawn(rows.map(row => row.map(read))) }]
+  })
+}
+
+/**
+ * A reply's `markdown` with `swaps` made, in the order they stand, and its `blocks` in it. What is `drawn` of them stays, a
+ * name there with the icon that is taken out here: by these pieces the table is long and Claude Code's to draw (parts.ts), and
+ * without the icons it might pass for a short one.
+ */
+export function withSwaps(markdown: string, blocks: () => ReplyBlock[], swaps: Swap[]): { markdown: string; blocks: () => ReplyBlock[] } {
+  let text = ''
+  let past = 0
+
+  for (const { start, end, text: own } of swaps) {
+    text += `${markdown.slice(past, start)}${own}`
+    past = end
+  }
+
+  text += markdown.slice(past)
+
+  const moved = () => {
+    const { passed, placeOf } = cursorOver(swaps)
+
+    /** Where a place has gone, each asked for no earlier than the last: one where a swap stands is before it. */
+    const goneTo = (place: number): number => {
+      passed(place)
+      return placeOf(place)
+    }
+
+    return blocks().map(block => {
+      const at = goneTo(block.at)
+      return { ...block, at, markdown: text.slice(at, goneTo(block.at + block.markdown.length)) }
+    })
+  }
+
+  return { markdown: text, blocks: moved }
+}
+
+/** The blocks of a reply, `tops` as markdown.ts finds them, and `markdown` what `changes`, in the order they stand, make of it. */
+export function blocksWith(tops: TopBlock[], changes: Written[], markdown: string, isBarred: IsBarred): ReplyBlock[] {
+  const { passed, placeOf } = cursorOver(changes)
 
   return tops.map(({ start, end, kind, outline }) => {
     passed(start)
-    const from = start + longer
+    const at = placeOf(start)
     // One may stand right at its end.
     const own = passed(end + 1)
-    const block = { start, end, kind, at: from, markdown: markdown.slice(from, end + longer) }
+    const block = { start, end, kind, at, markdown: markdown.slice(at, placeOf(end)) }
 
     if (own.length === 0 && !MAY_LINK.test(block.markdown)) {
       return { ...block, holdsName: false, drawn: () => outline && drawnBy(outline, own, isBarred) }

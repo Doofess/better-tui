@@ -625,8 +625,10 @@ test('a prompt with control characters pasted into it is drawn with their pictur
 const bodyOf = async (ui: { findAll: (q: { type: 'Text' }) => Promise<{ text: string; props: Record<string, unknown> }[]> }) => (await ui.findAll({ type: 'Text' })).slice(1)
 /** A link in a card as it reads, all of it the link: no line ends at its icon or at the ends of its fill. */
 const FILE = (name: string) => `\u00A0\u{F15C}\u00A0${name}\u00A0`
-/** A file that runs. */
+/** A file that runs, which has no fill. */
 const RUNS = (name: string) => `\u{F15C}\u00A0${name}`
+/** A link whose fill has given up its blanks: it reads as a file that runs does. */
+const ICON_ONLY = RUNS
 
 /** The project's files as the cards' tests have them, the terminal showing links. */
 const project = async ($: Parameters<TestBody>[0], on: Parameters<TestBody>[1], names: readonly string[], options: Parameters<typeof world>[1] = {}) => {
@@ -736,12 +738,44 @@ test("a name wider than a card's line gives up the ends of its fill, then its ic
   const [whole, noEnds, noIcon, wider] = [52, 53, 55, 90].map(cells => `docs/${'a'.repeat(cells - 8)}.md`) as [string, string, string, string]
   const runs = `docs/${'b'.repeat(60)}.exe`
   const { time } = await project($, on, [whole, noEnds, noIcon, wider, runs])
-  const ui = await $.ui.mount({ ...MESSAGE('m1', [whole, noEnds, noIcon, wider, runs].join(' ')), viewport: { columns: 60, rows: 30 } })
+  const ui = await $.ui.mount({ ...MESSAGE('m1', [whole, noEnds, noIcon, wider, runs].join('\n')), viewport: { columns: 60, rows: 30 } })
   await time.advance(1)
 
-  expect((await ui.findAll({ type: 'Link' })).map(({ text }) => text)).toEqual([FILE(whole), `\u{F15C}\u00A0${noEnds}`, noIcon, wider])
-  expect((await bodyOf(ui))[0]?.text).toEndWith(` ${RUNS(runs)}`)
+  expect((await ui.findAll({ type: 'Link' })).map(({ text }) => text)).toEqual([FILE(whole), ICON_ONLY(noEnds), noIcon, wider])
+  // A name on two rows has no icon, one that runs its colour alone.
+  const [body, ...names] = await bodyOf(ui)
+  expect(body?.text).toEndWith(`\n${runs}`)
+  expect([names.at(-1)?.text, names.at(-1)?.props.color]).toEqual([runs, '#ffb000'])
   await ui.unmount()
+})
+
+test("the names in a prompt give up the blanks, then the icon, where their own row has no room for them, and never the link", async ($, on) => {
+  const { time } = await project($, on, ['README.md', 'setup.exe', 'docs/a.md'])
+
+  // The card's sides take 4 columns. Each line has rows of its own, as typed.
+  for (const [columns, text, drawn, links] of [
+    // Two rows with no look too, the name alone on the second.
+    [20, 'Look at README.md', `Look at ${FILE('README.md')}`, 1],
+    [21, 'Look at README.md', 'Look at README.md', 1],
+    [22, 'Look at README.md', 'Look at README.md', 1],
+    [23, 'Look at README.md', `Look at ${ICON_ONLY('README.md')}`, 1],
+    [25, 'Look at README.md', `Look at ${FILE('README.md')}`, 1],
+    [17, 'run setup.exe', 'run setup.exe', 0],
+    [19, 'run setup.exe', `run ${RUNS('setup.exe')}`, 0],
+    [23, '  Look at README.md\n\n  and docs/a.md', `  Look at README.md\n\n  and ${FILE('docs/a.md')}`, 2],
+    // The tab takes 8 cells or none: 21 with it.
+    [25, '\tsee README.md\nREADME.md', `\tsee README.md\n${FILE('README.md')}`, 2],
+    [27, '\tsee README.md\nREADME.md', `\tsee ${ICON_ONLY('README.md')}\n${FILE('README.md')}`, 2],
+    [29, '\tsee README.md\nREADME.md', `\tsee ${FILE('README.md')}\n${FILE('README.md')}`, 2],
+    // Two rows, the name on the last.
+    [54, 'col\tvalue and a long text that goes on over the first row, then docs/a.md', `col\tvalue and a long text that goes on over the first row, then ${FILE('docs/a.md')}`, 1],
+  ] as const) {
+    const ui = await $.ui.mount({ ...MESSAGE('m1', text), viewport: { columns, rows: 30 } })
+    await time.advance(1)
+    expect([columns, (await bodyOf(ui))[0]?.text]).toEqual([columns, drawn])
+    expect((await ui.findAll({ type: 'Link' })).length).toBe(links)
+    await ui.unmount()
+  }
 })
 
 test('a prompt whose names cannot be read is as typed', async ($, on) => {
@@ -762,6 +796,8 @@ const LINES = 'Look at README.md first, then at gone.md, and what else is there\
 for (const [what, text, asked, links] of [
   ['of 2,000 lines', `${'Look at what is there, and at docs/plan.md\n'.repeat(2000)}README.md`, 2, 1],
   ['of 300 lines', LINES.repeat(300), 2, 300],
+  ['of 1,000 lines with tabs', '12:00:01\tread README.md\tand what else is there\n'.repeat(1000), 1, 1000],
+  ['of one line with a tab and 2,000 names', `${'README.md '.repeat(2000)}\tx`, 1, 2000],
   ['with 300 paths', Array.from({ length: 300 }, (_, i) => `src/file${i}.ts`).join(' '), 200, 0],
   ['with a word of 100,000 characters', `${'a'.repeat(100_000)} README.md`, 1, 0],
   ['that names one file 6,000 times', 'README.md '.repeat(6000), 1, 0],
@@ -782,7 +818,7 @@ for (const [what, text, asked, links] of [
     expect(performance.now() - again).toBeLessThan(1000)
 
     const [body] = await bodyOf(ui)
-    const shown = body?.text.replace(/\u00A0(?:\u{F15C}\u00A0)?/gu, '') ?? ''
+    const shown = body?.text.replace(/[\u00A0\u{F15C}]/gu, '') ?? ''
     // Claude Code cuts what is past 100,000 characters, the head's among them.
     expect(shown.slice(0, 99_900) === text.slice(0, 99_900)).toBe(true)
     expect((await ui.findAll({ type: 'Link' })).length).toBe(links)
@@ -1084,6 +1120,32 @@ test('the notice of an agent says how long it ran, in the dim grey after its wor
   }
 })
 
+test('the names in a notice give up the blanks, then the icon, where its row has no room for them, how long it ran counted', async ($, on) => {
+  const { time } = await project($, on, ['README.md', 'setup.exe'])
+  await noticeKept($, 'n1')
+
+  // The text has the columns but 2 (the note at `RESULT`, section 2). That of README.md is 45 cells, and 51 with ` · 29s`.
+  for (const [columns, task, name] of [
+    [47, {}, 'README.md'],
+    [48, {}, 'README.md'],
+    [49, {}, ICON_ONLY('README.md')],
+    [51, {}, FILE('README.md')],
+    [47, {}, 'setup.exe'],
+    [49, {}, RUNS('setup.exe')],
+    [53, { durationMs: 29_360 }, 'README.md'],
+    [55, { durationMs: 29_360 }, ICON_ONLY('README.md')],
+    [56, { durationMs: 29_360 }, ICON_ONLY('README.md')],
+    [57, { durationMs: 29_360 }, FILE('README.md')],
+    // Two rows as it is: broken before `29s`, the first has 2 cells free.
+    [52, { durationMs: 29_360 }, ICON_ONLY('README.md')],
+  ] as const) {
+    const plain = name.endsWith('.exe') ? 'setup.exe' : 'README.md'
+    const { row, links } = await drawnRow($, time, NOTICE(`Background command "Read ${plain}" completed`, { task, columns }))
+    expect([columns, row]).toEqual([columns, `● Background command "Read ${name}" completed${'durationMs' in task ? ' · 29s' : ''}`])
+    expect(links.length).toBe(plain === 'README.md' ? 1 : 0)
+  }
+})
+
 test("any other notice, and one that names no file, is Claude Code's own", async ($, on) => {
   const { time } = await project($, on, ['README.md'])
   const named = 'Background command "Read README.md" completed'
@@ -1169,6 +1231,25 @@ test('an answer typed, one of several options and one of a question beside anoth
     [ANSWERS({ 'Two files:\n- README.md\n- b.txt': 'First README.md\nthen\n\nthe rest' }), `· Two files: - ${FILE('README.md')} - b.txt → First ${FILE('README.md')}`, 'then', '', 'the rest'],
   ] as [unknown, ...string[]][]) {
     expect((await drawnRow($, time, RESULT(output))).row).toBe(SAID("Answered Claude's questions:", ...lines))
+  }
+})
+
+test('the names in answers give up the blanks, then the icon, where their own row has no room for them, and never the link', async ($, on) => {
+  const { time } = await project($, on, ['README.md', 'docs/a.md', 'setup.exe'])
+  const answers = { 'Keep README.md?': 'Yes', 'What then?': 'setup.exe', 'And docs/a.md?': 'No' }
+
+  // The lines have the columns but 5 (the note at `RESULT`, section 1), and are 23, 24 and 21 cells. In 23 the second is two
+  // rows with no look too, its name alone on the last.
+  for (const [columns, first, second, third] of [
+    [28, 'README.md', RUNS('setup.exe'), ICON_ONLY('docs/a.md')],
+    [29, 'README.md', 'setup.exe', ICON_ONLY('docs/a.md')],
+    [30, ICON_ONLY('README.md'), 'setup.exe', FILE('docs/a.md')],
+    [31, ICON_ONLY('README.md'), RUNS('setup.exe'), FILE('docs/a.md')],
+    [32, FILE('README.md'), RUNS('setup.exe'), FILE('docs/a.md')],
+  ] as const) {
+    const { row, links } = await drawnRow($, time, RESULT(ANSWERS(answers), { columns }))
+    expect([columns, row]).toEqual([columns, SAID("Answered Claude's questions:", `· Keep ${first}? → Yes`, `· What then? → ${second}`, `· And ${third}? → No`)])
+    expect(links).toEqual([`file:///${CWD}/README.md`, `file:///${CWD}/docs/a.md`])
   }
 })
 
@@ -1391,9 +1472,6 @@ test("what another plugin draws for a command's output stays in the card, whatev
   expect((await drawnRow($, time, card)).row).toBe(`\u{F120}  /review  \u23BF  Kept ${FILE('README.md')}`)
 })
 
-/** A file's name whose fill has given up its blanks. */
-const ICON_ONLY = (name: string) => `\u{F15C}\u00A0${name}`
-
 test("the names in a command's output give up the blanks, then the icon, where its row has no room for them, and never the link", async ($, on) => {
   const { time } = await project($, on, ['README.md', 'docs/a.md', 'setup.exe'])
   const [path, name] = ['C:\\dev\\claude-setup\\README.md', 'README.md']
@@ -1449,8 +1527,11 @@ test("the names in the head of a command's card take the cells their own row has
     // A name on two rows, one on a third, and a word wider than a row, which is cut anywhere.
     [24, '"my notes/plan.md" docs/a.md', `"my notes/plan.md" ${FILE('docs/a.md')}`],
     [24, `${'x'.repeat(30)} README.md\nREADME.md`, `${'x'.repeat(30)} README.md\n${FILE('README.md')}`],
-    // How many cells a tab takes is not known.
-    [60, 'README.md\tx', 'README.md\tx'],
+    // The tab leads to cell 24, which leaves the icon its 2; the 24 cells with the blanks to 32, and the head is 33.
+    [25, 'README.md\tx', 'README.md\tx'],
+    [29, 'README.md\tx', `${ICON_ONLY('README.md')}\tx`],
+    [36, 'README.md\tx', `${ICON_ONLY('README.md')}\tx`],
+    [37, 'README.md\tx', `${FILE('README.md')}\tx`],
   ] as const) {
     const { row } = await drawnRow($, time, { ...COMMAND({ command: 'export', args }), viewport: { columns, rows: 30 } })
     expect([columns, args, row]).toEqual([columns, args, `\u{F120}  /export ${drawn}engine`])

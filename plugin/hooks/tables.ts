@@ -1,43 +1,52 @@
 /**
  * A table of a reply as Claude Code 2.1.358 was seen to lay one out (Doofess/better-tui#132; agent-wiki shared/notes/
  * claude-code/2026-12-31-replies-drawn-by-the-plugin-to-the-cell-2.1.358.md, section 2): how wide each column is, where a
- * cell breaks, and the rows with their borders. Only a short one: of a long one a `Markdown` element makes records, and
- * Claude Code's own row goes by a rule that is not known.
+ * cell breaks, and the rows with their borders. Only a short one: of a long one a `Markdown` element makes records, and how
+ * Claude Code's own row lays one out is not known to the cell. Whether it cuts one at the window's edge is (`isCut`).
  */
 import { cellsOf } from './bar'
-import { inLooks, rowsOf } from './breaks'
+import { inLooks, rowsOf, wrapped } from './breaks'
 import type { Told } from './lines'
 import { artifactMark } from './links'
-import type { Piece } from './pieces'
+import type { IconTable, Piece, Swap } from './pieces'
 import { type Space, type Span, spansOf } from './spans'
 
 type Table = Extract<Told, { kind: 'table' }>
+/** The texts of a table's cells, row by row, its head first. */
+type Texts = readonly (readonly string[])[]
 
 /** The cells of a reply's room a table leaves free, the narrowest column, and the most rows a cell may take. */
 const SPARE = 2
 const COLUMN_MIN = 3
 const ROWS_MAX = 4
+/** The widest a column of a long table stays for its text alone, narrower only where the text is. */
+const LONG_COLUMN = 50
 
 const plain = (text: string): Span => ({ is: 'text', text, marks: {} })
 const textOf = (spans: readonly Span[]): string => spans.map(({ text }) => text).join('')
 const sumOf = (widths: readonly number[]): number => widths.reduce((sum, width) => sum + width, 0)
 
+/** The cells of the borders of a table of `count` columns, and of the blanks beside its texts. */
+const bordersOf = (count: number): number => 1 + 3 * count
+/** The most cells a text takes in each column, as `cells` counts them. */
+const mostIn = (texts: Texts, cells: (text: string) => number): number[] => (texts[0] ?? []).map((_, i) => texts.reduce((most, row) => Math.max(most, cells(row[i] ?? '')), COLUMN_MIN))
+/** The cells of a text's longest word. One ends at a blank and not at U+00A0, which stands after an icon (observed). */
+const wordCells = (text: string): number => text.split(' ').reduce((longest, word) => Math.max(longest, cellsOf(word)), 0)
+
 /**
  * The cells of each column of a table in a reply's `room`, by the `texts` of its rows: as many as its widest text takes where
- * all fit, else as its longest word and a share of what is left, by how much more it could take. A word ends at a blank and
- * not at U+00A0, which stands after an icon (observed). Undefined where the words do not fit.
+ * all fit, else as its longest word and a share of what is left, by how much more it could take. Undefined where the words do
+ * not fit.
  */
-function widthsOf(texts: readonly (readonly string[])[], room: number): number[] | undefined {
-  const count = texts[0]?.length ?? 0
-  const free = room - SPARE - (1 + 3 * count)
-  const most = (cells: (text: string) => number) => Array.from({ length: count }, (_, i) => texts.reduce((widest, row) => Math.max(widest, cells(row[i] ?? '')), COLUMN_MIN))
-  const widest = most(cellsOf)
+function widthsOf(texts: Texts, room: number): number[] | undefined {
+  const free = room - SPARE - bordersOf(texts[0]?.length ?? 0)
+  const widest = mostIn(texts, cellsOf)
 
   if (sumOf(widest) <= free) {
     return widest
   }
 
-  const longest = most(text => Math.max(0, ...text.split(' ').map(cellsOf)))
+  const longest = mostIn(texts, wordCells)
   const left = free - sumOf(longest)
   const over = sumOf(widest) - sumOf(longest)
 
@@ -64,21 +73,55 @@ function laidOut(rows: readonly (readonly Span[][])[], room: number): Laid | und
   return isLow ? { widths, rows: laid.map(row => row.map(cell => cell ?? [])) } : undefined
 }
 
+/** A piece as Claude Code draws it, a name after an icon and no more. */
+const asToday = (piece: Piece, icons: Space['icons']): string =>
+  piece.is === 'text' ? piece.text : `${piece.icon === undefined ? '' : icons[piece.icon]}${piece.is === 'link' ? piece.label.map(({ text }) => text).join('') : piece.text}`
+
 /**
- * Whether a table at the top of a reply is short with its names as Claude Code draws them, after an icon and no more: a
- * `Markdown` element then draws it as Claude Code's own row does. In doubt a table is long, as where a cell holds a link to an
- * artifact: whether such an element draws the mark before it in a table was not seen.
+ * Whether a table at the top of a reply is short with its names as Claude Code draws them: a `Markdown` element then draws it
+ * as Claude Code's own row does. In doubt a table is long, as where a cell holds a link to an artifact: whether such an element
+ * draws the mark before it in a table was not seen.
  */
 export function isShort({ rows }: Table, { room, icons }: Space): boolean {
-  const asToday = (piece: Piece): string => (piece.is === 'text' ? piece.text : `${piece.icon === undefined ? '' : icons[piece.icon]}${piece.is === 'link' ? piece.label.map(({ text }) => text).join('') : piece.text}`)
-
   return (
     rows.every(row => row.every(cell => cell.every(piece => piece.is !== 'link' || artifactMark(piece.href) === ''))) &&
     laidOut(
-      rows.map(row => row.map(cell => [plain(cell.map(asToday).join(''))])),
+      rows.map(row => row.map(cell => [plain(cell.map(piece => asToday(piece, icons)).join(''))])),
       room,
     ) !== undefined
   )
+}
+
+/**
+ * Whether Claude Code's own row cuts each line of a table of such `texts` in a reply's `room` with a `…` (2.1.358, observed:
+ * agent-wiki shared/notes/claude-code/2027-01-01-when-a-reply-table-is-cut-2.1.358.md, sections 1 and 2). One that is not short
+ * has no column narrower than its longest word, nor than its text where that is under `LONG_COLUMN` cells, and may then be
+ * wider than the room. Where it is wrong it says cut of a table that is whole: a word of wide characters may be broken there.
+ */
+function isCut(texts: Texts, room: number): boolean {
+  const widest = mostIn(texts, cellsOf)
+  const least = mostIn(texts, wordCells).map((longest, i) => Math.max(longest, Math.min(widest[i] ?? 0, LONG_COLUMN)))
+
+  if (bordersOf(least.length) + sumOf(least) <= room) {
+    return false
+  }
+
+  const widths = widthsOf(texts, room)
+
+  return widths === undefined || texts.some(row => row.some((text, i) => wrapped(text, widths[i] ?? 0).length > ROWS_MAX))
+}
+
+/**
+ * What takes the icons out of each of `tables` that Claude Code would cut in a reply's `room` with them (Doofess/better-tui#140):
+ * whole without them, or losing no more than one with no icon in it. In doubt they go too: where a link may be to an artifact,
+ * which Claude Code draws a mark before.
+ */
+export function cutIcons(tables: readonly IconTable[], { room, icons }: Space): Swap[] {
+  const markOf = (piece: Piece) => (piece.is === 'link' ? artifactMark(piece.href) : '')
+  const textsOf = ({ rows }: IconTable) => rows.map(row => row.map(cell => cell.map(piece => `${markOf(piece)}${asToday(piece, icons)}`).join('')))
+  const isInDoubt = ({ rows }: IconTable) => rows.some(row => row.some(cell => cell.some(piece => markOf(piece) === undefined)))
+
+  return tables.flatMap(table => (isInDoubt(table) || isCut(textsOf(table), room) ? table.iconsOut : []))
 }
 
 /** A line across the table. */

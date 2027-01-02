@@ -153,7 +153,7 @@ const beforeModel = (r) => Math.min(r.end, r.of("model")?.col ?? r.end);
 
 /** Doofess/better-tui#73: what each row holds, blocks under blocks, a time after its own meter, the cost under the session time. */
 export function wholeRow({ reader, bar, r, rowWithout, fault, met }) {
-  const { says, icon } = reader;
+  const { says } = reader;
   const { cells, end, start, front, frontCells, pieces } = r;
 
   if (/[↻\u{F01E}$]/u.test(bar.text)) fault("the cache meter or the cost on the top row");
@@ -644,7 +644,7 @@ const HINT_WORDS = /shift\+tab|for shortcuts|esc to interrupt|ctrl\+t|\/tasks to
  */
 export function hintsLast({ reader, bar, r, line, form, fault, met }) {
   const { says, windows } = reader;
-  const { hint, count, shield, front } = form;
+  const { hint, count, shield, front, linkIn } = form;
   const whole = (hint) => `${shield}${hint}`;
 
   if (r.pieces.length === 0) {
@@ -660,7 +660,14 @@ export function hintsLast({ reader, bar, r, line, form, fault, met }) {
     ["model", "cost", "time", ...windows, ...(says.effort === undefined ? [] : ["effort"]), ...(says.cache === undefined ? [] : ["cache"])].every(r.has);
   const cells = [...r.row];
   const hasRoom = (front) => cellsIn(front) + 2 <= r.pieces[0].col;
-  const withFront = (front) => `${front}${cells.slice([...front].length).join("")}`;
+  // A linked PR badge (Doofess/better-tui#143) moves no piece and no cost, hint or count goes for it: the row is the one behind
+  // Claude Code's words (`PR #55`), in whose cells it always has its icon (the owner, 2027-01-01).
+  const withFront = (front) => {
+    const drawn = linkIn(front);
+    if (/[#!]\d/.test(front)) met(drawn === front ? "a PR badge that is no link" : "a linked PR badge");
+    if (cellsIn(drawn) > cellsIn(front)) fault("a linked PR badge wider than Claude Code's words", drawn);
+    return `${drawn}${" ".repeat(Math.max(0, cellsIn(front) - cellsIn(drawn)))}${cells.slice([...front].length).join("")}`;
+  };
 
   // Beside a `$ 0.00` alone the hints stay, all of them or none (Doofess/better-tui#73), the waiting count among them.
   const isZeroAlone = r.pieces.every(({ role, text }) => role === "cost" && / 0\.00$/.test(text));

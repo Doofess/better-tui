@@ -199,12 +199,34 @@ test("replies.mjs compare lists no reply for the same sources, and the replies o
   assert.deepEqual([one.status, one.out], [1, "\nA link to a file gone\n1, the shortest on windows\n  [x](setup.exe)\n- [▤ x](file:///C:/dev/app/setup.exe)\n+ ▤ `x`\n\n1 reply differs: 1 reply on windows.\n"]);
 });
 
+test("replies.mjs draws and compares replies as they are handed over in a window of so many columns, and with none named in no window", (t) => {
+  const table = "| a | b |\n|---|---|\n| src/a.ts | 12345678901 |";
+  const drawn = (...args) => /is drawn from\n.*\n.*\n {2}(.*)/.exec(replies("draw", "--reply", table, ...args).out)?.[1];
+  const [named, bare] = ["▤ ", ""].map((icon) => `| [${icon}src/a.ts](file:///C:/dev/app/src/a.ts) | 12345678901 |`);
+  assert.deepEqual([drawn(), drawn("--columns", "30"), drawn("--columns", "29")], [named, named, bare]);
+
+  // A version that goes by no window, as those before Doofess/better-tui#140.
+  const folder = tempFolder(t, "replies ");
+  cpSync(join(PLUGIN, "hooks"), join(folder, "hooks"), { recursive: true });
+  const path = join(folder, "hooks", "replies.ts");
+  const source = readFileSync(path, "utf8");
+  assert.equal(source.split("linking: Linking, columns?: number): Promise<{ markdown: string; blocks").length, 2, "readReply takes the columns in replies.ts");
+  writeFileSync(path, source.replace("linking: Linking, columns?: number): Promise<{ markdown: string; blocks", "linking: Linking, _?: number, columns?: number): Promise<{ markdown: string; blocks"));
+  const compared = (...args) => replies("compare", folder, "--reply", table, "--on", "windows", ...args);
+  assert.deepEqual([compared().status, compared("--columns", "30").status], [0, 0]);
+  const cut = compared("--columns", "29");
+  assert.equal(cut.status, 1);
+  assert.match(cut.out, /^\nA link to a file with another label\n1, the shortest on windows\n/);
+  assert.match(cut.out, /\n1 reply differs: 1 reply on windows, in a window of 29 columns\.\n$/);
+});
+
 test("replies.mjs refuses what it does not know, and says how to use it", () => {
   for (const [args, message] of [
     [["draw", "--reply", "a", "--files", "nosuch"], /^replies\.mjs: no files "nosuch": /],
     [["draw", "--reply", "a", "--on", "linux"], /^replies\.mjs: no system "linux": windows, mac\n$/],
     [["draw", "--json", "a.ts"], /^replies\.mjs: --json a\.ts: no text in JSON/],
     [["draw", "--nth", "x"], /^replies\.mjs: --nth "x": a whole number\n$/],
+    [["compare", PLUGIN, "--columns", "wide"], /^replies\.mjs: --columns "wide": a whole number\n$/],
     [["compare", "nosuch"], /^replies\.mjs: .*nosuch/],
     [["compare"], /^Replies as the plugin rewrites them/],
     [["nosuch"], /^Replies as the plugin rewrites them/],

@@ -72,11 +72,30 @@ const PILL = new RegExp(
 /** The PR badge as the hint line reads it: `PR #12`, or GitLab's `MR !12`. */
 const PR_BADGE = /^([PM]R) ([#!])(\d+)$/
 
-/** One part of a hint the hook draws: dim text, the PR badge, or the background-tasks pill. */
+/**
+ * One part of a hint the hook draws: dim text, the PR badge, the same as the link it is where its repo is known (`linked`), or
+ * the background-tasks pill.
+ */
 export type HintPiece =
   | { kind: 'text'; text: string }
   | { kind: 'badge'; word: string; mark: string; number: string }
+  | { kind: 'link'; text: string; href: string }
   | { kind: 'pill'; text: string }
+
+/** The cells a part of a hint takes. */
+const pieceCells = (piece: HintPiece) => cellsOf(piece.kind === 'badge' ? `${piece.word} ${piece.mark}${piece.number}` : piece.text)
+
+/**
+ * The pieces with the PR badge as a link of the transcript looks (`linkTree` of links.tsx draws it), where `links` has its repo
+ * (Doofess/better-tui#143): the web `icon` in the word's place and the number. The icon never goes (the owner, 2027-01-01), as a
+ * tool row's may: it takes no more cells than the word it replaces.
+ */
+const linked = (pieces: HintPiece[], links: Overflow['badgeLinks'], icon: string): HintPiece[] =>
+  pieces.map(piece => {
+    const before = piece.kind === 'badge' ? links?.[piece.mark] : undefined
+
+    return piece.kind !== 'badge' || before === undefined ? piece : { kind: 'link', text: `${icon}${piece.mark}${piece.number}`, href: `${before}${piece.number}` }
+  })
 
 /** The hint's ` · `-separated parts as pieces, with the separators in the text pieces around them. */
 export function hintPieces(hint: string): HintPiece[] {
@@ -117,9 +136,9 @@ export type HintLine = { parts: HintPiece[]; cells: number; placed: Placed[] } |
 
 /**
  * The hint line in a window of `columns`, for the second row's `record` and Claude Code's `hint`, which has the `shield` before
- * it, an icon and the blank cells after it, or none.
+ * it, an icon and the blank cells after it, or none. `webIcon` stands before a web link (`labelIcon`).
  */
-export function hintLine(record: Overflow, hint: string, shield: { text: string; after: string }, columns: number): HintLine {
+export function hintLine(record: Overflow, hint: string, shield: { text: string; after: string }, columns: number, webIcon: string): HintLine {
   const parts = hint.split(BETWEEN)
   const withTail = (): HintLine => {
     // The engine squeezes the tail's spaces, so no blocks could line up under others: the flat list packs left.
@@ -140,6 +159,9 @@ export function hintLine(record: Overflow, hint: string, shield: { text: string;
   const kept = parts.filter(part => !isHint(part) && !isWaiting(part))
   /** The shield before the parts of the hint the row has after it, alone where it has none. */
   const markOf = (after: readonly string[]) => (after.join('') === '' ? shield.text : `${shield.text}${shield.after}`)
+  // A PR badge counts as Claude Code's words (`PR #12`) where it is drawn as a link too (`linked`), which takes no more cells: a
+  // front a cell shorter may have the plan meters in other places, one of them without its blocks or its time, and the look of
+  // the number may cost no piece anything (Doofess/better-tui#143).
   const cellsBefore = (after: readonly string[]) => cellsOf(`${markOf(after)}${after.join(BETWEEN)}`)
   const placed = placeRow(record, cellsBefore(kept), columns)
 
@@ -161,5 +183,6 @@ export function hintLine(record: Overflow, hint: string, shield: { text: string;
   const after = more.find(after => cellsBefore(after) + ROW_GAP <= (placed[0]?.col ?? 0)) ?? kept
   // The shield apart from the rest, as a PR badge is told by a part of its own.
   const mark = markOf(after)
-  return { parts: [...(mark === '' ? [] : [{ kind: 'text' as const, text: mark }]), ...hintPieces(after.join(BETWEEN))], cells: cellsBefore(after), placed }
+  const drawn: HintPiece[] = [...(mark === '' ? [] : [{ kind: 'text' as const, text: mark }]), ...linked(hintPieces(after.join(BETWEEN)), record.badgeLinks, webIcon)]
+  return { parts: drawn, cells: drawn.reduce((cells, part) => cells + pieceCells(part), 0), placed }
 }

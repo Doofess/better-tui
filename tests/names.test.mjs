@@ -179,6 +179,9 @@ const ROWS = [
   "/export README.md", "/export README.md, docs/plan.md", "/export setup.exe README.md docs/plan.md", "README.md the_docs docs/plan.md", "README.md\ndocs/plan.md and setup.exe",
   "Conversation exported to: C:\\dev\\app\\plugin\\hooks\\links.tsx", "\"my notes/plan.md\" docs/plan.md", `${"x".repeat(30)} README.md docs/plan.md`, "src/מסמך.md ו-README.md", "日本 README.md 日本 docs/plan.md",
   "README.md docs/plan.md ab cd README.md ef gh setup.exe ij README.md, README.md", "README.md  docs/plan.md ", "no name in it", "",
+  // A prompt, an answer and a notice, as each is handed over.
+  "Look at README.md.\n\n  1. First @docs/plan.md, then run setup.exe\n  2. And \"my notes/plan.md\" too\n", "תסתכל על README.md ואז על src/מסמך.md בבקשה",
+  "· Keep README.md and docs/plan.md? → Yes, but not setup.exe\n· What then? → docs/plan.md", "Agent \"Fix README.md links\" finished · 1h 22m 57s",
 ];
 
 test("at every width a text with names keeps its rows, and a name goes without its icon or its blanks only where they would change one", () => {
@@ -212,6 +215,67 @@ test("at every width a text with names keeps its rows, and a name goes without i
     }
   }
 });
+
+test("a line with a tab or a character no one sees has names in their look where it keeps its rows whatever cells those take", () => {
+  const drawn = (text, room) => shownAs(inItsRows(pieces(text), "#\u00A0", room)).replaceAll("\u00A0", "~");
+
+  // Two rows, the name on the last, which has the room; and the name on the first, full to its end with 8 cells for the tab.
+  assert.equal(drawn("col\tvalue and a long text that goes on over the first row, then docs/plan.md", 50), "col\tvalue and a long text that goes on over the first row, then [~#~docs/plan.md~]");
+  assert.equal(drawn("col\tvalue and a long text that goes README.md over the first row", 50), "col\tvalue and a long text that goes [README.md] over the first row");
+  // 8 cells for the tab, 13 for the words, 4 for the look.
+  assert.equal(drawn("\tsee README.md", 25), "\tsee [~#~README.md~]");
+  assert.equal(drawn("\tsee README.md", 24), "\tsee [#~README.md]");
+  assert.equal(drawn("\tsee README.md", 23), "\tsee [#~README.md]");
+  assert.equal(drawn("\tsee README.md", 22), "\tsee [README.md]");
+  // Two rows with 8 cells for the tab, the name on the second, and one of 13 with none. Each other line has its own rows.
+  assert.equal(drawn("\tsee README.md\nREADME.md", 15), "\tsee [#~README.md]\n[~#~README.md~]");
+  // `<U+200F>`, as Claude Code may spell it out.
+  assert.equal(drawn("\u200F README.md", 22), "\u200F [~#~README.md~]");
+  assert.equal(drawn("\u200F README.md", 21), "\u200F [#~README.md]");
+
+  const WORDS = ["README.md", "README.md", "docs/plan.md", "setup.exe", "\"my notes/plan.md\"", "a", "word", "longer-words", "x".repeat(25), "日本", "\u200F", "-"];
+  const random = randomFrom(139);
+  const line = () => Array.from({ length: 2 + random(14) }, () => `${WORDS[random(WORDS.length)]}${random(3) === 0 ? "\t" : " "}`).join("");
+
+  for (const text of [
+    "\tsee README.md", "README.md\tx docs/plan.md", "a\tb\tREADME.md\tsetup.exe\tc", "\t\tREADME.md", "  README.md \t docs/plan.md word\t", "\u200F README.md, docs/plan.md and \u200F\tsetup.exe",
+    "col\tvalue and a long text that goes on over the first row, then docs/plan.md", ...Array.from({ length: 200 }, () => `${line()}\t`),
+  ]) {
+    for (let room = 1 + random(4); room <= 70; room += 4) {
+      const all = pieces(text);
+      const found = inItsRows(all, "#\u00A0", room);
+      const where = `${JSON.stringify(text)} in ${room}: ${JSON.stringify(shownAs(found))}`;
+      /** Whether `tried` has the rows of the plain text, whatever the cells. */
+      const keeps = (tried) => READINGS.every((read) => isDeepStrictEqual(wordsOn(read(textOf(tried)), room), wordsOn(read(text), room)));
+
+      assert.ok(keeps(found), where);
+
+      for (const [i, { kind, text: name }] of found.entries()) {
+        const own = all[i].text;
+        // What it would have next, its own blanks as part of one word, as a name on two rows has no look.
+        const next = name === own ? `#\u00A0${own}` : `\u00A0${name}\u00A0`;
+        const isWhole = kind === "text" || (kind === "link" ? name.endsWith("\u00A0") : name !== own);
+        assert.ok(isWhole || !keeps(found.with(i, { ...found[i], text: next.replaceAll(" ", "\u00A0") })), `${where}, room for more of ${own}`);
+      }
+    }
+  }
+});
+
+/**
+ * A line as each reading of what is not known has it: a tab to the next multiple of 8 cells, as Claude Code draws a prompt's
+ * (2.1.358, observed: agent-wiki shared/notes/claude-code/
+ * 2026-12-31-control-characters-in-prompts-replies-and-rows-2.1.358.md), or in no cell, and a character no one sees as its code
+ * or in none.
+ */
+const READINGS = ["<U+200F>", ""].flatMap((code) => [expanded, (line) => line.replaceAll("\t", "")].map((tabs) => (line) => tabs(line.replaceAll("\u200F", code))));
+
+/** `line` with the blanks each tab in it leads over. */
+function expanded(line) {
+  return line.split("\t").reduce((before, after) => `${before}${" ".repeat(8 - (cellsOf(before) % 8))}${after}`);
+}
+
+/** What stands on each row of a line but blanks and a name's look. */
+const wordsOn = (line, room) => wrapped(line, room).map((row) => row.replace(/[ #\u00A0]/g, ""));
 
 /**
  * Whether the name `own` at `at` is whole on a row that may take more: not one that ends within a word, where that is cut would
@@ -268,6 +332,35 @@ test("a long text is read at once, whatever is in it", () => {
     assert.equal(textOf(all), text, what);
     // At most 50 ms on the owner's PC (2026-12-31); one read again from each of its characters takes over a second.
     assert.ok(took < 600, `${what}: ${Math.round(took)} ms`);
+  }
+});
+
+test("a long text with a name is laid in its rows at once, in any script, as at each step of a scroll", () => {
+  const name = { kind: "link", text: "README.md", href: "file:///a" };
+
+  for (const text of ["word ".repeat(19_000), "a".repeat(95_000), "שלום ".repeat(19_000), "ש".repeat(95_000), "日".repeat(95_000), `${"日本 ".repeat(25)}\n`.repeat(1200)]) {
+    const start = performance.now();
+    const drawn = inItsRows([{ kind: "text", text: `${text} ` }, name], "#\u00A0", 300);
+    const took = performance.now() - start;
+
+    assert.equal(drawn[1].text, "\u00A0#\u00A0README.md\u00A0");
+    // At most 50 ms on the owner's PC (2027-01-01); a row counted again at each of its characters takes near a second.
+    assert.ok(took < 300, `${text.slice(0, 5)}: ${Math.round(took)} ms`);
+  }
+
+  // Of lines with tabs, whose names are tried: a pasted log of 2,000 lines, and one line of 6,000 names, which have no room, and
+  // would take a minute if all were tried. The line after it has its look all the same.
+  const word = { kind: "text", text: "12:00:01\tread " };
+  const names = (times, between) => Array.from({ length: times }, () => [name, { kind: "text", text: between }]).flat();
+
+  for (const all of [names(2000, " and more of it\n12:00:01\tread "), names(6000, " "), names(6000, "\t"), names(6000, ",")]) {
+    const start = performance.now();
+    const drawn = inItsRows([word, ...all, { kind: "text", text: "\n\t" }, name], "#\u00A0", 126);
+    const took = performance.now() - start;
+
+    assert.equal(drawn.at(-1).text, "\u00A0#\u00A0README.md\u00A0");
+    // At most 200 ms there.
+    assert.ok(took < 1000, `${all.length} pieces with ${JSON.stringify(all[1].text)}: ${Math.round(took)} ms`);
   }
 });
 

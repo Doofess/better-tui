@@ -1,6 +1,6 @@
 /**
- * The colour module: every colour the better-tui mod draws, worked out from the terminal background. A link in a reply is
- * Claude Code's to draw, in its own blue.
+ * The colour module: every colour the better-tui mod draws, worked out from the terminal background, but for a web link's, which
+ * is the blue of Claude Code's own links (`LINK_BLUE`).
  *
  * Every colour starts as a reference colour (REFERENCE_COLOURS, Claude Code's dark theme, or one of the mod's own as
  * it is on REFERENCE) and is moved to the background by colour correction (`correct`, #355). A tool row's names, a
@@ -768,22 +768,30 @@ export function codeInk(background: string): CodeInk {
 
 /**
  * The colours of a name wherever the mod draws one, from a tool row (Doofess/better-tui#112) to a prompt card, a notice and one
- * of Claude's replies (Doofess/better-tui#124): a link's text and underline (`link`) and the `fill` it stands on, and a file that
- * runs (`runs`), which stands on none, each `#rrggbb`.
+ * of Claude's replies (Doofess/better-tui#124): a file link's text and underline (`link`) and the `fill` it stands on, a web
+ * link's (`page`), which stands on none, as a file that runs (`runs`) does. Each is `#rrggbb` but `page` (LINK_BLUE).
  */
-export type NameInk = Readonly<{ link: string; fill: string; runs: string }>
+export type NameInk = Readonly<{ link: string; fill: string; page: string; runs: string }>
 
 /** The owner's picks, on REFERENCE and on PICKED_LIGHT (Doofess/better-tui#108's comment and #112, 2026-12-30). */
-const NAMES: Readonly<Record<Kind, NameInk>> = {
+const NAMES: Readonly<Record<Kind, Omit<NameInk, 'page'>>> = {
   dark: { link: '#6cb8d8', fill: '#092936', runs: '#ffb000' },
   light: { link: '#2e5ec7', fill: '#dbe5fb', runs: '#00873c' },
 }
+
+/**
+ * The blue of a link in Claude Code's own replies, which a web link has (the owner, 2027-01-02, Doofess/better-tui#150): the
+ * terminal palette's bright blue on dark, its blue on light (2.1.358, observed: agent-wiki shared/notes/claude-code/
+ * 2026-12-27-link-colour-redraw-labels-streaming-2.1.358.md, Q1: an `ansi:` name drops the whole tree, `blue` and
+ * `blueBright` are fixed colours of their own, and a `Link` alone has none). The terminal's own colour, so never corrected.
+ */
+const LINK_BLUE: Readonly<Record<Kind, string>> = { dark: 'ansi256(12)', light: 'ansi256(4)' }
 
 const WHITE: Rgb = [255, 255, 255]
 const BLACK: Rgb = [0, 0, 0]
 
 /**
- * A name's colours on `background`. The link's text and its fill each keep the contrast with it that they have where the
+ * A name's colours on `background`. A file link's text and its fill each keep the contrast with it that they have where the
  * owner picked them, so the fill stays in sight and the text as clear on it; the text then goes further from the
  * background where it takes that to read on the fill at READABLE. Where no text could, as on a mid-grey, the fill stands
  * on the background's other side instead. A file that runs is moved as a word on dark, and on light, where the owner's
@@ -807,6 +815,7 @@ export function nameInk(background: string): NameInk {
     // `fillFrom` lightens or darkens a colour until another reads on it, and contrast is the same both ways.
     link: hexOf(fillFrom(pickedOn(link, key), under, kind === 'dark' ? 'light' : 'dark')),
     fill: hexOf(under),
+    page: LINK_BLUE[kind],
     runs: kind === 'dark' ? correct(runs, key) : correct(runs, key, READABLE),
   }
 }

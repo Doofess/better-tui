@@ -98,7 +98,8 @@ export async function rowsAt(at) {
     },
     lineOf(overflow, { label, hint, set }, columns) {
       const shield = label > 0 && hint.startsWith("(shift+tab to cycle)") ? icons.iconAt(set, "shield") : { text: "", after: "" };
-      const { parts, placed = null, tail = "" } = hintLine({ ...overflow, label }, hint, shield, columns);
+      // The web icon is a linked PR badge's (Doofess/better-tui#143): a version before it takes none.
+      const { parts, placed = null, tail = "" } = hintLine({ ...overflow, label }, hint, shield, columns, icons.labelIcon?.(set, "web"));
       const front = placed === null ? `${shield.text}${shield.after}${hint}` : parts.map(({ text, word, mark, number }) => text ?? `${word} ${mark}${number}`).join("");
       return { row: placed === null ? [front, tail].filter((text) => text !== "").join(" · ") : after(front, placed), front, placed, tail };
     },

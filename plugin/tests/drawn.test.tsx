@@ -27,8 +27,9 @@ function said(node: RenderNode): string {
   const marks = marksOf(props)
 
   if (propsOf(link).href !== undefined) {
-    // The one look of a link, whatever its marks (links.tsx, `linkTree`).
-    expect([color, backgroundColor, props.underline, dir]).toEqual([INK.link, INK.fill, true, 'ltr'])
+    // The one look of a file's link, whatever its marks, and the one of a page's, with no fill (links.tsx, `linkTree`).
+    const isPage = String(propsOf(link).href).startsWith('https:')
+    expect([color, backgroundColor, props.underline, dir]).toEqual([...(isPage ? ['ansi256(12)', undefined] : [INK.link, INK.fill]), true, 'ltr'])
     return `<${marks === 'U' ? '' : `${marks} `}${text} -> ${propsOf(link).href}>`
   }
 
@@ -80,11 +81,11 @@ function lineOf(node: RenderNode): string {
 }
 
 /**
- * A drawn reply, a line for each part: `next` a row of Claude Code's own and what it was handed, `md` its Markdown element,
+ * A reply drawn in a window of `columns`, a line for each part: `next` a row of Claude Code's own and what it was handed, `md` its Markdown element,
  * and `own` a block of the mod's with its bullet, the last two after their blank rows. What Claude Code was handed as a
  * whole is its text alone.
  */
-function partsOf(tree: RenderNode | undefined): string[] {
+function partsOf(tree: RenderNode | undefined, columns = 120): string[] {
   const isRow = (node: RenderNode | undefined) => (node as { type?: string } | undefined)?.type === 'Text'
 
   if (isRow(tree)) {
@@ -115,22 +116,23 @@ function partsOf(tree: RenderNode | undefined): string[] {
     expect(props).toEqual({ flexDirection: 'row' })
     expect(propsOf(first)).toEqual({ width: 2, flexShrink: 0 })
     expect(propsOf(childrenOf(first)[0])).toEqual({ color: 'text' })
-    expect(propsOf(second)).toEqual({ width: 118, flexDirection: 'column' })
+    expect(propsOf(second)).toEqual({ width: columns - 2, flexDirection: 'column' })
     return `own ${marginTop}${textOf(first) === ' ' ? '' : textOf(first)} ${childrenOf(second).map(lineOf).join('')}`
   })
 }
 
 /** A reply as it is drawn. */
-async function drawn($: Raise, text: string, props: object = {}, extra: object = {}): Promise<string[]> {
+async function drawn($: Raise, text: string, props: object = {}, extra: { viewport?: { columns: number; rows: number } | undefined; surface?: string } = {}): Promise<string[]> {
   const ui = await $.ui.mount(REPLY(text, props, extra))
   const tree = await ui.drawn()
   await ui.unmount()
 
-  return partsOf(tree)
+  return partsOf(tree, extra.viewport?.columns)
 }
 
 const A_LINK = `<\u00A0${FILE}src/a.ts\u00A0 -> ${A}>`
-const PAGE_LINK = `<\u00A0${WEB}a page\u00A0 -> ${PAGE}>`
+/** A page's has no fill, and so no blank at its ends (Doofess/better-tui#150). */
+const PAGE_LINK = `<${WEB}a page -> ${PAGE}>`
 /** What Claude Code is handed for the two today. */
 const [A_WHOLE, PAGE_WHOLE] = [`[${FILE}src/a.ts](${A})`, `[${WEB}a page](${PAGE})`]
 
@@ -202,15 +204,26 @@ test("a short table with a link or a file's name has a tool row's look, and one 
   expect(await drawn($, wrote)).toEqual([`own 1● ${rows}`])
   expect(await drawn($, `One.\n\n${wrote}\n\nTwo.`)).toEqual(['next One.', `own 1 ${rows}`, 'md 1 Two.'])
 
+  // A `|` in code, or behind a \, ends no cell. With more cells in a row than in the head the whole is no table, and where a
+  // backtick has no end Claude Code may split the row elsewhere: both are its own.
+  expect(await drawn($, wrote.replace('`5`', '`a|b`').replace('**b**', '**a\\|b**'))).toEqual([`own 1● ${rows.replace('  {C 5}', '{C a|b}').replace('  {B b}', '{B a|b}')}`])
+  for (const cell of ['5 | 6', '5 ` 6']) {
+    const reply = wrote.replace('`5`', cell)
+    expect((await drawn($, `src/a.ts\n\n${reply}`))[1]).toBe(`later next ${reply.replace('src/a.ts', A_WHOLE).replace('`setup.exe`', `${FILE}\`setup.exe\``)}`)
+  }
+
   // In a window of 120 columns a table is at most 116 wide and its one cell 112: with its fill's ends a name takes 2 of them
   // more than in Claude Code's own drawing, which the table then is, as it was.
-  const table = (label: string) => `| a |\n|---|\n| [${label}](${PAGE}) |`
-  const after = async (cells: number) => (await drawn($, `src/a.ts\n\n${table('x'.repeat(cells))}`))[1]
-  const before = (cells: number) => table(`${WEB}${'x'.repeat(cells)}`)
-  expect(await after(108)).toMatch(/^own 1 \n┌/)
-  expect(await after(109)).toBe(`md 1 ${before(109)}`)
-  expect(await after(110)).toBe(`md 1 ${before(110)}`)
-  expect(await after(111)).toBe(`later next ${before(111)}`)
+  const table = (label: string, address: string) => `| a |\n|---|\n| [${label}](${address}) |`
+  const after = async (cells: number, target: string) => (await drawn($, `src/a.ts\n\n${table('x'.repeat(cells), target)}`))[1]
+  const before = (cells: number) => table(`${FILE}${'x'.repeat(cells)}`, A)
+  expect(await after(108, 'src/a.ts')).toMatch(/^own 1 \n┌/)
+  expect(await after(109, 'src/a.ts')).toBe(`md 1 ${before(109)}`)
+  expect(await after(110, 'src/a.ts')).toBe(`md 1 ${before(110)}`)
+  expect(await after(111, 'src/a.ts')).toBe(`later next ${before(111)}`)
+  // A page's link takes no more than there, so its table is the mod's as long as it is short.
+  expect(await after(110, PAGE)).toMatch(/^own 1 \n┌/)
+  expect(await after(111, PAGE)).toBe(`later next ${table(`${WEB}${'x'.repeat(111)}`, PAGE)}`)
 })
 
 test('a name in a list has the room of its own line, so that one wider than that gives up its icon', async ($, on) => {
@@ -231,12 +244,15 @@ test('the marks of a text and a heading are what Claude Code gives them, in a na
 
   for (const [wrote, parts] of [
     ['**b** *i* ~~s~~ `c` ***`d`*** src/a.ts', `own 1● {B b} {I i} {S s} {C c} {BIC d} ${A_LINK}`],
-    ['**[a page](https://example.com/a)** and *`setup.exe`*', `own 1● <BU \u00A0${WEB}a page\u00A0 -> ${PAGE}> and !I ${FILE}setup.exe!`],
+    ['**[a page](https://example.com/a)** and *`setup.exe`*', `own 1● <BU ${WEB}a page -> ${PAGE}> and !I ${FILE}setup.exe!`],
     ['# The `c` of src/a.ts and `setup.exe`', `own 1● {BIU The }{BIUC c}{BIU  of }<BIU \u00A0${FILE}src/a.ts\u00A0 -> ${A}>{BIU  and }!BI ${FILE}setup.exe!`],
     ['### `c` src/a.ts', `own 1● {BC c}{B  }<BU \u00A0${FILE}src/a.ts\u00A0 -> ${A}>`],
     // One link over a label of several styles, and over two lines, as a `Link` takes no line break.
-    [`[a **b**\nc](${PAGE})`, `own 1● <\u00A0${WEB}a  -> ${PAGE}><BU b -> ${PAGE}>\n<c\u00A0 -> ${PAGE}>`],
-    // A link the mod leaves as Claude wrote it has the look, and no icon.
+    [`[a **b**\nc](${PAGE})`, `own 1● <${WEB}a  -> ${PAGE}><BU b -> ${PAGE}>\n<c -> ${PAGE}>`],
+    ['[a **b**\nc](src/a.ts)', `own 1● <\u00A0${FILE}a  -> ${A}><BU b -> ${A}>\n<c\u00A0 -> ${A}>`],
+    // In a sentence a page's link stands as any word does, one blank before it and after it (the owner, Doofess/better-tui#150).
+    ['See [#817](https://github.com/o/r/issues/817) and (https://example.com/a), now.', `own 1● See <${WEB}#817 -> https://github.com/o/r/issues/817> and (<${WEB}example.com/a -> ${PAGE}>), now.`],
+    // A link the mod leaves as Claude wrote it, which leads to no page, has the look of a file's, and no icon.
     ['[x](#top)', 'own 1● <\u00A0x\u00A0 -> #top>'],
     ['a  \nsrc/a.ts', `own 1● a\n${A_LINK}`],
   ] as const) {
@@ -249,24 +265,24 @@ test('before a link to an artifact stands the mark Claude Code draws there, outs
   await start($)
   await laidOut($, 1)
   const artifact = 'https://claude.ai/artifact/AbCdEfGhJkLmNpQrStUvWx'
-  const bare = `<\u00A0${WEB}claude.ai/\u2026/AbCdEfGhJkLmNpQrStUvWx\u00A0 -> ${artifact}>`
-  const label = (marks = '') => `<${marks}\u00A0${WEB}a label\u00A0 -> ${artifact}>`
+  const bare = `<${WEB}claude.ai/\u2026/AbCdEfGhJkLmNpQrStUvWx -> ${artifact}>`
+  const label = (marks = '') => `<${marks}${WEB}a label -> ${artifact}>`
 
   for (const [wrote, parts] of [
     [`See ${artifact} and [a label](${artifact}).`, `own 1● See ⧉\u00A0${bare} and ⧉\u00A0${label()}.`],
     [`- ${artifact}\n- and [a label](${artifact})`, `own 1● \n- ⧉\u00A0${bare}\n- and ⧉\u00A0${label()}`],
     [`## See [a label](${artifact})`, `own 1● {B See }{B ⧉\u00A0}${label('BU ')}`],
     [`> See [a label](${artifact})`, `own 1● \n▎ {I See ⧉\u00A0}${label('IU ')}`],
-    [`| a |\n|---|\n| [a label](${artifact}) |`, `own 1● \n┌${'─'.repeat(15)}┐\n│       a       │\n├${'─'.repeat(15)}┤\n│ ⧉\u00A0${label()} │\n└${'─'.repeat(15)}┘`],
+    [`| a |\n|---|\n| [a label](${artifact}) |`, `own 1● \n┌${'─'.repeat(13)}┐\n│      a      │\n├${'─'.repeat(13)}┤\n│ ⧉\u00A0${label()} │\n└${'─'.repeat(13)}┘`],
     // Claude's other pages have none.
-    ['[a label](https://claude.ai/code/artifacts)', `own 1● <\u00A0${WEB}a label\u00A0 -> https://claude.ai/code/artifacts>`],
+    ['[a label](https://claude.ai/code/artifacts)', `own 1● <${WEB}a label -> https://claude.ai/code/artifacts>`],
   ] as const) {
     expect(await drawn($, wrote)).toEqual([parts])
   }
 
-  // It takes 2 of the line's 118 cells, so a name of 113 has no room for its fill's ends beside its icon, as it has without it.
-  const long = 'd'.repeat(113)
-  expect(await drawn($, `[${long}](${artifact}) [${long}](${PAGE})`)).toEqual([`own 1● ⧉\u00A0<${WEB}${long} -> ${artifact}> <\u00A0${WEB}${long}\u00A0 -> ${PAGE}>`])
+  // It takes 2 of the line's 118 cells, so a name of 115 has no room for its icon, as it has without it.
+  const long = 'd'.repeat(115)
+  expect(await drawn($, `[${long}](${artifact}) [${long}](${PAGE})`)).toEqual([`own 1● ⧉\u00A0<${long} -> ${artifact}> <${WEB}${long} -> ${PAGE}>`])
 })
 
 /** Where Claude Code draws the whole reply, as it did before the mod drew any of it. */
@@ -346,6 +362,33 @@ test('a long table and a line of code that is cut are a row of Claude Code\u2019
   // So is a list with such a line, one that is Claude Code's for the quote in it too.
   const list = `- a\n  \`\`\`\n  ${'x'.repeat(130)}\n  \`\`\`\n- b\n  > c`
   expect(await drawn($, `src/a.ts\n\n${list}\n\nsrc/a.ts`)).toEqual([`own 1● ${A_LINK}`, `later next ${list}`, `own 1 ${A_LINK}`])
+})
+
+test('a table that its icons would have Claude Code cut has none, by the window each draw is for, whoever draws the rest of the reply', async ($, on) => {
+  engine(on, { files: FILES })
+  await start($)
+  await laidOut($, 1)
+  // 28 cells wide with the icon and 26 without it. Claude Code cuts one wider than the window less two columns (2.1.358,
+  // observed: agent-wiki shared/notes/claude-code/2027-01-01-when-a-reply-table-is-cut-2.1.358.md, section 1).
+  const table = (name: string) => `| a | b |\n|---|---|\n| ${name} | 12345678901 |`
+  const reply = `src/a.ts\n\n${table('src/a.ts')}`
+  const at = (columns: number) => ({ viewport: { columns, rows: 30 } })
+  const bare = table(`[src/a.ts](${A})`)
+
+  // As a resize asks for the same reply again, to and fro.
+  for (const [columns, shown] of [
+    [29, `later next ${bare}`],
+    [30, `later next ${table(A_WHOLE)}`],
+    [32, `md 1 ${table(A_WHOLE)}`],
+    [29, `later next ${bare}`],
+  ] as const) {
+    expect(await drawn($, reply, {}, at(columns))).toEqual([`own 1● ${A_LINK}`, shown])
+  }
+
+  expect((await drawn($, reply, {}, at(120)))[1]).toMatch(/^own 1 \n┌/)
+  // A summary is Claude Code's whole.
+  expect(await drawn($, reply, { isSummary: true }, at(29))).toEqual([`${A_WHOLE}\n\n${bare}`])
+  expect(await drawn($, reply, { isSummary: true }, at(30))).toEqual([`${A_WHOLE}\n\n${table(A_WHOLE)}`])
 })
 
 test('such a row is asked for with all that the reply was asked for with, but its text and that it opens the reply', async ($, on) => {
@@ -509,4 +552,9 @@ test('a reply of 200 lines with 40 links is drawn fast, and again at once', LONG
     expect(partsOf(own.tree).map(part => part.startsWith('own'))).toEqual([true])
     expect(own.took).toBeLessThan(700)
   }
+
+  // And as a table that Claude Code would cut, which is measured and handed to it without an icon.
+  const cut = await timed(['| a | b |', '|---|---|', ...said.map(line => `| ${line} | ${'x'.repeat(120)} |`)])
+  expect(partsOf(cut.tree).map(part => [part.includes(`[link 0](${PAGE}/0)`), part.includes(WEB)])).toEqual([[true, false]])
+  expect(cut.took).toBeLessThan(700)
 })

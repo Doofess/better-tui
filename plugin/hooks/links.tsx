@@ -244,30 +244,40 @@ export function webLink(address: string, ownGitlab: string | null): Linked | und
 }
 
 /**
- * The one place a link is drawn, on a tool row, in a new file's heading, among the files a shell command changed and in a
- * text (Doofess/better-tui#112, #127, #128): all of its text the link, on a soft fill, over a solid line, or over the line
- * alone under NO_COLOR, where `ink` is empty. The line is the terminal's own underline, as a plain one alone takes the place
- * of the dots Windows Terminal draws under each link (2.1.358, observed: agent-wiki shared/notes/claude-code/2026-12-30-look-of-a-link-what-can-be-done-2.1.358.md). It is
- * drawn from the left (`dir`), or a Hebrew name with no Nerd Font icon before it has its ending at the left end (observed).
- * In a reply it has the `marks` Claude gave it too, bold and the like.
+ * Whether a link to `href` has the look of a web link, and not of a file's: the one place that is decided, for `linkTree` and
+ * `nameIn`. What leads to neither (`docs/`, `vscode:`) keeps the look of a file's.
+ */
+const isPage = (href: string): boolean => /^https?:/i.test(href)
+
+/**
+ * The one place a link is drawn, on a tool row, on the hint line, in a new file's heading, among the files a shell command
+ * changed and in a text (Doofess/better-tui#112, #127, #128, #143): all of its text the link, a file's on a soft fill, a page's
+ * on none and in the plain blue of Claude Code's own links (the owner, 2027-01-02, Doofess/better-tui#150), each over a solid
+ * line, or over the line alone under NO_COLOR, where `ink` is empty. The line is the terminal's own underline, as a plain one
+ * alone takes the place of the dots Windows Terminal draws under each link (2.1.358, observed: agent-wiki shared/notes/
+ * claude-code/2026-12-30-look-of-a-link-what-can-be-done-2.1.358.md). It is drawn from the left (`dir`), or a Hebrew name with
+ * no Nerd Font icon before it has its ending at the left end (observed). In a reply it has the `marks` Claude gave it too, bold
+ * and the like.
  */
 export function linkTree(el: Pick<Elements['terminal'], 'Text' | 'Link'>, link: Linked, ink: Partial<NameInk>, marks: Marks = {}) {
   const { Link, Text } = el
+  const [color, fill] = isPage(link.href) ? [ink.page, undefined] : [ink.link, ink.fill]
 
   return (
-    <Text {...marks} color={ink.link} backgroundColor={ink.fill} underline dir="ltr">
+    <Text {...marks} color={color} backgroundColor={fill} underline dir="ltr">
       <Link href={link.href} label={link.text} />
     </Text>
   )
 }
 
 /**
- * A page's or a file's name whole after its `icon`, as a row holds it in `room` cells: a link's with a blank at each end of
- * its fill, then without the two, then without the icon, as a whole name can be clicked; a file that runs, which has no link
- * to lose, keeps its icon. Undefined where the name is wider.
+ * A page's or a file's name whole after its `icon`, as a row holds it in `room` cells, `found` what was found of it: a file
+ * link's with a blank at each end of its fill, then without the two, then, as a page's link, without the icon, as a whole name
+ * can be clicked; a file that runs, which has no link to lose, keeps its icon. Undefined where the name is wider.
  */
-export function nameIn(name: string, icon: string, room: number, kind: 'link' | 'runs' | 'plain'): string | undefined {
-  const forms = [...(kind === 'link' ? [` ${icon}${name} `] : []), `${icon}${name}`, ...(kind === 'runs' ? [] : [name])]
+export function nameIn(name: string, icon: string, room: number, found: Pick<Linked, 'href'> | 'runs' | undefined): string | undefined {
+  const hasFill = found !== undefined && found !== 'runs' && !isPage(found.href)
+  const forms = [...(hasFill ? [` ${icon}${name} `] : []), `${icon}${name}`, ...(found === 'runs' ? [] : [name])]
   return forms.find(text => cellsOf(text) <= room)
 }
 
@@ -292,7 +302,7 @@ export type RowName = { text: string; found: Linked | 'runs' | undefined }
  */
 export function nameOnRow({ text, found }: RowName, icon: string, room: number, cut = cutName): { text: string; isWhole: boolean; href?: string } {
   const link = found === 'runs' ? undefined : found
-  const whole = nameIn(shownLine(link?.text ?? text), icon, room, found === 'runs' ? 'runs' : link === undefined ? 'plain' : 'link')
+  const whole = nameIn(shownLine(link?.text ?? text), icon, room, found)
 
   return whole === undefined ? { text: cut(shownLine(text), icon, room), isWhole: false } : { text: whole, isWhole: true, href: link?.href }
 }
