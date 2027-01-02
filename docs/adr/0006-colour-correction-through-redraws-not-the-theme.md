@@ -370,6 +370,29 @@ under the head, are no table but text, and the names in them are as in any text.
   by side whose backticks both have to stay. A link that stays is written anew only where its row and its lines are then split
   as they were.
 
+Update (2027-01-02, for 1.2.19): a link to a page has the look of before 1.2.15 again (the owner, on a picture of `#817` on the
+fill: "it's not what I meant to happen. The previous design for links is what I want specifically for links, which had no
+background and was just blue with a continued underline"; Doofess/better-tui#150). It has no fill and the plain blue of Claude
+Code's own links, `ansi256(12)` on a dark background and `ansi256(4)` on a light one, over the solid line, as Claude Code still
+draws it in a long table. This goes for every page's link the mod draws: in a reply's paragraphs, headings, lists, quotes and
+short tables, on a fetch's row and the pull request's number on the status bar. Files keep the fill. What follows from it:
+
+- The blanks at the ends were the fill's, so a page's link has none, and a sentence has one blank before it and one after. It
+  takes the cells Claude Code's own takes, so a table with no other names is the mod's wherever it is short, and the tests hold
+  quotes and tables with links to a page to the captured cells, letter for letter.
+- A paragraph, a heading, a list or a quote with such a link never takes a row more for it. A table too wide for its texts on one
+  row gives each column a share by Claude Code's own rule, and two cells fewer in one column change all shares: of 4,572 drawn
+  tables with a name, 30 that name files and pages both have another text break once more (and 222 have rows fewer), and 24 are
+  Claude Code's now, as they are long by that rule, where more than 40 others became the mod's. None of the 240 that name pages
+  alone has a row more.
+- One place tells the two apart, by the address (`isPage` in `plugin/hooks/links.tsx`), for the look and for the blanks. A link
+  that leads to neither, as Claude may write one (`docs/`, `vscode:`), keeps the look of a file's.
+- The blue is the terminal's own, which no mod can read or correct, so how well it reads is up to the terminal's colours. It
+  goes by the background, as all the mod draws, where 1.2.14 went by the kind of the theme first: with a theme of the wrong kind
+  it is another blue than Claude Code's.
+- On the status bar the number still stands in the cells of Claude Code's `PR #12`, and the rule on the blanks at its ends is
+  gone with them. No piece moved.
+
 The reason (the owner, 2026-12-19): better-tui is built to be fit for Anthropic's official plugin directory. It never
 changes a setting silently and may only encourage a change, and it must look right out of the box with nothing
 changed. A plugin cannot set the theme: its `settings.json` drops `theme`, and `$.config.set` refuses custom themes

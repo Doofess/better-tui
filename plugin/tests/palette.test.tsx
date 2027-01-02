@@ -730,16 +730,17 @@ for (const background of new Set([...NAMED, ...MID_GREYS, ...OTHERS])) {
 }
 
 // The colours the owner picked for a name in a tool row, from samples drawn on #0C0C0C and on #FAFAFA (Doofess/
-// better-tui#112): a link's text and its fill, and a file that runs.
+// better-tui#112): a file link's text and its fill, and a file that runs. A web link's is the blue of Claude Code's own links,
+// by the terminal's palette (Doofess/better-tui#150).
 const PICKED = {
-  dark: { link: '#6cb8d8', fill: '#092936', runs: '#ffb000' },
-  light: { link: '#2e5ec7', fill: '#dbe5fb', runs: '#00873c' },
+  dark: { link: '#6cb8d8', fill: '#092936', page: 'ansi256(12)', runs: '#ffb000' },
+  light: { link: '#2e5ec7', fill: '#dbe5fb', page: 'ansi256(4)', runs: '#00873c' },
 } as const
 
-test("a link's text and fill are the owner's on #0C0C0C and #FAFAFA, and so is a file that runs, but that its green is darkened to 4.5:1", () => {
+test("a file link's text and fill are the owner's on #0C0C0C and #FAFAFA, and so is a file that runs, but that its green is darkened to 4.5:1", () => {
   expect(nameInk('#0C0C0C')).toEqual(PICKED.dark)
   const { runs, ...link } = nameInk('#FAFAFA')
-  expect(link).toEqual({ link: PICKED.light.link, fill: PICKED.light.fill })
+  expect(link).toEqual({ link: PICKED.light.link, fill: PICKED.light.fill, page: PICKED.light.page })
   // #00873c reads there at 4.44:1.
   expect(contrast(PICKED.light.runs, '#fafafa')).toBeLessThan(4.5)
   expect([contrast(runs, '#fafafa') >= 4.5, distance(runs, PICKED.light.runs) < 0.01]).toEqual([true, true])
@@ -749,10 +750,11 @@ test("a link's text and fill are the owner's on #0C0C0C and #FAFAFA, and so is a
 const SWEPT = [...new Set([...NAMED, ...OTHERS, ...MID_GREYS, '#464646', '#505050', '#d5ccba', '#c0c0c0', '#909090'])]
 
 for (const background of SWEPT) {
-  test(`on ${background} a link reads at 4.5:1 on its fill, the fill stands out as it did for the owner, and a file that runs reads at 4.5:1`, () => {
+  test(`on ${background} a file link reads at 4.5:1 on its fill, the fill stands out as it did for the owner, a file that runs reads at 4.5:1, and a web link is the terminal's own blue`, () => {
     const picked = PICKED[kindOf(background)]
     const on = kindOf(background) === 'dark' ? '#0c0c0c' : '#fafafa'
-    const { link, fill, runs } = nameInk(background)
+    const { link, fill, page, runs } = nameInk(background)
+    expect(page).toBe(picked.page)
     const reads = (c: number) => (c >= 4.5 ? 'reads' : c)
     expect([reads(contrast(link, fill)), reads(contrast(runs, background))]).toEqual(['reads', 'reads'])
     const [stands, wanted] = [contrast(fill, background), contrast(picked.fill, on)]

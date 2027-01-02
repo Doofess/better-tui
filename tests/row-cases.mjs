@@ -114,10 +114,10 @@ export const BEHIND = {
 };
 
 /**
- * A text of the hint line with the PR badge in it as the link it is in a `repo` (Doofess/better-tui#143): behind the `web` icon,
- * with a `blank` at each end or none. One that is no link there stays as Claude Code has it.
+ * A text of the hint line with the PR badge in it as the link it is in a `repo` (Doofess/better-tui#143): behind the `web` icon.
+ * One that is no link there stays as Claude Code has it.
  */
-const withLink = (text, repo, web, blank = "") => text.replace(/[PM]R ([#!])(\d+)/, (words, mark, number) => (repo?.mark === mark ? `${blank}${web}${mark}${number}${blank}` : words));
+const withLink = (text, repo, web) => text.replace(/[PM]R ([#!])(\d+)/, (words, mark, number) => (repo?.mark === mark ? `${web}${mark}${number}` : words));
 
 /**
  * Every hint line, in each mode and with each thing it may hold, for a set's `shield` (its icon and the cells after it) and a
@@ -215,7 +215,7 @@ export const hintForms = ({ shield, web }, repo, index) =>
     if (index !== undefined && at % EVERY !== index % EVERY) return [];
     return (index === undefined ? modes : [modes[Math.floor(index / EVERY) % modes.length]]).map((mode) => {
       const front = hint.startsWith(CYCLE) ? (keeps === "" ? shield.trimEnd() : `${shield}${keeps}`) : keeps;
-      return { hint, keeps, count, mode, label: LABELS[mode], front, linkIn: (text, blank) => withLink(text, repo, web, blank), shield: hint.startsWith(CYCLE) ? shield : "" };
+      return { hint, keeps, count, mode, label: LABELS[mode], front, linkIn: (text) => withLink(text, repo, web), shield: hint.startsWith(CYCLE) ? shield : "" };
     });
   });
 

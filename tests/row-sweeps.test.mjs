@@ -178,7 +178,7 @@ const MET = [
   "the tail: the word costs the cache meter nothing", "the tail: the word costs the cache meter its time", "the tail: the word costs the cache meter its place",
   "the cache meter missing, the tail", "the tail without the model", "a plan meter missing, the tail",
   "the waiting count", "no waiting count, for want of room", "no waiting count, for a piece on neither row", "a part the plugin does not know", "no piece beside a hint", "the hints beside a $ 0.00 alone",
-  "a linked PR badge with its blanks", "a linked PR badge without its blanks", "a PR badge that is no link",
+  "a linked PR badge", "a PR badge that is no link",
 ];
 /** With no colour the context meter says its percentage, not its amount, right after its blocks, so the cache meter's lines up with none. */
 const MET_IN_COLOUR = ["the cache meter's 2 cells lined up", "the cache meter's 3 cells lined up", "the cache meter's 4 cells lined up", "the cache meter's percentage with no room to line up"];

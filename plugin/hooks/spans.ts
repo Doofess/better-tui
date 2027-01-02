@@ -21,15 +21,15 @@ export const headingMarks = (level: number): Marks => (level === 1 ? { bold: tru
 export type Space = { room: number; icons: Readonly<Record<Icon, string>> }
 
 /**
- * What stands before and after a link's `name`. The blanks at the ends of its fill are U+00A0, as those in `icon` are: no
- * line ends at one, so a name moves to the next line whole, with its icon and the comma after it, and no filled blank stays
- * behind (2.1.358, observed: agent-wiki shared/notes/claude-code/
- * 2026-12-31-a-name-that-wraps-and-a-live-reply-drawn-by-the-plugin-2.1.358.md, section 1). The name's own blanks stay, as
- * a copied name is to be the file's. One wider than a line of `room` cells gives up what `nameIn` says, and is then
+ * What stands before and after the `name` of a link to `href`: its icon, and at each end of a file's fill a blank, a page's
+ * having none (`nameIn`). Those blanks are U+00A0, as those in `icon` are: no line ends at one, so a name moves to the next
+ * line whole, with its icon and the comma after it, and no filled blank stays behind (2.1.358, observed: agent-wiki shared/
+ * notes/claude-code/2026-12-31-a-name-that-wraps-and-a-live-reply-drawn-by-the-plugin-2.1.358.md, section 1). The name's own
+ * blanks stay, as a copied name is to be the file's. One wider than a line of `room` cells gives up what `nameIn` says, and is then
  * Claude Code's to break: it is never cut short.
  */
-function endsOf(name: string, icon: string, room: number): [before: string, after: string] {
-  const more = (nameIn(name, icon, room, 'link') ?? name).length - name.length
+function endsOf(name: string, href: string, icon: string, room: number): [before: string, after: string] {
+  const more = (nameIn(name, icon, room, { href }) ?? name).length - name.length
 
   return more > icon.length ? [`\u00A0${icon}`, '\u00A0'] : [more > 0 ? icon : '', '']
 }
@@ -61,7 +61,7 @@ function spansOfPiece(piece: Piece, { room, icons }: Space, around: Marks): Span
   const links = spans.filter(({ is }) => is === 'link')
   // Before the name and no part of it: the name has the look it has everywhere.
   const mark = artifactMark(href) ?? ''
-  const [before, after] = endsOf(label.map(({ text }) => text).join('').replaceAll('\n', ' '), icon, room - mark.length)
+  const [before, after] = endsOf(label.map(({ text }) => text).join('').replaceAll('\n', ' '), href, icon, room - mark.length)
 
   return spans.flatMap((span): Span[] => [
     ...(mark !== '' && span === links[0] ? [{ is: 'text' as const, text: mark, marks: span.marks }] : []),

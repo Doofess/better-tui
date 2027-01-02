@@ -223,10 +223,10 @@ export function piecesOf(text: string, found: readonly Found[], kindAt: (path: s
 
 /**
  * A name whole after its `icon` in `room` cells (`nameIn`), undefined where it is wider, the blanks at the ends of a link's fill
- * U+00A0, as in running text (spans.ts, `endsOf`).
+ * U+00A0, as in running text (spans.ts, `endsOf`). Each link here is a file's, as only those are found in a plain text.
  */
-const wholeName = ({ kind, text }: TextPiece, icon: string, room: number): string | undefined =>
-  nameIn(shownLine(text), icon, room, kind === 'link' || kind === 'runs' ? kind : 'plain')?.replace(/^ | $/g, '\u00A0')
+const wholeName = (piece: TextPiece, icon: string, room: number): string | undefined =>
+  nameIn(shownLine(piece.text), icon, room, piece.kind === 'link' ? piece : piece.kind === 'runs' ? 'runs' : undefined)?.replace(/^ | $/g, '\u00A0')
 
 /**
  * `pieces` as a row of one line draws them in `room` cells, and the cells they take. What stands last is cut first, and an

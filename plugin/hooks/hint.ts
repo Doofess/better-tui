@@ -87,19 +87,14 @@ const pieceCells = (piece: HintPiece) => cellsOf(piece.kind === 'badge' ? `${pie
 
 /**
  * The pieces with the PR badge as a link of the transcript looks (`linkTree` of links.tsx draws it), where `links` has its repo
- * (Doofess/better-tui#143): the web `icon` in the word's place and the number, with or without a blank at each end. The icon
- * never goes (the owner, 2027-01-01), as a tool row's may: it takes no more cells than the word it replaces.
+ * (Doofess/better-tui#143): the web `icon` in the word's place and the number. The icon never goes (the owner, 2027-01-01), as a
+ * tool row's may: it takes no more cells than the word it replaces.
  */
-const linked = (pieces: HintPiece[], links: Overflow['badgeLinks'], icon: string, hasBlanks: boolean): HintPiece[] =>
+const linked = (pieces: HintPiece[], links: Overflow['badgeLinks'], icon: string): HintPiece[] =>
   pieces.map(piece => {
     const before = piece.kind === 'badge' ? links?.[piece.mark] : undefined
 
-    if (piece.kind !== 'badge' || before === undefined) {
-      return piece
-    }
-
-    const text = `${icon}${piece.mark}${piece.number}`
-    return { kind: 'link', text: hasBlanks ? ` ${text} ` : text, href: `${before}${piece.number}` }
+    return piece.kind !== 'badge' || before === undefined ? piece : { kind: 'link', text: `${icon}${piece.mark}${piece.number}`, href: `${before}${piece.number}` }
   })
 
 /** The hint's ` · `-separated parts as pieces, with the separators in the text pieces around them. */
@@ -185,16 +180,9 @@ export function hintLine(record: Overflow, hint: string, shield: { text: string;
     ...(placed.every(piece => piece.spans === zero) ? [isAll ? parts : parts.filter(part => !isWaiting(part))] : []),
     ...(isAll ? [[...kept, ...parts.filter(isWaiting)]] : []),
   ]
-  const hasRoom = (cells: number) => cells + ROW_GAP <= (placed[0]?.col ?? 0)
-  const after = more.find(after => hasRoom(cellsBefore(after))) ?? kept
+  const after = more.find(after => cellsBefore(after) + ROW_GAP <= (placed[0]?.col ?? 0)) ?? kept
   // The shield apart from the rest, as a PR badge is told by a part of its own.
   const mark = markOf(after)
-  const pieces = hintPieces(after.join(BETWEEN))
-  const opening = (hasBlanks: boolean) => {
-    const parts: HintPiece[] = [...(mark === '' ? [] : [{ kind: 'text' as const, text: mark }]), ...linked(pieces, record.badgeLinks, webIcon, hasBlanks)]
-    return { parts, cells: parts.reduce((cells, part) => cells + pieceCells(part), 0) }
-  }
-  // The blanks of a link come last of all, in cells left blank too, so no hint and no count goes for them either.
-  const whole = opening(true)
-  return { ...(hasRoom(whole.cells) ? whole : opening(false)), placed }
+  const drawn: HintPiece[] = [...(mark === '' ? [] : [{ kind: 'text' as const, text: mark }]), ...linked(hintPieces(after.join(BETWEEN)), record.badgeLinks, webIcon)]
+  return { parts: drawn, cells: drawn.reduce((cells, part) => cells + pieceCells(part), 0), placed }
 }
