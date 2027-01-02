@@ -661,14 +661,12 @@ export function hintsLast({ reader, bar, r, line, form, fault, met }) {
   const cells = [...r.row];
   const hasRoom = (front) => cellsIn(front) + 2 <= r.pieces[0].col;
   // A linked PR badge (Doofess/better-tui#143) moves no piece and no cost, hint or count goes for it: the row is the one behind
-  // Claude Code's words (`PR #55`), in whose cells it always has its icon (the owner, 2027-01-01), its blanks where two cells
-  // stay blank after them too.
+  // Claude Code's words (`PR #55`), in whose cells it always has its icon (the owner, 2027-01-01).
   const withFront = (front) => {
-    const [bare, wide] = [linkIn(front), linkIn(front, " ")];
-    const drawn = hasRoom(wide) ? wide : bare;
-    if (/[#!]\d/.test(front)) met(bare === front ? "a PR badge that is no link" : drawn === bare ? "a linked PR badge without its blanks" : "a linked PR badge with its blanks");
-    if (cellsIn(bare) > cellsIn(front)) fault("a linked PR badge wider than Claude Code's words", bare);
-    return `${drawn}${" ".repeat(Math.max(0, cellsIn(front) - cellsIn(drawn)))}${cells.slice(Math.max([...front].length, [...drawn].length)).join("")}`;
+    const drawn = linkIn(front);
+    if (/[#!]\d/.test(front)) met(drawn === front ? "a PR badge that is no link" : "a linked PR badge");
+    if (cellsIn(drawn) > cellsIn(front)) fault("a linked PR badge wider than Claude Code's words", drawn);
+    return `${drawn}${" ".repeat(Math.max(0, cellsIn(front) - cellsIn(drawn)))}${cells.slice([...front].length).join("")}`;
   };
 
   // Beside a `$ 0.00` alone the hints stay, all of them or none (Doofess/better-tui#73), the waiting count among them.

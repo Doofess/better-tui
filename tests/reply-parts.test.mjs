@@ -194,7 +194,9 @@ test("a quote has its bar on every row, and where a line goes on no mark and no 
     ["> ### `src/a.ts`\n>\n> a\n>\n> - b\n>\n> c", ["▎ < ▤ src/a.ts >", "▎ ", "▎ a", "▎ ", "▎ - b", "▎ ", "▎ c"]],
     ["> a\n> ## `src/a.ts`", ["▎ a", "▎ < ▤ src/a.ts >"]],
     // Before a link to an artifact its mark, which goes to the next row with the name.
-    [`> - see [it](${ARTIFACT})\n> - [the page](${ARTIFACT}) goes on with [it](${ARTIFACT})`, ["▎ - see ⧉ < ➚ it >", "▎ - ⧉ < ➚ the page > goes on", "▎ with ⧉ < ➚ it >"]],
+    [`> - see [it](${ARTIFACT})\n> - [the page](${ARTIFACT}) goes on with [it](${ARTIFACT})`, ["▎ - see ⧉ <➚ it>", "▎ - ⧉ <➚ the page> goes on", "▎ with ⧉ <➚ it>"]],
+    // A page's link has no fill and so no blank at its ends: the row is full with it, where a file's would be on the next.
+    ["> see [the page](https://x.com/a) 123456 b\n> (https://x.com/a), [b](https://x.com/b)", ["▎ see <➚ the page> 123456 b", "▎ (<➚ x.com/a>), <➚ b>"]],
     // None of these numbers reads as an item's, so none has another blank before it outside a quote.
     ["> - `src/a.ts` 1.2.17 b `3.`\n> - [12. it](src/a.ts) 3.5 MB", ["▎ - < ▤ src/a.ts > 1.2.17 b 3.", "▎ - < ▤ 12. it > 3.5 MB"]],
     // A full row, and no blank before the word after it.
@@ -298,8 +300,10 @@ test("a table is as wide as its names as the plugin draws them make it, each cel
       ],
     ],
     // The mark before a link to an artifact takes its cells of the column, and stays beside the name.
-    [130, `| a |\n|:-:|\n| see [x](${ARTIFACT}) |\n| b |`, ["┌─────────────┐", "│      a      │", "├─────────────┤", "│ see ⧉ < ➚ x > │", "├─────────────┤", "│      b      │", "└─────────────┘"]],
-    [18, `| a |\n|---|\n| see [x](${ARTIFACT}) |`, ["┌────────────┐", "│     a      │", "├────────────┤", "│ see        │", "│ ⧉ < ➚ x >    │", "└────────────┘"]],
+    [130, `| a |\n|:-:|\n| see [x](${ARTIFACT}) |\n| b |`, ["┌───────────┐", "│     a     │", "├───────────┤", "│ see ⧉ <➚ x> │", "├───────────┤", "│     b     │", "└───────────┘"]],
+    [17, `| a |\n|---|\n| sees [x](${ARTIFACT}) b |`, ["┌───────────┐", "│     a     │", "├───────────┤", "│ sees      │", "│ ⧉ <➚ x> b   │", "└───────────┘"]],
+    // A page's link is as wide as its icon and its label.
+    [130, "| a | n |\n|---|---|\n| [x](https://x.com/a) | [y](src/a.ts) |", ["┌─────┬───────┐", "│  a  │   n   │", "├─────┼───────┤", "│ <➚ x> │ < ▤ y > │", "└─────┴───────┘"]],
     // A full row sends its blank to the next, in front of a name there too.
     [
       28,
@@ -327,7 +331,7 @@ test("a table that is long with its names as the plugin draws them is Claude Cod
 
   // One with a link to an artifact is then a row of Claude Code's own, as what its Markdown element draws before it was not seen.
   const page = `${LINK}\n\n| a |\n|---|\n| [page](${ARTIFACT}) |`;
-  for (const [cells, parts] of [[10, "1 P, 1 T"], [9, "1 P, 1 next"]]) assert.deepEqual([cells, inShort((await laid(page, { columns: 8 + cells })).parts)], [cells, parts]);
+  for (const [cells, parts] of [[8, "1 P, 1 T"], [7, "1 P, 1 next"]]) assert.deepEqual([cells, inShort((await laid(page, { columns: 8 + cells })).parts)], [cells, parts]);
 
   // What was not seen: a link to what may be an artifact or none, letters from the right, and no blank line beside the table.
   for (const reply of ["| a |\n|---|\n| [x](https://claude.ai/artifact/my-page) |","| a | b |\n|---|---|\n| `src/a.ts` | שלום |", `b\n${table}`, `${table}\n# b`]) {
@@ -686,17 +690,11 @@ test("a reply with a tag that Claude Code hides in one is Claude Code's whole, a
   }
 });
 
-/** A name two letters shorter, on a line of a quote or a table: with the ends of its fill it has the cells the whole one was seen in. */
-const narrowed = (reply) =>
-  reply.replace(/^[>|].*$/gm, (line) => line.replace(/(?<!\()https?:[^\s|]+/g, (address) => `[${address}](${address})`).replace(/\[([^\]]+)..\]\(/g, "[$1]("));
-
 /**
- * The parts of a reply whose links the plugin leaves as Claude wrote them, but for their length (`narrowed`): what Claude
- * Code was handed when its cells were seen. Each block is taken for one with a name in it, so that all the plugin can draw is
- * held to them.
+ * The parts of a reply whose links the plugin leaves as Claude wrote them: what Claude Code was handed when its cells were
+ * seen. Each block is taken for one with a name in it, so that all the plugin can draw is held to them.
  */
-function laidAsWritten(whole, columns) {
-  const reply = narrowed(whole);
+function laidAsWritten(reply, columns) {
   const blocks = blocksWith(blocksOf(reply).tops, [], reply, () => false).map((block) => ({ ...block, holdsName: true }));
   return { blocks, parts: layoutOf({ markdown: reply, blocks }, { columns, hasBullet: true, icons: { web: "", file: "" } }) };
 }
@@ -706,16 +704,21 @@ const letters = ({ is, marks }) => `${is === "bar" ? "D" : ""}${marks.bold ? "B"
 /** What stands before a link to an artifact: on the plugin's row no blank of it parts it from the name, as one does on Claude Code's. */
 const MARK = "⧉\u00A0";
 
+/** Whether a link leads to a page: it stands in the very cells of Claude Code's own, as it has no fill (Doofess/better-tui#150). */
+const isPage = (href) => /^https?:/i.test(href);
+
 /**
- * Each character of a line as the plugin draws it, with its marks and where it leads, `[character, marks, address]`, but the
- * blanks at the ends of a link's fill. Claude Code has the mark before an artifact in the link where that has a label.
+ * Each character of `spans` as the plugin draws them, with its marks and where it leads, `[character, marks, address]`, but the
+ * blanks at the ends of a fill, which a page's link has none of. Claude Code has the mark before an artifact in the link where
+ * that has a label.
  */
-const charsOf = (line, room) =>
-  spansIn(line, { room, icons: { web: "", file: "" } }).flatMap((span, i, spans) => {
+const charsOf = (spans) =>
+  spans.flatMap((span, i) => {
     const drawn = (text, href = "") => [...text].map((char) => [char, letters(span), href]);
-    if (span.is === "link") return drawn(span.text.replace(/^\u00A0|\u00A0$/g, ""), span.href);
-    const { text, href } = spans[i + 1] ?? {};
-    return span.text === MARK ? drawn("⧉ ", text.includes(href) ? "" : href) : drawn(span.text);
+    if (span.is === "link") return drawn(isPage(span.href) ? span.text : span.text.replace(/^\u00A0|\u00A0$/g, ""), span.href);
+    if (!span.text.endsWith(MARK)) return drawn(span.text);
+    const { text, href } = spans[i + 1];
+    return [...drawn(span.text.slice(0, -MARK.length)), ...drawn("⧉ ", text.includes(href) ? "" : href)];
   });
 
 /** A row without the blanks at its end. */
@@ -756,16 +759,6 @@ function rowsOf(chars, room) {
 
 const unmarked = (text) => [...text].map((char) => [char, "", ""]);
 
-/** A row the plugin laid out whole, as such characters, a name's with no letters: here it is two shorter than the one seen. */
-const charsOfRow = (row) => row.flatMap((span) => [...span.text.replaceAll(MARK, "⧉ ")].map((char) => (span.is === "link" ? ["*", letters(span), span.href] : [char, letters(span), ""])));
-
-/** A run of a captured row as such a row has it: a link's characters with no letters, and before them the mark of an artifact that Claude Code has in the link where that has a label. */
-function withoutLetters([text, marks, href]) {
-  if (href === undefined) return [[text, marks]];
-  const label = text.replace(/^⧉ /, "");
-  return [[text.slice(0, text.length - label.length), marks], ["*".repeat(label.length), marks, href]];
-}
-
 /**
  * The rows that draw a block's `lines` in `room` cells: a text's behind its lead, the later ones under the lead's end. Code
  * is a Markdown element's to draw, seen to be Claude Code's own cells: its lines less the fence's, of no known colour.
@@ -774,9 +767,9 @@ const rowsOfLines = (lines, room) =>
   lines.flatMap(({ gap = 0, lead, code, row, ...line }) => {
     const rows =
       row !== undefined
-        ? [withoutEnd(charsOfRow(row))]
+        ? [withoutEnd(charsOf(row))]
         : code === undefined
-          ? rowsOf(charsOf({ lead, ...line }, room), room - lead.length).map((row, y) => withoutEnd([...unmarked(y === 0 ? lead : " ".repeat(lead.length)), ...row]))
+          ? rowsOf(charsOf(spansIn({ lead, ...line }, { room, icons: { web: "", file: "" } })), room - lead.length).map((row, y) => withoutEnd([...unmarked(y === 0 ? lead : " ".repeat(lead.length)), ...row]))
           : code.split("\n").slice(1, -1).map((text) => [...text].map((char) => [char, undefined, ""]));
     return [...Array(gap).fill([]), ...rows];
   });
@@ -808,7 +801,7 @@ test("a block of the plugin's stands in the very cells Claude Code draws it in, 
     for (const [i, part] of parts.entries()) {
       if (part.by === "claude") continue;
       const own = rowsOfLines(part.lines, columns - 2);
-      const seen = rows.map((runs) => seenRow(part.lines[0].row === undefined ? runs : runs.flatMap(withoutLetters)));
+      const seen = rows.map(seenRow);
       const at = seen.findIndex(({ chars }, y) => y >= past && chars.map(([char]) => char).join("") === own[0].map(([char]) => char).join(""));
       const where = `${JSON.stringify(reply.slice(0, 40))} at ${columns}, part ${i}`;
       assert.ok(at >= 0, `${where}: ${JSON.stringify(own[0].map(([char]) => char).join(""))} is on no row`);
@@ -828,6 +821,10 @@ test("a block of the plugin's stands in the very cells Claude Code draws it in, 
   const quoteBelowList = CELLS.find(({ reply }) => reply.startsWith("- item one\n- item two\n> ")).reply;
   assert.deepEqual([...left], [CELLS.find(({ reply }) => reply.includes("> quote in item")).reply, "- ```\n  a\n  ```\nx", quoteBelowList]);
 });
+
+/** A name two letters shorter, on a line of a quote or a table: with its icon it has the cells the whole one was seen in. */
+const narrowed = (reply) =>
+  reply.replace(/^[>|].*$/gm, (line) => line.replace(/(?<!\()https?:[^\s|]+/g, (address) => `[${address}](${address})`).replace(/\[([^\]]+)..\]\(/g, "[$1]("));
 
 test("a table has its icons wherever Claude Code was seen to draw one of its size whole, and none where it was seen to cut it", async () => {
   const held = { whole: 0, cut: 0 };
@@ -1054,6 +1051,8 @@ function faultsOfParts({ markdown, blocks, parts }, columns) {
     if (by === "plugin") {
       const judged = blockAt(markdown.replace(/\r\n?/g, "\n"), markdown.slice(0, first.at + first.markdown.search(/\S/)).replace(/\r\n?/g, "\n").length);
       if (gap !== judged.gap) faults.push(`${gap} blank rows above ${JSON.stringify(first.markdown)}, not ${judged.gap}`);
+      const all = part.lines.flatMap(({ row, text, ...line }) => row ?? (text === undefined ? [] : spansIn({ text, ...line }, { room: columns - 2, icons: ICONS })));
+      for (const { text } of all.filter(({ is, href, text }) => is === "link" && isPage(href) && /^\u00A0|\u00A0$/.test(text))) faults.push(`a blank at an end of the page's link ${JSON.stringify(text)}, which has no fill`);
       if (first.kind === "quote" || first.kind === "table") {
         const rows = part.lines.map(({ row }) => row);
         if (rows.flat().some(({ text }) => /\p{Cc}/u.test(text))) faults.push(`a character refused in ${JSON.stringify(rows)}`);
@@ -1315,6 +1314,12 @@ test("the judge finds a block left out, doubled or out of turn, other blank rows
   ]) {
     assert.notDeepEqual(faultsOfParts({ ...read, parts }, 130), [], inShort(parts));
   }
+
+  // A page's link in a row, with the blanks a fill would have.
+  const page = await laid("> [x](https://x.com/a)");
+  const filled = page.parts.map((part) => ({ ...part, lines: part.lines.map(({ row }) => ({ row: row.map((span) => (span.is === "link" ? { ...span, text: `\u00A0${span.text}\u00A0` } : span)) })) }));
+  assert.deepEqual(faultsOfParts(page, 130), []);
+  assert.deepEqual(faultsOfParts({ ...page, parts: filled }, 130), ['a blank at an end of the page\'s link "\u00A0➚\u00A0x\u00A0", which has no fill']);
 
   // A link that leads to no page and no file by its address, in a Markdown element.
   const folder = await laid(`${LINK}\n\n- [x](docs/) \n- b\n\n${LINK}`);

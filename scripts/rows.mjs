@@ -123,7 +123,7 @@ function lineChanges(version, set, was, is) {
   const lost = words.filter((word) => word.endsWith(" gone"));
   const parts = [was, is].map(({ front }) => front.replace(version.iconText(set, "shield"), "").split(" · "));
   const isCount = (part) => /^← \d+\+? agents?$/.test(part);
-  // The PR badge, in Claude Code's words or as a link, with its blanks or without.
+  // The PR badge, in Claude Code's words or as a link, which had a blank at each end before Doofess/better-tui#150.
   const badges = parts.map((side) => side.find((part) => /[#!]\d+ ?$/.test(part)));
   const isLink = badges.map((badge) => badge !== undefined && !/^[PM]R /.test(badge));
   const gone = parts[0].filter((part) => part !== "" && !parts[1].includes(part) && (part !== badges[0] || badges[1] === undefined));
